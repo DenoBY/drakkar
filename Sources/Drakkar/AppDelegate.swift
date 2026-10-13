@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
         let pool = TerminalPool(app: terminalApp, store: store)
+        hooks.sessions = SessionsMode()
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
