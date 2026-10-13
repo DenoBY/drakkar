@@ -67,7 +67,6 @@ enum ReviewMetrics {
     static let editorTextTop: CGFloat = 4
     static let editorFooterGap: CGFloat = 4
     static let editorButtonHeight: CGFloat = 24
-    static let editorDotLineHeight: CGFloat = 30
     static let editorCaption: Double = 11.5
 
     // MARK: - Footer
