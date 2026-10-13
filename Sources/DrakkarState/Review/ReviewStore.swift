@@ -295,6 +295,41 @@ package final class ReviewStore {
         return note
     }
 
+    /// Adds a note on a range of lines of the target, sent with its rows quoted.
+    ///
+    /// - Parameters:
+    ///   - excerpt: The picked rows; the note covers their new-file lines.
+    ///   - block: The rows as they go out, from ``DiffExcerpt/block(asDiff:newFileLines:)``.
+    ///   - rowLine: The last picked row, where the note shows: its old number when it is removed.
+    ///   - onRemovedLine: True when that row is removed.
+    ///   - text: The note.
+    /// - Returns: The note, `nil` when the text is empty, no rows are picked or nothing is reviewed.
+    @discardableResult
+    package func addRangeNote(
+        _ excerpt: DiffExcerpt,
+        block: String,
+        rowLine: Int,
+        onRemovedLine: Bool,
+        text: String
+    ) -> LineNote? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let target, let lines = excerpt.lines, !trimmed.isEmpty else { return nil }
+        let note = LineNote(
+            note: ReviewNote(
+                path: excerpt.path,
+                line: lines.lowerBound,
+                code: "",
+                text: trimmed,
+                endLine: lines.upperBound,
+                block: block
+            ),
+            onRemovedLine: onRemovedLine,
+            rowLine: rowLine
+        )
+        notesByCopy[Self.key(target), default: []].append(note)
+        return note
+    }
+
     /// Changes the text of a note; empty text removes it.
     package func updateNote(_ id: UUID, text: String) {
         guard let target else { return }
