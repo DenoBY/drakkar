@@ -1,0 +1,495 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The Files work area: file tabs, the editor bar, the agent's banner, the find bar and the
+/// editor, or "No file open".
+final class FilesWorkArea: FlippedView {
+    let store: FilesStore
+    private weak var actions: (any FilesActions)?
+    private let tabStrip: FileTabStrip
+    private let editorBar = EditorBar()
+    private let banner = ConflictBanner()
+    private let mergeBar = MergeToolbar()
+    let findBar = FindBar()
+    private let noFile = NoFileView()
+    private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
+    private var panes: [UUID: EditorPane] = [:]
+    private var mergeViews: [UUID: MergeView] = [:]
+    private var shown: NSView?
+    private var deleteDialog: DialogView?
+    private var matchTask: Task<Void, Never>?
+    /// The text the find bar's matches were found in.
+    private var matchedText: String?
+    private var loop: ObservationLoop?
+
+    init(store: FilesStore, actions: any FilesActions) {
+        self.store = store
+        self.actions = actions
+        tabStrip = FileTabStrip(store: store)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
+        unreadable.alignment = .center
+        [tabStrip, editorBar, banner, mergeBar, findBar, noFile, unreadable].forEach(addSubview)
+        wireBars()
+        noFile.onOpenFile = { [weak self] in
+            guard let self, let project = self.store.project else { return }
+            self.actions?.openQuickly(project)
+        }
+        noFile.onFindInFiles = { [weak self] in
+            guard let self, let project = self.store.project else { return }
+            self.actions?.findInFiles(project)
+        }
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { store.start() }
+    }
+
+    private func wireBars() {
+        editorBar.onFind = { [weak self] in self?.paneWantsFind(replace: false) }
+        editorBar.onReview = { [weak self] in
+            guard let self, let project = self.store.project, let active = self.store.active else { return }
+            self.actions?.review(project, active.copy)
+        }
+        banner.onShowDifference = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.compareWithDisk(active)
+        }
+        banner.onTakeTheirs = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.takeDiskVersion(active)
+        }
+        banner.onClose = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.closeWithoutSaving(active)
+        }
+        banner.onKeepMine = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            Task { await self.store.keepMyVersion(active) }
+        }
+        mergeBar.onFocus = { [weak self] index in
+            guard let self, let active = self.store.active else { return }
+            self.store.focusDifference(index, in: active)
+        }
+        mergeBar.onMove = { [weak self] offset in
+            guard let self, let active = self.store.active else { return }
+            self.store.moveDifference(by: offset, in: active)
+        }
+        mergeBar.onCancel = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.cancelComparison(active)
+        }
+        mergeBar.onApply = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            Task { await self.store.applyComparison(active) }
+        }
+        findBar.onChange = { [weak self] in self?.updateMatches(moveToNearest: true) }
+        findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
+        findBar.onClose = { [weak self] in self?.closeFindBar() }
+        findBar.onReplace = { [weak self] all in self?.replace(all: all) }
+        findBar.onInProject = { [weak self] in
+            guard let self, let project = self.store.project else { return }
+            self.store.search.query = self.findBar.query
+            self.actions?.findInFiles(project)
+        }
+    }
+
+    // MARK: - Render
+
+    private func render() {
+        let tabs = store.tabs
+        let alive = Set(tabs.map(\.id))
+        for (id, pane) in panes where !alive.contains(id) {
+            pane.removeFromSuperview()
+            panes[id] = nil
+        }
+        for (id, view) in mergeViews where !alive.contains(id) {
+            view.removeFromSuperview()
+            mergeViews[id] = nil
+        }
+        let active = store.active
+        let hasTabs = active != nil
+        tabStrip.isHidden = !hasTabs
+        editorBar.isHidden = !hasTabs
+        noFile.isHidden = hasTabs
+        if let active {
+            editorBar.show(
+                active,
+                projectName: store.project?.project.name ?? "",
+                copyName: store.name(of: active.copy)
+            )
+            editorBar.reviewEnabled = store.isRepository
+        }
+        let merge = active?.merge
+        banner.isHidden = active?.conflict == nil || merge != nil
+        mergeBar.isHidden = merge == nil
+        if let active, let conflict = active.conflict, merge == nil { banner.show(conflict) }
+        if let active, let merge { mergeBar.show(merge, agentText: ConflictBanner.sentence(conflict: active.conflict)) }
+        findBar.isHidden = !findBar.isOpen || active == nil || merge != nil || active?.content != .text
+        let view = contentView(for: active)
+        let switched = shown !== view
+        if switched {
+            shown?.isHidden = true
+            shown = view
+        }
+        view?.isHidden = false
+        if switched, let pane = view as? EditorPane { focusEditor(pane) }
+        if case .unreadable(let message)? = active?.content {
+            unreadable.stringValue = message
+        }
+        unreadable.isHidden = view !== unreadable
+        presentDeleteDialog()
+        needsLayout = true
+    }
+
+    /// Puts the caret into a tab just shown, unless the tree has the focus: a click in the tree
+    /// keeps the keyboard there.
+    private func focusEditor(_ pane: EditorPane) {
+        guard let window else { return }
+        if let responder = window.firstResponder as? NSView, responder is NSTableView { return }
+        window.makeFirstResponder(pane.codeView)
+    }
+
+    private func contentView(for document: EditorDocument?) -> NSView? {
+        guard let document else { return nil }
+        switch document.content {
+        case .loading:
+            return pane(for: document)
+        case .unreadable:
+            return unreadable
+        case .text:
+            if document.merge != nil {
+                if let view = mergeViews[document.id] { return view }
+                let view = MergeView(document: document, store: store)
+                addSubview(view)
+                mergeViews[document.id] = view
+                return view
+            }
+            mergeViews[document.id]?.removeFromSuperview()
+            mergeViews[document.id] = nil
+            return pane(for: document)
+        }
+    }
+
+    private func pane(for document: EditorDocument) -> EditorPane {
+        if let pane = panes[document.id] { return pane }
+        let pane = EditorPane(document: document, store: store)
+        pane.owner = self
+        pane.language = EditorLanguageController(pane: pane)
+        pane.isHidden = true
+        addSubview(pane, positioned: .below, relativeTo: tabStrip)
+        panes[document.id] = pane
+        return pane
+    }
+
+    /// The editor of the active tab.
+    var activePane: EditorPane? {
+        store.active.flatMap { panes[$0.id] }
+    }
+
+    private func presentDeleteDialog() {
+        guard let request = store.deleteRequest else {
+            deleteDialog?.close()
+            deleteDialog = nil
+            return
+        }
+        guard deleteDialog == nil, let window else { return }
+        let answer: (Bool) -> Void = { [weak self] confirmed in
+            guard let self else { return }
+            self.deleteDialog?.close()
+            self.deleteDialog = nil
+            Task { await self.store.answerDelete(confirmed) }
+        }
+        let path = store.absolutePath(request.path, in: request.copy)
+        let dialog = TrashDialog.make(request, absolutePath: path, answer: answer)
+        deleteDialog = dialog
+        dialog.show(in: window)
+    }
+
+    override func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        let width = bounds.width
+        if !tabStrip.isHidden {
+            tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
+            y += Metrics.tabStripHeight
+        }
+        if !editorBar.isHidden {
+            editorBar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.editorBarHeight)
+            y += FilesMetrics.editorBarHeight
+        }
+        for bar in [banner, mergeBar] as [NSView] where !bar.isHidden {
+            bar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.bannerHeight)
+            y += FilesMetrics.bannerHeight
+        }
+        if !findBar.isHidden {
+            let height = findBar.height
+            findBar.frame = NSRect(x: 0, y: y, width: width, height: height)
+            y += height
+        }
+        let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
+        for pane in panes.values { pane.frame = content }
+        for view in mergeViews.values { view.frame = content }
+        let labelHeight = FilesMetrics.emptyTitleHeight
+        unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
+        noFile.frame = bounds
+    }
+
+    // MARK: - Keys
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, window?.isKeyWindow == true else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let key = event.charactersIgnoringModifiers ?? ""
+        if let active = store.active, active.merge != nil {
+            switch (key.lowercased(), flags) {
+            case ("s", .command):
+                Task { await store.applyComparison(active) }
+                return true
+            default:
+                break
+            }
+        }
+        switch (key, flags) {
+        case ("w", .command):
+            store.closeActiveTab()
+            return true
+        case ("}", [.command, .shift]), ("]", [.command, .shift]):
+            store.selectTab(by: 1)
+            return true
+        case ("{", [.command, .shift]), ("[", [.command, .shift]):
+            store.selectTab(by: -1)
+            return true
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let active = store.active, active.merge != nil else {
+            super.keyDown(with: event)
+            return
+        }
+        let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
+        switch Int(event.keyCode) {
+        case FilesKeyCode.f7:
+            store.moveDifference(by: flags == .shift ? -1 : 1, in: active)
+        case FilesKeyCode.escape:
+            store.cancelComparison(active)
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    // MARK: - Find in file
+
+    private func updateMatches(moveToNearest: Bool) {
+        guard let pane = activePane else { return }
+        guard findBar.isOpen else {
+            pane.codeView.matches = []
+            pane.markCurrentMatch(nil)
+            return
+        }
+        let query = findBar.query
+        let text = pane.codeView.string
+        matchTask?.cancel()
+        // A user's regular expression runs off the main actor and gives up after a second.
+        matchTask = Task { [weak self, weak pane] in
+            let outcome = await query.search(in: text)
+            // Re-check after await: the query, the tab or the text may have changed meanwhile.
+            guard !Task.isCancelled, let self, let pane, pane === self.activePane, self.findBar.query == query,
+                pane.codeView.string == text
+            else { return }
+            self.show(outcome, in: pane, text: text, moveToNearest: moveToNearest)
+        }
+    }
+
+    private func show(_ outcome: TextQuery.Outcome, in pane: EditorPane, text: String, moveToNearest: Bool) {
+        let matches: [NSRange]
+        switch outcome {
+        case .found(let found):
+            matches = found
+            findBar.problem = nil
+        case .broken:
+            matches = []
+            findBar.problem = "Bad regex"
+        case .tooSlow:
+            matches = []
+            findBar.problem = "Regex too slow"
+        }
+        matchedText = text
+        pane.codeView.matches = matches
+        var current = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
+        if moveToNearest || current == nil {
+            let caret = pane.codeView.selectedRange().location
+            current = matches.firstIndex { $0.location >= caret } ?? (matches.isEmpty ? nil : 0)
+        }
+        pane.markCurrentMatch(current.map { matches[$0] })
+        findBar.showCount(current: current, total: matches.count)
+        if let current {
+            pane.scrollToCenter(matches[current])
+        }
+    }
+
+    private func closeFindBar() {
+        findBar.isOpen = false
+        if let pane = activePane {
+            // The match in focus stays selected.
+            if let current = pane.codeView.currentMatch { pane.codeView.setSelectedRange(current) }
+            pane.codeView.matches = []
+            pane.markCurrentMatch(nil)
+            window?.makeFirstResponder(pane.codeView)
+        }
+        render()
+    }
+
+    private func replace(all: Bool) {
+        guard let pane = activePane, let storage = pane.codeView.textStorage else { return }
+        let query = findBar.query
+        let template = findBar.replacement
+        let text = pane.codeView.string
+        if all {
+            // The matches on screen are for this very text; while a newer search runs, nothing is replaced.
+            guard matchedText == text else { return }
+            let matches = pane.codeView.matches
+            guard !matches.isEmpty else { return }
+            let whole = NSRange(location: 0, length: storage.length)
+            let result = NSMutableString(string: text)
+            for match in matches.reversed() {
+                result.replaceCharacters(in: match, with: query.replacement(for: match, in: text, with: template))
+            }
+            // One undo step for the whole file.
+            if pane.codeView.shouldChangeText(in: whole, replacementString: result as String) {
+                storage.replaceCharacters(in: whole, with: result as String)
+                pane.codeView.didChangeText()
+            }
+            updateMatches(moveToNearest: true)
+            return
+        }
+        guard let current = pane.codeView.currentMatch, NSMaxRange(current) <= storage.length else { return }
+        let replacement = query.replacement(for: current, in: text, with: template)
+        if pane.codeView.shouldChangeText(in: current, replacementString: replacement) {
+            storage.replaceCharacters(in: current, with: replacement)
+            pane.codeView.didChangeText()
+        }
+        pane.codeView.setSelectedRange(
+            NSRange(location: current.location + (replacement as NSString).length, length: 0)
+        )
+        pane.markCurrentMatch(nil)
+        updateMatches(moveToNearest: true)
+    }
+}
+
+extension FilesWorkArea: EditorPaneOwner {
+    func paneWantsFind(replace: Bool) {
+        guard let pane = activePane else { return }
+        let selection = pane.codeView.selectedRange()
+        if selection.length > 0, selection.length < 200 {
+            let selected = (pane.codeView.string as NSString).substring(with: selection)
+            if !selected.contains("\n") { findBar.setText(selected) }
+        }
+        findBar.isOpen = true
+        if replace { findBar.showsReplace = true }
+        render()
+        layoutSubtreeIfNeeded()
+        findBar.focus()
+        updateMatches(moveToNearest: true)
+    }
+
+    func paneWantsFindNext(backwards: Bool) {
+        guard let pane = activePane, findBar.isOpen else { return }
+        let matches = pane.codeView.matches
+        guard !matches.isEmpty else { return }
+        let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1
+        let next = (index + (backwards ? -1 : 1) + matches.count) % matches.count
+        pane.markCurrentMatch(matches[next])
+        pane.codeView.setSelectedRange(matches[next])
+        findBar.showCount(current: next, total: matches.count)
+        pane.scrollToCenter(matches[next])
+    }
+
+    func paneCancelled() {
+        if findBar.isOpen { closeFindBar() }
+    }
+
+    func paneTextChanged() {
+        if findBar.isOpen { updateMatches(moveToNearest: false) }
+    }
+}
+
+/// Virtual key codes the editor reads directly.
+enum FilesKeyCode {
+    static let f7 = 98
+    static let escape = 53
+    static let enter = 36
+}
+
+/// "No file open": every tab closed.
+private final class NoFileView: FlippedView {
+    var onOpenFile: (() -> Void)?
+    var onFindInFiles: (() -> Void)?
+    private let title = TextLabel("No file open", style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
+    private let openLink = ChromeButton("Open file…", style: .link)
+    private let openKey = TextLabel("⌘P", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let findLink = ChromeButton("Find in files…", style: .link)
+    private let findKey = TextLabel("⇧⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let hint = TextLabel(
+        "or pick one in the tree",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        openLink.textFont = DesignTokens.Text.body.nsFont
+        findLink.textFont = DesignTokens.Text.body.nsFont
+        openKey.alignment = .right
+        findKey.alignment = .right
+        openLink.onPress = { [weak self] in self?.onOpenFile?() }
+        findLink.onPress = { [weak self] in self?.onFindInFiles?() }
+        [title, openLink, openKey, findLink, findKey, hint].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let rowWidth = Dims.emptyLinkWidth + Dims.emptyColumnGap + Dims.emptyKeyWidth
+        let row = Dims.emptyRow
+        let gap = DesignTokens.Space.s4
+        let total =
+            Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap + (row + gap) * 2 + DesignTokens.Space.s8
+            + Dims.emptyHintHeight
+        var y = (bounds.height - total) / 2
+        let titleWidth = title.fittingWidth
+        title.frame = NSRect(x: (bounds.width - titleWidth) / 2, y: y, width: titleWidth, height: Dims.emptyTitleHeight)
+        y += Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap
+        let x = (bounds.width - rowWidth) / 2
+        for (link, key) in [(openLink, openKey), (findLink, findKey)] {
+            link.frame = NSRect(
+                x: x,
+                y: y,
+                width: min(Dims.emptyLinkWidth, link.intrinsicContentSize.width),
+                height: row
+            )
+            place(key, x: x + Dims.emptyLinkWidth + Dims.emptyColumnGap, top: y, height: row, width: Dims.emptyKeyWidth)
+            y += row + gap
+        }
+        y += DesignTokens.Space.s8 - gap
+        let hintWidth = hint.fittingWidth
+        hint.frame = NSRect(x: (bounds.width - hintWidth) / 2, y: y, width: hintWidth, height: Dims.emptyHintHeight)
+    }
+}

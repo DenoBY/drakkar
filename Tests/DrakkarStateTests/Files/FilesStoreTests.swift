@@ -1,0 +1,366 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// Files in memory, by absolute path.
+final class FakeProjectFiles: ProjectFiles, Sendable {
+    let contents = Mutex<[String: Data]>([:])
+    let trashed = Mutex<[String]>([])
+
+    func put(_ url: URL, _ text: String) {
+        contents.withLock { $0[url.path(percentEncoded: false)] = Data(text.utf8) }
+    }
+
+    func text(_ url: URL) -> String? {
+        contents.withLock { $0[url.path(percentEncoded: false)] }.flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func list(in root: URL, isRepository: Bool) async throws -> FileListing {
+        let prefix =
+            root.path(percentEncoded: false).hasSuffix("/")
+            ? root.path(percentEncoded: false) : root.path(percentEncoded: false) + "/"
+        let files = contents.withLock {
+            $0.keys.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        }
+        return FileListing(files: files.sorted())
+    }
+
+    func entries(of folder: URL) async throws -> [FolderEntry] { [] }
+
+    func read(_ file: URL) async throws -> Data {
+        guard let data = contents.withLock({ $0[file.path(percentEncoded: false)] }) else {
+            throw ProjectFilesError.failed("missing")
+        }
+        return data
+    }
+
+    /// Time each write waits before it compares, so overlapping saves would interleave.
+    let writeDelay = Mutex<Duration>(.zero)
+    let writes = Mutex<Int>(0)
+    let failWrites = Mutex(false)
+
+    func remove(_ url: URL) {
+        contents.withLock { _ = $0.removeValue(forKey: url.path(percentEncoded: false)) }
+    }
+
+    func putData(_ url: URL, _ data: Data) {
+        contents.withLock { $0[url.path(percentEncoded: false)] = data }
+    }
+
+    func snapshot(_ file: URL) async throws -> DiskSnapshot {
+        contents.withLock { $0[file.path(percentEncoded: false)] }.map(DiskSnapshot.bytes) ?? .missing
+    }
+
+    func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
+        let delay = writeDelay.withLock { $0 }
+        if delay > .zero { try await Task.sleep(for: delay) }
+        if failWrites.withLock({ $0 }) { throw ProjectFilesError.failed("disk full") }
+        let path = file.path(percentEncoded: false)
+        return contents.withLock { files in
+            let current = files[path].map(DiskSnapshot.bytes) ?? .missing
+            guard current == expected else { return .changed(current) }
+            files[path] = data
+            writes.withLock { $0 += 1 }
+            return .written
+        }
+    }
+
+    func createFile(_ file: URL) async throws {
+        let path = file.path(percentEncoded: false)
+        try contents.withLock {
+            guard $0[path] == nil else { throw ProjectFilesError.alreadyExists(file.lastPathComponent) }
+            $0[path] = Data()
+        }
+    }
+
+    func move(_ source: URL, to destination: URL) async throws {
+        contents.withLock { files in
+            files[destination.path(percentEncoded: false)] = files.removeValue(
+                forKey: source.path(percentEncoded: false)
+            )
+        }
+    }
+
+    func trash(_ item: URL) async throws {
+        let path = item.path(percentEncoded: false)
+        trashed.withLock { $0.append(path) }
+        contents.withLock { _ = $0.removeValue(forKey: path) }
+    }
+
+    func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws -> [GrepLine] {
+        []
+    }
+}
+
+/// No language server for any file.
+struct NoLanguageServers: LanguageServerProvider {
+    var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
+    func language(forFile path: String, firstLine: String) async -> String? { nil }
+    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability { .unsupported }
+    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+        throw LSPError.noServer("none")
+    }
+    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func stopAll() async {}
+}
+
+@MainActor
+@Suite("Files store")
+struct FilesStoreTests {
+    let harness = Harness()
+    let files = FakeProjectFiles()
+
+    private func makeStore() async -> (FilesStore, ProjectStore) {
+        let project = await harness.open()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
+        )
+        return (store, project)
+    }
+
+    private func url(_ project: ProjectStore, _ path: String) -> URL {
+        project.main.path.appending(path: path)
+    }
+
+    @Test("Opening a file loads it; ⌘S writes the edit and the tab is saved")
+    func openAndSave() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "a.py"), "one\n")
+        let document = store.open("a.py", in: project.main.path)
+        #expect(project.mode == .files)
+        #expect(await eventually { document.content == .text })
+        #expect(document.replacement?.text == "one\n")
+        store.edited(document, text: "two\n")
+        #expect(document.isDirty && document.saveState == .unsaved)
+        await store.save(document)
+        #expect(files.text(url(project, "a.py")) == "two\n")
+        #expect(!document.isDirty && document.saveState == .saved)
+    }
+
+    @Test("A change on disk reloads a clean tab and raises the banner over unsaved edits")
+    func externalChange() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "a.py"), "base\n")
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        files.put(url(project, "a.py"), "agent\n")
+        await store.checkDisk(document)
+        #expect(document.buffer == "agent\n" && document.conflict == nil)
+        store.edited(document, text: "mine\n")
+        files.put(url(project, "a.py"), "agent again\n")
+        await store.checkDisk(document)
+        #expect(document.conflict?.text == "agent again\n")
+        // Saving is paused: the agent's version stays on disk.
+        await store.save(document)
+        #expect(files.text(url(project, "a.py")) == "agent again\n")
+        await store.keepMyVersion(document)
+        #expect(await eventually { files.text(url(project, "a.py")) == "mine\n" })
+        #expect(document.conflict == nil)
+    }
+
+    @Test("Saving over an unseen change on disk raises the banner instead of overwriting")
+    func saveChecksDisk() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "a.py"), "base\n")
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        store.edited(document, text: "mine\n")
+        files.put(url(project, "a.py"), "agent\n")
+        await store.save(document)
+        #expect(files.text(url(project, "a.py")) == "agent\n")
+        #expect(document.conflict?.text == "agent\n")
+        store.takeDiskVersion(document)
+        #expect(document.buffer == "agent\n" && !document.isDirty && document.conflict == nil)
+    }
+
+    @Test("Show difference takes the agent's places at once; Apply writes the chosen result")
+    func comparison() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "a.py"), "a\nb\nc\nd\n")
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        store.edited(document, text: "a\nB mine\nc\nd\n")
+        files.put(url(project, "a.py"), "A\nB agent\nc\nd\n")
+        await store.checkDisk(document)
+        store.compareWithDisk(document)
+        guard let merge = document.merge else {
+            Issue.record("no comparison")
+            return
+        }
+        #expect(merge.merge.differences.count == 1)
+        #expect(merge.openCount == 1)
+        await store.applyComparison(document)
+        #expect(document.merge != nil)
+        store.choose(.mine, at: 0, in: document)
+        await store.applyComparison(document)
+        #expect(document.merge == nil && document.conflict == nil)
+        #expect(await eventually { files.text(url(project, "a.py")) == "a\nB mine\nc\nd\n" })
+    }
+
+    @Test("Rename moves the file and its tab; Delete asks, trashes and closes the tab")
+    func treeActions() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "dir/a.py"), "x\n")
+        let document = store.open("dir/a.py", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        await store.rename("dir/a.py", to: "b.py")
+        #expect(document.path == "dir/b.py")
+        #expect(files.text(url(project, "dir/b.py")) == "x\n")
+        let row = FileTreeRow(id: "dir/b.py", name: "b.py", depth: 1, isFolder: false, isExpanded: false, mark: nil)
+        store.requestDelete(row)
+        #expect(store.deleteRequest?.closesTabs == true)
+        await store.answerDelete(true)
+        #expect(files.trashed.withLock { $0 } == [url(project, "dir/b.py").path(percentEncoded: false)])
+        #expect(store.tabs.isEmpty)
+    }
+
+    @Test("Closing tabs picks the neighbour; Go to definition history walks back")
+    func tabs() async {
+        let (store, project) = await makeStore()
+        for name in ["a.py", "b.py", "c.py"] { files.put(url(project, name), "\(name)\n") }
+        let first = store.open("a.py", in: project.main.path)
+        let second = store.open("b.py", in: project.main.path)
+        store.open("c.py", in: project.main.path)
+        store.activate(second)
+        store.closeActiveTab()
+        #expect(store.tabs.map(\.path) == ["a.py", "c.py"])
+        #expect(store.active?.path == "c.py")
+        store.jump(
+            to: EditorLocation(copy: project.main.path, path: "a.py", position: BufferPosition(line: 0, column: 0)),
+            from: store.currentLocation
+        )
+        #expect(store.active === first)
+        store.navigate(back: true)
+        #expect(store.active?.path == "c.py")
+    }
+
+    // MARK: - Data safety
+
+    // swiftlint:disable:next large_tuple
+    private func openLoaded(_ name: String, _ text: String) async -> (FilesStore, ProjectStore, EditorDocument) {
+        let (store, project) = await makeStore()
+        files.put(url(project, name), text)
+        let document = store.open(name, in: project.main.path)
+        _ = await eventually { document.content == .text }
+        return (store, project, document)
+    }
+
+    @Test("Overlapping saves run one after another: the newest text ends on disk, no false banner")
+    func serializedSaves() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        files.writeDelay.withLock { $0 = .milliseconds(50) }
+        store.edited(document, text: "first\n")
+        let early = Task { await store.save(document) }
+        try? await Task.sleep(for: .milliseconds(10))
+        store.edited(document, text: "second\n")
+        let late = Task { await store.save(document) }
+        let check = Task { await store.checkDisk(document) }
+        await early.value
+        await late.value
+        await check.value
+        #expect(files.text(url(project, "a.py")) == "second\n")
+        #expect(document.conflict == nil)
+        #expect(!document.isDirty && document.saveState == .saved)
+    }
+
+    @Test("A disk check queued behind a save sees the app's own write and does not reload")
+    func ownWriteIsNotAChange() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        files.writeDelay.withLock { $0 = .milliseconds(30) }
+        store.edited(document, text: "typed\n")
+        async let saved: Void = store.save(document)
+        async let checked: Void = store.checkDisk(document)
+        _ = await (saved, checked)
+        #expect(document.buffer == "typed\n" && document.conflict == nil)
+        #expect(files.text(url(project, "a.py")) == "typed\n")
+    }
+
+    @Test("A file the agent deleted is not written back by a save; the banner says it is gone")
+    func deletedIsNotResurrected() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "mine\n")
+        files.remove(url(project, "a.py"))
+        await store.save(document)
+        #expect(files.text(url(project, "a.py")) == nil)
+        #expect(document.conflict?.kind == .deleted)
+        // Keep mine is the explicit way back.
+        await store.keepMyVersion(document)
+        #expect(files.text(url(project, "a.py")) == "mine\n")
+        #expect(document.conflict == nil)
+    }
+
+    @Test("A file that turned binary is not overwritten; a clean tab is not reloaded with garbage")
+    func unreadableIsNotOverwritten() async throws {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        let binary = Data([0x89, 0x50, 0x00, 0x01])
+        files.putData(url(project, "a.py"), binary)
+        await store.checkDisk(document)
+        guard case .unreadable? = document.conflict?.kind else {
+            Issue.record("expected an unreadable banner")
+            return
+        }
+        #expect(document.buffer == "base\n")
+        store.edited(document, text: "mine\n")
+        await store.save(document)
+        #expect(try await files.snapshot(url(project, "a.py")) == .bytes(binary))
+    }
+
+    @Test("Closing a dirty tab saves first; a tab at the banner or with a failed save stays open")
+    func closingSavesFirst() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "mine\n")
+        store.closeTab(document)
+        #expect(await eventually { store.tabs.isEmpty })
+        #expect(files.text(url(project, "a.py")) == "mine\n")
+
+        let failing = store.open("a.py", in: project.main.path)
+        _ = await eventually { failing.content == .text }
+        files.failWrites.withLock { $0 = true }
+        store.edited(failing, text: "lost?\n")
+        store.closeTab(failing)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(store.tabs.contains { $0 === failing })
+        #expect(store.unsavedTabs.contains { $0 === failing })
+
+        files.failWrites.withLock { $0 = false }
+        files.put(url(project, "a.py"), "agent\n")
+        await store.save(failing)
+        #expect(failing.conflict != nil)
+        store.closeTab(failing)
+        #expect(store.tabs.contains { $0 === failing })
+    }
+
+    @Test("Don't save closes the unsaved tabs without writing; a later save has nothing to write")
+    func discard() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "unsaved\n")
+        store.discardUnsaved()
+        #expect(store.tabs.isEmpty)
+        await store.saveAll()
+        #expect(files.text(url(project, "a.py")) == "base\n")
+    }
+
+    @Test("Keep mine writes with the line endings the agent's version has")
+    func keepMineTakesDiskFormat() async {
+        let (store, project, document) = await openLoaded("a.py", "one\ntwo\n")
+        store.edited(document, text: "one\nmine\n")
+        files.put(url(project, "a.py"), "one\r\nagent\r\n")
+        await store.checkDisk(document)
+        await store.keepMyVersion(document)
+        #expect(files.text(url(project, "a.py")) == "one\r\nmine\r\n")
+    }
+
+    @Test("Shutdown stops watching without writing: a Don't save answer is kept")
+    func shutdownDoesNotSave() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "unsaved\n")
+        await store.shutdown()
+        #expect(files.text(url(project, "a.py")) == "base\n")
+        #expect(store.unsavedTabs.count == 1)
+    }
+}

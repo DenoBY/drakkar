@@ -1,0 +1,164 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Window-level actions the Files views ask for: panels over the window and the Review tab.
+@MainActor
+protocol FilesActions: AnyObject {
+    /// Shows Open file (⌘P).
+    func openQuickly(_ project: ProjectStore)
+    /// Shows Find in files (⇧⌘F), limited to a folder when one is given.
+    func findInFiles(_ project: ProjectStore, folder: String?)
+    /// Opens the Review tab of a copy.
+    func review(_ project: ProjectStore, _ copy: URL)
+}
+
+extension FilesActions {
+    func findInFiles(_ project: ProjectStore) {
+        findInFiles(project, folder: nil)
+    }
+}
+
+/// The Files mode (⌘3) of every project window: tree, editor tabs, Open file and Find in files.
+///
+/// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
+/// ``WindowHooks/findInFiles`` and ``WindowHooks/openFileInEditor``.
+package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
+    private let services: FilesServices
+    private weak var hooks: WindowHooks?
+    private var stores: [URL: FilesStore] = [:]
+    private var workAreas: [URL: WeakView] = [:]
+
+    /// Creates the provider; `hooks` lead to the Review tab.
+    package init(services: FilesServices, hooks: WindowHooks) {
+        self.services = services
+        self.hooks = hooks
+    }
+
+    /// Fills the window hooks of the Files mode.
+    package func install() {
+        hooks?.files = self
+        hooks?.openFile = { [weak self] project in self?.openQuickly(project) }
+        hooks?.findInFiles = { [weak self] project in self?.findInFiles(project, folder: nil) }
+        hooks?.openFileInEditor = { [weak self] project, url in
+            guard let self else { return }
+            self.store(for: project).open(url: url)
+        }
+        hooks?.beforeClose = { [weak self] projects in
+            guard let self else { return true }
+            let closing = projects.compactMap { self.stores[$0.id] }
+            guard await self.finish(closing) else { return false }
+            // The window is going: its projects' Files state goes with it, so a later quit
+            // does not save tabs the user chose not to save.
+            for project in projects { self.stores[project.id] = nil }
+            return true
+        }
+    }
+
+    /// Saves every open project's tabs before the app quits, asking about the ones that cannot
+    /// be saved; false cancels the quit.
+    package func prepareToQuit() async -> Bool {
+        await finish(stores.values.filter { $0.project != nil })
+    }
+
+    /// Saves the tabs of closing projects, asks once what to do with edits still not on disk,
+    /// then stops their language servers and file watching; false when the user cancelled.
+    private func finish(_ closing: [FilesStore]) async -> Bool {
+        for store in closing { await store.saveAll() }
+        let unsaved = closing.flatMap(\.unsavedTabs)
+        if !unsaved.isEmpty {
+            // Nowhere to ask, such as a quit from the Dock with every window closed: keep the edits.
+            guard let window = window(for: closing) else { return false }
+            switch await UnsavedDialog.ask(about: unsaved, in: window) {
+            case .cancel:
+                return false
+            case .discard:
+                for store in closing { store.discardUnsaved() }
+            case .save:
+                await saveOverDisk(closing)
+                // Something still refused (a failed write, a binary file): ask again rather than lose it.
+                if closing.contains(where: { !$0.unsavedTabs.isEmpty }) { return await finish(closing) }
+            }
+        }
+        for store in closing { await store.shutdown() }
+        return true
+    }
+
+    /// Writes every unsaved tab, also over the agent's version (the dialog's Save).
+    private func saveOverDisk(_ closing: [FilesStore]) async {
+        for store in closing {
+            // A file that is no longer text is overwritten only by Keep mine in its own tab.
+            for document in store.unsavedTabs where document.conflict.map({ !$0.kind.isUnreadable }) == true {
+                await store.keepMyVersion(document)
+            }
+            await store.saveAll()
+        }
+    }
+
+    /// A window to ask in: one showing a closing project, else any window of the app.
+    private func window(for closing: [FilesStore]) -> NSWindow? {
+        let shown = closing.compactMap { store in store.project.flatMap { workAreas[$0.id]?.view?.window } }
+        return shown.first ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
+    }
+
+    /// The Files state of a project, created on first use.
+    package func store(for project: ProjectStore) -> FilesStore {
+        // A closed project's language servers stop with it.
+        for (id, closed) in stores where closed.project == nil {
+            stores[id] = nil
+            Task { await closed.stopLanguageServers() }
+        }
+        if let store = stores[project.id], store.project === project { return store }
+        let store = FilesStore(project: project, services: services)
+        stores[project.id] = store
+        return store
+    }
+
+    // MARK: - WorkAreaProvider
+
+    package func makeSidebar(for project: ProjectStore) -> NSView? {
+        FilesSidebarView(store: store(for: project), actions: self)
+    }
+
+    package func makeWorkArea(for project: ProjectStore) -> NSView {
+        let area = FilesWorkArea(store: store(for: project), actions: self)
+        workAreas[project.id] = WeakView(view: area)
+        return area
+    }
+
+    /// The window that shows the project: where its Files area is, else the key window.
+    private func window(of project: ProjectStore) -> NSWindow? {
+        workAreas[project.id]?.view?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+    }
+
+    private struct WeakView {
+        weak var view: NSView?
+    }
+
+    package func makeStatusBar(for project: ProjectStore) -> NSView? {
+        FilesStatusBar(store: store(for: project))
+    }
+
+    // MARK: - FilesActions
+
+    func openQuickly(_ project: ProjectStore) {
+        let store = store(for: project)
+        store.start()
+        guard let window = window(of: project) else { return }
+        QuickOpenPanel(store: store, actions: self).show(in: window)
+    }
+
+    func findInFiles(_ project: ProjectStore, folder: String?) {
+        let store = store(for: project)
+        store.start()
+        if let folder { store.search.scope = .folder(folder) }
+        guard let window = window(of: project) else { return }
+        FindInFilesPanel(store: store).show(in: window)
+    }
+
+    func review(_ project: ProjectStore, _ copy: URL) {
+        guard let workspace = project.workspace(at: copy) else { return }
+        project.show(.workspaces)
+        hooks?.review?(project, workspace)
+    }
+}

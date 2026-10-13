@@ -44,6 +44,7 @@ enum MainMenu {
                     item("Open Folder…", #selector(AppDelegate.openFolder(_:)), "o"),
                     item("Open File…", #selector(ProjectWindowController.openFileQuickly(_:)), "p"),
                     item("Find in Files…", #selector(ProjectWindowController.findInFiles(_:)), "F"),
+                    item("Save", #selector(EditorMenuCommands.saveFile(_:)), "s"),
                     .separator(),
                     item("Close Pane", #selector(ProjectWindowController.closePane(_:)), "w"),
                     item("Close Window", #selector(NSWindow.performClose(_:)), "W"),
@@ -61,6 +62,8 @@ enum MainMenu {
                     item("Copy", #selector(NSText.copy(_:)), "c"),
                     item("Paste", #selector(NSText.paste(_:)), "v"),
                     item("Select All", #selector(NSText.selectAll(_:)), "a"),
+                    .separator(),
+                    item("Find…", #selector(EditorMenuCommands.findInFile(_:)), "f"),
                 ]
             )
         )

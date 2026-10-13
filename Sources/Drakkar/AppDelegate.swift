@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: AppStore?
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
+    private var filesProvider: FilesWorkAreaProvider?
     private var review: ReviewCoordinator?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
@@ -49,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
+        installFiles()
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
         self.review = review
@@ -90,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         Task {
+            // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
+            if let files = filesProvider, !(await files.prepareToQuit()) {
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
             await store.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
@@ -112,6 +119,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Composition
+
+    /// The Files mode: tree, editor with language servers, Open file and Find in files.
+    private func installFiles() {
+        let locator = LanguageServerLocator.standard()
+        let provider = FilesWorkAreaProvider(
+            services: FilesServices(
+                files: SystemProjectFiles(runner: SystemProcessRunner()),
+                languageServers: { root in
+                    LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
+                }
+            ),
+            hooks: hooks
+        )
+        provider.install()
+        filesProvider = provider
+    }
 
     private static func makeServices(folder: AppSupportFolder, settings: FileSettingsStore) -> StoreServices {
         let runner = SystemProcessRunner()

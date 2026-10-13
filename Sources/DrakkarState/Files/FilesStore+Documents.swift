@@ -1,0 +1,385 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The file on disk as the editor can take it.
+enum DiskVersion: Equatable {
+    case text(String, TextFormat)
+    case missing
+    case unreadable(String)
+}
+
+extension FilesStore {
+    /// Pause in typing after which unsaved edits go to disk on their own.
+    static let autosaveDelay = Duration.milliseconds(1200)
+
+    // MARK: - One disk operation at a time
+
+    /// Runs a save or a disk check after the one in flight, so two never interleave: an older
+    /// write cannot land after a newer one, and a reload cannot undo a save.
+    func serialized(_ document: EditorDocument, _ work: @escaping @MainActor () async -> Void) async {
+        let previous = document.operation
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        document.operation = task
+        await task.value
+    }
+
+    // MARK: - Loading
+
+    func load(_ document: EditorDocument) async {
+        let snapshot: DiskSnapshot
+        do {
+            snapshot = try await filesServices.files.snapshot(document.url)
+        } catch {
+            document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
+            return
+        }
+        switch Self.version(of: snapshot, name: document.name) {
+        case .text(let text, let format):
+            document.format = format
+            document.savedText = text
+            document.savedSnapshot = snapshot
+            document.replace(with: text)
+            document.content = .text
+        case .missing:
+            document.content = .unreadable("\(document.name) is not on disk")
+            return
+        case .unreadable(let reason):
+            document.content = .unreadable(reason)
+            return
+        }
+        await refreshChanges(document)
+        await openLanguageServer(for: document)
+    }
+
+    static func version(of snapshot: DiskSnapshot, name: String) -> DiskVersion {
+        guard case .bytes(let data) = snapshot else { return .missing }
+        do {
+            let decoded = try TextFormat.decode(data)
+            return .text(decoded.text, decoded.format)
+        } catch {
+            switch error {
+            case .binary:
+                return .unreadable("\(name) is a binary file")
+            case .notUTF8:
+                return .unreadable("\(name) is not UTF-8 text")
+            case .tooLarge(let bytes):
+                let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+                return .unreadable("\(name) is too large to edit (\(size))")
+            }
+        }
+    }
+
+    // MARK: - Editing and saving
+
+    /// Whether edits go to disk by themselves after a pause in typing (Settings › autosave).
+    var autosaves: Bool {
+        project?.app?.settings.autosave ?? true
+    }
+
+    /// Takes the editor's text after an edit; it is saved after a pause in typing.
+    package func edited(_ document: EditorDocument, text: String) {
+        document.buffer = text
+        let dirty = text != document.savedText
+        if document.isDirty != dirty { document.isDirty = dirty }
+        let state: EditorDocument.SaveState = dirty ? .unsaved : .saved
+        if document.saveState != state, document.conflict == nil { document.saveState = state }
+        textChanged(document)
+        document.saveTask?.cancel()
+        guard dirty, document.conflict == nil, autosaves else { return }
+        document.saveTask = Task { [weak self, weak document] in
+            try? await Task.sleep(for: Self.autosaveDelay)
+            guard !Task.isCancelled, let self, let document else { return }
+            await self.save(document)
+        }
+    }
+
+    /// Writes the editor's text to disk (⌘S, a pause in typing, closing the tab).
+    ///
+    /// The write goes through only while the disk holds what was last read or written; any
+    /// other content, a deleted file or an unreadable one raises the banner and nothing is
+    /// written, so an agent's edit is never overwritten.
+    package func save(_ document: EditorDocument) async {
+        document.saveTask?.cancel()
+        await serialized(document) { [weak self] in
+            await self?.write(document, over: document.savedSnapshot)
+        }
+    }
+
+    /// Writes the buffer if the disk holds `expected`; anything else raises the banner.
+    private func write(_ document: EditorDocument, over expected: DiskSnapshot) async {
+        guard document.content == .text, document.merge == nil else { return }
+        let text = document.buffer
+        guard text != document.savedText || expected != document.savedSnapshot else {
+            document.isDirty = false
+            document.saveState = .saved
+            return
+        }
+        let encoded = document.format.encode(text, previous: document.savedText)
+        let outcome: WriteOutcome
+        do {
+            outcome = try await filesServices.files.write(encoded.data, to: document.url, ifUnchangedFrom: expected)
+        } catch {
+            document.saveState = .failed(Self.describe(error))
+            return
+        }
+        switch outcome {
+        case .written:
+            document.savedText = text
+            document.savedSnapshot = .bytes(encoded.data)
+            document.format = encoded.format
+            document.conflict = nil
+            // Typing during the write leaves the newer edits unsaved.
+            document.isDirty = document.buffer != text
+            document.saveState = document.isDirty ? .unsaved : .saved
+            await languageServerSaved(document)
+            await refreshChanges(document)
+        case .changed(let snapshot):
+            raiseConflict(document, snapshot: snapshot)
+        }
+    }
+
+    /// Saves every tab with unsaved edits, one after another.
+    package func saveAll() async {
+        for document in tabs where document.isDirty && document.conflict == nil {
+            await save(document)
+        }
+    }
+
+    /// Tabs whose edits are not on disk: unsaved, failed to save, or waiting at the banner.
+    package var unsavedTabs: [EditorDocument] {
+        tabs.filter { $0.isDirty || $0.conflict != nil || $0.merge != nil }
+    }
+
+    // MARK: - Changes on disk
+
+    /// Reads the file after a change on disk: a clean buffer reloads, anything else gets the banner.
+    func checkDisk(_ document: EditorDocument) async {
+        await serialized(document) { [weak self] in
+            await self?.compareWithDiskNow(document)
+        }
+    }
+
+    private func compareWithDiskNow(_ document: EditorDocument) async {
+        guard document.content == .text else { return }
+        let snapshot: DiskSnapshot
+        do {
+            snapshot = try await filesServices.files.snapshot(document.url)
+        } catch {
+            Self.log.error("Reading \(document.name) after a change failed: \(String(describing: error))")
+            return
+        }
+        // The app's own write, or a write that changed nothing.
+        if snapshot == document.savedSnapshot { return }
+        if snapshot == document.conflict?.snapshot { return }
+        guard !document.isDirty, document.merge == nil, document.conflict == nil,
+            case .text(let text, let format) = Self.version(of: snapshot, name: document.name)
+        else {
+            raiseConflict(document, snapshot: snapshot)
+            return
+        }
+        document.savedText = text
+        document.savedSnapshot = snapshot
+        document.format = format
+        document.replace(with: text)
+        document.saveState = .saved
+        textChanged(document)
+        await refreshChanges(document)
+    }
+
+    private func raiseConflict(_ document: EditorDocument, snapshot: DiskSnapshot) {
+        document.saveTask?.cancel()
+        let kind: ExternalChange.Kind =
+            switch Self.version(of: snapshot, name: document.name) {
+            case .text(let text, _): .changed(text)
+            case .missing: .deleted
+            case .unreadable(let reason): .unreadable(reason)
+            }
+        let agent = agent(in: document.copy)
+        document.conflict = ExternalChange(kind: kind, snapshot: snapshot, date: .now, agent: agent)
+        if let merge = document.merge {
+            if case .changed(let text) = kind, merge.theirs != text {
+                // The agent changed the file again while comparing: compare with the newest version.
+                document.merge = Self.mergeSession(
+                    base: document.savedText,
+                    mine: document.buffer,
+                    disk: text,
+                    agent: agent
+                )
+            } else if kind.isGone {
+                document.merge = nil
+            }
+        }
+    }
+
+    /// Drops unsaved edits and loads the version on disk (Take claude's).
+    package func takeDiskVersion(_ document: EditorDocument) {
+        guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
+        document.savedText = text
+        document.savedSnapshot = conflict.snapshot
+        if case .text(_, let format) = Self.version(of: conflict.snapshot, name: document.name) {
+            document.format = format
+        }
+        document.replace(with: text)
+        resolve(document)
+    }
+
+    /// Writes the editor's version over the one on disk (Keep mine).
+    ///
+    /// It also brings back a file the agent deleted. If the disk changed again meanwhile, the
+    /// banner stays with the newer version.
+    package func keepMyVersion(_ document: EditorDocument) async {
+        guard let conflict = document.conflict else { return }
+        document.saveTask?.cancel()
+        adoptDiskBase(conflict, in: document)
+        document.merge = nil
+        await serialized(document) { [weak self] in
+            await self?.write(document, over: conflict.snapshot)
+        }
+    }
+
+    /// Closes a tab whose file is gone or unreadable without writing it (the banner's Close).
+    package func closeWithoutSaving(_ document: EditorDocument) {
+        removeTab(document)
+    }
+
+    /// Opens the comparison of the buffer with the version on disk (Show difference).
+    package func compareWithDisk(_ document: EditorDocument) {
+        guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
+        document.merge = Self.mergeSession(
+            base: document.savedText,
+            mine: document.buffer,
+            disk: text,
+            agent: conflict.agent
+        )
+    }
+
+    /// Chooses a side for one difference; choosing the chosen side again clears it.
+    package func choose(_ side: ThreeWayMerge.Side, at index: Int, in document: EditorDocument) {
+        guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
+        merge.choices[index] = merge.choices[index] == side ? nil : side
+        merge.current = index
+        document.merge = merge
+    }
+
+    /// Moves to the next or previous difference (F7 / ⇧F7).
+    package func moveDifference(by offset: Int, in document: EditorDocument) {
+        guard var merge = document.merge, !merge.choices.isEmpty else { return }
+        merge.current = (merge.current + offset + merge.choices.count) % merge.choices.count
+        document.merge = merge
+    }
+
+    /// Focuses one difference, as a click on its chip does.
+    package func focusDifference(_ index: Int, in document: EditorDocument) {
+        guard var merge = document.merge, merge.choices.indices.contains(index) else { return }
+        merge.current = index
+        document.merge = merge
+    }
+
+    /// Closes the comparison; the banner stays and nothing is saved.
+    package func cancelComparison(_ document: EditorDocument) {
+        document.merge = nil
+    }
+
+    /// Puts the chosen sides into the buffer and saves it over the compared disk version (Apply ⌘S).
+    package func applyComparison(_ document: EditorDocument) async {
+        guard let merge = document.merge, merge.openCount == 0, let conflict = document.conflict else { return }
+        let text = merge.merge.result(merge.choices).joined(separator: "\n")
+        adoptDiskBase(conflict, in: document)
+        document.merge = nil
+        document.replace(with: text)
+        document.isDirty = text != merge.theirs
+        textChanged(document)
+        await serialized(document) { [weak self] in
+            await self?.write(document, over: conflict.snapshot)
+        }
+    }
+
+    /// Takes the disk version of a conflict as the base of the next write: its text, and its
+    /// line endings and byte order mark, so the write changes only what the user edited.
+    private func adoptDiskBase(_ conflict: ExternalChange, in document: EditorDocument) {
+        guard case .text(let text, let format) = Self.version(of: conflict.snapshot, name: document.name) else {
+            return
+        }
+        document.savedText = text
+        var adopted = format
+        adopted.indentUnit = document.format.indentUnit
+        document.format = adopted
+    }
+
+    private func resolve(_ document: EditorDocument) {
+        document.conflict = nil
+        document.merge = nil
+        document.isDirty = document.buffer != document.savedText
+        document.saveState = document.isDirty ? .unsaved : .saved
+        textChanged(document)
+        Task { await refreshChanges(document) }
+    }
+
+    static func mergeSession(base: String, mine: String, disk: String, agent: String?) -> MergeSession {
+        let merge = ThreeWayMerge(base: lines(base), mine: lines(mine), theirs: lines(disk))
+        let choices = merge.automaticChoices
+        return MergeSession(
+            merge: merge,
+            choices: choices,
+            current: choices.firstIndex { $0 == nil } ?? 0,
+            theirs: disk,
+            date: .now,
+            agent: agent
+        )
+    }
+
+    /// Lines of a text; the last line keeps no terminator, so joining with `\n` gives it back.
+    static func lines(_ text: String) -> [String] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+
+    // MARK: - Git changes of the file
+
+    /// Reads how the copy changed the file: `+36 −8 vs main` and the gutter bars.
+    func refreshChanges(_ document: EditorDocument) async {
+        guard let project, project.repository.isGit else { return }
+        let mark = listings[document.copy]?.marks[document.path]
+        if mark == .untracked {
+            let count = document.buffer.isEmpty ? 0 : Self.lines(document.buffer).count
+            document.changes = FileChangeSummary(additions: count, deletions: 0, against: "not in git", lines: [])
+            return
+        }
+        let isMain = document.copy == project.main.path
+        let target: DiffTarget = isMain ? .workingTree : .sinceMergeBase(base: project.main.branch ?? "HEAD")
+        let against = isMain ? "uncommitted" : "vs \(project.mainName)"
+        guard
+            let diff = try? await services.git.diff(target, paths: [document.path], contextLines: 0, in: document.copy)
+                .first
+        else {
+            document.changes = nil
+            return
+        }
+        var summary = FileChangeSummary(additions: 0, deletions: 0, against: against, lines: [])
+        for hunk in diff.hunks {
+            let added = hunk.lines.filter { $0.kind == .added }.compactMap(\.newNumber)
+            let removed = hunk.lines.count { $0.kind == .removed }
+            summary.additions += added.count
+            summary.deletions += removed
+            if let first = added.first, let last = added.last {
+                summary.lines.append(LineChange(lines: first...last, kind: removed > 0 ? .changed : .added))
+            } else if removed > 0 {
+                let at = max(1, hunk.newStart + 1)
+                summary.lines.append(LineChange(lines: at...at, kind: .removed))
+            }
+        }
+        if document.changes != summary { document.changes = summary }
+    }
+
+    static func describe(_ error: any Error) -> String {
+        switch error {
+        case ProjectFilesError.failed(let message), ProjectFilesError.searchFailed(let message): message
+        case ProjectFilesError.alreadyExists(let name): "\(name) already exists"
+        case let error as GitError: String(describing: error)
+        default: error.localizedDescription
+        }
+    }
+}

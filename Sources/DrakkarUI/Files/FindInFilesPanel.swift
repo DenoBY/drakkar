@@ -1,0 +1,771 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Find in files (⇧⌘F): the query and how it matches, where to look, one row per match and a
+/// preview of the selected one; centred near the top of the window, without a scrim.
+package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
+    private let store: FilesStore
+    private let search: FileSearch
+    private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
+    private let field = PlainField(font: FilesFonts.code, placeholder: "Text to find")
+    private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
+    private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
+    private let regex = OptionToggle(
+        ".*",
+        hint: "Regex: the query is a regular expression",
+        fontSize: FilesMetrics.findPanelOptionFont
+    )
+    private let queryLine = Surface(background: Theme.Color.borderDivider)
+    private let scope = SegmentedControl(
+        [
+            Segment("In project", hint: "Every file of the copy the active tab works in"),
+            Segment("Directory", hint: "One folder of the copy"),
+        ],
+        selectedIndex: 0,
+        compact: true
+    )
+    private let folderBox = Surface(
+        background: Theme.Color.surfaceTerminal,
+        border: Theme.Color.borderControl,
+        cornerRadius: DesignTokens.Radius.sm
+    )
+    private let folderIcon = IconView(.folder, size: FilesMetrics.smallIcon, color: Theme.Color.textMuted)
+    private let folderField = PlainField(font: FilesFonts.codeCaption, placeholder: "folder/")
+    private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
+    private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let mask = ChromeButton("Files", style: .secondary)
+    private let scopeLine = Surface(background: Theme.Color.borderDivider)
+    private let results = HitList()
+    private let resultsScroll = NSScrollView()
+    private let resultsLine = Surface(background: Theme.Color.borderDivider)
+    private let preview = HitPreview()
+    private let empty = FindEmptyState()
+    private let footer = PanelFooter()
+    private var selected = 0
+    private weak var host: OverlayHost?
+    private var loop: ObservationLoop?
+    private var previewTask: Task<Void, Never>?
+
+    init(store: FilesStore) {
+        self.store = store
+        search = store.search
+        super.init(
+            background: Theme.Color.surfaceChrome,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.lg
+        )
+        field.delegate = self
+        folderField.delegate = self
+        field.stringValue = search.query.text
+        matchCase.isOn = search.query.matchCase
+        words.isOn = search.query.wholeWords
+        regex.isOn = search.query.isRegex
+        for toggle in [matchCase, words, regex] {
+            toggle.onToggle = { [weak self] _ in self?.queryChanged() }
+        }
+        if case .folder(let folder) = search.scope {
+            scope.selectedIndex = 1
+            folderField.stringValue = folder + "/"
+        }
+        scope.onChange = { [weak self] _ in self?.queryChanged() }
+        mask.textFont = DesignTokens.Text.small.nsFont
+        mask.textColor = Theme.Color.textPrimary
+        mask.toolTip = "File mask: search only files whose names match"
+        mask.onPress = { [weak self] in self?.showMasks() }
+        resultsScroll.drawsBackground = false
+        resultsScroll.hasVerticalScroller = true
+        resultsScroll.autohidesScrollers = true
+        resultsScroll.scrollerStyle = .overlay
+        resultsScroll.documentView = results
+        results.onPick = { [weak self] index, open in
+            self?.select(index)
+            if open { self?.openSelected(newTab: false) }
+        }
+        empty.onWiden = { [weak self] in self?.widen() }
+        footer.onClose = { [weak self] in self?.close() }
+        [folderIcon, folderField].forEach(folderBox.addSubview)
+        [
+            searchIcon, field, matchCase, words, regex, queryLine, scope, folderBox, copyIcon, copyLabel, mask,
+            scopeLine,
+            resultsScroll, resultsLine, preview, empty, footer,
+        ].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+        if !search.query.text.isEmpty { search.schedule() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(in window: NSWindow) {
+        guard let host = OverlayHost.of(window) else { return }
+        host.dismissMenus()
+        self.host = host
+        frame = frameIn(host)
+        host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    func close() {
+        previewTask?.cancel()
+        host?.dismiss(self)
+        host = nil
+        loop?.cancel()
+    }
+
+    private func frameIn(_ host: NSView) -> NSRect {
+        typealias Dims = FilesMetrics
+        let width = min(Dims.findWidth, host.bounds.width - DesignTokens.Space.s16 * 2)
+        let height = Dims.panelHeader + Dims.findScopeRow + Dims.findEmpty + Dims.panelFooter
+        return NSRect(x: (host.bounds.width - width) / 2, y: Dims.panelTop, width: width, height: height)
+    }
+
+    // MARK: - State
+
+    private func queryChanged() {
+        search.query = TextQuery(
+            field.stringValue,
+            matchCase: matchCase.isOn,
+            wholeWords: words.isOn,
+            isRegex: regex.isOn
+        )
+        let folder = folderField.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        search.scope = scope.selectedIndex == 1 && !folder.isEmpty ? .folder(folder) : .project
+        selected = 0
+        search.schedule()
+        needsLayout = true
+    }
+
+    private func render() {
+        let hits = search.hits
+        let copy = search.searchedCopy.map(store.name(of:)) ?? ""
+        copyLabel.stringValue = copy
+        copyLabel.toolTip = "The copy the active tab works in. Other copies are searched from their own tabs."
+        let maskText = search.mask ?? "all"
+        mask.title = "Files"
+        mask.keyHint = maskText + " ▾"
+        folderBox.isHidden = scope.selectedIndex == 0
+        selected = min(selected, max(0, hits.count - 1))
+        results.show(hits, selected: selected, query: search.query)
+        let hasHits = !hits.isEmpty
+        resultsScroll.isHidden = !hasHits
+        resultsLine.isHidden = !hasHits
+        preview.isHidden = !hasHits
+        empty.isHidden = hasHits || search.query.text.isEmpty
+        if !empty.isHidden { showEmpty(copy: copy) }
+        let count: String
+        if search.isSearching, hits.isEmpty {
+            count = "Searching…"
+        } else if hasHits {
+            let matches = hits.count == 1 ? "1 match" : "\(hits.count) matches"
+            let files = search.fileCount == 1 ? "1 file" : "\(search.fileCount) files"
+            count = "\(matches)\(search.isTruncated ? "+" : "") in \(files)"
+        } else {
+            count = search.query.text.isEmpty ? "" : "No matches"
+        }
+        footer.show(
+            hints: hasHits
+                ? [("↑↓", "select"), ("↵", "open in editor"), ("⌘↵", "open in new tab"), ("Esc", "close")]
+                : [("Esc", "close")],
+            trailing: count
+        )
+        updatePreview()
+        needsLayout = true
+    }
+
+    private func showEmpty(copy: String) {
+        let folder: String? = if case .folder(let path) = search.scope { path } else { nil }
+        let narrowed = folder != nil || search.mask != nil
+        let filtered = search.query.matchCase || search.query.wholeWords
+        var place = (folder.map { "\($0)/ of " } ?? "") + copy
+        if let mask = search.mask { place += ", \(mask) files" }
+        let note: String
+        if let error = search.error {
+            note = error
+        } else if narrowed || filtered {
+            var parts: [String] = []
+            if narrowed {
+                parts.append(
+                    "to " + (folder.map { "\($0)/" } ?? "the project") + (search.mask.map { " and \($0) files" } ?? "")
+                )
+            }
+            if filtered {
+                let flags = [search.query.matchCase ? "Match case" : nil, search.query.wholeWords ? "Words" : nil]
+                    .compactMap(\.self)
+                parts.append((narrowed ? "" : "by ") + flags.joined(separator: " and ") + " on")
+            }
+            note = "The search is narrowed " + parts.joined(separator: ", ") + "."
+        } else {
+            note =
+                "Searched the files of \(copy), tracked and new; ignored ones like .venv/ are skipped. "
+                + "Your branch and the other workspaces are searched from their own tabs."
+        }
+        let widen: String? = narrowed ? "Search the whole project" : (filtered ? "Turn off Match case and Words" : nil)
+        empty.show(query: search.query.text, place: place, note: note, widen: search.error == nil ? widen : nil)
+    }
+
+    private func widen() {
+        if case .folder = search.scope {
+            scope.selectedIndex = 0
+            search.mask = nil
+        } else if search.mask != nil {
+            search.mask = nil
+        } else {
+            matchCase.isOn = false
+            words.isOn = false
+        }
+        queryChanged()
+    }
+
+    private func showMasks() {
+        guard let window else { return }
+        let extensions =
+            store.listings[search.searchedCopy ?? store.copyPath]?.files
+            .compactMap { path -> String? in
+                let ext = (path as NSString).pathExtension
+                return ext.isEmpty ? nil : ext
+            } ?? []
+        var counts: [String: Int] = [:]
+        for ext in extensions { counts[ext, default: 0] += 1 }
+        let common = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(6).map(\.key)
+        var entries: [MenuEntry] = []
+        var all = MenuItem("All files") { [weak self] in self?.setMask(nil) }
+        all.isSelected = search.mask == nil
+        entries.append(.item(all))
+        for ext in common {
+            let pattern = "*.\(ext)"
+            var item = MenuItem(SyntaxLanguage.forPath("x.\(ext)")?.name ?? ext.uppercased()) { [weak self] in
+                self?.setMask(pattern)
+            }
+            item.note = pattern
+            item.isSelected = search.mask == pattern
+            entries.append(.item(item))
+        }
+        let menu = PopupMenu(entries, width: FilesMetrics.maskMenuWidth)
+        menu.show(in: window, anchor: mask.convert(mask.bounds, to: nil), placement: .belowTrailing)
+    }
+
+    private func setMask(_ pattern: String?) {
+        search.mask = pattern
+        queryChanged()
+    }
+
+    private func select(_ index: Int) {
+        guard search.hits.indices.contains(index) else { return }
+        selected = index
+        results.show(search.hits, selected: selected, query: search.query)
+        results.scrollToVisible(results.rowRect(index))
+        updatePreview()
+    }
+
+    private func updatePreview() {
+        guard search.hits.indices.contains(selected) else { return }
+        let hit = search.hits[selected]
+        previewTask?.cancel()
+        let query = search.query
+        previewTask = Task { [weak self] in
+            guard let self else { return }
+            let lines = await self.search.preview(of: hit, around: FilesMetrics.findPreviewLines)
+            let others = await Self.matches(in: lines.lines, query: query)
+            guard !Task.isCancelled else { return }
+            self.preview.show(hit, first: lines.first, lines: lines.lines, query: query, others: others)
+        }
+    }
+
+    /// The query's matches in each preview line, off the main actor and within one time limit
+    /// for all of them; lines past the limit get none.
+    @concurrent
+    private nonisolated static func matches(in lines: [String], query: TextQuery) async -> [[NSRange]] {
+        let deadline = ContinuousClock.now + TextQuery.timeLimit
+        return lines.map { line in
+            if case .found(let ranges) = query.search(in: line, until: deadline) { return ranges }
+            return []
+        }
+    }
+
+    private func openSelected(newTab: Bool) {
+        guard search.hits.indices.contains(selected) else { return }
+        let hit = search.hits[selected]
+        close()
+        search.open(hit, newTab: newTab)
+    }
+
+    // MARK: - Fields
+
+    package func controlTextDidChange(_ notification: Notification) {
+        queryChanged()
+    }
+
+    package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)):
+            select(max(0, selected - 1))
+        case #selector(NSResponder.moveDown(_:)):
+            select(min(search.hits.count - 1, selected + 1))
+        case #selector(NSResponder.insertNewline(_:)):
+            openSelected(newTab: NSApp.currentEvent?.modifierFlags.contains(.command) == true)
+        case #selector(NSResponder.cancelOperation(_:)):
+            close()
+        default:
+            return false
+        }
+        return true
+    }
+
+    override package func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, Int(event.keyCode) == FilesKeyCode.enter {
+            openSelected(newTab: true)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    // MARK: - Layout
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let header = Dims.panelHeader
+        let width = bounds.width
+        searchIcon.frame = NSRect(
+            x: Dims.panelInset,
+            y: (header - Dims.panelIcon) / 2,
+            width: Dims.panelIcon,
+            height: Dims.panelIcon
+        )
+        var right = width - DesignTokens.Space.s8 - 1
+        for toggle in [regex, words, matchCase] {
+            toggle.frame = NSRect(
+                x: right - Dims.findOption,
+                y: (header - Dims.findOptionHeight) / 2,
+                width: Dims.findOption,
+                height: Dims.findOptionHeight
+            )
+            right -= Dims.findOption + DesignTokens.Space.s2
+        }
+        let fieldX = searchIcon.frame.maxX + DesignTokens.Space.s10
+        let fieldHeight = field.fittingSize.height
+        field.frame = NSRect(
+            x: fieldX,
+            y: (header - fieldHeight) / 2,
+            width: right - fieldX - DesignTokens.Space.s8,
+            height: fieldHeight
+        )
+        queryLine.frame = NSRect(x: 0, y: header - 1, width: width, height: 1)
+
+        let scopeTop = header
+        let row = Dims.findScopeRow
+        let scopeSize = scope.fittingSize
+        var x = FilesMetrics.panelInset
+        scope.frame = NSRect(
+            x: x,
+            y: scopeTop + (row - scopeSize.height) / 2,
+            width: scopeSize.width,
+            height: scopeSize.height
+        )
+        x += scopeSize.width + DesignTokens.Space.s10
+        if !folderBox.isHidden {
+            let boxWidth = Dims.findFolderWidth
+            folderBox.frame = NSRect(
+                x: x,
+                y: scopeTop + (row - Dims.maskHeight) / 2,
+                width: boxWidth,
+                height: Dims.maskHeight
+            )
+            folderIcon.frame = NSRect(
+                x: DesignTokens.Space.s8,
+                y: (Dims.maskHeight - Dims.smallIcon) / 2,
+                width: Dims.smallIcon,
+                height: Dims.smallIcon
+            )
+            let folderHeight = folderField.fittingSize.height
+            folderField.frame = NSRect(
+                x: folderIcon.frame.maxX + DesignTokens.Space.s6,
+                y: (Dims.maskHeight - folderHeight) / 2,
+                width: boxWidth - folderIcon.frame.maxX - DesignTokens.Space.s10,
+                height: folderHeight
+            )
+            x += boxWidth + DesignTokens.Space.s10
+        }
+        copyIcon.frame = NSRect(
+            x: x,
+            y: scopeTop + (row - Dims.smallIcon) / 2,
+            width: Dims.smallIcon,
+            height: Dims.smallIcon
+        )
+        x += Dims.smallIcon + DesignTokens.Space.s4 + 1
+        place(copyLabel, x: x, top: scopeTop, height: row, width: copyLabel.fittingWidth)
+        let maskWidth = mask.intrinsicContentSize.width
+        mask.frame = NSRect(
+            x: width - DesignTokens.Space.s8 - 1 - maskWidth,
+            y: scopeTop + (row - Dims.maskHeight) / 2,
+            width: maskWidth,
+            height: Dims.maskHeight
+        )
+        scopeLine.frame = NSRect(x: 0, y: scopeTop + row - 1, width: width, height: 1)
+
+        let bodyTop = scopeTop + row
+        let footerTop = bounds.height - Dims.panelFooter
+        footer.frame = NSRect(x: 0, y: footerTop, width: width, height: Dims.panelFooter)
+        empty.frame = NSRect(x: 0, y: bodyTop, width: width, height: footerTop - bodyTop)
+        let pad = DesignTokens.Space.s6
+        resultsScroll.frame = NSRect(x: pad, y: bodyTop + pad, width: width - pad * 2, height: Dims.findList - pad * 2)
+        results.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: resultsScroll.contentSize.width,
+            height: max(results.contentHeight, resultsScroll.contentSize.height)
+        )
+        resultsLine.frame = NSRect(x: 0, y: bodyTop + Dims.findList - 1, width: width, height: 1)
+        preview.frame = NSRect(
+            x: 1,
+            y: bodyTop + Dims.findList,
+            width: width - 2,
+            height: footerTop - bodyTop - Dims.findList
+        )
+    }
+}
+
+/// One row per match: the line with the match lit, the file and line number on the right.
+private final class HitList: FlippedView {
+    var onPick: ((Int, Bool) -> Void)?
+    private var hits: [SearchHit] = []
+    private var selected = 0
+    private var query = TextQuery()
+
+    var contentHeight: CGFloat { CGFloat(hits.count) * FilesMetrics.panelRow }
+
+    func show(_ hits: [SearchHit], selected: Int, query: TextQuery) {
+        if hits != self.hits {
+            self.hits = hits
+            // Colour every row once per result list; drawing only paints them.
+            lines = hits.map { Self.line($0, current: false) }
+            files = hits.map { Self.file($0, isSelected: false) }
+            selectedRow = nil
+        }
+        if selectedRow?.index != selected, hits.indices.contains(selected) {
+            let hit = hits[selected]
+            selectedRow = SelectedRow(
+                index: selected,
+                line: Self.line(hit, current: true),
+                file: Self.file(hit, isSelected: true)
+            )
+        }
+        self.selected = selected
+        self.query = query
+        frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
+        needsDisplay = true
+    }
+
+    private var lines: [NSAttributedString] = []
+    private var files: [NSAttributedString] = []
+    private var selectedRow: SelectedRow?
+
+    /// The selected hit drawn with its match lit as the current one.
+    private struct SelectedRow {
+        var index: Int
+        var line: NSAttributedString
+        var file: NSAttributedString
+    }
+
+    private static func line(_ hit: SearchHit, current: Bool) -> NSAttributedString {
+        HitText.attributed(
+            hit.text,
+            match: hit.range,
+            current: current,
+            language: SyntaxLanguage.forPath(hit.path),
+            trimLeading: true
+        )
+    }
+
+    private static func file(_ hit: SearchHit, isSelected: Bool) -> NSAttributedString {
+        NSAttributedString(
+            string: "\((hit.path as NSString).lastPathComponent) \(hit.line)",
+            attributes: [
+                .font: FilesFonts.monoSmall,
+                .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+            ]
+        )
+    }
+
+    func rowRect(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: CGFloat(index) * FilesMetrics.panelRow, width: bounds.width, height: FilesMetrics.panelRow)
+    }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        let row = FilesMetrics.panelRow
+        for index in hits.indices {
+            let rect = rowRect(index)
+            guard rect.intersects(dirtyRect) else { continue }
+            let isSelected = index == selected
+            if isSelected {
+                Theme.Color.surfaceSelected.nsColor.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
+            }
+            let chosen = isSelected && selectedRow?.index == index ? selectedRow : nil
+            let file = chosen?.file ?? files[index]
+            let fileSize = file.size()
+            let fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
+            file.draw(at: NSPoint(x: fileX, y: rect.minY + (row - fileSize.height) / 2))
+            let line = chosen?.line ?? lines[index]
+            let size = line.size()
+            line.draw(
+                with: NSRect(
+                    x: rect.minX + DesignTokens.Space.s8,
+                    y: rect.minY + (row - size.height) / 2,
+                    width: max(0, fileX - DesignTokens.Space.s16 - DesignTokens.Space.s8),
+                    height: size.height
+                ),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+            )
+        }
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = Int(point.y / FilesMetrics.panelRow)
+        if hits.indices.contains(index) { onPick?(index, event.clickCount > 1) }
+    }
+}
+
+/// Coloured code text with search matches lit.
+enum HitText {
+    static func attributed(
+        _ text: String,
+        match: NSRange?,
+        current: Bool,
+        language: SyntaxLanguage?,
+        trimLeading: Bool,
+        others: [NSRange] = []
+    ) -> NSAttributedString {
+        var text = text
+        var match = match
+        var others = others
+        if trimLeading {
+            let lead = text.prefix { $0 == " " || $0 == "\t" }.utf16.count
+            text = String(text.dropFirst(text.prefix { $0 == " " || $0 == "\t" }.count))
+            match = match.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
+            others = others.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
+        }
+        let result = NSMutableAttributedString(
+            string: text,
+            attributes: [.font: FilesFonts.codeSmall, .foregroundColor: Theme.Color.textTerminal.nsColor]
+        )
+        let length = result.length
+        if let language {
+            for token in SyntaxHighlighter.tokens(in: text, language: language) where token.range.upperBound <= length {
+                result.addAttribute(
+                    .foregroundColor,
+                    value: token.role.color.nsColor,
+                    range: NSRange(location: token.range.lowerBound, length: token.range.count)
+                )
+            }
+        }
+        for range in others where NSMaxRange(range) <= length {
+            result.addAttributes(
+                [.backgroundColor: Theme.Color.searchMatch.nsColor, .foregroundColor: Theme.Color.textPrimary.nsColor],
+                range: range
+            )
+        }
+        if let match, NSMaxRange(match) <= length {
+            let fill = current ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
+            let color = current ? Theme.Color.backdrop : Theme.Color.textPrimary
+            result.addAttributes([.backgroundColor: fill.nsColor, .foregroundColor: color.nsColor], range: match)
+        }
+        return result
+    }
+}
+
+/// The selected match in its file: a header with the path and a few lines around it.
+private final class HitPreview: FlippedView {
+    private let header = Surface(background: Theme.Color.surfaceSidebar)
+    private let icon = IconView(.file, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
+    private let title = TextLabel("", font: FilesFonts.codeCaption, color: Theme.Color.textMuted)
+    private var hit: SearchHit?
+    private var first = 1
+    private var lines: [String] = []
+    private var query = TextQuery()
+    private var rendered: [NSAttributedString] = []
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
+        header.dividers = [.bottom]
+        [icon, title].forEach(header.addSubview)
+        addSubview(header)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ hit: SearchHit, first: Int, lines: [String], query: TextQuery, others: [[NSRange]]) {
+        self.hit = hit
+        self.first = first
+        self.lines = lines
+        self.query = query
+        // Colours and matches are worked out here, once per hit; drawing only paints.
+        let language = SyntaxLanguage.forPath(hit.path)
+        rendered = lines.enumerated().map { offset, line in
+            HitText.attributed(
+                line,
+                match: first + offset == hit.line ? hit.range : nil,
+                current: true,
+                language: language,
+                trimLeading: false,
+                others: others.indices.contains(offset) ? others[offset] : []
+            )
+        }
+        let folder = (hit.path as NSString).deletingLastPathComponent
+        let font = title.font ?? FilesFonts.monoSmall
+        let text = NSMutableAttributedString(
+            string: folder.isEmpty ? "" : folder + "/",
+            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+        )
+        text.append(
+            NSAttributedString(
+                string: (hit.path as NSString).lastPathComponent,
+                attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
+            )
+        )
+        text.append(
+            NSAttributedString(
+                string: ":\(hit.line)",
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        )
+        title.attributedStringValue = text
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let height = FilesMetrics.findPreviewHeader
+        header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+        let x = FilesMetrics.panelInset
+        icon.frame = NSRect(
+            x: x,
+            y: (height - FilesMetrics.tabIcon) / 2,
+            width: FilesMetrics.tabIcon,
+            height: FilesMetrics.tabIcon
+        )
+        place(title, x: x + FilesMetrics.tabIcon + DesignTokens.Space.s8, height: height, width: bounds.width - x * 2)
+    }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        Theme.Color.surfaceTerminal.nsColor.setFill()
+        bounds.intersection(dirtyRect).fill()
+        guard let hit else { return }
+        let font = FilesFonts.codeSmall
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        var y = FilesMetrics.findPreviewHeader + DesignTokens.Space.s4
+        for offset in lines.indices {
+            let number = first + offset
+            let here = number == hit.line
+            if here {
+                Theme.Color.surfaceChrome.nsColor.setFill()
+                NSRect(x: 0, y: y, width: bounds.width, height: lineHeight).fill()
+            }
+            let numberText = NSAttributedString(
+                string: "\(number)",
+                attributes: [
+                    .font: font, .foregroundColor: (here ? Theme.Color.textBody : Theme.Color.textFaint).nsColor,
+                ]
+            )
+            let numberSize = numberText.size()
+            numberText.draw(
+                at: NSPoint(
+                    x: FilesMetrics.previewNumberColumn - FilesMetrics.previewNumberPadding - numberSize.width,
+                    y: y + (lineHeight - numberSize.height) / 2
+                )
+            )
+            guard rendered.indices.contains(offset) else { break }
+            let text = rendered[offset]
+            let size = text.size()
+            text.draw(
+                with: NSRect(
+                    x: FilesMetrics.previewNumberColumn,
+                    y: y + (lineHeight - size.height) / 2,
+                    width: bounds.width - FilesMetrics.previewNumberColumn,
+                    height: size.height
+                ),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+            )
+            y += lineHeight
+        }
+    }
+}
+
+/// "No matches for “…” in …" with what narrowed the search and a way to widen it.
+private final class FindEmptyState: FlippedView {
+    var onWiden: (() -> Void)?
+    private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
+    private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let widen = ChromeButton("", style: .link)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
+        title.alignment = .center
+        note.alignment = .center
+        widen.textFont = DesignTokens.Text.small.nsFont
+        widen.onPress = { [weak self] in self?.onWiden?() }
+        [title, note, widen].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(query: String, place: String, note text: String, widen label: String?) {
+        let font = DesignTokens.Text.body.nsFont
+        let line = NSMutableAttributedString(
+            string: "No matches for “",
+            attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
+        )
+        line.append(
+            NSAttributedString(
+                string: query,
+                attributes: [
+                    .font: FilesFonts.code, .foregroundColor: Theme.Color.textPrimary.nsColor,
+                ]
+            )
+        )
+        line.append(
+            NSAttributedString(
+                string: "” in \(place)",
+                attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
+            )
+        )
+        title.attributedStringValue = line
+        note.stringValue = text
+        widen.title = label ?? ""
+        widen.isHidden = label == nil
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
+        let noteHeight = note.fittingHeight(width: width)
+        let titleHeight = DesignTokens.Text.body.lineHeight + 2
+        let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
+        let total =
+            titleHeight + DesignTokens.Space.s6 + noteHeight + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
+        var y = (bounds.height - total) / 2
+        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
+        y += titleHeight + DesignTokens.Space.s6
+        note.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: noteHeight)
+        y += noteHeight + DesignTokens.Space.s6
+        let linkWidth = widen.intrinsicContentSize.width
+        widen.frame = NSRect(x: (bounds.width - linkWidth) / 2, y: y, width: linkWidth, height: linkHeight)
+    }
+}

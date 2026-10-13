@@ -23,6 +23,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var projectViews: [URL: ProjectView] = [:]
     private var presentedDialog: (ProjectDialog, DialogView)?
     private var loop: ObservationLoop?
+    /// Set once `beforeClose` agreed, so the close it starts goes through.
+    private var closeConfirmed = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
 
@@ -176,6 +178,20 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func windowDidExitFullScreen(_ notification: Notification) {
         titleBar.positionTrafficLights()
+    }
+
+    package func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let beforeClose = hooks.beforeClose, !closeConfirmed else { return true }
+        let projects = model.projects
+        Task { [weak self] in
+            // One answer for the whole window: a Cancel keeps every project of it open.
+            guard await beforeClose(projects) else { return }
+            // Re-check after await: the window may have closed meanwhile.
+            guard let self, let window = self.window, window.isVisible else { return }
+            self.closeConfirmed = true
+            window.performClose(nil)
+        }
+        return false
     }
 
     package func windowWillClose(_ notification: Notification) {

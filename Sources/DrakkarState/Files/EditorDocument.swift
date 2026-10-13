@@ -1,0 +1,242 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// One file open in an editor tab of the Files mode: a path in one copy of the project.
+///
+/// The editor view owns the text being typed and reports it with ``FilesStore/edited(_:text:)``;
+/// the document keeps the version on disk, so it can tell unsaved edits from the agent's.
+@Observable
+package final class EditorDocument: Identifiable {
+    /// What the tab can show.
+    package enum Content: Sendable, Hashable {
+        case loading
+        case text
+        /// The file is binary, not UTF-8, too large or unreadable; the words say which.
+        case unreadable(String)
+    }
+
+    /// Whether the text on screen is on disk.
+    package enum SaveState: Sendable, Hashable {
+        case saved
+        /// Edited; saved by itself after a pause in typing, or with ⌘S.
+        case unsaved
+        /// Writing failed; the message is the file system's.
+        case failed(String)
+    }
+
+    package let id = UUID()
+    /// Root of the copy the file belongs to.
+    package let copy: URL
+    /// Path relative to the copy's root.
+    package internal(set) var path: String
+    package internal(set) var content: Content = .loading
+    package internal(set) var format = TextFormat()
+    package internal(set) var language: SyntaxLanguage?
+    package internal(set) var isDirty = false
+    package internal(set) var saveState: SaveState = .saved
+    /// The file changed on disk while it had unsaved edits.
+    package internal(set) var conflict: ExternalChange?
+    /// The comparison with the version on disk, while it is open.
+    package internal(set) var merge: MergeSession?
+    /// Text the editor must load in place of what it shows: a reload or a resolved conflict.
+    package internal(set) var replacement: TextReplacement?
+    /// A place to select and scroll to, such as a search hit or a definition.
+    package internal(set) var reveal: TextReveal?
+    /// Lines changed against the base the copy is compared with.
+    package internal(set) var changes: FileChangeSummary?
+    package internal(set) var diagnostics: [EditorDiagnostic] = []
+    package internal(set) var languageStatus: LanguageStatus = .none
+    /// The caret, zero-based, for the status bar.
+    package internal(set) var caret = BufferPosition(line: 0, column: 0)
+    /// Length of the selection in UTF-16 units; 0 for a caret.
+    package internal(set) var selectionLength = 0
+
+    /// The text the editor shows, as it last reported it.
+    @ObservationIgnored package internal(set) var buffer = ""
+    /// The text last read from or written to disk: the common base of both sides of a conflict.
+    @ObservationIgnored var savedText = ""
+    /// The bytes on disk when the file was last read or written; a write goes through only
+    /// while the disk still holds them.
+    @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing
+    /// The pending automatic save.
+    @ObservationIgnored var saveTask: Task<Void, Never>?
+    /// The save or disk check running now; the next one waits for it, so they never overlap.
+    @ObservationIgnored var operation: Task<Void, Never>?
+    @ObservationIgnored var replacementCount = 0
+    @ObservationIgnored var revealCount = 0
+    /// The language server serving the file, once it started.
+    @ObservationIgnored var server: DocumentServer?
+    /// The pending `didChange`, sent after a short pause in typing.
+    @ObservationIgnored var syncTask: Task<Void, Never>?
+
+    init(copy: URL, path: String) {
+        self.copy = copy
+        self.path = path
+        language = SyntaxLanguage.forPath(path)
+    }
+
+    /// The file on disk.
+    package var url: URL {
+        copy.appending(path: path, directoryHint: .notDirectory)
+    }
+
+    /// The file name, shown on the tab.
+    package var name: String {
+        (path as NSString).lastPathComponent
+    }
+
+    /// The folder part with its trailing `/`, empty at the root.
+    package var folder: String {
+        String(path.dropLast(name.count))
+    }
+
+    /// Forgets the replacement once the editor loaded it.
+    package func replacementLoaded(_ replacement: TextReplacement) {
+        if self.replacement == replacement { self.replacement = nil }
+    }
+
+    /// Forgets the reveal once the editor scrolled to it.
+    package func revealDone(_ reveal: TextReveal) {
+        if self.reveal == reveal { self.reveal = nil }
+    }
+
+    func replace(with text: String) {
+        replacementCount += 1
+        buffer = text
+        replacement = TextReplacement(id: replacementCount, text: text)
+    }
+
+    func show(_ place: TextReveal.Place) {
+        revealCount += 1
+        reveal = TextReveal(id: revealCount, place: place)
+    }
+}
+
+/// Text the editor loads in place of its own.
+package struct TextReplacement: Sendable, Hashable {
+    package var id: Int
+    package var text: String
+}
+
+/// A place the editor selects and scrolls to.
+package struct TextReveal: Sendable, Hashable {
+    /// Where to go.
+    package enum Place: Sendable, Hashable {
+        /// One-based line, UTF-16 column and length of the selection.
+        case line(Int, column: Int, length: Int)
+        /// A range of the whole text.
+        case range(NSRange)
+    }
+
+    package var id: Int
+    package var place: Place
+}
+
+/// What happened on disk to a file the editor shows, when it cannot simply reload.
+package struct ExternalChange: Sendable, Hashable {
+    /// What is on disk now.
+    package enum Kind: Sendable, Hashable {
+        /// Other text; the editor's edits wait for a choice.
+        case changed(String)
+        /// The file was deleted or moved away.
+        case deleted
+        /// The file is there but no longer text the editor can show (binary, too large, unreadable).
+        case unreadable(String)
+    }
+
+    package var kind: Kind
+    /// The bytes on disk, for a write that must not overwrite anything newer.
+    package var snapshot: DiskSnapshot
+    package var date: Date
+    /// The agent working in the copy (`claude`), `nil` when nothing runs there.
+    package var agent: String?
+
+    /// The text on disk, when there is text.
+    package var text: String? {
+        if case .changed(let text) = kind { return text }
+        return nil
+    }
+}
+
+/// The open comparison of your buffer with the version on disk (EditorDiff).
+package struct MergeSession: Sendable, Hashable {
+    package var merge: ThreeWayMerge
+    /// Side chosen for each difference; places only one side changed start chosen.
+    package var choices: [ThreeWayMerge.Side?]
+    /// Index of the difference in focus.
+    package var current: Int
+    /// The disk text compared with.
+    package var theirs: String
+    package var date: Date
+    package var agent: String?
+
+    /// Differences still waiting for a side.
+    package var openCount: Int {
+        choices.count { $0 == nil }
+    }
+}
+
+/// How much of a file the copy changed, for the editor bar and the gutter.
+package struct FileChangeSummary: Sendable, Hashable {
+    package var additions: Int
+    package var deletions: Int
+    /// What it is compared with: `vs main`, `uncommitted`, `not in git`.
+    package var against: String
+    /// Changed lines of the file on disk.
+    package var lines: [LineChange]
+}
+
+/// A run of lines the copy added or changed, one-based in the file on disk.
+package struct LineChange: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable {
+        case added
+        case changed
+        /// Lines removed just above `lines.lowerBound`.
+        case removed
+    }
+
+    package var lines: ClosedRange<Int>
+    package var kind: Kind
+}
+
+/// A problem the language server reported, in buffer coordinates.
+package struct EditorDiagnostic: Sendable, Hashable {
+    package enum Severity: Sendable, Hashable {
+        case error
+        case warning
+        case information
+    }
+
+    package var start: BufferPosition
+    package var end: BufferPosition
+    package var severity: Severity
+    package var message: String
+}
+
+/// The language server of a file, for the status bar.
+package enum LanguageStatus: Sendable, Hashable {
+    /// No server is configured for the file.
+    case none
+    case starting(String)
+    case indexing(String)
+    case ready(String)
+    /// The server is missing; the message names the install command.
+    case notInstalled(String, message: String)
+    case failed(String, reason: String)
+}
+
+extension ExternalChange.Kind {
+    /// True when the file is there but no longer text the editor can show.
+    package var isUnreadable: Bool {
+        if case .unreadable = self { return true }
+        return false
+    }
+
+    /// True when there is no text on disk to compare with.
+    package var isGone: Bool {
+        if case .changed = self { return false }
+        return true
+    }
+}

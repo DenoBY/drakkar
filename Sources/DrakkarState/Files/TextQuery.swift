@@ -1,0 +1,86 @@
+import Foundation
+
+/// What the find bar and Find in files look for: text and how it matches.
+package nonisolated struct TextQuery: Sendable, Hashable {
+    package var text: String
+    /// `Aa`: upper and lower case differ.
+    package var matchCase: Bool
+    /// `W`: only whole words.
+    package var wholeWords: Bool
+    /// `.*`: the text is a regular expression.
+    package var isRegex: Bool
+
+    package init(_ text: String = "", matchCase: Bool = false, wholeWords: Bool = false, isRegex: Bool = false) {
+        self.text = text
+        self.matchCase = matchCase
+        self.wholeWords = wholeWords
+        self.isRegex = isRegex
+    }
+
+    /// The query as a regular expression; `nil` for empty text or a broken expression.
+    package var expression: NSRegularExpression? {
+        guard !text.isEmpty else { return nil }
+        let body = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
+        let pattern = wholeWords ? "\\b(?:\(body))\\b" : body
+        return try? NSRegularExpression(pattern: pattern, options: matchCase ? [] : [.caseInsensitive])
+    }
+
+    /// True when the text is a regular expression that does not compile.
+    package var isBroken: Bool {
+        !text.isEmpty && expression == nil
+    }
+
+    /// What a search with a time limit found.
+    package enum Outcome: Sendable, Hashable {
+        case found([NSRange])
+        /// The text is a regular expression that does not compile.
+        case broken
+        /// The expression ran past the limit, as `(a+)+$` does on a long line.
+        case tooSlow
+    }
+
+    /// Time a find in one text may take before it gives up.
+    package static let timeLimit = Duration.seconds(1)
+
+    /// UTF-16 ranges of every non-empty match in `string`; empty when it takes too long.
+    package func matches(in string: String) -> [NSRange] {
+        if case .found(let ranges) = search(in: string, until: .now + Self.timeLimit) { return ranges }
+        return []
+    }
+
+    /// Finds every non-empty match in `string`, giving up at `deadline`.
+    ///
+    /// The expression reports progress inside a long match too, so a catastrophic pattern
+    /// stops on time instead of hanging the caller.
+    package func search(in string: String, until deadline: ContinuousClock.Instant) -> Outcome {
+        guard !text.isEmpty else { return .found([]) }
+        guard let expression else { return .broken }
+        var ranges: [NSRange] = []
+        var timedOut = false
+        let whole = NSRange(location: 0, length: (string as NSString).length)
+        expression.enumerateMatches(in: string, options: [.reportProgress], range: whole) { match, _, stop in
+            if ContinuousClock.now > deadline {
+                timedOut = true
+                stop.pointee = true
+                return
+            }
+            if let match, match.range.length > 0 { ranges.append(match.range) }
+        }
+        return timedOut ? .tooSlow : .found(ranges)
+    }
+
+    /// Finds the matches off the main actor, within ``timeLimit``.
+    @concurrent
+    package func search(in string: String) async -> Outcome {
+        search(in: string, until: .now + Self.timeLimit)
+    }
+
+    /// The text that replaces `match` in `string`: the template with `$1` groups for a regular
+    /// expression, the plain text otherwise.
+    package func replacement(for match: NSRange, in string: String, with template: String) -> String {
+        guard isRegex, let expression,
+            let result = expression.firstMatch(in: string, options: [], range: match), result.range == match
+        else { return template }
+        return expression.replacementString(for: result, in: string, offset: 0, template: template)
+    }
+}
