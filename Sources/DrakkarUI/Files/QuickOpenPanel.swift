@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Open file (⌘P): a fuzzy list of files, near the top of the window.
 ///
-/// ↵ opens the file in a file tab; ⌥↵ opens a changed file in the Review tab of its copy;
+/// ↵ opens the file in a file tab; ⌥↵ opens a changed file in Review for its copy;
 /// ⇥ switches between this tab's copy and all copies.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     private let store: FilesStore

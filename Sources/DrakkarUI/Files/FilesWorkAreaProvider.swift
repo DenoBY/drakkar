@@ -2,14 +2,14 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Window-level actions the Files views ask for: panels over the window and the Review tab.
+/// Window-level actions the Files views ask for: panels over the window and Review.
 @MainActor
 protocol FilesActions: AnyObject {
     /// Shows Open file (⌘P).
     func openQuickly(_ project: ProjectStore)
     /// Shows Find in files (⇧⌘F), limited to a folder when one is given.
     func findInFiles(_ project: ProjectStore, folder: String?)
-    /// Opens the Review tab of a copy.
+    /// Opens Review on a copy.
     func review(_ project: ProjectStore, _ copy: URL)
 }
 
@@ -29,7 +29,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private var stores: [URL: FilesStore] = [:]
     private var workAreas: [URL: WeakView] = [:]
 
-    /// Creates the provider; `hooks` lead to the Review tab.
+    /// Creates the provider; `hooks` lead to Review.
     package init(services: FilesServices, hooks: WindowHooks) {
         self.services = services
         self.hooks = hooks

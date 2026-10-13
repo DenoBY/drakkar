@@ -202,7 +202,7 @@ package final class FilesSidebarView: FlippedView {
         var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isRepository, let project = store.project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy) }
-            let hint = "Its changes in the Review tab of \(store.name(of: copy))"
+            let hint = "Its changes in Review for \(store.name(of: copy))"
             entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
         }
         let atHint = "Copies @\(row.path) to paste into a claude prompt"
