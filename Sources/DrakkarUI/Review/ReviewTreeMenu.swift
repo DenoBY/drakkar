@@ -8,8 +8,6 @@ import DrakkarState
 enum ReviewTreeMenu {
     /// What the menu leads to outside the review store.
     struct Links {
-        /// Shows a file in the diff.
-        var showDiff: (String) -> Void
         /// Opens a file in the Files mode.
         var openFile: (URL) -> Void
     }
@@ -27,15 +25,12 @@ enum ReviewTreeMenu {
             if !untracked.isEmpty { items.append(.item(addToGit)) }
             return items
         }
-        var entries: [MenuEntry] = [
-            .item(MenuItem("Show diff", icon: .review) { links.showDiff(first.path) })
-        ]
+        var entries: [MenuEntry] = []
         if case .file(let path) = scope, first.kind != .deleted, let url = store.url(of: path) {
             var open = MenuItem("Open in editor", icon: .file, key: "i") { links.openFile(url) }
             open.hint = "The file in Files, on this copy"
-            entries.append(.item(open))
+            entries += [.item(open), .divider]
         }
-        entries.append(.divider)
         if !untracked.isEmpty { entries.append(.item(addToGit)) }
         entries.append(.item(rollback))
         let trashable = files.contains { $0.kind != .deleted }

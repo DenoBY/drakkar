@@ -76,7 +76,6 @@ enum ReviewMetrics {
 
     /// The file header over the diff: `min-height: 38px`.
     static let fileHeaderHeight: CGFloat = 38
-    static let editButtonHeight: CGFloat = 28
 
     // MARK: - Notes
 
