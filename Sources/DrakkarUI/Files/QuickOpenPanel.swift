@@ -23,10 +23,14 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     private let listScroll = NSScrollView()
     private let footer = PanelFooter()
     private let headerLine = Surface(background: Theme.Color.borderDivider)
+    private let search = QuickOpenSearch()
     private var matches: [QuickOpenMatch] = []
     private var selected = 0
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
+    private var resultsLoop: ObservationLoop?
+    /// Return pressed before the newest query was ranked: open once it is.
+    private var pendingOpen: Task<Void, Never>?
 
     init(store: FilesStore, actions: any FilesActions) {
         self.store = store
@@ -37,7 +41,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
             cornerRadius: DesignTokens.Radius.lg
         )
         field.delegate = self
-        scope.onChange = { [weak self] _ in self?.refilter() }
+        scope.onChange = { [weak self] _ in self?.requestMatches() }
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
@@ -50,11 +54,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         footer.onClose = { [weak self] in self?.close() }
         [searchIcon, field, scope, headerLine, listScroll, footer].forEach(addSubview)
         store.loadAllCopies()
-        loop = ObservationLoop { [weak self] in
-            guard let self else { return }
-            _ = self.store.listings
-            self.refilter()
-        }
+        // Ranks again when a copy's files arrive; the results come back to `showMatches`.
+        loop = ObservationLoop { [weak self] in self?.requestMatches() }
+        resultsLoop = ObservationLoop { [weak self] in self?.showMatches() }
     }
 
     @available(*, unavailable)
@@ -74,6 +76,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         host?.dismiss(self)
         host = nil
         loop?.cancel()
+        resultsLoop?.cancel()
+        search.cancel()
+        pendingOpen?.cancel()
     }
 
     private func frameIn(_ host: NSView) -> NSRect {
@@ -90,7 +95,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         store.active?.copy ?? store.copyPath
     }
 
-    private func refilter() {
+    /// Starts ranking for the field's text; a ranking still running for older text stops.
+    private func requestMatches() {
         let active = activeCopy
         let listing = store.listings[active]
         let current = QuickOpenCandidate.Copy(
@@ -106,8 +112,12 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
                 guard let other = store.listings[copy] else { return nil }
                 return QuickOpenCandidate.Copy(root: copy, name: store.name(of: copy), files: [], marks: other.marks)
             }
-        let candidates = QuickOpen.candidates(active: current, others: others)
-        matches = QuickOpen.rank(field.stringValue, in: candidates, limit: 200)
+        search.search(field.stringValue, active: current, others: others, limit: 200)
+    }
+
+    private func showMatches() {
+        matches = search.matches
+        let active = activeCopy
         selected = min(selected, max(0, matches.count - 1))
         list.show(matches, selected: selected, activeCopy: active)
         let copies = Set(matches.map(\.candidate.copy)).count
@@ -139,6 +149,16 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     }
 
     private func openSelected(inReview: Bool) {
+        guard search.isSettled else {
+            pendingOpen?.cancel()
+            pendingOpen = Task { [weak self] in
+                await self?.search.settle()
+                // Re-check after await: Esc may have closed the panel meanwhile.
+                guard let self, !Task.isCancelled, self.host != nil, self.search.isSettled else { return }
+                self.openSelected(inReview: inReview)
+            }
+            return
+        }
         guard matches.indices.contains(selected) else { return }
         let candidate = matches[selected].candidate
         close()
@@ -153,7 +173,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
 
     package func controlTextDidChange(_ notification: Notification) {
         selected = 0
-        refilter()
+        requestMatches()
     }
 
     package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -168,7 +188,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
             openSelected(inReview: true)
         case #selector(NSResponder.insertTab(_:)):
             scope.selectedIndex = scope.selectedIndex == 0 ? 1 : 0
-            refilter()
+            requestMatches()
         case #selector(NSResponder.cancelOperation(_:)):
             close()
         default:

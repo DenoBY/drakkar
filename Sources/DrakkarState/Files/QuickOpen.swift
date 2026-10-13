@@ -1,8 +1,9 @@
 import DrakkarCore
 import Foundation
+import Observation
 
 /// A file Open file (⌘P) can open: a path in one copy of the project.
-package struct QuickOpenCandidate: Sendable, Hashable {
+package nonisolated struct QuickOpenCandidate: Sendable, Hashable {
     /// Root of the copy.
     package var copy: URL
     /// Name of the copy: `main`, `fix-reattach`.
@@ -10,17 +11,16 @@ package struct QuickOpenCandidate: Sendable, Hashable {
     /// Path relative to the copy's root.
     package var path: String
     package var mark: GitMark?
+    /// The file name, after the last `/`.
+    package let name: String
 
     package init(copy: URL, copyName: String, path: String, mark: GitMark? = nil) {
         self.copy = copy
         self.copyName = copyName
         self.path = path
         self.mark = mark
-    }
-
-    /// The file name, after the last `/`.
-    package var name: String {
-        path.split(separator: "/").last.map(String.init) ?? path
+        // Split once here: ranking reads the name of every file on every keystroke.
+        name = path.split(separator: "/").last.map(String.init) ?? path
     }
 
     /// The folder part with its trailing `/`, empty at the root.
@@ -30,20 +30,25 @@ package struct QuickOpenCandidate: Sendable, Hashable {
 }
 
 /// A ranked row of Open file.
-package struct QuickOpenMatch: Sendable, Hashable {
+package nonisolated struct QuickOpenMatch: Sendable, Hashable {
     package var candidate: QuickOpenCandidate
     /// UTF-16 offsets of the matched letters in the file name.
     package var nameMatches: [Int]
 }
 
 /// Ranks files for Open file: fuzzy on the file name.
-package enum QuickOpen {
+package nonisolated enum QuickOpen {
     /// A match with the quality it is ordered by.
     private struct Scored {
         var match: QuickOpenMatch
         var tier: FuzzyMatch.Tier
         var score: Int
+        /// Length of the path, the first tie-break.
+        var length: Int
     }
+
+    /// Candidates checked between two looks at cancellation.
+    private static let cancellationStride = 512
 
     /// Candidates of the active copy, then the files that differ in the other copies.
     ///
@@ -64,7 +69,27 @@ package enum QuickOpen {
         return result
     }
 
+    /// Builds the candidates off the main actor: a project can hold tens of thousands of files.
+    @concurrent
+    package static func makeCandidates(
+        active: QuickOpenCandidate.Copy,
+        others: [QuickOpenCandidate.Copy]
+    ) async -> [QuickOpenCandidate] {
+        candidates(active: active, others: others)
+    }
+
+    /// Ranks off the main actor; see ``rank(_:in:limit:)``.
+    @concurrent
+    package static func ranked(_ query: String, in candidates: [QuickOpenCandidate], limit: Int) async
+        -> [QuickOpenMatch]
+    {
+        rank(query, in: candidates, limit: limit)
+    }
+
     /// Orders candidates for a query; an empty query keeps changed files first.
+    ///
+    /// Stops early and returns nothing when the current task is cancelled, as it is when a
+    /// newer query replaced this one.
     ///
     /// - Parameters:
     ///   - query: What was typed; with a `/` it matches the whole path.
@@ -83,54 +108,60 @@ package enum QuickOpen {
         }
         let byPath = trimmed.contains("/")
         var scored: [Scored] = []
-        for candidate in candidates {
-            if byPath {
-                guard let fuzzy = FuzzyMatcher.match(trimmed, candidate.path) else { continue }
-                let nameStart = candidate.folder.utf16.count
-                let inName = fuzzy.positions.filter { $0 >= nameStart }.map { $0 - nameStart }
-                scored.append(
-                    Scored(
-                        match: QuickOpenMatch(candidate: candidate, nameMatches: inName),
-                        tier: fuzzy.tier,
-                        score: fuzzy.score
-                    )
-                )
-            } else if let fuzzy = FuzzyMatcher.match(trimmed, candidate.name) {
-                scored.append(
-                    Scored(
-                        match: QuickOpenMatch(candidate: candidate, nameMatches: fuzzy.positions),
-                        tier: fuzzy.tier,
-                        score: fuzzy.score
-                    )
-                )
-            } else if let found = candidate.name.range(of: trimmed, options: .caseInsensitive) {
-                // Inside a word (`conn` in `test_reconnect.py`): below every word-start match.
-                let start = candidate.name.utf16.distance(from: candidate.name.startIndex, to: found.lowerBound)
-                let positions = Array(start..<(start + trimmed.utf16.count))
-                scored.append(
-                    Scored(
-                        match: QuickOpenMatch(candidate: candidate, nameMatches: positions),
-                        tier: .fuzzy,
-                        score: Int.min / 2
-                    )
-                )
-            }
+        for (index, candidate) in candidates.enumerated() {
+            if index % cancellationStride == 0, Task.isCancelled { return [] }
+            if let found = score(trimmed, candidate, byPath: byPath) { scored.append(found) }
         }
         scored.sort { lhs, rhs in
             if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
             if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.length != rhs.length { return lhs.length < rhs.length }
             let left = lhs.match.candidate
             let right = rhs.match.candidate
-            if left.path.count != right.path.count { return left.path.count < right.path.count }
             return (left.path, left.copyName) < (right.path, right.copyName)
         }
         return scored.prefix(limit).map(\.match)
+    }
+
+    private static func score(_ query: String, _ candidate: QuickOpenCandidate, byPath: Bool) -> Scored? {
+        let length = candidate.path.utf8.count
+        if byPath {
+            guard let fuzzy = FuzzyMatcher.match(query, candidate.path) else { return nil }
+            let nameStart = candidate.path.utf16.count - candidate.name.utf16.count
+            let inName = fuzzy.positions.filter { $0 >= nameStart }.map { $0 - nameStart }
+            return Scored(
+                match: QuickOpenMatch(candidate: candidate, nameMatches: inName),
+                tier: fuzzy.tier,
+                score: fuzzy.score,
+                length: length
+            )
+        }
+        let name = candidate.name
+        // Neither a fuzzy match nor a match inside a word without the letters in order.
+        guard FuzzyMatcher.containsSubsequence(query, in: name) else { return nil }
+        if let fuzzy = FuzzyMatcher.match(query, name) {
+            return Scored(
+                match: QuickOpenMatch(candidate: candidate, nameMatches: fuzzy.positions),
+                tier: fuzzy.tier,
+                score: fuzzy.score,
+                length: length
+            )
+        }
+        guard let found = name.range(of: query, options: .caseInsensitive) else { return nil }
+        // Inside a word (`conn` in `test_reconnect.py`): below every word-start match.
+        let start = name.utf16.distance(from: name.startIndex, to: found.lowerBound)
+        return Scored(
+            match: QuickOpenMatch(candidate: candidate, nameMatches: Array(start..<(start + query.utf16.count))),
+            tier: .fuzzy,
+            score: Int.min / 2,
+            length: length
+        )
     }
 }
 
 extension QuickOpenCandidate {
     /// A copy's files and marks, as Open file searches them.
-    package struct Copy: Sendable, Hashable {
+    package nonisolated struct Copy: Sendable, Hashable {
         package var root: URL
         package var name: String
         package var files: [String]
@@ -142,5 +173,86 @@ extension QuickOpenCandidate {
             self.files = files
             self.marks = marks
         }
+    }
+}
+
+/// Open file's results for what is typed, ranked off the main actor.
+///
+/// Each keystroke cancels the ranking of the one before; only the newest query's results are
+/// shown, so a slow earlier ranking never replaces a later one.
+@Observable
+package final class QuickOpenSearch {
+    /// Best matches of the newest query ranked, best first.
+    package private(set) var matches: [QuickOpenMatch] = []
+
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var shownGeneration = 0
+    @ObservationIgnored private var source: Source?
+    @ObservationIgnored private var candidates: Task<[QuickOpenCandidate], Never>?
+
+    /// The copies candidates were built from; new listings build them again.
+    private struct Source: Equatable {
+        var active: QuickOpenCandidate.Copy
+        var others: [QuickOpenCandidate.Copy]
+    }
+
+    /// Creates an empty search.
+    package init() {}
+
+    isolated deinit {
+        task?.cancel()
+        candidates?.cancel()
+    }
+
+    /// Ranks the files of `active` and the changed files of `others` for `query`.
+    ///
+    /// - Parameters:
+    ///   - query: What was typed.
+    ///   - active: The copy the files come from.
+    ///   - others: Copies whose changed files are listed too.
+    ///   - limit: Rows to keep at most.
+    package func search(
+        _ query: String,
+        active: QuickOpenCandidate.Copy,
+        others: [QuickOpenCandidate.Copy],
+        limit: Int
+    ) {
+        let wanted = Source(active: active, others: others)
+        if wanted != source || candidates == nil {
+            source = wanted
+            candidates?.cancel()
+            candidates = Task { await QuickOpen.makeCandidates(active: active, others: others) }
+        }
+        generation += 1
+        let current = generation
+        let pending = candidates
+        task?.cancel()
+        task = Task { [weak self] in
+            guard let all = await pending?.value else { return }
+            let found = await QuickOpen.ranked(query, in: all, limit: limit)
+            // Re-check after await: a newer query may have started meanwhile.
+            guard let self, !Task.isCancelled, current == self.generation else { return }
+            self.matches = found
+            self.shownGeneration = current
+        }
+    }
+
+    /// True when ``matches`` belong to the newest call of ``search(_:active:others:limit:)``.
+    package var isSettled: Bool {
+        shownGeneration == generation
+    }
+
+    /// Waits until the newest query is ranked, or its ranking is cancelled.
+    package func settle() async {
+        while !isSettled, let task, !task.isCancelled {
+            await task.value
+        }
+    }
+
+    /// Stops ranking.
+    package func cancel() {
+        task?.cancel()
+        candidates?.cancel()
     }
 }
