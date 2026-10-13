@@ -87,7 +87,7 @@ struct ReviewStoreTests {
             Issue.record("expected a failure notice")
             return
         }
-        #expect(title == "Notes not sent")
+        #expect(title == "claude is not running")
     }
 
     @Test("Merge shows the commits, merges the branch and marks the workspace merged")
@@ -263,5 +263,126 @@ struct ReviewStoreTests {
         #expect(head == "fix-it")
         #expect(base == "main")
         #expect(isDraft)
+    }
+
+    // MARK: - Nothing lost behind the user's back
+
+    /// What a merge with "Delete workspace after merge" left behind.
+    private struct MergeResult {
+        let removed: [BranchDeletion]
+        let notice: ReviewNotice?
+        let workspaces: Int
+    }
+
+    private func mergeAndDelete(_ way: MergeWay, _ change: (inout ReviewRepository) -> Void) async throws
+        -> MergeResult
+    {
+        var repository = ReviewRepository()
+        repository.commits = [commit("1", "first")]
+        repository.commitsAfterMerge = way == .squash ? repository.commits : []
+        change(&repository)
+        let setup = try #require(await reviewed(repository))
+        await setup.review.beginMerge(setup.workspace)
+        await setup.review.runMerge(way, deleteAfter: true)
+        let removed = setup.harness.git.state.withLock { $0.removed.map(\.branch) }
+        return MergeResult(removed: removed, notice: setup.review.notice, workspaces: setup.project.workspaces.count)
+    }
+
+    @Test("Delete after a merge commit or a rebase deletes the branch only when it is merged")
+    func deleteAfterMerge() async throws {
+        for way in [MergeWay.mergeCommit, .rebase] {
+            let result = try await mergeAndDelete(way) { _ in }
+            #expect(result.removed == [.ifMerged])
+            #expect(result.workspaces == 0)
+        }
+    }
+
+    @Test("Delete after a squash deletes the branch at the squashed tip, and keeps it when the tip moved")
+    func deleteAfterSquash() async throws {
+        let kept = try await mergeAndDelete(.squash) { _ in }
+        #expect(kept.removed == [.force])
+        let moved = try await mergeAndDelete(.squash) { $0.headsDuringMerge = ["fix": "new-commit"] }
+        #expect(moved.removed.isEmpty)
+        #expect(moved.workspaces == 1)
+        guard case .failure(let title, _) = moved.notice else {
+            Issue.record("expected a notice that the workspace was kept")
+            return
+        }
+        #expect(title == "Merged; fix kept")
+    }
+
+    @Test("Delete after a merge keeps a workspace that got new uncommitted files during the merge")
+    func deleteAfterMergeWithNewFiles() async throws {
+        let result = try await mergeAndDelete(.mergeCommit) { $0.untrackedDuringMerge = ["new.py"] }
+        #expect(result.removed.isEmpty)
+        #expect(result.workspaces == 1)
+        guard case .failure(_, let detail) = result.notice else {
+            Issue.record("expected a notice that the workspace was kept")
+            return
+        }
+        #expect(detail.contains("new.py"))
+    }
+
+    @Test("Delete does nothing when the workspace changed after the dialog listed what is lost")
+    func deleteChangedWorkspace() async throws {
+        let setup = try #require(await reviewed())
+        await setup.review.beginDelete(setup.workspace)
+        setup.harness.git.state.withLock { $0.untracked = ["later.py"] }
+        await setup.review.runDelete(keepBranch: false)
+        #expect(setup.harness.git.state.withLock { $0.removed.isEmpty })
+        #expect(setup.project.workspaces.count == 1)
+    }
+
+    @Test("Notes are not sent to an exited claude and stay")
+    func sendToExitedAgent() async throws {
+        let setup = try #require(await reviewed())
+        setup.project.open(setup.workspace)
+        let tab = try #require(setup.project.tab(for: setup.workspace))
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { pane.command != nil })
+        setup.project.paneExited(pane, code: 1)
+        setup.review.review(setup.workspace)
+        setup.review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        setup.review.sendNotes()
+        #expect(setup.review.notes.count == 1)
+        #expect(setup.harness.sent.items.withLock { $0.isEmpty })
+        guard case .failure(let title, _) = setup.review.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(title == "claude is not running")
+    }
+
+    @Test("Notes go to a running claude as one message and are cleared")
+    func sendToRunningAgent() async throws {
+        let setup = try #require(await reviewed())
+        setup.project.open(setup.workspace)
+        let pane = try #require(setup.project.tab(for: setup.workspace)?.agentPane)
+        #expect(await eventually { pane.command != nil })
+        setup.review.review(setup.workspace)
+        setup.review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
+        setup.review.sendNotes()
+        #expect(setup.review.notes.isEmpty)
+        #expect(setup.harness.sent.items.withLock { $0.first?.hasPrefix("# Review comments") == true })
+    }
+
+    @Test("A first push under a name origin already has is refused and opens Create PR to rename it")
+    func pushTakenName() async throws {
+        var repository = ReviewRepository()
+        repository.refs = [
+            BranchRef(name: "origin/fix", fullName: "refs/remotes/origin/fix", kind: .remote, target: "9")
+        ]
+        let setup = try #require(await reviewed(repository))
+        await setup.review.push(setup.workspace)
+        #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
+        guard case .pullRequest(let facts) = setup.review.dialog else {
+            Issue.record("expected the pull request dialog")
+            return
+        }
+        #expect(facts.remoteBranch == "fix")
+        await setup.review.createPullRequest(remoteBranch: "fix", title: "T", body: "", base: "main", isDraft: false)
+        #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
+        await setup.review.createPullRequest(remoteBranch: "fix-2", title: "T", body: "", base: "main", isDraft: false)
+        #expect(setup.harness.git.state.withLock { $0.pushes.map(\.remoteBranch) } == ["fix-2"])
     }
 }

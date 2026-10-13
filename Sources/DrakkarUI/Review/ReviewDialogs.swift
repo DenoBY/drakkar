@@ -566,7 +566,7 @@ private final class DiscardDialog {
         picked = Set(facts.files.map(\.path))
         let head = facts.head.map { " " + $0 } ?? ""
         let warning = RichText()
-            .add("Cannot be undone.", ReviewType.strong.withSize(12), Theme.Color.textPrimary)
+            .add("Cannot be undone.", ReviewType.strong12, Theme.Color.textPrimary)
             .add(" Edited files go back to the last commit", DesignTokens.Text.small.nsFont, Theme.Color.textMuted)
             .add(head, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
             .add("; new, untracked files are deleted from disk.", DesignTokens.Text.small.nsFont, Theme.Color.textMuted)

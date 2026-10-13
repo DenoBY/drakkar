@@ -34,7 +34,7 @@ struct ReviewNamingTests {
     }
 
     @Test(
-        "Origin's URL in .git/config reads as host/owner/repo",
+        "A remote URL reads as host/owner/repo",
         arguments: [
             "git@github.com:DenoBY/drakkar.git",
             "https://github.com/DenoBY/drakkar.git",
@@ -43,21 +43,7 @@ struct ReviewNamingTests {
         ]
     )
     func origin(url: String) {
-        let config = """
-            [core]
-            \tbare = false
-            [remote "upstream"]
-            \turl = git@github.com:other/repo.git
-            [remote "origin"]
-            \turl = \(url)
-            \tfetch = +refs/heads/*:refs/remotes/origin/*
-            """
-        #expect(ReviewNaming.originName(fromConfig: config) == "github.com/DenoBY/drakkar")
-    }
-
-    @Test("A config without origin has no repository name")
-    func noOrigin() {
-        #expect(ReviewNaming.originName(fromConfig: "[core]\n\tbare = false\n") == nil)
+        #expect(ReviewNaming.displayName(ofRemoteURL: url) == "github.com/DenoBY/drakkar")
     }
 
     @Test("Conflict regions are counted by their opening markers")

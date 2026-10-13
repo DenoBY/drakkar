@@ -237,12 +237,14 @@ private final class PullRequestForm: FlippedView, DialogBody {
             text.add("GitHub CLI is not signed in. Run ", small, Theme.Color.textBody)
             code("gh auth login")
             text.add(" in a shell tab, then try again. Not installed: ", small, Theme.Color.textBody)
-                .add("brew install gh", mono, Theme.Color.textPrimary)
+            code("brew install gh")
+        case .failed(let reason):
+            text.add("GitHub CLI did not answer: \(reason). Close this and try again.", small, Theme.Color.textBody)
         case .checking, .ready:
             break
         }
         error.attributedStringValue = text.value
-        let failed = github == .notInstalled || github == .signedOut
+        let failed = github != .checking && github != .ready
         error.isHidden = !failed
         errorDot.isHidden = !failed
         onResize?()

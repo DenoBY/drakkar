@@ -30,26 +30,6 @@ package nonisolated enum ReviewNaming {
         upstream.hasPrefix(remote + "/") ? String(upstream.dropFirst(remote.count + 1)) : upstream
     }
 
-    /// `github.com/owner/repo` of the `origin` remote in the text of `.git/config`.
-    ///
-    /// Takes `git@github.com:owner/repo.git`, `https://github.com/owner/repo.git` and
-    /// `ssh://git@github.com/owner/repo`; `nil` without an origin.
-    package static func originName(fromConfig config: String) -> String? {
-        var inOrigin = false
-        for raw in config.components(separatedBy: .newlines) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") {
-                inOrigin = line.replacingOccurrences(of: " ", with: "") == "[remote\"origin\"]"
-                continue
-            }
-            guard inOrigin, let equals = line.firstIndex(of: "=") else { continue }
-            let key = line[..<equals].trimmingCharacters(in: .whitespaces)
-            guard key == "url" else { continue }
-            return displayName(ofRemoteURL: line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces))
-        }
-        return nil
-    }
-
     /// `host/owner/repo` of a remote URL.
     package static func displayName(ofRemoteURL url: String) -> String {
         var text = url

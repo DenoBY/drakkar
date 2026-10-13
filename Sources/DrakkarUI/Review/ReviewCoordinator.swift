@@ -108,6 +108,8 @@ package final class ReviewCoordinator {
             Task { await store.push(workspace) }
         }
         push.note = upToDate ? "up to date" : "origin"
+        let remote = store.plannedRemoteBranch(of: workspace)
+        push.hint = "git push -u origin \(workspace.branch ?? workspace.name):\(remote)"
         let existing = store.openPullRequest(of: workspace)
         var pullRequest = MenuItem(
             existing.map { "PR #\($0.number) is open" } ?? "Push and create PR…",
@@ -122,7 +124,7 @@ package final class ReviewCoordinator {
         pullRequest.note = "GitHub"
         pullRequest.hint =
             existing.map { "This branch already has PR #\($0.number); Push branch updates it" }
-            ?? "Push the branch and open a pull request into \(main)"
+            ?? "Push as \(remote) and open a pull request into \(main)"
         let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
         let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)

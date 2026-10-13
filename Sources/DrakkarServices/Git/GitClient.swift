@@ -89,6 +89,9 @@ package protocol GitClient: Sendable {
     /// Sends a branch to a remote.
     func push(_ request: PushRequest, in repository: URL) async throws
 
+    /// Returns the URL of a remote as configured (`git remote get-url`), `nil` when there is no such remote.
+    func remoteURL(name: String, in repository: URL) async throws -> String?
+
     // MARK: - Merge
 
     /// Checks whether `branch` merges cleanly into `target` without touching any files.

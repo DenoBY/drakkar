@@ -19,6 +19,11 @@ struct ReviewRepository: Sendable {
     var merges: [(branch: String, strategy: MergeStrategy)] = []
     var removed: [(path: URL, branch: BranchDeletion)] = []
     var discarded: [String] = []
+    /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
+    var untrackedDuringMerge: [String] = []
+    var headsDuringMerge: [String: String] = [:]
+    /// Commits of the branch still outside main after the merge.
+    var commitsAfterMerge: [Commit]?
 }
 
 /// Git for Review tests: one project at `root` with workspaces in `.worktrees`.
@@ -77,6 +82,10 @@ final class ReviewGit: GitClient, Sendable {
     func pull(_ mode: PullMode, in repository: URL) async throws {}
     func push(_ request: PushRequest, in repository: URL) async throws { state.withLock { $0.pushes.append(request) } }
 
+    func remoteURL(name: String, in repository: URL) async throws -> String? {
+        name == "origin" ? "git@github.com:o/r.git" : nil
+    }
+
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
         MergeTreeResult(tree: "tree", conflictedPaths: [])
     }
@@ -84,6 +93,11 @@ final class ReviewGit: GitClient, Sendable {
     func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
         state.withLock {
             $0.merges.append((branch, strategy))
+            if case .merged = $0.mergeOutcome {
+                $0.untracked += $0.untrackedDuringMerge
+                $0.heads.merge($0.headsDuringMerge) { _, new in new }
+                if let after = $0.commitsAfterMerge { $0.commits = after }
+            }
             return $0.mergeOutcome
         }
     }
@@ -179,11 +193,7 @@ struct ReviewHarness {
             )
         )
         center = ReviewCenter(
-            services: ReviewServices(github: ReviewGitHub()) { url in
-                url.lastPathComponent == "config"
-                    ? Data("[remote \"origin\"]\n\turl = git@github.com:o/r.git\n".utf8)
-                    : Data("one\ntwo\n".utf8)
-            }
+            services: ReviewServices(github: ReviewGitHub()) { _ in Data("one\ntwo\n".utf8) }
         )
         let sent = self.sent
         center.sendToAgent = { _, _, text in

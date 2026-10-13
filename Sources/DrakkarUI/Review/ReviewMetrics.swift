@@ -136,6 +136,8 @@ enum ReviewMetrics {
 enum ReviewType {
     /// "Review" in the header and other 13-point semibold words.
     static var strong: NSFont { DesignTokens.Text.heading.resized(to: 13) }
+    /// "Cannot be undone." in the Discard dialog: `font-weight: 600` at 12 points.
+    static var strong12: NSFont { DesignTokens.Text.heading.resized(to: 12) }
     /// Mono 12 of chips and counts.
     static var mono12: NSFont { DesignTokens.Text.monoSmall.resized(to: 12) }
     /// Bold mono 11 of the change letters.

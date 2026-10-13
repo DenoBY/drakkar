@@ -168,12 +168,16 @@ package final class ReviewStore {
             let facts = try await copyFacts(of: workspace, base: base)
             let target: DiffTarget = workspace.isMain ? .workingTree : .sinceMergeBase(base: base)
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
+            // Lines of new files are read once here; selecting one later does not read it again.
+            var lines: [String: [String]] = [:]
             for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
-                found.append(await untrackedDiff(change.path, in: workspace.path))
+                let untracked = await untrackedDiff(change.path, in: workspace.path)
+                found.append(untracked.diff)
+                lines[change.path] = untracked.lines
             }
             // Re-check after await: ⌘R may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
-            apply(found, facts: facts)
+            apply(found, lines: lines, facts: facts)
             loadPullRequest(of: workspace, facts: facts)
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
@@ -183,9 +187,9 @@ package final class ReviewStore {
         }
     }
 
-    private func apply(_ found: [FileDiff], facts: CopyFacts) {
+    private func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts) {
         diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
-        fileLines = [:]
+        fileLines = lines
         files = ReviewTree.ordered(found.map(ReviewFile.init))
         targetFacts = facts
         loadError = nil
@@ -198,23 +202,23 @@ package final class ReviewStore {
         }
     }
 
-    /// The diff of a new file git does not track yet: every line added.
-    func untrackedDiff(_ path: String, in folder: URL) async -> FileDiff {
+    /// The diff of a new file git does not track yet, every line added, and its lines.
+    func untrackedDiff(_ path: String, in folder: URL) async -> (diff: FileDiff, lines: [String]?) {
         let change = FileChange(path: path, kind: .untracked)
         let data: Data?
         do {
             data = try await services?.readFile(folder.appending(path: path))
         } catch {
+            Self.log.error("Reading a new file failed: \(String(describing: error), privacy: .private)")
             data = nil
         }
         guard let data, data.count <= Self.largestUntrackedFile, let text = String(data: data, encoding: .utf8),
             !data.contains(0)
         else {
-            return FileDiff(change: change, hunks: [], isBinary: data != nil)
+            return (FileDiff(change: change, hunks: [], isBinary: data != nil), nil)
         }
         let lines = Self.lines(of: text)
-        fileLines[path] = lines
-        guard !lines.isEmpty else { return FileDiff(change: change, hunks: []) }
+        guard !lines.isEmpty else { return (FileDiff(change: change, hunks: []), lines) }
         let hunk = Hunk(
             oldStart: 0,
             oldCount: 0,
@@ -223,7 +227,7 @@ package final class ReviewStore {
             header: "",
             lines: lines.enumerated().map { DiffLine(kind: .added, text: $1, oldNumber: nil, newNumber: $0 + 1) }
         )
-        return FileDiff(change: change, hunks: [hunk])
+        return (FileDiff(change: change, hunks: [hunk]), lines)
     }
 
     // MARK: - Files
@@ -321,13 +325,14 @@ package final class ReviewStore {
     /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
     package func sendNotes() {
         guard let project, let target, let markdown = notesMarkdown else { return }
-        guard let tab = project.tab(for: target), let pane = tab.agentPane, pane.command != nil else {
+        guard let pane = runningAgent(of: target) else {
             notice = .failure(
-                title: "Notes not sent",
-                detail: "No claude runs in \(target.name). Open its tab, then send again."
+                title: "claude is not running",
+                detail: "Nothing was sent; the notes stay. Start claude in \(target.name), then send again."
             )
             return
         }
+        guard let tab = project.tab(for: target) else { return }
         project.activate(tab)
         guard center?.sendToAgent?(project, pane, markdown) == true else {
             notice = .failure(title: "Notes not sent", detail: "The terminal of \(target.name) is not ready yet.")
@@ -341,6 +346,26 @@ package final class ReviewStore {
     /// Forgets the notice once the UI has shown it.
     package func noticeShown() {
         notice = nil
+    }
+
+    /// The agent of a workspace's tab when it runs: started, not exited, `claude` found.
+    ///
+    /// Return typed into an exited pane restarts claude, so text is only sent to a running one.
+    func runningAgent(of workspace: WorkspaceModel) -> PaneModel? {
+        guard let pane = project?.tab(for: workspace)?.agentPane, pane.command != nil, pane.exit == nil,
+            pane.claudeMissing == nil
+        else { return nil }
+        return pane
+    }
+
+    /// Closes the dialog shown as `generation`; a dialog opened since stays.
+    ///
+    /// - Returns: True when that dialog was still open.
+    @discardableResult
+    func closeDialog(ifStill generation: Int) -> Bool {
+        guard dialogGeneration == generation else { return false }
+        closeDialog()
+        return true
     }
 
     /// Closes the open dialog without doing anything.

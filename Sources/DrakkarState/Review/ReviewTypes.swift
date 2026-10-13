@@ -169,6 +169,8 @@ package nonisolated enum GitHubState: Sendable, Hashable {
     case notInstalled
     case signedOut
     case ready
+    /// `gh` could not be asked, such as after a timeout; the text says why.
+    case failed(String)
 }
 
 /// How Merge into main puts the branch in.
@@ -194,6 +196,8 @@ package struct MergeFacts {
     package var unsentNotes: Int
     /// Uncommitted files of the workspace, lost when it is deleted after the merge.
     package var uncommittedInWorkspace: [String]
+    /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
+    package var tip: String?
 }
 
 /// A file the merge stops on.
@@ -229,6 +233,8 @@ package struct DeleteFacts {
     /// True while the agent works or waits: deleting stops it mid-work.
     package var agentBusy: Bool
     package var isMerged: Bool
+    /// Tip of the workspace branch when the dialog opened.
+    package var tip: String?
 }
 
 /// What the Discard dialog shows: the uncommitted changes of the main checkout.

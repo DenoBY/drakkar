@@ -80,7 +80,8 @@ extension ReviewStore {
                         deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
                         uncommittedInTarget: project.uncommittedCount,
                         unsentNotes: notes(of: workspace).count,
-                        uncommittedInWorkspace: facts.uncommitted
+                        uncommittedInWorkspace: facts.uncommitted,
+                        tip: facts.status.head
                     )
                 )
             )
@@ -92,34 +93,35 @@ extension ReviewStore {
     /// Merges the workspace of the open Merge dialog into the main branch.
     ///
     /// Git checks for conflicts first; on a conflict nothing changes and the conflict dialog opens.
+    /// The workspace is deleted afterwards only when nothing changed in it since the dialog opened.
     ///
     /// - Parameters:
     ///   - way: Merge commit, squash or rebase.
     ///   - deleteAfter: Deletes the workspace, its branch and its tab after a clean merge.
     package func runMerge(_ way: MergeWay, deleteAfter: Bool) async {
         guard case .merge(let facts) = dialog, let project, !isRunning else { return }
+        let generation = dialogGeneration
+        let workspace = facts.workspace
+        // The main checkout may have switched branches, or the workspace gone, since the dialog opened.
+        guard mainBranch == facts.target, isCurrent(workspace) else {
+            closeDialog()
+            notice = .failure(
+                title: "Nothing merged",
+                detail: "\(facts.target) or \(workspace.name) changed since the dialog opened. Open it again."
+            )
+            return
+        }
         isRunning = true
         defer { isRunning = false }
-        let git = project.services.git
-        let workspace = facts.workspace
-        let strategy: MergeStrategy =
-            switch way {
-            case .mergeCommit: .mergeCommit(message: nil)
-            case .squash:
-                .squash(
-                    message: ReviewNaming.squashMessage(
-                        title: project.tab(for: workspace)?.agentPane?.sessionTitle,
-                        commits: facts.commits,
-                        branch: facts.branch
-                    )
-                )
-            case .rebase: .rebase(branchWorktree: workspace.path)
-            }
         let outcome: MergeOutcome
         do {
-            outcome = try await git.merge(facts.branch, strategy: strategy, in: project.project.root)
+            outcome = try await project.services.git.merge(
+                facts.branch,
+                strategy: strategy(way, facts: facts),
+                in: project.project.root
+            )
         } catch {
-            closeDialog()
+            closeDialog(ifStill: generation)
             notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
             await project.refreshGit()
             return
@@ -127,6 +129,8 @@ extension ReviewStore {
         switch outcome {
         case .conflicted(let paths, let withUncommitted):
             let files = await conflictFiles(paths, branch: facts.branch, counted: !withUncommitted)
+            // Re-check after await: the merge dialog may have been closed meanwhile.
+            guard dialogGeneration == generation else { return }
             show(
                 .conflict(
                     ConflictFacts(
@@ -139,24 +143,87 @@ extension ReviewStore {
                 )
             )
         case .merged(_, let uncommitted):
-            closeDialog()
+            closeDialog(ifStill: generation)
             await markMerged(workspace)
-            var deleted = false
-            if deleteAfter {
-                deleted = await remove(workspace, branch: .force)
-            }
+            let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
             var stash: String?
             if case .keptInStash(let commit) = uncommitted { stash = commit }
-            notice = .merged(
-                name: workspace.name,
-                commits: facts.commits.count,
-                files: facts.fileCount,
-                workspaceDeleted: deleted,
-                stash: stash
-            )
+            if !deleteAfter || deleted {
+                notice = .merged(
+                    name: workspace.name,
+                    commits: facts.commits.count,
+                    files: facts.fileCount,
+                    workspaceDeleted: deleted,
+                    stash: stash
+                )
+            }
             await project.refreshGit()
             if target != nil { reload() }
         }
+    }
+
+    private func strategy(_ way: MergeWay, facts: MergeFacts) -> MergeStrategy {
+        switch way {
+        case .mergeCommit:
+            return .mergeCommit(message: nil)
+        case .squash:
+            let title = project?.tab(for: facts.workspace)?.agentPane?.sessionTitle
+            return .squash(
+                message: ReviewNaming.squashMessage(title: title, commits: facts.commits, branch: facts.branch)
+            )
+        case .rebase:
+            return .rebase(branchWorktree: facts.workspace.path)
+        }
+    }
+
+    /// Deletes a merged workspace unless it changed during the merge; true when it is gone.
+    ///
+    /// After a merge commit or a rebase the branch is in main, so it goes with `branch -d`. A squash
+    /// leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
+    /// was squashed.
+    private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
+        let workspace = facts.workspace
+        let changed: String?
+        do {
+            let now = try await copyFacts(of: workspace, base: facts.target)
+            changed = Self.changeSince(
+                tip: way == .squash ? facts.tip : nil,
+                uncommitted: facts.uncommittedInWorkspace,
+                now: now,
+                // After a merge commit or a rebase every commit of the branch is in main; a squash copies
+                // them into one new commit, so the branch's own commits stay outside main.
+                unmerged: way == .squash ? facts.commits.count : 0
+            )
+        } catch {
+            changed = ProjectStore.message(of: error)
+        }
+        if let changed {
+            notice = .failure(title: "Merged; \(workspace.name) kept", detail: changed)
+            return false
+        }
+        return await remove(workspace, branch: way == .squash ? .force : .ifMerged)
+    }
+
+    /// What changed in a workspace since a dialog read it, `nil` when nothing did.
+    ///
+    /// - Parameters:
+    ///   - tip: The branch tip the dialog saw, `nil` to skip the check.
+    ///   - uncommitted: Uncommitted paths the dialog showed.
+    ///   - now: The workspace read again.
+    ///   - unmerged: Commits allowed to be missing from main.
+    /// - Returns: One sentence on what changed, `nil` when nothing did.
+    static func changeSince(tip: String?, uncommitted: [String], now: CopyFacts, unmerged: Int) -> String? {
+        let added = Set(now.uncommitted).subtracting(uncommitted)
+        if !added.isEmpty {
+            return "New uncommitted files: " + added.sorted().joined(separator: ", ")
+        }
+        if let tip, now.status.head != tip {
+            return "The branch got new commits."
+        }
+        if now.commits.count > unmerged {
+            return ReviewNaming.plural(now.commits.count, "commit is", "commits are") + " not in main."
+        }
+        return nil
     }
 
     /// Remembers the branch tip that went in, so the row says "merged" until the branch moves.
@@ -193,19 +260,19 @@ extension ReviewStore {
     /// Asks the workspace's claude to bring the main branch in and resolve the conflicts, then shows its tab.
     package func askAgentToResolve() {
         guard case .conflict(let facts) = dialog, let project else { return }
-        closeDialog()
         let prompt = ReviewNaming.resolvePrompt(
             branch: facts.branch,
             target: facts.target,
             paths: facts.files.map(\.path)
         )
-        guard let tab = project.tab(for: facts.workspace), let pane = tab.agentPane, pane.command != nil else {
+        guard let pane = runningAgent(of: facts.workspace), let tab = project.tab(for: facts.workspace) else {
             notice = .failure(
                 title: "claude is not running",
-                detail: "Open the tab of \(facts.workspace.name), then ask again."
+                detail: "Start claude in \(facts.workspace.name), then ask again."
             )
             return
         }
+        closeDialog()
         project.activate(tab)
         if center?.sendToAgent?(project, pane, prompt) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(facts.workspace.name) is not ready yet.")
@@ -236,7 +303,8 @@ extension ReviewStore {
                         target: mainBranch,
                         agent: tab.map(\.primaryKind),
                         agentBusy: tab?.isBusy ?? false,
-                        isMerged: workspace.isMerged
+                        isMerged: workspace.isMerged,
+                        tip: facts.status.head
                     )
                 )
             )
@@ -246,17 +314,35 @@ extension ReviewStore {
     }
 
     /// Deletes the workspace of the open Delete dialog: its tab, folder and, unless kept, its branch.
+    ///
+    /// Nothing is deleted when the workspace changed since the dialog listed what would be lost.
     package func runDelete(keepBranch: Bool) async {
         guard case .delete(let facts) = dialog, !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
         closeDialog()
+        let changed: String?
+        do {
+            let now = try await copyFacts(of: facts.workspace, base: facts.target)
+            changed = Self.changeSince(
+                tip: facts.tip,
+                uncommitted: facts.uncommitted,
+                now: now,
+                unmerged: facts.unmergedCommits
+            )
+        } catch {
+            changed = ProjectStore.message(of: error)
+        }
+        if let changed {
+            notice = .failure(title: "\(facts.workspace.name) not deleted: it changed", detail: changed)
+            return
+        }
         _ = await remove(facts.workspace, branch: keepBranch ? .keep : .force)
     }
 
     /// Closes the workspace's tabs, then removes its folder; true when it is gone.
     func remove(_ workspace: WorkspaceModel, branch: BranchDeletion) async -> Bool {
-        guard let project else { return false }
+        guard let project, isCurrent(workspace) else { return false }
         // The agent must not keep running in a folder that is about to disappear.
         for tab in project.tabs where tab.workspacePath == workspace.path {
             project.removeTab(tab)
@@ -296,7 +382,7 @@ extension ReviewStore {
             for change in status.changes where !listed.contains(change.path) && !NoisePaths.isNoise(change.path) {
                 found.append(
                     change.kind == .untracked
-                        ? await untrackedDiff(change.path, in: main.path) : FileDiff(change: change, hunks: [])
+                        ? await untrackedDiff(change.path, in: main.path).diff : FileDiff(change: change, hunks: [])
                 )
             }
             let files = ReviewTree.ordered(found.map(ReviewFile.init))
@@ -332,28 +418,54 @@ extension ReviewStore {
     // MARK: - Push and pull request
 
     /// The name the branch has, or gets, on origin: its upstream, else the session title, else the workspace name.
-    func remoteBranch(of workspace: WorkspaceModel, facts: CopyFacts) -> String {
-        if let upstream = facts.status.upstream { return ReviewNaming.remoteBranch(fromUpstream: upstream) }
+    func remoteBranch(of workspace: WorkspaceModel, upstream: String?) -> String {
+        if let upstream { return ReviewNaming.remoteBranch(fromUpstream: upstream) }
         let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
         return title.flatMap(ReviewNaming.branchSlug(from:)) ?? workspace.folderName
     }
 
+    /// The name a workspace's branch has or would get on origin, for menu hints.
+    package func plannedRemoteBranch(of workspace: WorkspaceModel) -> String {
+        let upstream = target === workspace ? targetFacts?.status.upstream : nil
+        return remoteBranch(of: workspace, upstream: upstream)
+    }
+
+    /// Why `name` cannot be the branch name on origin for the first push, `nil` when it can.
+    ///
+    /// The main branch's name and branches origin already has would push over someone else's work.
+    func remoteNameProblem(_ name: String) async -> String? {
+        guard let project else { return nil }
+        if name == mainBranch { return "\(name) is the main branch." }
+        let taken = await project.branchRefs().contains { $0.kind == .remote && $0.name == "origin/\(name)" }
+        return taken ? "origin already has a branch \(name)." : nil
+    }
+
     /// Pushes a workspace branch to origin under its readable name and sets the upstream.
+    ///
+    /// A first push under a name origin already uses opens Create pull request instead, where it can be changed.
     package func push(_ workspace: WorkspaceModel) async {
         guard !workspace.isMain, !isRunning else { return }
         isRunning = true
-        defer { isRunning = false }
         do {
             let facts = try await copyFacts(of: workspace, base: mainBranch)
             guard let branch = facts.branch else {
+                isRunning = false
                 notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            let remote = remoteBranch(of: workspace, facts: facts)
+            let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
+            if facts.status.upstream == nil, let problem = await remoteNameProblem(remote) {
+                isRunning = false
+                notice = .failure(title: "Not pushed", detail: problem + " Pick another name for it.")
+                await beginPullRequest(workspace)
+                return
+            }
             try await pushBranch(branch, as: remote, in: workspace)
+            isRunning = false
             notice = .pushed(remoteBranch: remote, localBranch: branch, workspace: workspace.path)
             if target === workspace { reload() }
         } catch {
+            isRunning = false
             notice = .failure(title: "Push failed", detail: Self.pushMessage(error))
         }
     }
@@ -391,9 +503,10 @@ extension ReviewStore {
                 notice = .failure(title: "No pull request", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            let remote = remoteBranch(of: workspace, facts: facts)
+            let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
             let prefix = project.app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
             let refs = await project.branchRefs()
+            let repository = await originName()
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
                 ?? (facts.commits.count == 1 ? facts.commits[0].subject : workspace.name)
@@ -411,7 +524,7 @@ extension ReviewStore {
                         body: ReviewNaming.pullRequestBody(commits: facts.commits),
                         bases: Self.bases(refs, prefix: prefix, main: base, excluding: remote),
                         defaultBase: base,
-                        repository: await originName()
+                        repository: repository
                     )
                 )
             )
@@ -446,20 +559,22 @@ extension ReviewStore {
                 case .signedOut: .signedOut
                 case .ready: .ready
                 }
+        } catch is CancellationError {
+            return
         } catch {
-            self.github = .signedOut
+            Self.log.error("Checking gh failed: \(String(describing: error), privacy: .private)")
+            self.github = .failed(Self.gitHubMessage(error))
         }
     }
 
+    /// `github.com/owner/repo` of origin, `nil` without one.
     private func originName() async -> String? {
-        guard let project, let readFile = services?.readFile else { return nil }
+        guard let project else { return nil }
         do {
-            let config = try await project.services.git.gitPath("config", in: project.project.root)
-            guard let data = try await readFile(config), let text = String(data: data, encoding: .utf8) else {
-                return nil
-            }
-            return ReviewNaming.originName(fromConfig: text)
+            let url = try await project.services.git.remoteURL(name: "origin", in: project.project.root)
+            return url.map(ReviewNaming.displayName(ofRemoteURL:))
         } catch {
+            Self.log.error("Reading origin's URL failed: \(String(describing: error), privacy: .private)")
             return nil
         }
     }
@@ -476,6 +591,7 @@ extension ReviewStore {
         async
     {
         guard case .pullRequest(let facts) = dialog, github == .ready, !isRunning else { return }
+        let generation = dialogGeneration
         let workspace = facts.workspace
         let name = remoteBranch.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -483,18 +599,21 @@ extension ReviewStore {
         defer { isRunning = false }
         do {
             let head = facts.isPushed ? facts.remoteBranch : name
+            let baseName = ReviewNaming.remoteBranch(fromUpstream: base)
+            if !facts.isPushed {
+                let problem =
+                    head == baseName ? "\(head) is the base of the pull request." : await remoteNameProblem(head)
+                if let problem {
+                    notice = .failure(title: "Pick another name on origin", detail: problem)
+                    return
+                }
+            }
             try await pushBranch(facts.localBranch, as: head, in: workspace)
-            let draft = PullRequestDraft(
-                base: ReviewNaming.remoteBranch(fromUpstream: base),
-                head: head,
-                title: title,
-                body: body,
-                isDraft: isDraft
-            )
+            let draft = PullRequestDraft(base: baseName, head: head, title: title, body: body, isDraft: isDraft)
             guard let github = services?.github else { return }
             let created = try await github.createPullRequest(draft, in: workspace.path)
             pullRequests[Self.key(workspace)] = ReviewPullRequest(created)
-            closeDialog()
+            closeDialog(ifStill: generation)
             notice = .pullRequestOpened(
                 number: created.number,
                 url: created.url,
@@ -514,6 +633,7 @@ extension ReviewStore {
         case GitHubError.signedOut: "GitHub CLI is not signed in: gh auth login"
         case GitHubError.commandFailed(_, let message): message
         case GitHubError.timedOut: "gh took too long to answer"
+        case GitHubError.unexpectedOutput: "gh answered something unexpected"
         default: pushMessage(error)
         }
     }
