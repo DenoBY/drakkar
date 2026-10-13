@@ -16,7 +16,10 @@ private enum CommitDiffMetrics {
 }
 
 /// The commit diff tab: what one commit did to one file, read-only, with Prev and Next file.
-final class CommitDiffTab: FlippedView {
+///
+/// The diff has the line cursor, selection and copy keys of Review, without notes; ⌥↓ and ⌥↑ step
+/// through the files as Next and Prev do.
+final class CommitDiffTab: FlippedView, DiffViewDelegate {
     private let store: CommitDiffStore
     private let commitRow = Surface(background: Theme.Color.surfaceChrome)
     private let subject = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
@@ -30,7 +33,7 @@ final class CommitDiffTab: FlippedView {
     private let previous = TextIconButton("Prev file", icon: .chevronLeft, iconFirst: true)
     private let position = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let next = TextIconButton("Next file", icon: .chevronRight, iconFirst: false)
-    private let diffView = DiffView()
+    private let diffView = DiffView(options: DiffView.Options(lines: .copy))
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private var loop: ObservationLoop?
     private var copiedTask: Task<Void, Never>?
@@ -49,6 +52,7 @@ final class CommitDiffTab: FlippedView {
         copy.onPress = { [weak self] in self?.copyHash() }
         previous.onClick = { [weak store] in Task { await store?.step(by: -1) } }
         next.onClick = { [weak store] in Task { await store?.step(by: 1) } }
+        diffView.delegate = self
         [subject, meta, copy].forEach(commitRow.addSubview)
         [letter, path, counts, kind, previous, position, next].forEach(fileRow.addSubview)
         [commitRow, fileRow, diffView, message].forEach(addSubview)
@@ -100,6 +104,10 @@ final class CommitDiffTab: FlippedView {
         message.stringValue = store.error ?? (store.diff?.isBinary == true ? "Binary file: no text to show" : "")
         message.isHidden = message.stringValue.isEmpty
         needsLayout = true
+    }
+
+    func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
+        Task { [weak store] in await store?.step(by: offset) }
     }
 
     private func copyHash() {
