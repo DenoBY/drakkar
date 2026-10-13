@@ -83,7 +83,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         header.status.onPress = { [weak store] in store?.openAgentTab() }
         header.onPullRequest = { [weak self] url in self?.actions.openURL(url) }
-        fileHeader.edit.onPress = { [weak self] in self?.openSelectedFile() }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -403,10 +402,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private var treeMenuLinks: ReviewTreeMenu.Links {
         ReviewTreeMenu.Links(
-            showDiff: { [weak self] path in
-                self?.closeEditor()
-                self?.store.select(path)
-            },
             openFile: { [weak self] url in self?.actions.openFile(url, nil) }
         )
     }
@@ -607,9 +602,8 @@ private final class PullRequestChip: Surface {
 
 // MARK: - File header
 
-/// `M daemon/conn.py +31 −8` over the diff, with Edit i.
+/// `M daemon/conn.py +31 −8` over the diff.
 private final class FileHeader: Surface {
-    let edit = ChromeButton("Edit", style: .outline)
     private let letter = TextLabel("", font: ReviewType.letter, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -617,9 +611,7 @@ private final class FileHeader: Surface {
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
-        edit.keyHint = "i"
-        edit.toolTip = "Open this file in the editor tab"
-        [letter, path, stat, edit].forEach(addSubview)
+        [letter, path, stat].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -640,7 +632,6 @@ private final class FileHeader: Surface {
         if file.additions > 0 { parts.append("+\(file.additions)") }
         if file.deletions > 0 { parts.append("−\(file.deletions)") }
         stat.stringValue = parts.joined(separator: " ")
-        edit.isEnabled = file.kind != .deleted
         needsLayout = true
     }
 
@@ -658,15 +649,10 @@ private final class FileHeader: Surface {
         var x = DesignTokens.Space.s16
         place(letter, x: x, height: bounds.height, width: letter.fittingWidth)
         x += letter.fittingWidth + gap - DesignTokens.Space.s4
-        let editWidth = edit.intrinsicContentSize.width - DesignTokens.Space.s4
-        let editX = bounds.width - DesignTokens.Space.s16 - editWidth
-        edit.frame = NSRect(
-            x: editX,
-            y: (bounds.height - ReviewMetrics.editButtonHeight) / 2,
-            width: editWidth,
-            height: ReviewMetrics.editButtonHeight
+        let pathWidth = min(
+            path.fittingWidth,
+            max(0, bounds.width - DesignTokens.Space.s16 - gap - x - stat.fittingWidth)
         )
-        let pathWidth = min(path.fittingWidth, max(0, editX - gap - x - stat.fittingWidth))
         place(path, x: x, height: bounds.height, width: pathWidth)
         x += pathWidth + gap - DesignTokens.Space.s4
         place(stat, x: x, height: bounds.height, width: stat.fittingWidth)
