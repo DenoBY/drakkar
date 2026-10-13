@@ -1,0 +1,330 @@
+import AppKit
+import DrakkarCore
+
+/// A button drawn in the Drakkar style.
+///
+/// Styles follow the boards: the accent-filled primary action, bordered secondary and destructive
+/// buttons, plain text buttons (Cancel), text links, toolbar icon buttons, and full-width rows
+/// such as "+ New workspace".
+package class ChromeButton: NSControl {
+    /// How the button looks.
+    package enum Style: Sendable {
+        /// Accent fill, dark semibold text: the one main action of a dialog or card.
+        case primary
+        /// Control border, body text.
+        case secondary
+        /// Control border, red text: Stop, Delete.
+        case destructive
+        /// Text only, body colour: Cancel.
+        case plain
+        /// Accent text without padding: How to install, Use ws-5.
+        case link
+        /// Icon only, muted; filled while ``ChromeButton/isOn``.
+        case toolbar
+        /// Control border, primary text, icon and key hint: `Review ⌘R`.
+        case outline
+        /// Left-aligned row with an icon, accent text: `+ New workspace`.
+        case row
+    }
+
+    package var title: String {
+        didSet { contentChanged() }
+    }
+    package var icon: Icon? {
+        didSet { contentChanged() }
+    }
+    /// Shortcut shown after the title in mono, such as `⌘R`.
+    package var keyHint: String? {
+        didSet { contentChanged() }
+    }
+    /// Pressed look for toggles and buttons whose menu is open.
+    package var isOn = false {
+        didSet { needsDisplay = true }
+    }
+    /// Runs on click.
+    package var onPress: (() -> Void)?
+    /// Overrides the font of the style.
+    package var textFont: NSFont? {
+        didSet { contentChanged() }
+    }
+    /// Overrides the text colour of the style.
+    package var textColor: RGBA? {
+        didSet { needsDisplay = true }
+    }
+    /// Size of the icon in points.
+    package var iconSize: CGFloat = 15 {
+        didSet { contentChanged() }
+    }
+
+    package let style: Style
+    private var hovering = false
+    private var pressing = false
+
+    /// Creates a button; set its frame or use its intrinsic size.
+    package init(_ title: String = "", icon: Icon? = nil, style: Style, onPress: (() -> Void)? = nil) {
+        self.title = title
+        self.icon = icon
+        self.style = style
+        self.onPress = onPress
+        super.init(frame: .zero)
+        if style == .toolbar { iconSize = 15 }
+        toolTip = nil
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var isFlipped: Bool { true }
+
+    override package var isEnabled: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    private func contentChanged() {
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
+    }
+
+    // MARK: - Metrics
+
+    private var titleFont: NSFont {
+        textFont ?? defaultFont
+    }
+
+    private var defaultFont: NSFont {
+        switch style {
+        case .primary: Typography.button
+        case .outline: DesignTokens.Text.small.nsFont
+        case .row: DesignTokens.Text.body.nsFont
+        default: Typography.row
+        }
+    }
+
+    private var padding: CGFloat {
+        switch style {
+        case .primary: DesignTokens.Space.s12 + 2
+        case .secondary, .destructive, .plain: DesignTokens.Space.s12
+        case .outline, .row: DesignTokens.Space.s10
+        case .link, .toolbar: 0
+        }
+    }
+
+    private var foreground: RGBA {
+        if let textColor { return textColor }
+        switch style {
+        case .primary: return Theme.Color.backdrop
+        case .secondary, .plain: return Theme.Color.textBody
+        case .destructive: return Theme.Color.statusError
+        case .link, .row: return hovering ? Theme.Color.accentTextHover : Theme.Color.accentText
+        case .toolbar: return Theme.Color.textMuted
+        case .outline: return Theme.Color.textPrimary
+        }
+    }
+
+    private var titleWidth: CGFloat {
+        title.isEmpty ? 0 : ceil((title as NSString).size(withAttributes: [.font: titleFont]).width)
+    }
+
+    private var hintWidth: CGFloat {
+        guard let keyHint else { return 0 }
+        return ceil((keyHint as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont]).width)
+    }
+
+    private var iconGap: CGFloat {
+        style == .row ? DesignTokens.Space.s10 : DesignTokens.Space.s6
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        if style == .toolbar, title.isEmpty {
+            return NSSize(width: DesignTokens.Size.control + 4, height: DesignTokens.Size.control)
+        }
+        var width = padding * 2 + titleWidth
+        if icon != nil { width += iconSize + (title.isEmpty ? 0 : iconGap) }
+        if keyHint != nil { width += DesignTokens.Space.s6 + hintWidth }
+        return NSSize(width: ceil(width), height: Metrics.dialogButtonHeight)
+    }
+
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
+    // MARK: - Drawing
+
+    override package func draw(_ dirtyRect: NSRect) {
+        let radius = CGFloat(DesignTokens.Radius.sm)
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        if let fill = backgroundColor {
+            fill.nsColor.setFill()
+            shape.fill()
+        }
+        if [.secondary, .destructive, .outline].contains(style) {
+            let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+            Theme.Color.borderControl.nsColor.setStroke()
+            border.lineWidth = 1
+            border.stroke()
+        }
+        drawContent()
+    }
+
+    private var backgroundColor: RGBA? {
+        switch style {
+        case .primary:
+            return Theme.Color.accent
+        case .toolbar:
+            return isOn || pressing || hovering ? Theme.Color.surfaceSelected : nil
+        case .row, .plain:
+            return pressing ? Theme.Color.surfaceSelected : nil
+        case .secondary, .destructive, .outline:
+            return pressing || hovering ? Theme.Color.surfaceSelected : nil
+        case .link:
+            return nil
+        }
+    }
+
+    private func drawContent() {
+        let alpha: CGFloat = isEnabled ? 1 : 0.5
+        var contentWidth = titleWidth
+        if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
+        if keyHint != nil { contentWidth += DesignTokens.Space.s6 + hintWidth }
+        var x = style == .row ? padding : max(0, (bounds.width - contentWidth) / 2)
+        if let icon {
+            let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
+            drawIcon(icon, in: iconRect, alpha: alpha)
+            x += iconSize + (title.isEmpty ? 0 : iconGap)
+        }
+        if !title.isEmpty {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: titleFont, .foregroundColor: foreground.nsColor.withAlphaComponent(alpha),
+            ]
+            let size = (title as NSString).size(withAttributes: attributes)
+            let available = bounds.width - x - padding
+            (title as NSString).draw(
+                with: NSRect(x: x, y: (bounds.height - size.height) / 2, width: available, height: size.height),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: attributes
+            )
+            x += min(titleWidth, available)
+        }
+        if let keyHint {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
+            ]
+            let size = (keyHint as NSString).size(withAttributes: attributes)
+            (keyHint as NSString).draw(
+                at: NSPoint(x: x + DesignTokens.Space.s6, y: (bounds.height - size.height) / 2),
+                withAttributes: attributes
+            )
+        }
+    }
+
+    private func drawIcon(_ icon: Icon, in rect: NSRect, alpha: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let scale = rect.width / 24
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: scale, y: scale)
+        context.addPath(icon.path)
+        context.setStrokeColor(foreground.nsColor.withAlphaComponent(alpha).cgColor)
+        context.setLineWidth(icon.strokeWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    // MARK: - Mouse
+
+    override package func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+    }
+
+    override package func mouseEntered(with event: NSEvent) {
+        hovering = true
+        needsDisplay = true
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        hovering = false
+        needsDisplay = true
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        pressing = true
+        needsDisplay = true
+    }
+
+    override package func mouseDragged(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if inside != pressing {
+            pressing = inside
+            needsDisplay = true
+        }
+    }
+
+    override package func mouseUp(with event: NSEvent) {
+        let fire = pressing && bounds.contains(convert(event.locationInWindow, from: nil))
+        pressing = false
+        needsDisplay = true
+        if fire, isEnabled { onPress?() }
+    }
+
+    override package func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override package func accessibilityLabel() -> String? {
+        title.isEmpty ? toolTip : title
+    }
+
+    override package func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
+    }
+}
+
+/// A button with a separate `▾` part for more choices, as "+ New workspace ▾".
+package final class SplitChromeButton: FlippedView {
+    /// The main part: one click runs the default choice.
+    package let main: ChromeButton
+    /// The `▾` part: opens the menu with the other choices.
+    package let more: ChromeButton
+
+    /// Creates the pair; `onMore` receives the `▾` button to anchor its menu.
+    package init(
+        _ title: String,
+        icon: Icon? = .plus,
+        style: ChromeButton.Style = .row,
+        onMain: @escaping () -> Void,
+        onMore: @escaping (ChromeButton) -> Void
+    ) {
+        main = ChromeButton(title, icon: icon, style: style, onPress: onMain)
+        more = ChromeButton(icon: .chevronDown, style: .toolbar)
+        super.init(frame: .zero)
+        more.iconSize = 11
+        more.onPress = { [weak more] in
+            guard let more else { return }
+            onMore(more)
+        }
+        addSubview(main)
+        addSubview(more)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package func layout() {
+        super.layout()
+        let side = DesignTokens.Size.control
+        main.frame = NSRect(x: 0, y: 0, width: bounds.width - side - DesignTokens.Space.s2, height: bounds.height)
+        more.frame = NSRect(x: bounds.width - side, y: (bounds.height - side) / 2, width: side, height: side)
+    }
+}

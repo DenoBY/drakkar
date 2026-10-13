@@ -1,0 +1,190 @@
+import AppKit
+import DrakkarCore
+
+/// A name turned into a field in place: ↵ saves, Esc cancels, its text selected on open.
+///
+/// Below the field: `↵ rename · Esc cancel` and an optional note, as on the workspace row.
+package final class InlineRenameField: FlippedView {
+    /// Runs with the trimmed new name on ↵; not called for an empty name.
+    package var onCommit: ((String) -> Void)?
+    /// Runs on Esc, on the cancel link, and when the field loses focus.
+    package var onCancel: (() -> Void)?
+
+    private let box: FieldBox
+    private let commitLink = ChromeButton("↵ rename", style: .link)
+    private let separator = TextLabel("·", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let cancelLink = ChromeButton("Esc cancel", style: .link)
+    private let note: TextLabel?
+    private var finished = false
+
+    /// Creates the field with `text` selected.
+    ///
+    /// - Parameters:
+    ///   - text: The current name.
+    ///   - note: A line under the hint, such as what the rename changes.
+    ///   - font: Font of the name.
+    package init(text: String, note: String? = nil, font: NSFont = DesignTokens.Text.bodyStrong.nsFont) {
+        box = FieldBox(text: text, font: font, padding: DesignTokens.Space.s6)
+        box.showsFocus = true
+        self.note = note.map { TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps() }
+        super.init(frame: .zero)
+        commitLink.textFont = DesignTokens.Text.monoSmall.nsFont
+        cancelLink.textFont = DesignTokens.Text.monoSmall.nsFont
+        cancelLink.textColor = Theme.Color.textMuted
+        commitLink.onPress = { [weak self] in self?.commit() }
+        cancelLink.onPress = { [weak self] in self?.cancel() }
+        box.field.delegate = self
+        [box, commitLink, separator, cancelLink].forEach(addSubview)
+        if let note = self.note { addSubview(note) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Focuses the field and selects its text.
+    package func beginEditing() {
+        window?.makeFirstResponder(box.field)
+        box.field.currentEditor()?.selectAll(nil)
+    }
+
+    /// Height for `width`: field, hint row, note.
+    package func height(forWidth width: CGFloat) -> CGFloat {
+        var height: CGFloat = 24 + 4 + 16
+        if let note { height += 4 + note.fittingHeight(width: width) }
+        return height
+    }
+
+    override package func layout() {
+        super.layout()
+        box.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 24)
+        var x: CGFloat = 0
+        for view in [commitLink, separator, cancelLink] as [NSView] {
+            let width = (view as? ChromeButton)?.intrinsicContentSize.width ?? (view as? TextLabel)?.fittingWidth ?? 0
+            view.frame = NSRect(x: x, y: 28, width: width, height: 16)
+            x += width + 4
+        }
+        if let note {
+            note.frame = NSRect(x: 0, y: 48, width: bounds.width, height: note.fittingHeight(width: bounds.width))
+        }
+    }
+
+    private func commit() {
+        let name = box.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !finished else { return }
+        finished = true
+        onCommit?(name)
+    }
+
+    private func cancel() {
+        guard !finished else { return }
+        finished = true
+        onCancel?()
+    }
+}
+
+extension InlineRenameField: NSTextFieldDelegate {
+    package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commit()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancel()
+            return true
+        default:
+            return false
+        }
+    }
+
+    package func controlTextDidEndEditing(_ notification: Notification) {
+        // A click elsewhere ends editing without saving, like Esc.
+        Task { @MainActor [weak self] in self?.cancel() }
+    }
+}
+
+/// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
+///
+/// Used for "claude not found" and for areas other tasks have not filled yet.
+package final class EmptyStateView: FlippedView {
+    private let glyph: TextLabel?
+    private let dot: StatusDotView?
+    private let title: TextLabel
+    private let message: TextLabel?
+    private let detail: TextLabel?
+    private let actions: [NSView]
+    private let contentWidth: CGFloat = 460
+
+    /// Creates the message.
+    ///
+    /// - Parameters:
+    ///   - glyph: Large glyph on top, such as `✻`, and its colour.
+    ///   - dot: Status dot before the title.
+    ///   - title: The one-line headline.
+    ///   - message: Explanation in body text.
+    ///   - detail: A mono line, such as the command that was run.
+    ///   - actions: Buttons and links in one row.
+    package init(
+        glyph: (String, RGBA)? = nil,
+        dot: DotStyle? = nil,
+        title: String,
+        message: String? = nil,
+        detail: String? = nil,
+        actions: [NSView] = []
+    ) {
+        self.glyph = glyph.map { TextLabel($0.0, font: Typography.bigGlyph, color: $0.1) }
+        self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
+        self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
+        self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps() }
+        self.detail = detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps() }
+        self.actions = actions
+        super.init(frame: .zero)
+        [self.glyph, self.dot, self.title, self.message, self.detail].compactMap(\.self).forEach(addSubview)
+        actions.forEach(addSubview)
+        self.message?.alignment = .center
+        self.detail?.alignment = .center
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package func layout() {
+        super.layout()
+        let width = min(contentWidth, bounds.width - 48)
+        let left = (bounds.width - width) / 2
+        var blocks: [(NSView, CGFloat, CGFloat)] = []
+        if let glyph { blocks.append((glyph, glyph.fittingSize.height, 14)) }
+        blocks.append((title, 20, 8))
+        if let message { blocks.append((message, message.fittingHeight(width: width), 8)) }
+        if let detail { blocks.append((detail, detail.fittingHeight(width: width), 18)) }
+        let actionsHeight: CGFloat = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
+        let total = blocks.reduce(0) { $0 + $1.1 + $1.2 } + actionsHeight
+        var y = ((bounds.height - total) / 2).rounded()
+        for (view, height, gap) in blocks {
+            if view === title {
+                let titleWidth = title.fittingWidth
+                let dotWidth: CGFloat = dot == nil ? 0 : Metrics.dotLarge + DesignTokens.Space.s8
+                let x = (bounds.width - titleWidth - dotWidth) / 2
+                dot?.frame = NSRect(x: x, y: y + (height - Metrics.dotLarge) / 2, width: Metrics.dotLarge, height: Metrics.dotLarge)
+                title.frame = NSRect(x: x + dotWidth, y: y, width: titleWidth, height: height)
+            } else if view === glyph {
+                view.frame = NSRect(x: left, y: y, width: width, height: height)
+                glyph?.alignment = .center
+            } else {
+                view.frame = NSRect(x: left, y: y, width: width, height: height)
+            }
+            y += height + gap
+        }
+        let widths = actions.map { ($0 as? ChromeButton)?.intrinsicContentSize.width ?? $0.fittingSize.width }
+        let gap = DesignTokens.Space.s16 + 2
+        let rowWidth = widths.reduce(0, +) + gap * CGFloat(max(0, actions.count - 1))
+        var x = (bounds.width - rowWidth) / 2
+        for (action, actionWidth) in zip(actions, widths) {
+            action.frame = NSRect(x: x, y: y, width: actionWidth, height: Metrics.dialogButtonHeight)
+            x += actionWidth + gap
+        }
+    }
+}

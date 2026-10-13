@@ -1,0 +1,204 @@
+import AppKit
+import DrakkarCore
+
+/// A flipped, layer-backed view with a token background, border and corner radius.
+///
+/// The base of most chrome: bars, cards, rows, menu panels. Subclasses lay out their subviews
+/// top-down in `layout()`.
+package class Surface: NSView {
+    /// Fill colour, `nil` for none.
+    package var background: RGBA? {
+        didSet { needsDisplay = true }
+    }
+    /// Border colour, `nil` for none.
+    package var border: RGBA? {
+        didSet { needsDisplay = true }
+    }
+    package var borderWidth: CGFloat = 1 {
+        didSet { needsDisplay = true }
+    }
+    package var cornerRadius: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+    /// Edges that get a 1-point divider line, drawn inside the bounds.
+    package var dividers: NSRectEdge.Set = [] {
+        didSet { needsDisplay = true }
+    }
+    /// Colour of the divider lines.
+    package var dividerColor: RGBA = Theme.Color.borderDivider {
+        didSet { needsDisplay = true }
+    }
+
+    /// Creates a surface with an optional fill.
+    package init(background: RGBA? = nil, border: RGBA? = nil, cornerRadius: CGFloat = 0) {
+        self.background = background
+        self.border = border
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var isFlipped: Bool { true }
+
+    override package var wantsUpdateLayer: Bool { true }
+
+    override package func updateLayer() {
+        guard let layer else { return }
+        layer.backgroundColor = background?.nsColor.cgColor
+        layer.borderColor = border?.nsColor.cgColor
+        layer.borderWidth = border == nil ? 0 : borderWidth
+        layer.cornerRadius = cornerRadius
+        layer.masksToBounds = cornerRadius > 0
+        updateDividers(in: layer)
+    }
+
+    private func updateDividers(in layer: CALayer) {
+        let names: [(NSRectEdge, String)] = [(.minY, "top"), (.maxY, "bottom"), (.minX, "left"), (.maxX, "right")]
+        for (edge, name) in names {
+            let existing = layer.sublayers?.first { $0.name == name }
+            guard dividers.contains(edge) else {
+                existing?.removeFromSuperlayer()
+                continue
+            }
+            let line = existing ?? CALayer()
+            line.name = name
+            line.backgroundColor = dividerColor.nsColor.cgColor
+            if existing == nil { layer.addSublayer(line) }
+        }
+        positionDividers()
+    }
+
+    override package func layout() {
+        super.layout()
+        positionDividers()
+    }
+
+    private func positionDividers() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for line in layer?.sublayers ?? [] {
+            // Layer coordinates are not flipped: y = 0 is the bottom edge.
+            switch line.name {
+            case "top": line.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
+            case "bottom": line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
+            case "left": line.frame = CGRect(x: 0, y: 0, width: 1, height: bounds.height)
+            case "right": line.frame = CGRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height)
+            default: break
+            }
+        }
+        CATransaction.commit()
+    }
+}
+
+extension NSRectEdge {
+    /// A set of edges for ``Surface/dividers``.
+    package struct Set: OptionSet, Sendable {
+        package let rawValue: Int
+
+        package init(rawValue: Int) {
+            self.rawValue = rawValue
+        }
+
+        /// The top edge in a flipped view.
+        package static let top = Set(rawValue: 1 << 0)
+        package static let bottom = Set(rawValue: 1 << 1)
+        package static let left = Set(rawValue: 1 << 2)
+        package static let right = Set(rawValue: 1 << 3)
+
+        func contains(_ edge: NSRectEdge) -> Bool {
+            switch edge {
+            case .minY: contains(.top)
+            case .maxY: contains(.bottom)
+            case .minX: contains(.left)
+            case .maxX: contains(.right)
+            @unknown default: false
+            }
+        }
+    }
+}
+
+/// A plain flipped container without drawing.
+package class FlippedView: NSView {
+    override package var isFlipped: Bool { true }
+}
+
+/// One line of text in a token style.
+package final class TextLabel: NSTextField {
+    /// Creates a single-line label that truncates at the tail.
+    package convenience init(
+        _ text: String = "",
+        style: TextStyle = DesignTokens.Text.body,
+        color: RGBA = Theme.Color.textBody
+    ) {
+        self.init(text, font: style.nsFont, color: color)
+    }
+
+    /// Creates a single-line label in a font that has no token style of its own.
+    package init(_ text: String, font: NSFont, color: RGBA) {
+        self.color = color
+        super.init(frame: .zero)
+        stringValue = text
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        self.font = font
+        textColor = color.nsColor
+        lineBreakMode = .byTruncatingTail
+        maximumNumberOfLines = 1
+        cell?.truncatesLastVisibleLine = true
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Text colour as a token.
+    package var color: RGBA {
+        didSet { textColor = color.nsColor }
+    }
+
+    /// Switches to a token text style.
+    package func use(_ style: TextStyle) {
+        font = style.nsFont
+    }
+
+    /// Wraps onto several lines within the label's width.
+    package func wraps(lines: Int = 0) -> TextLabel {
+        lineBreakMode = .byWordWrapping
+        maximumNumberOfLines = lines
+        cell?.wraps = true
+        cell?.truncatesLastVisibleLine = lines > 0
+        return self
+    }
+
+    /// The width the text needs on one line.
+    package var fittingWidth: CGFloat {
+        ceil(attributedStringValue.size().width) + 4
+    }
+
+    /// The height of the text when wrapped to `width`.
+    package func fittingHeight(width: CGFloat) -> CGFloat {
+        ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)
+    }
+
+    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+extension NSView {
+    /// Centres `child` vertically in a band of `height` starting at `top`, at horizontal `x`.
+    package func place(_ child: NSView, x: CGFloat, top: CGFloat = 0, height: CGFloat, width: CGFloat? = nil) {
+        let size = child.fittingSize
+        let childWidth = width ?? size.width
+        let childHeight = min(size.height, height)
+        child.frame = NSRect(x: x, y: top + (height - childHeight) / 2, width: childWidth, height: childHeight)
+    }
+}

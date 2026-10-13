@@ -1,0 +1,167 @@
+import AppKit
+import DrakkarCore
+
+/// How a status dot looks: a filled colour, the idle ring, or nothing.
+package enum DotStyle: Sendable, Hashable {
+    case working
+    case waiting
+    case done
+    case error
+    /// A ring without fill: the agent is idle or stopped.
+    case idle
+    /// Takes the space but draws nothing.
+    case hidden
+
+    /// Fill colour, `nil` for the ring and the hidden dot.
+    package var fill: RGBA? {
+        switch self {
+        case .working: Theme.Color.statusWorking
+        case .waiting: Theme.Color.statusWaiting
+        case .done: Theme.Color.statusDone
+        case .error: Theme.Color.statusError
+        case .idle, .hidden: nil
+        }
+    }
+}
+
+extension AgentStatus {
+    /// The dot of this status: working blue, needs you yellow, done green, errors red, idle ring.
+    package var dotStyle: DotStyle {
+        switch self {
+        case .working: .working
+        case .needsYou: .waiting
+        case .done: .done
+        case .error, .exited, .notFound: .error
+        case .idle, .stopped: .idle
+        }
+    }
+
+    /// The word next to the dot.
+    package var word: String {
+        switch self {
+        case .idle: "idle"
+        case .working: "working"
+        case .needsYou: "needs you"
+        case .done: "done"
+        case .error: "error"
+        case .exited: "exited"
+        case .notFound: "not found"
+        case .stopped: "stopped"
+        }
+    }
+}
+
+/// A status dot: filled circle, or a 1.5-point ring for idle.
+package final class StatusDotView: NSView {
+    package var style: DotStyle {
+        didSet { needsDisplay = true }
+    }
+    /// Draws the 3-point halo around a working dot.
+    package var showsHalo = false {
+        didSet { needsDisplay = true }
+    }
+    private let diameter: CGFloat
+
+    /// Creates a dot `diameter` points wide.
+    package init(_ style: DotStyle = .hidden, diameter: CGFloat = Metrics.dotLarge) {
+        self.style = style
+        self.diameter = diameter
+        super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: diameter, height: diameter)
+    }
+
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
+    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        let rect = NSRect(
+            x: (bounds.width - diameter) / 2,
+            y: (bounds.height - diameter) / 2,
+            width: diameter,
+            height: diameter
+        )
+        if showsHalo, style == .working {
+            Theme.Color.statusWorkingHalo.nsColor.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: -Metrics.haloWidth, dy: -Metrics.haloWidth)).fill()
+        }
+        if let fill = style.fill {
+            fill.nsColor.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+        } else if style == .idle {
+            let inset = Metrics.idleRingWidth / 2
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+            ring.lineWidth = Metrics.idleRingWidth
+            Theme.Color.statusIdle.nsColor.setStroke()
+            ring.stroke()
+        }
+    }
+}
+
+/// A status dot followed by its word, such as `● needs you`.
+package final class StatusWordView: FlippedView {
+    private let dot: StatusDotView
+    private let label: TextLabel
+
+    /// Creates the pair; `wordColor` defaults to the muted caption colour.
+    package init(
+        _ status: AgentStatus = .idle,
+        diameter: CGFloat = Metrics.dotMedium,
+        style: TextStyle = DesignTokens.Text.caption,
+        wordColor: RGBA = Theme.Color.textMuted
+    ) {
+        dot = StatusDotView(status.dotStyle, diameter: diameter)
+        label = TextLabel(status.word, style: style, color: wordColor)
+        super.init(frame: .zero)
+        addSubview(dot)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows `status` with its word, or `word` instead when given.
+    package func show(_ status: AgentStatus, word: String? = nil, color: RGBA? = nil) {
+        dot.style = status.dotStyle
+        label.stringValue = word ?? status.word
+        if let color { label.color = color }
+        needsLayout = true
+        invalidateIntrinsicContentSize()
+    }
+
+    /// Shows a dot style with free text.
+    package func show(_ style: DotStyle, word: String, color: RGBA? = nil) {
+        dot.style = style
+        label.stringValue = word
+        if let color { label.color = color }
+        needsLayout = true
+        invalidateIntrinsicContentSize()
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        let height = max(dot.intrinsicContentSize.height, label.fittingSize.height)
+        let wordWidth = label.stringValue.isEmpty ? 0 : DesignTokens.Space.s6 + label.fittingWidth
+        return NSSize(width: dot.intrinsicContentSize.width + wordWidth, height: height)
+    }
+
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
+    override package func layout() {
+        super.layout()
+        let dotSize = dot.intrinsicContentSize
+        dot.frame = NSRect(x: 0, y: (bounds.height - dotSize.height) / 2, width: dotSize.width, height: dotSize.height)
+        let labelHeight = label.fittingSize.height
+        let x = dotSize.width + DesignTokens.Space.s6
+        label.frame = NSRect(x: x, y: (bounds.height - labelHeight) / 2, width: bounds.width - x, height: labelHeight)
+    }
+}

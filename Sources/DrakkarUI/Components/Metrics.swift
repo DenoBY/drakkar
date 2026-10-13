@@ -1,0 +1,102 @@
+import AppKit
+import DrakkarCore
+
+/// Sizes and text styles the approved boards use that the design tokens do not name yet.
+///
+/// Every value here is read off the boards (`Main.dc.html` and the other window boards). They live
+/// in one place so they can move into `Design/tokens.json` without touching the views.
+package enum Metrics {
+    // MARK: - Window
+
+    /// Width of the sidebar in every mode, so it does not jump when the mode changes.
+    package static let sidebarWidth: CGFloat = 280
+    /// Padding inside the sidebar.
+    package static let sidebarPadding: CGFloat = 12
+    /// Height of the inner tab strip above the panes.
+    package static let tabStripHeight: CGFloat = 36
+    /// Height of a pane header (`✻ claude  path  ● status`).
+    package static let paneHeaderHeight: CGFloat = 26
+    /// Height of the status bar at the bottom of the window.
+    package static let statusBarHeight: CGFloat = 26
+    /// Distance of the traffic lights from the left edge of the window.
+    package static let trafficLightInset: CGFloat = 16
+    /// Gap between the traffic lights.
+    package static let trafficLightSpacing: CGFloat = 20
+
+    // MARK: - Rows
+
+    /// Workspace rows and the YOUR BRANCH row.
+    package static let workspaceRowHeight: CGFloat = 44
+    /// Tab rows under YOUR BRANCH.
+    package static let subRowHeight: CGFloat = 26
+    /// Mode items at the top of the sidebar and the bottom panel buttons.
+    package static let modeRowHeight: CGFloat = 32
+    /// Rows of a menu.
+    package static let menuRowHeight: CGFloat = 28
+    /// Header row of a menu (`TAB  ✻ fix-reattach`).
+    package static let menuHeaderHeight: CGFloat = 26
+    /// Width of the menu of a sidebar row.
+    package static let rowMenuWidth: CGFloat = 240
+    /// Width of the tab context menu.
+    package static let tabMenuWidth: CGFloat = 230
+    /// Width of the "+" new tab menu.
+    package static let newTabMenuWidth: CGFloat = 260
+    /// Width of the branch menu in the title bar.
+    package static let branchMenuWidth: CGFloat = 400
+
+    // MARK: - Dialogs and notices
+
+    /// Height of a dialog's title row.
+    package static let dialogTitleHeight: CGFloat = 44
+    /// Height of buttons in dialog footers.
+    package static let dialogButtonHeight: CGFloat = 30
+    /// Width of the in-app notice.
+    package static let noticeWidth: CGFloat = 340
+    /// How long a notice stays before it fades.
+    package static let noticeLifetime: Duration = .seconds(6)
+
+    // MARK: - Marks
+
+    /// Status dot in sidebar rows and project tabs.
+    package static let dotLarge: CGFloat = 8
+    /// Status dot on inner tabs, sub-rows and mode items.
+    package static let dotMedium: CGFloat = 7
+    /// Status dot in pane headers.
+    package static let dotSmall: CGFloat = 6
+    /// Stroke of the ring around an idle dot.
+    package static let idleRingWidth: CGFloat = 1.5
+    /// Width of the halo around a live working dot.
+    package static let haloWidth: CGFloat = 3
+    /// Stroke width of interface icons, in units of their 24-point grid.
+    package static let iconStroke: CGFloat = 1.8
+    /// Thickness of the accent line on top of the active inner tab.
+    package static let activeTabLine: CGFloat = 2
+    /// Size of the checkbox square.
+    package static let checkboxSize: CGFloat = 14
+}
+
+/// Fonts the boards use between the token sizes, derived from the token styles.
+package enum Typography {
+    /// Tab rows, field text and pane text in chrome (12.5 pt).
+    package static var row: NSFont { DesignTokens.Text.body.resized(to: 12.5) }
+    /// Workspace names in rows of 12.5 pt, medium.
+    package static var rowStrong: NSFont { DesignTokens.Text.bodyStrong.resized(to: 12.5) }
+    /// Branch names and other mono text in chrome (12.5 pt).
+    package static var monoRow: NSFont { DesignTokens.Text.code.nsFont }
+    /// Primary buttons (12.5 pt, semibold).
+    package static var button: NSFont { DesignTokens.Text.title.resized(to: 12.5) }
+    /// Agent glyphs (`✻`, `❯`) next to names.
+    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: 14) }
+    /// The large agent glyph above an empty state.
+    package static var bigGlyph: NSFont { DesignTokens.Text.body.resized(to: 26) }
+    /// Mono text of the in-app terminal mockups and code (13 pt).
+    package static var mono: NSFont { DesignTokens.Text.terminal.nsFont }
+}
+
+extension TextStyle {
+    /// The font of this style at another size, keeping family and weight.
+    package func resized(to size: Double) -> NSFont {
+        let base = nsFont
+        return NSFont(descriptor: base.fontDescriptor, size: size) ?? base
+    }
+}
