@@ -5,7 +5,7 @@ private enum NoteKey {
     static let escape: UInt16 = 53
 }
 
-/// A saved note below its line: `● text  ✎ ×`.
+/// A saved note below its line: `● text  ✎ ×`; a note on a range starts with its lines, `● L47–49 text`.
 package final class SavedNoteView: Surface {
     var onEdit: (() -> Void)?
     var onDelete: (() -> Void)?
@@ -18,9 +18,14 @@ package final class SavedNoteView: Surface {
     private let edit = ChromeButton(icon: .pencil, style: .toolbar)
     private let delete = ChromeButton(icon: .close, style: .toolbar)
 
-    init(text: String, inset: CGFloat) {
+    init(text: String, lines: String? = nil, inset: CGFloat) {
         self.inset = inset
         self.text = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
+        if let lines {
+            let rich = RichText().add(lines + "  ", ReviewType.noteLines, Theme.Color.textMuted)
+            rich.add(text, DesignTokens.Text.body.nsFont, Theme.Color.textPrimary)
+            self.text.attributedStringValue = rich.value
+        }
         super.init(background: Theme.Color.surfaceSidebar)
         edit.iconSize = ReviewMetrics.noteEditIcon
         edit.toolTip = "Edit note"
@@ -65,7 +70,8 @@ package final class SavedNoteView: Surface {
     }
 }
 
-/// The note being written below its line: a growing text box, `✻ claude · line 53`, Cancel and Save.
+/// The note being written below its line: a growing text box, `✻ claude · line 53` (or
+/// `lines 47–49` for a range), Cancel and Save.
 ///
 /// Return saves, Shift-Return starts a new line, Esc cancels.
 package final class NoteEditorView: Surface, NSTextViewDelegate {
@@ -93,16 +99,16 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     /// - Parameters:
     ///   - text: Text of the note being edited, empty for a new one.
     ///   - agent: Who reads it, such as `claude`; `nil` for your own branch.
-    ///   - line: The line number shown in the caption.
+    ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
     ///   - inset: Where the box starts.
-    init(text: String, agent: String?, line: Int, inset: CGFloat) {
+    init(text: String, agent: String?, lines: String, inset: CGFloat) {
         self.inset = inset
         let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
         let rich = RichText()
         if let agent {
             rich.add("✻ ", font, Theme.Color.accent).add("\(agent) · ", font, Theme.Color.textMuted)
         }
-        caption = rich.add("line \(line)", font, Theme.Color.textMuted).label()
+        caption = rich.add(lines, font, Theme.Color.textMuted).label()
         super.init(background: Theme.Color.surfaceSidebar)
         textView.string = text
         textView.font = DesignTokens.Text.body.nsFont
@@ -125,7 +131,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
             value: paragraph,
             range: NSRange(location: 0, length: (text as NSString).length)
         )
-        textView.setAccessibilityLabel("Note on line \(line)")
+        textView.setAccessibilityLabel("Note on \(lines)")
         for button in [cancel, save] {
             button.textFont = DesignTokens.Text.small.nsFont
         }

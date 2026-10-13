@@ -73,9 +73,9 @@ package final class ReviewCoordinator {
             showEndMenu: { [weak self] store, workspace, anchor in
                 self?.showEndMenu(store: store, workspace: workspace, anchor: anchor)
             },
-            openFile: { [weak self, weak project] url in
+            openFile: { [weak self, weak project] url, line in
                 guard let project else { return }
-                self?.hooks?.openFileInEditor?(project, url)
+                self?.hooks?.openFileInEditor?(project, url, line)
             },
             commit: { [weak self, weak project] in
                 guard let project else { return }
@@ -91,7 +91,7 @@ package final class ReviewCoordinator {
     }
 
     fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
-        hooks?.openFileInEditor?(project, url)
+        hooks?.openFileInEditor?(project, url, nil)
     }
 
     /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.

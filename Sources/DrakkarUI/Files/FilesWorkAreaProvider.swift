@@ -40,9 +40,9 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         hooks?.files = self
         hooks?.openFile = { [weak self] project in self?.openQuickly(project) }
         hooks?.findInFiles = { [weak self] project in self?.findInFiles(project, folder: nil) }
-        hooks?.openFileInEditor = { [weak self] project, url in
+        hooks?.openFileInEditor = { [weak self] project, url, line in
             guard let self else { return }
-            self.store(for: project).open(url: url)
+            self.store(for: project).open(url: url, at: line.map { .line($0, column: 0, length: 0) })
         }
         hooks?.beforeClose = { [weak self] projects in
             guard let self else { return true }

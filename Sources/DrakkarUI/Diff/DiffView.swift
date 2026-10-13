@@ -1,16 +1,39 @@
 import AppKit
+import DrakkarCore
+import DrakkarState
 
 /// Receives what the user does in a ``DiffView``.
 package protocol DiffViewDelegate: AnyObject {
-    /// Called when the user clicks a line number, the place to start a note.
+    /// Called when the user clicks a line number, or presses Return or `c` on one line: the place to
+    /// start a note.
     func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine)
     /// Called when `a` or `v` switched the mode, so a header control can follow.
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode)
+    /// Called when Return or `c` asks for one note on several picked rows.
+    func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick)
+    /// Called when `i` asks to edit the file at a new-file line.
+    func diffView(_ diffView: DiffView, openInEditorAt line: Int)
+    /// Called when ⌥↓ or ⌥↑ asks for the next or previous file.
+    func diffView(_ diffView: DiffView, stepFileBy offset: Int)
+    /// Called when ←, Esc without a selection, Tab or ⇧Tab asks to leave the diff.
+    ///
+    /// - Returns: True when the keyboard went elsewhere; false lets the key go on as usual.
+    func diffViewWantsToLeave(_ diffView: DiffView) -> Bool
+    /// Called when the cursor, the selection or the keyboard focus changed: ``DiffView/pick`` may differ.
+    func diffViewPickDidChange(_ diffView: DiffView)
+    /// Called after a copy, with the notice the view shows in the window to confirm it.
+    func diffView(_ diffView: DiffView, didCopy title: String, detail: String)
 }
 
 extension DiffViewDelegate {
     package func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {}
     package func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {}
+    package func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick) {}
+    package func diffView(_ diffView: DiffView, openInEditorAt line: Int) {}
+    package func diffView(_ diffView: DiffView, stepFileBy offset: Int) {}
+    package func diffViewWantsToLeave(_ diffView: DiffView) -> Bool { false }
+    package func diffViewPickDidChange(_ diffView: DiffView) {}
+    package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {}
 }
 
 /// A search hit in a diff line.
@@ -30,25 +53,52 @@ package struct DiffTextMatch: Sendable, Hashable {
 /// Keys while focused: `a` switches Whole file and Changes, `v` Final and back, `[` and `]`
 /// go to the previous and next change, Return opens the first fold on screen. Clicking a
 /// line number calls the delegate; views placed below lines (notes) scroll with the rows.
+///
+/// With ``Options/lines`` on, the view also has a line cursor, picks rows and text and copies
+/// them, as on `ReviewNavigation.dc.html` (see `DiffView+Lines.swift`).
 package final class DiffView: NSView {
+    /// What the line cursor and selection can do.
+    package enum Lines: Sendable {
+        /// No cursor: the keys scroll (the Commit dialog).
+        case none
+        /// Cursor, selection, copy keys and the menu without notes (the commit diff tab).
+        case copy
+        /// Also notes on lines and ranges, and opening the editor (Review).
+        case review
+    }
+
     /// What the view shows around the rows.
     package struct Options: Sendable {
         package var numberColumns: DiffMetrics.NumberColumns
         package var showsChangeMap: Bool
         package var showsStickyHeader: Bool
+        package var lines: Lines
 
         package init(
             numberColumns: DiffMetrics.NumberColumns = .oldAndNew,
             showsChangeMap: Bool = true,
-            showsStickyHeader: Bool = false
+            showsStickyHeader: Bool = false,
+            lines: Lines = .none
         ) {
             self.numberColumns = numberColumns
             self.showsChangeMap = showsChangeMap
             self.showsStickyHeader = showsStickyHeader
+            self.lines = lines
         }
     }
 
     package weak var delegate: (any DiffViewDelegate)?
+
+    /// Where copies go; tests give a private one so they leave the user's clipboard alone.
+    package var pasteboard = NSPasteboard.general
+
+    /// Where the "Copied …" notice sits: its distance from the window's bottom and its width.
+    package var copyNoticePlacement = (
+        bottomInset: Metrics.statusBarHeight + Theme.Space.s16,
+        width: Metrics.noticeWidth
+    )
+    /// The last "Copied …" notice, replaced by the next copy instead of piling up under it.
+    weak var copyNotice: NoticeView?
 
     /// The diff shown.
     ///
@@ -63,9 +113,12 @@ package final class DiffView: NSView {
             accessories.values.forEach { $0.removeFromSuperview() }
             accessories = [:]
             scopes = Self.scopes(of: document)
+            cutAnchors = document?.diff.cutAnchors ?? [:]
             startColouring()
+            switchCursor(from: oldValue?.diff.change.path, to: document?.diff.change.path)
             reloadRows()
             scrollToY(0)
+            placeCursorOnFocus()
         }
     }
 
@@ -96,19 +149,32 @@ package final class DiffView: NSView {
     /// The rows on screen in the current mode, top to bottom.
     package private(set) var rows: [DiffRow] = []
 
-    private let options: Options
-    private let metrics: DiffMetrics
-    private let scrollView = NSScrollView()
-    private let content: DiffContentView
+    let options: Options
+    let metrics: DiffMetrics
+    let scrollView = NSScrollView()
+    let content: DiffContentView
     private let changeMap: DiffChangeMapView
     private let sticky: DiffStickyHeaderView
 
     private var revealed: [Int: Int] = [:]
     private var scopes = DiffScopes(lines: [])
-    /// For each row, the new-file line whose scope the sticky header shows.
-    private var anchors: [(number: Int, text: String)?] = []
-    private var rowIndexByID: [DiffLineID: Int] = [:]
-    private var blockStarts: [Int] = []
+    /// For each row, the new-file line whose scope the sticky header shows; for a removed row and a
+    /// fold, the line after the cut or the first hidden line.
+    var anchors: [(number: Int, text: String)?] = []
+    var rowIndexByID: [DiffLineID: Int] = [:]
+    var blockStarts: [Int] = []
+    /// How the line cursor sees each row.
+    var stops: [DiffStop] = []
+    /// For each removed line of the document, by old number, the new-file line it was cut before.
+    var cutAnchors: [Int: Int] = [:]
+
+    // State of the line cursor; see `DiffView+Lines.swift`.
+    var cursor: DiffCursorPlace?
+    var selection: DiffSelection?
+    var textPick: DiffTextPick?
+    var drag: DiffDrag?
+    /// Where the cursor was in files shown before, by path, so it comes back to its place.
+    var cursorByPath: [String: DiffCursorPlace] = [:]
     private var accessories: [DiffLineID: NSView] = [:]
     private var findMatches: [DiffTextMatch] = []
     private var currentFindMatch: Int?
@@ -133,6 +199,23 @@ package final class DiffView: NSView {
 
     override package var isFlipped: Bool { true }
     override package var acceptsFirstResponder: Bool { true }
+
+    override package func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { keyboardDidChange(true) }
+        return accepted
+    }
+
+    /// ⌘A from the Edit menu: every row of the file in this view.
+    override package func selectAll(_ sender: Any?) {
+        selectAllRows()
+    }
+
+    override package func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { keyboardDidChange(false) }
+        return accepted
+    }
 
     private func setUpViews() {
         scrollView.drawsBackground = true
@@ -165,7 +248,9 @@ package final class DiffView: NSView {
         if options.showsStickyHeader {
             addSubview(sticky)
         }
-        content.onClick = { [weak self] hit in self?.handleClick(hit) }
+        content.onMouse = { [weak self] kind, event in self?.handleMouse(kind, event) }
+        content.selectsText = options.lines != .none
+        content.gutterTakesClicks = options.lines != .copy
         changeMap.onClick = { [weak self] y in self?.centre(onY: y) }
         sticky.onClick = { [weak self] definition in self?.scroll(to: .new(definition.line)) }
     }
@@ -194,6 +279,10 @@ package final class DiffView: NSView {
     ///
     /// - Parameter forward: True for the next change (`]`), false for the previous one (`[`).
     package func goToChange(forward: Bool) {
+        if options.lines != .none {
+            moveCursorToChange(forward: forward)
+            return
+        }
         let lead = metrics.rowHeight * 3
         let current = scrollView.contentView.bounds.minY + lead
         let target =
@@ -334,6 +423,10 @@ package final class DiffView: NSView {
     // MARK: - Keyboard and mouse
 
     override package func keyDown(with event: NSEvent) {
+        if options.lines != .none {
+            if !handleLineKey(event) { super.keyDown(with: event) }
+            return
+        }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         guard modifiers.isEmpty else {
             super.keyDown(with: event)
@@ -370,8 +463,8 @@ package final class DiffView: NSView {
         return true
     }
 
-    private func handleCommandKey(_ event: NSEvent) -> Bool {
-        if event.specialKey == .carriageReturn || event.specialKey == .enter {
+    func handleCommandKey(_ event: NSEvent) -> Bool {
+        if options.lines == .none, event.specialKey == .carriageReturn || event.specialKey == .enter {
             expandFirstVisibleFold()
             return true
         }
@@ -385,7 +478,7 @@ package final class DiffView: NSView {
         return true
     }
 
-    private func switchMode(to newMode: DiffMode) {
+    func switchMode(to newMode: DiffMode) {
         mode = newMode
         delegate?.diffView(self, didChangeModeTo: newMode)
     }
@@ -400,7 +493,7 @@ package final class DiffView: NSView {
         }
     }
 
-    private func handleClick(_ hit: DiffContentView.Hit?) {
+    func handleClick(_ hit: DiffContentView.Hit?) {
         window?.makeFirstResponder(self)
         switch hit {
         case .fold(let fold): expandFold(gap: fold.gap)
@@ -422,11 +515,18 @@ package final class DiffView: NSView {
         return DiffScopes(lines: known)
     }
 
-    private func reloadRows() {
+    func reloadRows() {
         rows = document.map { DiffRowBuilder.rows(for: $0, mode: mode, revealed: revealed) } ?? []
         rowIndexByID = [:]
         anchors = []
         anchors.reserveCapacity(rows.count)
+        stops = rows.map { row in
+            switch row {
+            case .line: .line
+            case .fold: .fold
+            case .hunkHeader: .pass
+            }
+        }
         maxColumns = 0
         var maxNumber = 1
         var lastNew = 0
@@ -440,7 +540,7 @@ package final class DiffView: NSView {
                     lastNew = number
                     anchors.append((number, line.text))
                 } else {
-                    anchors.append((lastNew + 1, line.text))
+                    anchors.append((line.oldNumber.flatMap { cutAnchors[$0] } ?? lastNew + 1, line.text))
                 }
             case .fold, .hunkHeader:
                 anchors.append(lastNew > 0 ? (lastNew + 1, "") : nil)
@@ -456,6 +556,7 @@ package final class DiffView: NSView {
         sticky.invalidate()
         content.invalidateLines()
         relayout()
+        showPicks()
     }
 
     private func placeholder() -> String {
@@ -546,7 +647,7 @@ package final class DiffView: NSView {
         sticky.definition = definition
     }
 
-    private func scrollToY(_ y: CGFloat) {
+    func scrollToY(_ y: CGFloat) {
         let clip = scrollView.contentView
         let maxY = max(0, content.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), maxY)))

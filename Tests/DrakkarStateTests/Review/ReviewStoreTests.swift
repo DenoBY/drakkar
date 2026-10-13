@@ -74,6 +74,30 @@ struct ReviewStoreTests {
         #expect(review.notes.isEmpty)
     }
 
+    @Test("A range note covers the new lines of its rows, shows under the last row and quotes the rows")
+    func rangeNote() async throws {
+        let setup = try #require(await reviewed())
+        let review = setup.review
+        let excerpt = DiffExcerpt(
+            path: "a.py",
+            rows: [
+                .init(kind: .removed, text: "old", line: 2),
+                .init(kind: .added, text: "new", line: 2),
+                .init(kind: .added, text: "more", line: 3),
+            ]
+        )
+        let block = excerpt.block(asDiff: true, newFileLines: nil)
+        #expect(review.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: " ") == nil)
+        let note = try #require(
+            review.addRangeNote(excerpt, block: block, rowLine: 3, onRemovedLine: false, text: "Why both?")
+        )
+        #expect(note.note.line == 2)
+        #expect(note.note.endLine == 3)
+        #expect(note.rowLine == 3)
+        let markdown = try #require(review.notesMarkdown)
+        #expect(markdown.contains("- **L2-3**\n  ```diff\n  -old\n  +new\n  +more\n  ```\n  Why both?"))
+    }
+
     @Test("Send to claude without a running agent keeps the notes and says why")
     func sendWithoutAgent() async throws {
         let setup = try #require(await reviewed())

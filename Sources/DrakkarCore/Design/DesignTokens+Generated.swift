@@ -67,6 +67,14 @@ extension DesignTokens {
         package static let diffDelWord = RGBA(hex: 0xC75450, alpha: 0.38)
         /// Hunk header row background; its text is status-working.
         package static let diffHunkFill = RGBA(hex: 0x6897BB, alpha: 0.08)
+        /// Cursor line of a focused diff on an unchanged row; in Final on every row. Its numbers are text-body.
+        package static let diffCursorLine = RGBA(hex: 0x313335)
+        /// Cursor line of a focused diff on an added row, a stronger diff-add-fill.
+        package static let diffAddCursor = RGBA(hex: 0x629755, alpha: 0.28)
+        /// Cursor line of a focused diff on a removed row, a stronger diff-del-fill.
+        package static let diffDelCursor = RGBA(hex: 0xC75450, alpha: 0.28)
+        /// Selected diff rows over the sign and code, and selected text in a row; the numbers keep their colour and turn text-body.
+        package static let diffSelection = RGBA(hex: 0x214283)
         /// Dims the whole window, title bar included, under a centred dialog (Commit, confirmations).
         package static let scrim = RGBA(hex: 0x0F1011, alpha: 0.55)
         /// Background of a search hit in text; the text on it is text-primary.

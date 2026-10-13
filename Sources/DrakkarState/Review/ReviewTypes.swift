@@ -176,17 +176,22 @@ private nonisolated final class ReviewFolder {
     }
 }
 
-/// A note on a line, with the side of the diff it belongs to.
+/// A note on a line or a range, with the row of the diff it shows under.
 package nonisolated struct LineNote: Sendable, Hashable, Identifiable {
     package var note: ReviewNote
-    /// True on a removed line: `note.line` is then its number in the old file.
+    /// True when the note shows under a removed line: `rowLine` is then its number in the old file
+    /// (and so is `note.line` of a one-line note).
     package var onRemovedLine: Bool
+    /// The line the note shows under: `note.line` for a one-line note, the last picked row of a range.
+    package var rowLine: Int
 
     package var id: UUID { note.id }
 
-    package init(note: ReviewNote, onRemovedLine: Bool) {
+    /// Creates a note shown under `rowLine`, by default its own line.
+    package init(note: ReviewNote, onRemovedLine: Bool, rowLine: Int? = nil) {
         self.note = note
         self.onRemovedLine = onRemovedLine
+        self.rowLine = rowLine ?? note.line
     }
 }
 

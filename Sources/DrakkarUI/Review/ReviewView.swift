@@ -7,8 +7,8 @@ import DrakkarState
 struct ReviewActions {
     /// Shows Merge, Push and PR choices above the split button.
     var showEndMenu: (ReviewStore, WorkspaceModel, NSView) -> Void
-    /// Opens a file of the reviewed copy in an editor tab.
-    var openFile: (URL) -> Void
+    /// Opens a file of the reviewed copy in an editor tab, at a one-based line when given.
+    var openFile: (URL, Int?) -> Void
     /// Opens Commit for the main checkout.
     var commit: () -> Void
     /// Opens a pull request in the browser.
@@ -23,7 +23,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let header = ReviewHeader()
     private let fileList = ReviewFileList()
     private let fileHeader = FileHeader()
-    private let diffView = DiffView()
+    private let diffView = DiffView(options: DiffView.Options(lines: .review))
     private let footer = ReviewFooter()
     private let filesEdge = DividerHandle(.horizontal)
     /// Width of CHANGED FILES when the current drag of its edge began.
@@ -40,11 +40,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var noteViews: [DiffLineID: NSView] = [:]
     private var editing: Editing?
 
-    /// The line whose note is being written: its saved note, `nil` for a new one, and the row clicked.
+    /// The line whose note is being written: its saved note, `nil` for a new one, the row clicked,
+    /// and the picked rows of a new note on a range.
     private struct Editing {
         var line: DiffLineID
         var note: LineNote?
         var row: DiffRowLine?
+        var range: DiffPick?
     }
     private var reloadSignature: [Int] = []
 
@@ -56,6 +58,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
+        diffView.copyNoticePlacement = (ReviewMetrics.noticeBottom, ReviewMetrics.copyNotice)
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
         [header, fileList, fileHeader, diffView, footer, filesEdge].forEach(addSubview)
         filesEdge.onBegin = { [weak self] in
@@ -77,6 +80,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.onSelect = { [weak self] path in
             self?.closeEditor()
             self?.store.select(path)
+        }
+        fileList.onEnterDiff = { [weak self] in
+            guard let self, !diffView.isHidden else { return }
+            diffView.takeKeyboard()
         }
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
@@ -197,7 +204,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     // MARK: - Notes
 
     private func lineID(_ note: LineNote) -> DiffLineID {
-        note.onRemovedLine ? .old(note.note.line) : .new(note.note.line)
+        note.onRemovedLine ? .old(note.rowLine) : .new(note.rowLine)
     }
 
     private func showNotes(_ fileNotes: [LineNote]) {
@@ -213,7 +220,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         for line in changed where editing?.line != line {
             guard let note = wanted[line] else { continue }
-            let view = SavedNoteView(text: note.note.text, inset: noteInset)
+            let view = SavedNoteView(text: note.note.text, lines: Self.rangeLabel(note.note), inset: noteInset)
             view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], row: nil) }
             view.onDelete = { [weak self] in self?.store.removeNote(note.id) }
             install(view, below: line)
@@ -266,8 +273,46 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         resizeNotes()
     }
 
+    /// `L47–49` before the text of a range note, `nil` for a one-line note.
+    private static func rangeLabel(_ note: ReviewNote) -> String? {
+        guard let end = note.endLine else { return nil }
+        return end > note.line ? "L\(note.line)–\(end)" : "L\(note.line)"
+    }
+
     func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {
         beginEditing(line.id, note: notes[line.id], row: line)
+    }
+
+    func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick) {
+        guard let last = pick.rows.last else { return }
+        // One note per row: a range ending on a noted row edits that note.
+        if let existing = notes[last.id] {
+            beginEditing(last.id, note: existing, row: last)
+        } else {
+            beginEditing(last.id, note: nil, row: last, range: pick)
+        }
+    }
+
+    func diffView(_ diffView: DiffView, openInEditorAt line: Int) {
+        guard let target = store.target, let file = shownSelection?.file, file.kind != .deleted else { return }
+        actions.openFile(target.path.appending(path: file.path), line)
+    }
+
+    func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
+        let files = store.files
+        guard let current = shownSelection?.file.path, let index = files.firstIndex(where: { $0.path == current }),
+            files.indices.contains(index + offset)
+        else { return }
+        closeEditor()
+        store.select(files[index + offset].path)
+    }
+
+    func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
+        window?.makeFirstResponder(fileList) ?? false
+    }
+
+    func diffViewPickDidChange(_ diffView: DiffView) {
+        fileHeader.showReference(diffView.hasKeyboard ? diffView.pick : nil)
     }
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
@@ -275,20 +320,24 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         updateNoteInsets()
     }
 
-    private func beginEditing(_ line: DiffLineID, note: LineNote?, row: DiffRowLine?) {
+    private func beginEditing(_ line: DiffLineID, note: LineNote?, row: DiffRowLine?, range: DiffPick? = nil) {
         closeEditor()
         guard let target = store.target else { return }
         let number: Int =
             switch line {
             case .old(let value), .new(let value): value
             }
+        let lines =
+            (range?.excerpt.lines ?? note?.note.endLine.map { (note?.note.line ?? $0)...$0 })
+            .map { $0.count > 1 ? "lines \($0.lowerBound)–\($0.upperBound)" : "line \($0.lowerBound)" }
+            ?? "line \(number)"
         let editor = NoteEditorView(
             text: note?.note.text ?? "",
             agent: target.isMain ? nil : "claude",
-            line: number,
+            lines: lines,
             inset: noteInset
         )
-        editing = Editing(line: line, note: note, row: row)
+        editing = Editing(line: line, note: note, row: row, range: range)
         editor.onCancel = { [weak self] in self?.closeEditor() }
         editor.onSave = { [weak self] text in self?.saveNote(text) }
         editor.onResize = { [weak self] in self?.resizeNotes() }
@@ -310,6 +359,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             case .old(let value): (value, true)
             case .new(let value): (value, false)
             }
+        if let range = editing.range {
+            store.addRangeNote(range.excerpt, block: range.block, rowLine: number, onRemovedLine: removed, text: text)
+            // The range is noted: the cursor stays on the note's line, the selection goes.
+            diffView.placeCursor(on: line)
+            return
+        }
         let code =
             editing.row?.text ?? selection.newFileLines.flatMap {
                 $0.indices.contains(number - 1) ? $0[number - 1] : nil
@@ -367,12 +422,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private func openSelectedFile() {
         guard let target = store.target, let file = shownSelection?.file, file.kind != .deleted else { return }
-        actions.openFile(target.path.appending(path: file.path))
+        actions.openFile(target.path.appending(path: file.path), nil)
     }
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
-        if modifiers.isEmpty, event.charactersIgnoringModifiers == "i" {
+        if modifiers.isEmpty, event.shortcutCharacters == "i" {
             openSelectedFile()
             return
         }
@@ -553,19 +608,35 @@ private final class PullRequestChip: Surface {
 
 // MARK: - File header
 
-/// `M daemon/conn.py +31 −8` over the diff, with Edit i.
+/// `M daemon/conn.py +31 −8` over the diff, with Edit i; while the diff has the keyboard, the
+/// reference ⇧⌘C copies on the right: `3 lines @daemon/conn.py#L47-49`.
 private final class FileHeader: Surface {
     let edit = ChromeButton("Edit", style: .outline)
     private let letter = TextLabel("", font: ReviewType.letter, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let referenceCaption = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let reference = BaseChip()
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
         edit.keyHint = "i"
         edit.toolTip = "Open this file in the editor tab"
-        [letter, path, stat, edit].forEach(addSubview)
+        reference.label.color = Theme.Color.textPrimary
+        reference.toolTip = "What ⇧⌘C copies"
+        referenceCaption.isHidden = true
+        reference.isHidden = true
+        [letter, path, stat, referenceCaption, reference, edit].forEach(addSubview)
+    }
+
+    /// Shows the reference of the picked lines, or hides it for `nil`.
+    func showReference(_ pick: DiffPick?) {
+        referenceCaption.isHidden = pick == nil
+        reference.isHidden = pick == nil
+        referenceCaption.stringValue = pick?.caption ?? ""
+        reference.label.stringValue = pick?.excerpt.reference ?? ""
+        needsLayout = true
     }
 
     @available(*, unavailable)
@@ -612,7 +683,21 @@ private final class FileHeader: Surface {
             width: editWidth,
             height: ReviewMetrics.editButtonHeight
         )
-        let pathWidth = min(path.fittingWidth, max(0, editX - gap - x - stat.fittingWidth))
+        var right = editX - gap
+        if !reference.isHidden {
+            let chipWidth = min(reference.fittingSize.width, max(0, right - x) / 2)
+            right -= chipWidth
+            reference.frame = NSRect(
+                x: right,
+                y: (bounds.height - ReviewMetrics.baseChipHeight) / 2,
+                width: chipWidth,
+                height: ReviewMetrics.baseChipHeight
+            )
+            right -= ReviewMetrics.referenceGap + referenceCaption.fittingWidth
+            place(referenceCaption, x: right, height: bounds.height, width: referenceCaption.fittingWidth)
+            right -= gap
+        }
+        let pathWidth = min(path.fittingWidth, max(0, right - x - stat.fittingWidth))
         place(path, x: x, height: bounds.height, width: pathWidth)
         x += pathWidth + gap - DesignTokens.Space.s4
         place(stat, x: x, height: bounds.height, width: stat.fittingWidth)
@@ -682,7 +767,7 @@ private final class ReviewFooter: Surface {
         let label = RichText().add("● ", font, Theme.Color.accent)
         label.add(
             notes.isEmpty
-                ? "No notes yet · click a line number"
+                ? "No notes yet · click a line number or press ↩"
                 : ReviewNaming.plural(notes.count, "note", "notes") + " in "
                     + ReviewNaming.plural(files, "file", "files"),
             font,

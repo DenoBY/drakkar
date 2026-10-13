@@ -5,10 +5,16 @@ import DrakkarState
 /// The CHANGED FILES column: a folder tree of the changed files, note counts and line counts.
 ///
 /// A click puts the keyboard here: arrows move through the rows, a file shows in the diff as it is reached.
+/// The current row is bright while the column has the keyboard and dim while the diff has it; →, Return
+/// and Tab on a file hand the keyboard to the diff.
 package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
+    /// Called when a key asks to go into the diff.
+    var onEnterDiff: (() -> Void)?
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let hintBox = Surface(background: Theme.Color.surfaceTerminal, cornerRadius: DesignTokens.Radius.sm)
+    private let hint = TextLabel("", font: ReviewType.hint, color: Theme.Color.textMuted).wraps()
     private let scrollView = NSScrollView()
     private let list = FlippedView()
     private var collapsed: Set<String> = []
@@ -46,6 +52,9 @@ package final class ReviewFileList: Surface {
         addSubview(header)
         addSubview(count)
         addSubview(scrollView)
+        hintBox.addSubview(hint)
+        addSubview(hintBox)
+        showFocus()
     }
 
     @available(*, unavailable)
@@ -72,6 +81,7 @@ package final class ReviewFileList: Surface {
         var y: CGFloat = 0
         let width = bounds.width - ReviewMetrics.filesPadding * 2
         let current = cursor ?? shown.selected
+        let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome
         rows = ReviewTree.rows(shown.files, collapsed: collapsed)
         for row in rows {
             let view: NSView
@@ -85,7 +95,7 @@ package final class ReviewFileList: Surface {
                     count: fileCount,
                     notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
                     open: !collapsed.contains(path),
-                    selected: path == current
+                    highlight: path == current ? highlight : nil
                 )
                 folder.onToggle = { [weak self] in
                     self?.cursor = path
@@ -98,7 +108,7 @@ package final class ReviewFileList: Surface {
                     file,
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
-                    selected: file.path == current
+                    highlight: file.path == current ? highlight : nil
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row) }
                 view = fileRow
@@ -121,13 +131,40 @@ package final class ReviewFileList: Surface {
 
     override package var acceptsFirstResponder: Bool { true }
 
+    private var hasKeyboard: Bool {
+        window?.firstResponder === self
+    }
+
+    override package func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { showFocus() }
+        return accepted
+    }
+
+    override package func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { showFocus() }
+        return accepted
+    }
+
+    /// The current row and the key hint follow where the keyboard is.
+    private func showFocus() {
+        hint.stringValue = hasKeyboard ? "↑↓ files · ←→ folders · → ↩ Tab to the diff" : "Tab, ← or Esc comes back here"
+        needsLayout = true
+        rebuild()
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        takeFocus()
+    }
+
     override package func keyDown(with event: NSEvent) {
+        if handleDiffKey(event) { return }
         guard let key = Self.treeKey(of: event) else {
             super.keyDown(with: event)
             return
         }
-        let current = cursor ?? shown?.selected
-        let index = rows.firstIndex { $0.path == current }
+        let index = rows.firstIndex { $0.path == currentPath }
         // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
         switch TreeNavigation.step(key, from: index, in: rows.map { $0.node(collapsed: collapsed) }) {
         case .move(let target):
@@ -136,8 +173,35 @@ package final class ReviewFileList: Surface {
         case .expand(let folder), .collapse(let folder):
             toggle(rows[folder].path)
         case nil:
-            break
+            if key == .right, case .file? = currentRow { onEnterDiff?() }
         }
+    }
+
+    private var currentPath: String? {
+        cursor ?? shown?.selected
+    }
+
+    private var currentRow: ReviewTreeRow? {
+        rows.first { $0.path == currentPath }
+    }
+
+    /// Tab and ⇧Tab go into the diff; Return goes there from a file and folds or unfolds a folder.
+    private func handleDiffKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        guard modifiers.isEmpty else { return false }
+        switch event.specialKey {
+        case .tab?, .backTab?:
+            onEnterDiff?()
+        case .carriageReturn?, .enter?:
+            switch currentRow {
+            case .folder(let path, _, _, _)?: toggle(path)
+            case .file?: onEnterDiff?()
+            case nil: return false
+            }
+        default:
+            return false
+        }
+        return true
     }
 
     private static func treeKey(of event: NSEvent) -> TreeKey? {
@@ -184,7 +248,21 @@ package final class ReviewFileList: Surface {
         let countWidth = count.fittingWidth
         place(count, x: bounds.width - padding * 2 - countWidth, top: padding, height: rowHeight, width: countWidth)
         let top = padding + rowHeight + ReviewMetrics.filesHeaderBottom
-        scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))
+        let hintPadding = ReviewMetrics.treeHintPadding
+        let hintHeight = hint.fittingHeight(width: max(0, inner - hintPadding * 2)) + hintPadding * 2
+        hintBox.frame = NSRect(x: padding, y: bounds.height - padding - hintHeight, width: inner, height: hintHeight)
+        hint.frame = NSRect(
+            x: hintPadding,
+            y: hintPadding,
+            width: max(0, inner - hintPadding * 2),
+            height: hintHeight - hintPadding * 2
+        )
+        scrollView.frame = NSRect(
+            x: padding,
+            y: top,
+            width: inner,
+            height: max(0, hintBox.frame.minY - padding - top)
+        )
         if list.frame.width != inner { resizeRows(to: inner) }
     }
 
@@ -238,7 +316,7 @@ private final class FolderRow: TreeRow {
     private let notes: TextLabel?
     private let count: TextLabel
 
-    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool, selected: Bool) {
+    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool, highlight: RGBA?) {
         self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
@@ -249,7 +327,7 @@ private final class FolderRow: TreeRow {
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
         [chevron, icon, self.name, self.count].forEach(addSubview)
         showsPointingHand = true
         if let notes = self.notes { addSubview(notes) }
@@ -295,7 +373,7 @@ private final class FileRow: TreeRow {
     private let stat: TextLabel
     private let depth: Int
 
-    init(_ file: ReviewFile, depth: Int, notes: Int, selected: Bool) {
+    init(_ file: ReviewFile, depth: Int, notes: Int, highlight: RGBA?) {
         self.depth = depth
         name = TextLabel(file.name, font: Typography.row, color: Self.nameColor(file.kind))
         self.notes =
@@ -303,13 +381,13 @@ private final class FileRow: TreeRow {
         if file.isBinary {
             stat = TextLabel("bin", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
-            let color = selected ? Theme.Color.textBody : Theme.Color.textMuted
+            let color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted
             var parts: [String] = []
             if file.additions > 0 { parts.append("+\(file.additions)") }
             if file.deletions > 0 { parts.append("−\(file.deletions)") }
             stat = TextLabel(parts.joined(separator: " "), style: DesignTokens.Text.monoSmall, color: color)
         }
-        super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }

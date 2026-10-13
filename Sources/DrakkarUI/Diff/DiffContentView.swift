@@ -1,12 +1,27 @@
 import AppKit
 import DrakkarCore
 
+/// Text picked inside one row of a diff.
+struct DiffTextSelection: Equatable {
+    var row: Int
+    /// UTF-16 offsets in the row's code.
+    var range: Range<Int>
+}
+
 /// The scrolled document of ``DiffView``: draws only the rows in the dirty rect.
 final class DiffContentView: NSView {
     /// What a click landed on.
     enum Hit {
         case lineNumber(DiffRowLine)
         case fold(DiffFold)
+    }
+
+    /// A mouse event the view passes on to ``DiffView``.
+    enum Mouse {
+        case down
+        case dragged
+        case up
+        case right
     }
 
     let metrics: DiffMetrics
@@ -24,8 +39,34 @@ final class DiffContentView: NSView {
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
     /// Shown centred when there are no rows: a binary file, a deleted file in Final.
     var placeholder = ""
-    /// Called on every click, with what it landed on.
-    var onClick: ((Hit?) -> Void)?
+    /// Called on every mouse press, drag and release in the rows.
+    var onMouse: ((Mouse, NSEvent) -> Void)?
+    /// True when the code can be picked: the I-beam shows over it.
+    var selectsText = false
+    /// True when a click on a line number does something (starts a note): the pointing hand shows there.
+    var gutterTakesClicks = true
+    /// The line cursor's row, drawn only while ``showsCursor`` is on.
+    var cursorRow: Int? {
+        didSet { if cursorRow != oldValue { redraw([oldValue, cursorRow].compactMap(\.self)) } }
+    }
+    /// True while the diff has the keyboard: the cursor shows only then, as in a terminal pane.
+    var showsCursor = false {
+        didSet { if showsCursor != oldValue { redraw([cursorRow].compactMap(\.self)) } }
+    }
+    /// Rows picked whole: sign and code under the selection colour, numbers bright.
+    var selectedRows: ClosedRange<Int>? {
+        didSet {
+            guard selectedRows != oldValue else { return }
+            let old = oldValue.map { Set($0) } ?? []
+            refresh(old.symmetricDifference(selectedRows.map { Set($0) } ?? []))
+        }
+    }
+    /// Text picked inside one row.
+    var textSelection: DiffTextSelection? {
+        didSet {
+            if textSelection != oldValue { refresh(Set([oldValue?.row, textSelection?.row].compactMap(\.self))) }
+        }
+    }
 
     /// Prepared code lines by row index; rows off screen are dropped when it grows past the limit.
     private var lineCache: [Int: DiffLineRenderer.Line] = [:]
@@ -83,6 +124,24 @@ final class DiffContentView: NSView {
         needsDisplay = true
     }
 
+    /// Redraws rows whose cursor fill changed.
+    private func redraw(_ indices: [Int]) {
+        for index in indices where index < layout.rowCount {
+            setNeedsDisplay(
+                NSRect(x: 0, y: layout.top(of: index), width: bounds.width, height: layout.height(of: index))
+            )
+        }
+    }
+
+    /// Prepares again and redraws `indices`: a picked row draws without changed words, picked text
+    /// is part of the prepared line.
+    private func refresh(_ indices: Set<Int>) {
+        for index in indices {
+            lineCache[index] = nil
+        }
+        redraw(Array(indices))
+    }
+
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
@@ -103,21 +162,27 @@ final class DiffContentView: NSView {
             switch rows[index] {
             case .line(let line): drawLine(line, index: index, top: top, in: context)
             case .hunkHeader(let text): drawHunkHeader(text, top: top)
-            case .fold(let fold): drawFold(fold, top: top)
+            case .fold(let fold): drawFold(fold, top: top, isCursor: showsCursor && cursorRow == index)
             }
         }
     }
 
     private func drawLine(_ line: DiffRowLine, index: Int, top: CGFloat, in context: CGContext) {
         let rowRect = NSRect(x: 0, y: top, width: bounds.width, height: metrics.rowHeight)
-        if mode != .final, let fill = Self.fill(for: line.kind) {
+        let isCursor = showsCursor && cursorRow == index
+        let isPicked = selectedRows?.contains(index) == true
+        if let fill = isCursor ? cursorFill(for: line.kind) : (mode == .final ? nil : Self.fill(for: line.kind)) {
             fill.setFill()
             rowRect.fill(using: .sourceOver)
+        }
+        if isPicked {
+            Theme.Color.diffSelection.nsColor.setFill()
+            NSRect(x: selectionX, y: top, width: bounds.width - selectionX, height: metrics.rowHeight).fill()
         }
         if noteLines.contains(line.id) {
             drawCentered("●", color: Theme.Color.accent.nsColor, x: columns.noteX, width: metrics.noteColumn, top: top)
         }
-        let numberColor = Theme.Color.textFaint.nsColor
+        let numberColor = (isCursor || isPicked ? Theme.Color.textBody : Theme.Color.textFaint).nsColor
         if let right = columns.oldNumberRight, let number = line.oldNumber {
             drawRightAligned(String(number), color: numberColor, right: right, top: top)
         }
@@ -129,24 +194,43 @@ final class DiffContentView: NSView {
         } else {
             drawSign(for: line.kind, top: top)
         }
-        let prepared = lineCache[index] ?? prepare(line)
+        let prepared = lineCache[index] ?? prepare(line, index: index, picked: isPicked)
         lineCache[index] = prepared
         renderer.draw(prepared, x: columns.codeX, rowTop: top, baseline: metrics.baseline, in: context)
     }
 
-    private func prepare(_ line: DiffRowLine) -> DiffLineRenderer.Line {
+    private func prepare(_ line: DiffRowLine, index: Int, picked: Bool) -> DiffLineRenderer.Line {
         var highlights: [LineHighlight] = []
-        if mode != .final {
+        // On picked rows the selection colour alone shows, as the board draws them.
+        if mode != .final, !picked {
             let style: LineHighlight.Style = line.kind == .removed ? .removedWord : .addedWord
             highlights = line.changedRanges.map { LineHighlight(range: $0, style: style) }
         }
         highlights += findHighlights[line.id] ?? []
+        if let textSelection, textSelection.row == index {
+            highlights.append(LineHighlight(range: textSelection.range, style: .selection))
+        }
         return renderer.line(
             line.text,
             color: Theme.Color.textTerminal.nsColor,
             tokens: syntaxColors.tokens(for: line.id),
             highlights: highlights
         )
+    }
+
+    /// Where the selection colour starts: the sign column, or right after the bar in Final.
+    private var selectionX: CGFloat {
+        mode == .final ? columns.signX + metrics.finalBarWidth : columns.signX
+    }
+
+    /// The cursor's fill: a stronger green or red on changed rows, the caret-line grey on the rest and in Final.
+    private func cursorFill(for kind: DiffLine.Kind) -> NSColor {
+        guard mode != .final else { return Theme.Color.diffCursorLine.nsColor }
+        return switch kind {
+        case .added: Theme.Color.diffAddCursor.nsColor
+        case .removed: Theme.Color.diffDelCursor.nsColor
+        case .context: Theme.Color.diffCursorLine.nsColor
+        }
     }
 
     private static func fill(for kind: DiffLine.Kind) -> NSColor? {
@@ -197,9 +281,9 @@ final class DiffContentView: NSView {
         (text as NSString).draw(at: textOrigin(x: metrics.bannerInset, top: top), withAttributes: attributes)
     }
 
-    private func drawFold(_ fold: DiffFold, top: CGFloat) {
+    private func drawFold(_ fold: DiffFold, top: CGFloat, isCursor: Bool) {
         let rect = NSRect(x: 0, y: top, width: bounds.width, height: metrics.foldHeight)
-        Theme.Color.surfaceSidebar.nsColor.setFill()
+        (isCursor ? Theme.Color.diffCursorLine : Theme.Color.surfaceSidebar).nsColor.setFill()
         rect.fill()
         let color = Theme.Color.textMuted.nsColor
         let dashes = NSAttributedString(
@@ -274,16 +358,49 @@ final class DiffContentView: NSView {
         }
     }
 
+    /// True when `x` is in the gutter: note dots and line numbers.
+    func isInGutter(_ x: CGFloat) -> Bool {
+        x < columns.gutterEnd
+    }
+
+    /// The UTF-16 offset in the code of row `index` nearest to `x`, `nil` for a row without code.
+    func characterIndex(row index: Int, x: CGFloat) -> Int? {
+        guard rows.indices.contains(index), let line = rows[index].line else { return nil }
+        let prepared = lineCache[index] ?? prepare(line, index: index, picked: selectedRows?.contains(index) == true)
+        lineCache[index] = prepared
+        return prepared.characterIndex(at: x - columns.codeX)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        onClick?(hit(at: convert(event.locationInWindow, from: nil)))
+        onMouse?(.down, event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        onMouse?(.dragged, event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        onMouse?(.up, event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMouse?(.right, event)
     }
 
     override func resetCursorRects() {
         let visible = visibleRect
-        addCursorRect(
-            NSRect(x: 0, y: visible.minY, width: columns.gutterEnd, height: visible.height),
-            cursor: .pointingHand
-        )
+        if selectsText {
+            addCursorRect(
+                NSRect(x: columns.gutterEnd, y: visible.minY, width: visible.maxX, height: visible.height),
+                cursor: .iBeam
+            )
+        }
+        if gutterTakesClicks {
+            addCursorRect(
+                NSRect(x: 0, y: visible.minY, width: columns.gutterEnd, height: visible.height),
+                cursor: .pointingHand
+            )
+        }
         for index in layout.rows(from: visible.minY, to: visible.maxY) {
             guard case .fold(let fold) = rows[index], fold.canExpand else { continue }
             let rect = NSRect(x: 0, y: layout.top(of: index), width: bounds.width, height: metrics.foldHeight)

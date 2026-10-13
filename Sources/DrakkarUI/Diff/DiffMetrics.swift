@@ -56,6 +56,13 @@ package struct DiffMetrics {
 
     package let numberColumns: NumberColumns
 
+    /// Width of the menu of picked lines, from `.claude/boards/ReviewNavigation.dc.html`.
+    package static let lineMenuWidth: CGFloat = 330
+    /// How far into the code the menu opens when a key, not a click, opens it.
+    package static let lineMenuIndent: CGFloat = 160
+    /// The "Copied …" notice fades sooner than other notices: 3 s on the ReviewNavigation board.
+    package static let copyNoticeLifetime: Duration = .seconds(3)
+
     /// Creates metrics for the code text style.
     ///
     /// - Parameter numberColumns: Which line numbers the gutter shows.

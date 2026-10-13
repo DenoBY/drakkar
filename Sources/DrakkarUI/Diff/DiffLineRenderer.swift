@@ -10,6 +10,8 @@ package struct LineHighlight: Sendable, Hashable {
         case removedWord
         case searchMatch
         case currentSearchMatch
+        /// Text picked with the mouse inside a row.
+        case selection
     }
 
     /// UTF-16 offsets in the line.
@@ -27,13 +29,14 @@ package struct LineHighlight: Sendable, Hashable {
         case .removedWord: Theme.Color.diffDelWord.nsColor
         case .searchMatch: Theme.Color.searchMatch.nsColor
         case .currentSearchMatch: Theme.Color.searchMatchCurrent.nsColor
+        case .selection: Theme.Color.diffSelection.nsColor
         }
     }
 
     /// Text colour on the highlight, `nil` to keep the syntax colour.
     var textColor: NSColor? {
         switch style {
-        case .addedWord, .removedWord: nil
+        case .addedWord, .removedWord, .selection: nil
         case .searchMatch: Theme.Color.textPrimary.nsColor
         case .currentSearchMatch: Theme.Color.backdrop.nsColor
         }
@@ -66,6 +69,12 @@ package struct DiffLineRenderer {
         /// Width of the text in points.
         package var width: CGFloat {
             CGFloat(CTLineGetTypographicBounds(ctLine, nil, nil, nil))
+        }
+
+        /// The UTF-16 offset of the caret position nearest to `x` points from the text's left edge.
+        package func characterIndex(at x: CGFloat) -> Int {
+            let index = CTLineGetStringIndexForPosition(ctLine, CGPoint(x: x, y: 0))
+            return index == kCFNotFound ? (x <= 0 ? 0 : length) : min(max(index, 0), length)
         }
     }
 

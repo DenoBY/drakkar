@@ -14,7 +14,9 @@ import os
 /// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
 /// with an added, an untracked, a deleted and a renamed file),
-/// resized (CHANGED FILES dragged to 360). Git runs for real (a bare `origin` sits next
+/// resized (CHANGED FILES dragged to 360); the ReviewNavigation board: linetree (keyboard in CHANGED
+/// FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49 picked), linemenu, copied,
+/// rangenote (its editor open), rangenoted (saved). Git runs for real (a bare `origin` sits next
 /// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
 /// missing) sets up.
 @MainActor
@@ -147,7 +149,8 @@ final class ReviewHarness {
         "treefolder": [.down, .down, .left, .down, .up],
     ]
 
-    /// Runs the states that end a workspace: merge, push, pull request; false for any other state.
+    /// Runs the states that end a workspace (merge, push, pull request) and the line navigation states;
+    /// false for any other state.
     private func runFinish(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel, project: ProjectStore)
         async -> Bool
     {
@@ -181,7 +184,53 @@ final class ReviewHarness {
             await reviewStore.beginMerge(docs)
             await reviewStore.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
         default:
-            return false
+            return runNavigation(state, store: reviewStore)
+        }
+        return true
+    }
+
+    /// Runs the states of the ReviewNavigation board on `daemon/conn.py`; false for any other state.
+    private func runNavigation(_ state: String, store reviewStore: ReviewStore) -> Bool {
+        let states = ["linetree", "cursor", "range", "linemenu", "copied", "rangenote", "rangenoted"]
+        guard states.contains(state),
+            let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
+            let diff = views(of: DiffView.self, in: window.contentView).first(where: { !$0.isHiddenOrHasHiddenAncestor }
+            )
+        else { return false }
+        // Copies stay in the harness: the user's clipboard is not touched.
+        diff.pasteboard = NSPasteboard.withUniqueName()
+        diff.takeKeyboard()
+        guard state != "cursor", state != "linetree" else {
+            diff.placeCursor(on: .new(48))
+            if state == "linetree", let list = views(of: ReviewFileList.self, in: window.contentView).first {
+                window.makeFirstResponder(list)
+            }
+            return true
+        }
+        diff.selectLines(from: .old(46), to: .new(49))
+        switch state {
+        case "linemenu": diff.showLineMenu()
+        case "copied":
+            // The notice fades in 3 s: copy again for a while so a screenshot finds it.
+            Task { [weak diff] in
+                for _ in 0..<20 {
+                    diff?.copyReference()
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+        case "rangenote": diff.askNote()
+        case "rangenoted":
+            if let pick = diff.pick {
+                reviewStore.addRangeNote(
+                    pick.excerpt,
+                    block: pick.block,
+                    rowLine: 49,
+                    onRemovedLine: false,
+                    text: "Spawn through the helper we already have, not a second Popen path."
+                )
+            }
+            diff.placeCursor(on: .new(49))
+        default: break
         }
         return true
     }
