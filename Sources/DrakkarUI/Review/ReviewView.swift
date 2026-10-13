@@ -374,8 +374,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private func wireFooter() {
         footer.send.onPress = { [weak store] in store?.sendNotes() }
-        footer.copy.onPress = { [weak self] in self?.copyNotes() }
-        footer.copyMain.onPress = { [weak self] in self?.copyNotes() }
+        footer.copy.onPress = { [weak self] in self?.copyNotes(from: self?.footer.copy) }
+        footer.copyMain.onPress = { [weak self] in self?.copyNotes(from: self?.footer.copyMain) }
         footer.clear.onPress = { [weak store] in store?.clearNotes() }
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
@@ -394,10 +394,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         Task { await store.beginDelete(target) }
     }
 
-    private func copyNotes() {
+    private func copyNotes(from button: ChromeButton?) {
         guard let markdown = store.notesMarkdown else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
+        if let button { footer.flashCopied(button) }
     }
 
     private var treeMenuLinks: ReviewTreeMenu.Links {
@@ -688,6 +689,15 @@ private final class ReviewFooter: Surface {
     private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private enum Kind { case workspace, merged, main }
     private var kind = Kind.workspace
+    /// How long a copy button says Copied.
+    private static let copiedFor: Duration = .milliseconds(1500)
+    /// The title a button returns to, its width held while it says Copied, and the timer.
+    private var flashes: [ObjectIdentifier: Flash] = [:]
+    private struct Flash {
+        let title: String
+        let width: CGFloat
+        let task: Task<Void, Never>
+    }
 
     init() {
         super.init(background: Theme.Color.surfaceChrome)
@@ -757,7 +767,7 @@ private final class ReviewFooter: Surface {
         var right = bounds.width - DesignTokens.Space.s16
         func left(_ view: NSView, width: CGFloat? = nil) {
             guard !view.isHidden else { return }
-            let width = width ?? Self.width(of: view)
+            let width = width ?? self.width(of: view)
             if view is TextLabel || view is StatusDotView {
                 place(view, x: x, height: bounds.height, width: width)
             } else {
@@ -766,7 +776,7 @@ private final class ReviewFooter: Surface {
             x += width + gap
         }
         func trailing(_ view: NSView) {
-            let width = Self.width(of: view)
+            let width = self.width(of: view)
             right -= width
             view.frame = NSRect(x: right, y: top, width: width, height: height)
             right -= gap
@@ -792,7 +802,32 @@ private final class ReviewFooter: Surface {
         }
     }
 
-    private static func width(of view: NSView) -> CGFloat {
+    /// Shows the check and "Copied" on a copy button for a moment at its usual width; a second
+    /// call restarts the timer.
+    func flashCopied(_ button: ChromeButton) {
+        let key = ObjectIdentifier(button)
+        let held = flashes[key]
+        held?.task.cancel()
+        let title = held?.title ?? button.title
+        let width = held?.width ?? button.intrinsicContentSize.width
+        button.title = "Copied"
+        button.icon = .check
+        button.textColor = Theme.Color.statusDone
+        let task = Task { [weak self, weak button] in
+            try? await Task.sleep(for: Self.copiedFor)
+            guard !Task.isCancelled, let self, let button else { return }
+            button.title = title
+            button.icon = nil
+            button.textColor = Theme.Color.textPrimary
+            self.flashes[key] = nil
+            self.needsLayout = true
+        }
+        flashes[key] = Flash(title: title, width: width, task: task)
+        needsLayout = true
+    }
+
+    private func width(of view: NSView) -> CGFloat {
+        if let held = flashes[ObjectIdentifier(view)] { return held.width }
         if let label = view as? TextLabel { return label.fittingWidth }
         if let button = view as? ChromeButton { return button.intrinsicContentSize.width }
         return view.fittingSize.width
