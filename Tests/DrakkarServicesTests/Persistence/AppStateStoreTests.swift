@@ -1,0 +1,100 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("App state store")
+struct AppStateStoreTests {
+    private static let root = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
+    private static let worktree = root.appending(path: ".worktrees/ws-1/", directoryHint: .isDirectory)
+
+    private static let state = AppState(
+        projects: [Project(root: root, group: "Work"), Project(root: URL(filePath: "/Users/dev/notes/"))],
+        groups: [ProjectGroup(name: "Work"), ProjectGroup(name: "Empty", isCollapsed: true)],
+        windows: [
+            WindowLayout(
+                frame: WindowFrame(x: 10, y: 20, width: 1400, height: 900),
+                projects: [
+                    ProjectLayout(
+                        root: root,
+                        workspaces: [
+                            WorkspaceLayout(
+                                path: worktree,
+                                tabs: [
+                                    TabLayout(
+                                        title: "fix noon",
+                                        content: .split(
+                                            SplitLayout(
+                                                axis: .sideBySide,
+                                                ratio: 0.6,
+                                                first: .pane(
+                                                    PaneState(kind: .claude, directory: worktree, sessionID: "s-1")
+                                                ),
+                                                second: .split(
+                                                    SplitLayout(
+                                                        axis: .stacked,
+                                                        first: .pane(PaneState(kind: .shell, directory: worktree)),
+                                                        second: .pane(
+                                                            PaneState(
+                                                                kind: .claude,
+                                                                directory: worktree,
+                                                                sessionID: "s-2"
+                                                            )
+                                                        )
+                                                    )
+                                                )
+                                            )
+                                        )
+                                    )
+                                ],
+                                selectedTab: 0
+                            )
+                        ],
+                        selectedWorkspace: worktree
+                    )
+                ],
+                selectedProject: root
+            )
+        ]
+    )
+
+    @Test("Nothing saved yet reads as nil")
+    func empty() async throws {
+        let folder = try TempFolder()
+        #expect(try await FileAppStateStore(folder: AppSupportFolder(url: folder.url)).load() == nil)
+    }
+
+    @Test("Windows, tabs, splits and session ids survive a save and load")
+    func roundTrip() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        try await FileAppStateStore(folder: app).save(Self.state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded == Self.state)
+        let panes = loaded.windows[0].projects[0].workspaces[0].tabs[0].content.panes
+        #expect(panes.map(\.sessionID) == ["s-1", nil, "s-2"])
+
+        let text = try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
+        #expect(text.contains(#""version" : 1"#))
+    }
+
+    @Test("A file from a newer Drakkar is refused, not overwritten by defaults")
+    func newerVersion() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(#"{"version": 99, "somethingNew": []}"#, to: "state.json")
+        await #expect(throws: PersistenceError.unsupportedVersion(path: file.path(percentEncoded: false), version: 99))
+        {
+            try await FileAppStateStore(file: file).load()
+        }
+    }
+
+    @Test("A broken file is reported as invalid")
+    func broken() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(#"{"version": 1, "projects": 5}"#, to: "state.json")
+        await #expect(throws: PersistenceError.self) { try await FileAppStateStore(file: file).load() }
+        let notJSON = try folder.write("garbage", to: "other.json")
+        await #expect(throws: PersistenceError.self) { try await FileAppStateStore(file: notJSON).load() }
+    }
+}

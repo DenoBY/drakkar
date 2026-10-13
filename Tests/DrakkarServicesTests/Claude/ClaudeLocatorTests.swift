@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Claude locator")
+struct ClaudeLocatorTests {
+    private let home = URL(filePath: "/Users/dev", directoryHint: .isDirectory)
+
+    private func locator(
+        executables: Set<String>,
+        shellOutput: String = "",
+        runner: FakeProcessRunner? = nil
+    ) -> (LoginShellClaudeLocator, FakeProcessRunner) {
+        let runner = runner ?? FakeProcessRunner { _ in ProcessResult(status: 0, stdout: Data(shellOutput.utf8)) }
+        let locator = LoginShellClaudeLocator(runner: runner, home: home) { executables.contains($0) }
+        return (locator, runner)
+    }
+
+    @Test("The path from Settings wins and the shell is not asked")
+    func configuredPath() async {
+        let (locator, runner) = locator(executables: ["/opt/claude"])
+        #expect(await locator.locate(configuredPath: "/opt/claude") == .found(URL(filePath: "/opt/claude")))
+        #expect(runner.requests.isEmpty)
+    }
+
+    @Test("A wrong path from Settings is reported, not replaced")
+    func wrongConfiguredPath() async {
+        let (locator, _) = locator(executables: ["/usr/local/bin/claude"])
+        #expect(await locator.locate(configuredPath: "/nowhere/claude") == .notFound(configuredPath: "/nowhere/claude"))
+    }
+
+    @Test("Without a setting the login shell is asked; banners before the path are skipped")
+    func loginShell() async throws {
+        let (locator, runner) = locator(
+            executables: ["/Users/dev/.local/bin/claude"],
+            shellOutput: "Welcome back!\n/Users/dev/.local/bin/claude\n"
+        )
+        #expect(await locator.locate(configuredPath: nil) == .found(URL(filePath: "/Users/dev/.local/bin/claude")))
+        let request = try #require(runner.requests.first)
+        #expect(request.executable == "/bin/zsh")
+        #expect(request.arguments == ["-l", "-c", "command -v claude"])
+        #expect(request.timeout != nil)
+    }
+
+    @Test("The lookup is cached until forget()")
+    func cached() async {
+        let (locator, runner) = locator(
+            executables: ["/opt/homebrew/bin/claude"],
+            shellOutput: "/opt/homebrew/bin/claude\n"
+        )
+        _ = await locator.locate(configuredPath: nil)
+        _ = await locator.locate(configuredPath: "")
+        #expect(runner.requests.count == 1)
+        await locator.forget()
+        _ = await locator.locate(configuredPath: nil)
+        #expect(runner.requests.count == 2)
+    }
+
+    @Test("When the shell does not know claude, the usual install folders are tried")
+    func knownFolders() async {
+        let (locator, _) = locator(executables: ["/Users/dev/.local/bin/claude"], shellOutput: "claude not found\n")
+        #expect(await locator.locate(configuredPath: nil) == .found(URL(filePath: "/Users/dev/.local/bin/claude")))
+    }
+
+    @Test("A failing shell and empty folders mean not found")
+    func notFound() async {
+        let runner = FakeProcessRunner { request in throw ProcessError.timedOut(executable: request.executable) }
+        let (locator, _) = locator(executables: [], runner: runner)
+        #expect(await locator.locate(configuredPath: nil) == .notFound(configuredPath: nil))
+    }
+}

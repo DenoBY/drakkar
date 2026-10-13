@@ -33,6 +33,14 @@ package struct TextStyle: Sendable, Hashable {
     package let weight: Int
     /// Letter spacing in em.
     package let tracking: Double
+
+    package init(family: String, size: Double, lineHeight: Double, weight: Int, tracking: Double) {
+        self.family = family
+        self.size = size
+        self.lineHeight = lineHeight
+        self.weight = weight
+        self.tracking = tracking
+    }
 }
 
 extension String {

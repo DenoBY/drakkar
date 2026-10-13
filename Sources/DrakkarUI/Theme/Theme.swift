@@ -20,14 +20,24 @@ extension RGBA {
 extension TextStyle {
     /// The font for this style; falls back to the system font when the family is not installed.
     package var nsFont: NSFont {
-        let weight: NSFont.Weight =
-            switch self.weight {
+        // NSFontManager weights run 0...15; 5 is regular, 6 medium, 8 semibold.
+        let managerWeight =
+            switch weight {
+            case ..<450: 5
+            case ..<550: 6
+            default: 8
+            }
+        if let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: managerWeight, size: size) {
+            return font
+        }
+        let fallbackWeight: NSFont.Weight =
+            switch weight {
             case ..<450: .regular
             case ..<550: .medium
             default: .semibold
             }
-        let base = NSFont.systemFont(ofSize: size, weight: weight)
-        let descriptor = base.fontDescriptor.withFamily(family)
-        return NSFont(descriptor: descriptor, size: size) ?? base
+        return family == DesignTokens.Font.mono
+            ? .monospacedSystemFont(ofSize: size, weight: fallbackWeight)
+            : .systemFont(ofSize: size, weight: fallbackWeight)
     }
 }

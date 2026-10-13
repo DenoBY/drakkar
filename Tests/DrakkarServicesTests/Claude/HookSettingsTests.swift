@@ -1,0 +1,120 @@
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Hook settings")
+struct HookSettingsTests {
+    private func endpoint() throws -> HookEndpoint {
+        HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:49152/hook")), token: "secret")
+    }
+
+    private func settings() throws -> [String: Any] {
+        let object = try JSONSerialization.jsonObject(with: HookSettings.json(for: try endpoint()))
+        return try #require(object as? [String: Any])
+    }
+
+    private func handler(_ event: String) throws -> [String: Any] {
+        let hooks = try #require(try settings()["hooks"] as? [String: Any])
+        let groups = try #require(hooks[event] as? [[String: Any]])
+        #expect(groups.count == 1)
+        #expect(groups[0]["matcher"] == nil)
+        let handlers = try #require(groups[0]["hooks"] as? [[String: Any]])
+        #expect(handlers.count == 1)
+        return handlers[0]
+    }
+
+    @Test("The file holds only hooks: no statusLine or other settings")
+    func onlyHooks() throws {
+        #expect(Array(try settings().keys) == ["hooks"])
+    }
+
+    @Test("Status events are http hooks to the endpoint with env-interpolated headers")
+    func httpHooks() throws {
+        for event in [
+            "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Elicitation", "Stop", "StopFailure", "SessionEnd",
+        ] {
+            let hook = try handler(event)
+            #expect(hook["type"] as? String == "http")
+            #expect(hook["url"] as? String == "http://127.0.0.1:49152/hook")
+            #expect(hook["timeout"] as? Int == 5)
+            let headers = try #require(hook["headers"] as? [String: String])
+            #expect(headers == ["X-Drakkar-Token": "${DRAKKAR_TOKEN}", "X-Drakkar-Agent": "${DRAKKAR_AGENT_ID}"])
+            #expect(hook["allowedEnvVars"] as? [String] == ["DRAKKAR_TOKEN", "DRAKKAR_AGENT_ID"])
+        }
+    }
+
+    @Test("The token itself never goes into the file; it comes from the environment")
+    func noSecretInFile() throws {
+        let text = String(bytes: HookSettings.json(for: try endpoint()), encoding: .utf8) ?? ""
+        #expect(!text.contains("secret"))
+    }
+
+    @Test("Notification is not hooked: it arrives too late to carry status")
+    func noNotification() throws {
+        let hooks = try #require(try settings()["hooks"] as? [String: Any])
+        #expect(hooks["Notification"] == nil)
+    }
+
+    @Test("SessionStart, which has no http hooks, posts with curl and prints nothing")
+    func sessionStartCommand() throws {
+        let hook = try handler("SessionStart")
+        #expect(hook["type"] as? String == "command")
+        let command = try #require(hook["command"] as? String)
+        #expect(command.contains("curl"))
+        #expect(command.contains(#""${DRAKKAR_HOOK_URL}""#))
+        #expect(command.contains(#"header = "X-Drakkar-Token: ${DRAKKAR_TOKEN}""#))
+        #expect(command.contains("-K /dev/fd/3"))
+        #expect(command.contains("--data-binary @-"))
+        #expect(command.hasSuffix("exit 0"))
+    }
+
+    @Test("The SessionStart command passes the token in a config, not in the arguments")
+    func sessionStartCommandRuns() async throws {
+        let folder = try TempFolder()
+        let arguments = folder.url.appending(path: "arguments.txt").path(percentEncoded: false)
+        let captured = folder.url.appending(path: "request.txt").path(percentEncoded: false)
+        // A fake curl on PATH records its arguments, its -K config and stdin instead of sending them.
+        let script = """
+            #!/bin/sh
+            printf '%s\\n' "$@" > '\(arguments)'
+            while [ $# -gt 0 ]; do [ "$1" = -K ] && cat "$2" > '\(captured)'; shift; done
+            cat >> '\(captured)'
+            echo noise
+            """
+        try folder.write(script + "\n", to: "bin/curl")
+        let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
+        #expect(chmod(fakeCurl, 0o755) == 0)
+        let runner = SystemProcessRunner()
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "/bin/sh",
+                arguments: ["-c", HookSettings.sessionStartCommand],
+                environment: [
+                    "PATH": folder.url.appending(path: "bin").path(percentEncoded: false) + ":/usr/bin:/bin",
+                    "DRAKKAR_HOOK_URL": "http://127.0.0.1:1/hook",
+                    "DRAKKAR_TOKEN": "t0k",
+                    "DRAKKAR_AGENT_ID": "pane-7",
+                ],
+                input: Data(#"{"hook_event_name":"SessionStart"}"#.utf8)
+            )
+        )
+        #expect(result.succeeded)
+        #expect(result.stdout.isEmpty)
+        let argv = try String(contentsOfFile: arguments, encoding: .utf8)
+        #expect(!argv.contains("t0k"))
+        #expect(argv.contains("http://127.0.0.1:1/hook"))
+        let request = try String(contentsOfFile: captured, encoding: .utf8)
+        #expect(request.contains(#"header = "X-Drakkar-Token: t0k""#))
+        #expect(request.contains(#"header = "X-Drakkar-Agent: pane-7""#))
+        #expect(request.contains(#"{"hook_event_name":"SessionStart"}"#))
+    }
+
+    @Test("The file is written into the Application Support folder")
+    func writesFile() throws {
+        let folder = try TempFolder()
+        let file = try HookSettings.write(for: try endpoint(), in: AppSupportFolder(url: folder.url))
+        #expect(file.lastPathComponent == "claude-hooks.json")
+        #expect(try Data(contentsOf: file) == HookSettings.json(for: try endpoint()))
+    }
+}
