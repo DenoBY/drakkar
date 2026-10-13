@@ -52,18 +52,25 @@ struct TranscriptMarkdownTests {
         #expect(lines.map(\.text) == ["  let x = 1"])
     }
 
-    @Test("A table is drawn with box lines at the width of its columns")
-    func table() {
-        let lines = TranscriptMarkdown.lines("| a | bb |\n|---|---|\n| 1 | 2 |", level: 1)
-        #expect(
-            lines.map(\.text) == [
-                "┌───┬────┐",
-                "│ a │ bb │",
-                "├───┼────┤",
-                "│ 1 │ 2  │",
-                "└───┴────┘",
-            ]
-        )
-        #expect(lines.allSatisfy { !$0.wraps })
+    @Test("A table is one line of cells with a bold header, measured for the layout")
+    func table() throws {
+        let lines = TranscriptMarkdown.lines("| a | bb |\n|---|---|\n| 1 | `two` words |", level: 1)
+        #expect(lines.count == 1)
+        let table = try #require(lines[0].table)
+        #expect(lines[0].text == "a\nbb\n1\ntwo words")
+        #expect(table.cells == [[0..<1, 2..<4], [5..<6, 7..<16]])
+        #expect(table.natural == [1, 9])
+        #expect(table.longestWord == [1, 5])
+        #expect(lines[0].runs.filter { $0.text == "bb" }.allSatisfy { $0.isBold && $0.ink == .primary })
+        #expect(lines[0].runs.contains { $0.text == "two" && $0.mark == .inlineCode })
+    }
+
+    @Test("Short rows of a table get empty cells")
+    func raggedTable() throws {
+        let lines = TranscriptMarkdown.lines("| a | b | c |\n|---|---|---|\n| 1 |", level: 1)
+        let table = try #require(lines.first?.table)
+        #expect(table.cells[1].count == 3)
+        #expect(table.cells[1][1].isEmpty && table.cells[1][2].isEmpty)
+        #expect(table.natural == [1, 1, 1])
     }
 }

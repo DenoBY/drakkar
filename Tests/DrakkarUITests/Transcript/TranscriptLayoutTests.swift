@@ -20,7 +20,8 @@ private func geometry(width: CGFloat = 240) -> TranscriptGeometry {
         cardPadding: CGSize(width: 10, height: 8),
         cardMarginBottom: 8,
         cardMarkerWidth: 20,
-        cardTimeWidth: 0
+        cardTimeWidth: 0,
+        stripBarSpace: 12
     )
 }
 
@@ -141,5 +142,112 @@ struct TranscriptLayoutTests {
             geometry: geometry()
         )
         #expect(layout.rows.map(\.range) == [0..<17, 17..<32, 32..<36])
+    }
+}
+
+@Suite("Transcript tables and code blocks")
+struct TranscriptWideLayoutTests {
+    private let builder = TranscriptBlockBuilder()
+
+    private func layout(_ markdown: String) -> (TranscriptBlockContent, TranscriptBlockLayout) {
+        let content = builder.content(of: .answer(markdown: markdown))
+        let layout = TranscriptBlockLayout.make(
+            content,
+            expanded: false,
+            isFirst: true,
+            afterPrompt: false,
+            geometry: geometry()
+        )
+        return (content, layout)
+    }
+
+    /// The rows as they read on screen, one character per column.
+    private func render(_ content: TranscriptBlockContent, _ layout: TranscriptBlockLayout) -> [String] {
+        layout.rows.map { row in
+            let text = content.lines[row.line].text
+            switch row.kind {
+            case .text:
+                return String(text.slice(utf16: row.range))
+            case .tableRule(let rule, let widths):
+                return TranscriptTable.rule(rule, widths: widths)
+            case .tableCells(let cells, let widths):
+                var characters = Array(TranscriptTable.borders(widths: widths))
+                for (cell, column) in zip(cells, TranscriptTable.cellColumns(widths: widths)) {
+                    let slice = Array(text.slice(utf16: cell))
+                    characters.replaceSubrange(column..<(column + slice.count), with: slice)
+                }
+                return String(characters)
+            }
+        }
+    }
+
+    @Test("A wide table fits the width: the short column keeps its width, the long one wraps by words")
+    func wrapsToWidth() {
+        // Level 1: 18 columns; borders take 7, so the text gets 11.
+        let (content, layout) = layout("| k | long text here that wraps |\n|---|---|\n| a | b |")
+        #expect(
+            render(content, layout) == [
+                "┌───┬────────────┐",
+                "│ k │ long text  │",
+                "│   │ here that  │",
+                "│   │ wraps      │",
+                "├───┼────────────┤",
+                "│ a │ b          │",
+                "└───┴────────────┘",
+            ]
+        )
+        #expect(layout.strips.isEmpty)
+        #expect(layout.height == 140)
+    }
+
+    @Test("Wrapped Cyrillic rows start at the border, not at a space")
+    func cyrillic() {
+        let (content, layout) = layout("| к | занимает десятки секунд |\n|---|---|")
+        #expect(
+            render(content, layout) == [
+                "┌───┬────────────┐",
+                "│ к │ занимает   │",
+                "│   │ десятки    │",
+                "│   │ секунд     │",
+                "└───┴────────────┘",
+            ]
+        )
+    }
+
+    @Test("A table whose words do not fit scrolls sideways, with a bar under it")
+    func overflowingTable() throws {
+        let head = "|" + String(repeating: " aaaaaa |", count: 8)
+        let rule = "|" + String(repeating: "---|", count: 8)
+        let (_, layout) = layout([head, rule, head].joined(separator: "\n"))
+        let strip = try #require(layout.strips.first)
+        #expect(strip.rows == 0..<5)
+        #expect(strip.x == 40)
+        #expect(strip.visibleWidth == 180)
+        // 8 columns of 6 and 25 columns of borders.
+        #expect(strip.contentWidth == 730)
+        #expect(strip.maxOffset == 550)
+        #expect(strip.barY == 100)
+        #expect(layout.height == 112)
+    }
+
+    @Test("A code block wider than the view scrolls as one; a narrow one does not")
+    func codeBlocks() throws {
+        let (_, wide) = layout("```\n" + String(repeating: "x", count: 30) + "\nshort\n```")
+        let strip = try #require(wide.strips.first)
+        #expect(strip.rows == 0..<2)
+        #expect(strip.contentWidth == 320)
+        #expect(strip.fill == .code)
+        #expect(wide.height == 52)
+        let (_, narrow) = layout("```\nshort\n```")
+        #expect(narrow.strips.isEmpty)
+        #expect(narrow.height == 20)
+    }
+
+    @Test("A match in a cell is found in the row that shows it")
+    func rowOfCell() throws {
+        let (content, layout) = layout("| k | long text here that wraps |\n|---|---|")
+        let text = content.lines[0].text
+        let offset = try #require(text.range(of: "wraps")).lowerBound.utf16Offset(in: text)
+        #expect(layout.rowIndex(line: 0, offset: offset) == 3)
     }
 }

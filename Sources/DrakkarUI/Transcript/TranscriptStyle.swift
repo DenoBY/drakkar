@@ -19,6 +19,10 @@ struct TranscriptStyle {
     static let promptGap = Theme.Space.s20 + Theme.Space.s2
     /// The accent bar on the left edge of the current prompt card.
     static let currentEdgeWidth = Theme.Space.s2
+    /// The scroll bar under a table or code block wider than the view.
+    static let stripBarHeight = Theme.Space.s4
+    /// The narrowest the thumb of that scroll bar gets.
+    static let stripThumbMinWidth = Theme.Space.s24
 
     init() {
         let terminal = Theme.Text.terminal
@@ -51,7 +55,8 @@ struct TranscriptStyle {
             cardPadding: CGSize(width: Theme.Space.s12, height: Theme.Space.s8),
             cardMarginBottom: Theme.Space.s8,
             cardMarkerWidth: charWidth + Theme.Space.s10,
-            cardTimeWidth: ceil(timeWidth) + Theme.Space.s10
+            cardTimeWidth: ceil(timeWidth) + Theme.Space.s10,
+            stripBarSpace: Theme.Space.s12
         )
     }
 

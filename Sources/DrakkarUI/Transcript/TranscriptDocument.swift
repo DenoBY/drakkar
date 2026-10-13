@@ -33,6 +33,14 @@ final class TranscriptDocument {
     private(set) var prompts: [Int] = []
     private(set) var matches: [Match] = []
     private(set) var query = ""
+    /// Sideways scroll of the strips wider than the view; a strip keeps it across layouts.
+    private var stripOffsets: [StripKey: CGFloat] = [:]
+
+    private struct StripKey: Hashable {
+        var block: Int
+        /// The first line of the strip.
+        var line: Int
+    }
     /// Counts changes of the lines, so matches found in older lines are not shown.
     private(set) var linesGeneration = 0
     private var searchableCache: [SearchLine]?
@@ -73,6 +81,7 @@ final class TranscriptDocument {
         // A live item that grew (a call got its result) keeps the fold the reader chose.
         let folds = blocks[first...].map(\.isExpanded)
         blocks.removeSubrange(first...)
+        stripOffsets = stripOffsets.filter { $0.key.block < first }
         for index in first..<items.count {
             var block = Block(item: items[index], content: builder.content(of: items[index]))
             block.isExpanded = index - first < folds.count ? folds[index - first] : false
@@ -86,6 +95,7 @@ final class TranscriptDocument {
     }
 
     private func rebuildAll() {
+        stripOffsets = [:]
         for index in blocks.indices {
             blocks[index].content = builder.content(of: blocks[index].item)
         }
@@ -278,7 +288,43 @@ final class TranscriptDocument {
     /// Top of the row that shows the start of `match`, from the top of the content.
     func y(of match: Match) -> CGFloat? {
         let layout = blocks[match.block].layout
-        let row = layout.rows.last { $0.line == match.line && $0.range.lowerBound <= match.range.lowerBound }
-        return row.map { tops[match.block] + $0.y }
+        let row = layout.rowIndex(line: match.line, offset: match.range.lowerBound)
+        return row.map { tops[match.block] + layout.rows[$0].y }
+    }
+
+    /// The strip that shows `match` and where the match is in it, from the strip's left edge
+    /// scrolled to the start; `nil` when the match is not in a strip.
+    func span(of match: Match) -> (strip: TranscriptStrip, span: ClosedRange<CGFloat>)? {
+        guard let geometry else { return nil }
+        let block = blocks[match.block]
+        guard let index = block.layout.rowIndex(line: match.line, offset: match.range.lowerBound),
+            let strip = block.layout.strip(holding: index)
+        else { return nil }
+        let text = block.content.lines[match.line].text
+        let shown: Range<Int>
+        var column = 0
+        switch block.layout.rows[index].kind {
+        case .text, .tableRule:
+            shown = 0..<text.utf16.count
+        case .tableCells(let cells, let widths):
+            guard let cell = cells.firstIndex(where: { $0.contains(match.range.lowerBound) }) else { return nil }
+            shown = cells[cell]
+            column = TranscriptTable.cellColumns(widths: widths)[cell]
+        }
+        let start = column + TranscriptWrap.width(text.slice(utf16: shown.lowerBound..<match.range.lowerBound))
+        let end = start + TranscriptWrap.width(text.slice(utf16: match.range.clamped(to: shown)))
+        return (strip, CGFloat(start) * geometry.charWidth...CGFloat(end) * geometry.charWidth)
+    }
+
+    // MARK: - Sideways scrolling
+
+    /// How far strip `strip` of block `block` is scrolled sideways.
+    func offset(of strip: TranscriptStrip, block: Int) -> CGFloat {
+        min(stripOffsets[StripKey(block: block, line: strip.line)] ?? 0, strip.maxOffset)
+    }
+
+    /// Scrolls strip `strip` of block `block` sideways to `offset`, kept within the strip.
+    func setOffset(_ offset: CGFloat, of strip: TranscriptStrip, block: Int) {
+        stripOffsets[StripKey(block: block, line: strip.line)] = min(max(0, offset), strip.maxOffset)
     }
 }

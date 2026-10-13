@@ -4,9 +4,9 @@ import Foundation
 /// Markdown of Claude's answers as transcript lines: headings, lists, inline code, code blocks, tables.
 ///
 /// Parsed line by line and on purpose roughly, the way the answers are written: no nesting of inline
-/// styles and no links. Lines do not depend on the width of the view; tables and code blocks keep their
-/// natural width and are cut at the edge instead of wrapped. Scanning is by hand: a long session has tens of
-/// thousands of lines, and `Regex` per line is too slow for that.
+/// styles and no links. Lines do not depend on the width of the view: a table is one line of cells that
+/// the layout fits to the width, and a code block scrolls sideways instead of wrapping. Scanning is by
+/// hand: a long session has tens of thousands of lines, and `Regex` per line is too slow for that.
 nonisolated enum TranscriptMarkdown {
     /// Lines of `markdown` with the text column at `level`.
     static func lines(_ markdown: String, level: Int, base: TranscriptInk = .terminal) -> [TranscriptLine] {
@@ -320,42 +320,17 @@ nonisolated enum TranscriptMarkdown {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
         }
 
-        /// A box-drawn table at the natural width of its columns, with a rule between body rows
-        /// so that rows stay apart, as in Claude Code.
+        /// A table as one line of cells; the layout draws it with box lines, as Claude Code does, and
+        /// fits its columns to the width of the view.
         private mutating func table(_ raws: [String]) {
-            let head = Self.cells(raws[0])
-            let body = raws.dropFirst(2).map(Self.cells)
-            let columns = ([head] + body).map(\.count).max() ?? 0
-            let rows = ([head] + body).map { row in
-                (0..<columns).map { $0 < row.count ? TranscriptMarkdown.inline(row[$0], base: base) : [] }
-            }
-            let widths = (0..<columns).map { column in
-                rows.map { $0[column].reduce(0) { $0 + $1.text.count } }.max() ?? 0
-            }
-            func rule(_ left: String, _ middle: String, _ right: String) -> TranscriptLine {
-                let text = left + widths.map { String(repeating: "─", count: $0 + 2) }.joined(separator: middle) + right
-                return TranscriptLine([TranscriptRun(text: text, ink: .faint)], level: level, wraps: false)
-            }
-            func row(_ cells: [[TranscriptRun]], isHead: Bool) -> TranscriptLine {
-                var runs: [TranscriptRun] = []
-                for (column, cell) in cells.enumerated() {
-                    runs.append(TranscriptRun(text: "│ ", ink: .faint))
-                    runs += isHead ? cell.map { TranscriptRun(text: $0.text, ink: .primary, isBold: true) } : cell
-                    let used = cell.reduce(0) { $0 + $1.text.count }
-                    runs.append(
-                        TranscriptRun(text: String(repeating: " ", count: widths[column] - used + 1), ink: base)
-                    )
+            let head = Self.cells(raws[0]).map { cell in
+                TranscriptMarkdown.inline(cell, base: base).map {
+                    TranscriptRun(text: $0.text, ink: .primary, isBold: true)
                 }
-                runs.append(TranscriptRun(text: "│", ink: .faint))
-                return TranscriptLine(runs, level: level, wraps: false)
             }
-            emit(rule("┌", "┬", "┐"))
-            emit(row(rows[0], isHead: true))
-            for cells in rows.dropFirst() {
-                emit(rule("├", "┼", "┤"))
-                emit(row(cells, isHead: false))
-            }
-            emit(rule("└", "┴", "┘"))
+            let body = raws.dropFirst(2).map { Self.cells($0).map { TranscriptMarkdown.inline($0, base: base) } }
+            let (runs, table) = TranscriptTable.make(rows: [head] + body, separatorInk: .faint)
+            emit(TranscriptLine(runs, level: level, table: table))
         }
     }
 }

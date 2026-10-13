@@ -123,4 +123,53 @@ struct TranscriptDocumentTests {
         document.search("more lines")
         #expect(document.matches.isEmpty)
     }
+
+    /// Eight columns of long words: wider than 800 pt even with every cell wrapped.
+    private var wideTable: String {
+        let cell = " abcdefghijklmnopqrst |"
+        let head = "|" + String(repeating: cell, count: 8)
+        let body = "|" + String(repeating: cell, count: 7) + " abcdefghijklmnopqrst hidden |"
+        return [head, "|" + String(repeating: "---|", count: 8), body].joined(separator: "\n")
+    }
+
+    @Test("Search finds text in table cells, not across two of them")
+    func searchCells() throws {
+        let document = makeDocument([.answer(markdown: "| ab | cd |\n|---|---|\n| ef | gh |")])
+        document.search("gh")
+        let match = try #require(document.matches.first)
+        let y = try #require(document.y(of: match))
+        // Top rule, header, rule, then the row with the match.
+        #expect(y == 3 * TranscriptStyle().lineHeight)
+        document.search("bc")
+        #expect(document.matches.isEmpty)
+    }
+
+    @Test("A match in the hidden part of a wide table gives where to scroll it")
+    func spanInWideTable() throws {
+        let document = makeDocument([.answer(markdown: wideTable)])
+        document.search("hidden")
+        let match = try #require(document.matches.first)
+        let (strip, span) = try #require(document.span(of: match))
+        #expect(span.lowerBound > strip.visibleWidth)
+        #expect(span.upperBound <= strip.contentWidth)
+        #expect(abs(span.upperBound - span.lowerBound - 6 * TranscriptStyle().charWidth) < 0.01)
+        document.setOffset(span.lowerBound - strip.visibleWidth / 3, of: strip, block: match.block)
+        let offset = document.offset(of: strip, block: match.block)
+        #expect(offset > 0 && offset <= strip.maxOffset)
+        #expect(span.upperBound <= offset + strip.visibleWidth)
+    }
+
+    @Test("Sideways scroll stays within the strip and survives a relayout")
+    func stripOffsets() throws {
+        let document = makeDocument([.answer(markdown: wideTable)])
+        let strip = try #require(document.blocks[0].layout.strips.first)
+        document.setOffset(-10, of: strip, block: 0)
+        #expect(document.offset(of: strip, block: 0) == 0)
+        document.setOffset(.greatestFiniteMagnitude, of: strip, block: 0)
+        #expect(document.offset(of: strip, block: 0) == strip.maxOffset)
+        document.geometry = TranscriptStyle().geometry(width: 1000)
+        let wider = try #require(document.blocks[0].layout.strips.first)
+        #expect(wider.maxOffset < strip.maxOffset)
+        #expect(document.offset(of: wider, block: 0) == wider.maxOffset)
+    }
 }
