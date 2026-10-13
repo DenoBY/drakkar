@@ -214,32 +214,41 @@ package struct CLIGitClient: GitClient {
         return Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
     }
 
-    package func discard(paths: [String], in repository: URL) async throws {
+    package func rollback(paths: [String], to revision: String, deletingAdded: Bool, in repository: URL) async throws {
         guard !paths.isEmpty else { return }
-        let changes = try await status(in: repository).changes
-        let wanted = Set(paths)
-        var untracked: [String] = []
-        var tracked: [String] = []
-        // A file changed both in the index and the work tree comes as two changes.
-        for change in changes where wanted.contains(change.path) {
-            if change.kind == .untracked {
-                untracked.append(change.path)
-            } else {
-                for path in [change.path, change.oldPath].compactMap(\.self) where !tracked.contains(path) {
-                    tracked.append(path)
-                }
-            }
-        }
-        if !tracked.isEmpty {
-            guard try await hasCommits(in: repository) else { throw GitError.noCommits }
+        let present = try await existing(paths, at: revision, in: repository)
+        let restored = paths.filter(present.contains)
+        let added = paths.filter { !present.contains($0) }
+        if !restored.isEmpty {
             try await git(
-                ["restore", "--source=HEAD", "--staged", "--worktree"] + Self.pathspec(tracked),
+                ["restore", "--source=\(revision)", "--staged", "--worktree"] + Self.pathspec(restored),
                 in: repository
             )
         }
-        if !untracked.isEmpty {
-            try await git(["clean", "--force", "--quiet"] + Self.pathspec(untracked), in: repository)
+        if !added.isEmpty {
+            // `--force`: the index holds content the revision lacks, which plain `rm` refuses to drop.
+            // An untracked path matches nothing in the index and stays as it is.
+            let keepOnDisk = deletingAdded ? [] : ["--cached"]
+            try await git(
+                ["rm", "--quiet", "--force", "--ignore-unmatch"] + keepOnDisk + Self.pathspec(added),
+                in: repository
+            )
         }
+    }
+
+    /// The ones of `paths` that `revision` has; none before the first commit.
+    private func existing(_ paths: [String], at revision: String, in repository: URL) async throws -> Set<String> {
+        if revision == "HEAD", try await !hasCommits(in: repository) { return [] }
+        let listed = try await git(
+            ["ls-tree", "-r", "-z", "--name-only", "--full-tree", revision] + Self.pathspec(paths),
+            in: repository
+        )
+        return Set(listed.stdoutText.split(separator: "\0").map(String.init))
+    }
+
+    package func add(paths: [String], in repository: URL) async throws {
+        guard !paths.isEmpty else { return }
+        try await git(["add"] + Self.pathspec(paths), in: repository)
     }
 
     // MARK: - Branches

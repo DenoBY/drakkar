@@ -12,7 +12,8 @@ import os
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
 /// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, squash,
-/// conflict, delete, discard, pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
+/// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
+/// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
 /// with an added, an untracked, a deleted and a renamed file); the ReviewNavigation board: linetree
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
@@ -62,7 +63,10 @@ final class ReviewHarness {
             mode: environment["DRAKKAR_GH"]
                 ?? (state == "prsignedout" ? "signedout" : (state == "prmissing" ? "missing" : "ready"))
         )
-        center = ReviewCenter(services: ReviewServices(github: gh, readFile: AppDelegate.readFile))
+        let files = SystemProjectFiles(runner: runner)
+        center = ReviewCenter(
+            services: ReviewServices(github: gh, trash: { try await files.trash($0) }, readFile: AppDelegate.readFile)
+        )
         review = ReviewCoordinator(center: center, pool: pool)
         review.install(in: hooks)
     }
@@ -115,7 +119,8 @@ final class ReviewHarness {
         let reviewStore = center.store(for: project)
         let target =
             [
-                "main", "mainnotes", "mainnoclaude", "discard", "mergeddeleted", "tree", "treekeys", "treefolder",
+                "main", "mainnotes", "mainnoclaude", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
+                "treefolder",
                 "statuses", "empty",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
@@ -128,6 +133,7 @@ final class ReviewHarness {
         addNotes(for: state, reviewed: reviewed, store: reviewStore)
         await settle(0.6)
         if await runFinish(state, store: reviewStore, fix: fix, project: project) { return }
+        if await runChangedFiles(state, store: reviewStore) { return }
         switch state {
         case "notes":
             // The pencil of the note on line 53, the board's note being edited.
@@ -139,8 +145,6 @@ final class ReviewHarness {
             pressSplitMore()
         case "delete":
             await reviewStore.beginDelete(fix)
-        case "discard":
-            await reviewStore.beginDiscard()
         case "picker":
             pressTargetChip()
         case "gitlog":
@@ -149,6 +153,21 @@ final class ReviewHarness {
             break
         }
         await pressInFileList(Self.treeKeys[state] ?? [])
+    }
+
+    /// Opens the Rollback dialog or the CHANGED FILES menu of the rollback states; false for any other state.
+    private func runChangedFiles(_ state: String, store reviewStore: ReviewStore) async -> Bool {
+        switch state {
+        case "rollback":
+            await reviewStore.beginRollback(.folder("daemon"))
+        case "rollbackmenu":
+            if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+                views(of: ReviewFileList.self, in: window.contentView).first?.showMenu(forRow: "daemon/helper.py")
+            }
+        default:
+            return false
+        }
+        return true
     }
 
     /// Keys of the treekeys states: from Invoice.php to Plan.php, Providers, Providers closed,
@@ -521,6 +540,10 @@ final class ReviewHarness {
           mkdir -p tests/Unit/Ai
           printf '<?php\n\nclass Codex\n{\n}\n' > app/Domains/Ai/Providers/Codex.php
           printf '<?php\n\nclass AiTaskServiceTest\n{\n}\n' > tests/Unit/Ai/AiTaskServiceTest.php
+        fi
+        if [ "$STATE" = rollback ] || [ "$STATE" = rollbackmenu ]; then
+          git add daemon/session.py
+          echo 'print("scratch")' > scratch.py
         fi
         if [ "$STATE" = statuses ]; then
           printf 'def staged():\n    return 3\n' > daemon/staged.py

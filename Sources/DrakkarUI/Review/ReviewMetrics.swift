@@ -144,8 +144,6 @@ enum ReviewMetrics {
     static let iconColumn: CGFloat = 16
     static let dialogIcon: CGFloat = 14
     static let openEditorHeight: CGFloat = 26
-    /// Discard rows: `grid-template-columns: 14px 1fr auto 64px`.
-    static let fateWidth: CGFloat = 64
     /// The pull request form: a 112-point label column, fields 30 tall, description at least 140.
     static let formLabelWidth: CGFloat = 112
     static let formRowGap: CGFloat = 10
@@ -160,20 +158,35 @@ enum ReviewMetrics {
     static let checkboxRow: CGFloat = 26
     /// The branch icon next to a name in a dialog title.
     static let branchIcon: CGFloat = 13
-    /// Padding of the conflict list (`4px 6px 4px 10px`), the REMOVED box (`4px 10px`) and the Discard list (`4px 6px`).
+    /// Padding of the conflict list (`4px 6px 4px 10px`) and the REMOVED box (`4px 10px`).
     static let conflictBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 6)
     static let removedBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
-    static let discardBoxInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
-    /// The tick and the dash of the Discard check boxes, as fractions of the box.
+    /// The tick and the dash of the Rollback check boxes, as fractions of the box.
     static let tick: [CGPoint] = [CGPoint(x: 0.25, y: 0.52), CGPoint(x: 0.43, y: 0.70), CGPoint(x: 0.76, y: 0.32)]
     static let dash: [CGPoint] = [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
+
+    // MARK: - Rollback and Delete (`ReviewRollback.dc.html`)
+
+    /// The tree of Rollback Changes: `padding: 4px`, rows as in CHANGED FILES; taller trees scroll.
+    static let rollbackTreePadding: CGFloat = 4
+    static let rollbackTreeMaxHeight: CGFloat = 320
+    /// "Delete local copies of added files": `height: 22px`.
+    static let rollbackCheckRow: CGFloat = 22
+    /// A greyed control: `opacity: 0.5`.
+    static let disabledAlpha: CGFloat = 0.5
+    /// Delete… of CHANGED FILES: a 440-wide card, rows 24 tall in a box with `padding: 4px 10px`.
+    static let trashDialogWidth: CGFloat = 440
+    static let trashRow: CGFloat = 24
+    static let trashBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+    /// The tree menus: `width: 240px`.
+    static let treeMenuWidth: CGFloat = 240
 }
 
 /// Fonts of the Review board between the token sizes.
 enum ReviewType {
     /// "Review" in the header and other 13-point semibold words.
     static var strong: NSFont { DesignTokens.Text.heading.resized(to: 13) }
-    /// "Cannot be undone." in the Discard dialog: `font-weight: 600` at 12 points.
+    /// "Cannot be undone." in the Rollback dialog: `font-weight: 600` at 12 points.
     static var strong12: NSFont { DesignTokens.Text.heading.resized(to: 12) }
     /// Mono 12 of chips and counts.
     static var mono12: NSFont { DesignTokens.Text.monoSmall.resized(to: 12) }
@@ -183,6 +196,10 @@ enum ReviewType {
     }
     /// Semibold 12.5 of folder names.
     static var folder: NSFont { DesignTokens.Text.heading.resized(to: 12.5) }
+    /// Semibold mono 13 of a folder name in a dialog title: `Delete 3 files in daemon?`.
+    static var monoTitle: NSFont {
+        NSFontManager.shared.convert(Typography.monoRow, toHaveTrait: .boldFontMask)
+    }
     /// Mono 11.5 of the lines before a range note: `L47–49`.
     static var noteLines: NSFont { DesignTokens.Text.monoSmall.resized(to: 11.5) }
 }

@@ -5,7 +5,8 @@ import Observation
 import os
 
 /// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
-/// workspace ends (merge, push, pull request, delete) or the main checkout's changes are thrown away.
+/// workspace ends (merge, push, pull request, delete); changed files are rolled back, added to git or
+/// deleted from CHANGED FILES.
 ///
 /// One review per project; the target picker in its sidebar and ⌘R point it at another copy.
 @Observable
@@ -33,8 +34,10 @@ package final class ReviewStore {
     package internal(set) var github: GitHubState = .checking
     /// The latest notice; the UI shows it and calls ``noticeShown()``.
     package internal(set) var notice: ReviewNotice?
-    /// True while a merge, push or delete runs.
+    /// True while a merge, push, delete or rollback runs.
     package internal(set) var isRunning = false
+    /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
+    package internal(set) var deletesAddedCopies = false
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?

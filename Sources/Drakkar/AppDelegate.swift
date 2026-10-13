@@ -213,7 +213,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func makeReviewServices() -> ReviewServices {
-        ReviewServices(github: CLIGitHubClient(runner: SystemProcessRunner()), readFile: readFile)
+        let runner = SystemProcessRunner()
+        let files = SystemProjectFiles(runner: runner)
+        return ReviewServices(
+            github: CLIGitHubClient(runner: runner),
+            trash: { try await files.trash($0) },
+            readFile: readFile
+        )
     }
 
     /// Contents of a file in a working copy, `nil` when there is none; read off the main actor.

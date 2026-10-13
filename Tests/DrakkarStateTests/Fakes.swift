@@ -66,7 +66,8 @@ final class FakeGit: GitClient, Sendable {
         return "def"
     }
 
-    func discard(paths: [String], in repository: URL) async throws {}
+    func rollback(paths: [String], to revision: String, deletingAdded: Bool, in repository: URL) async throws {}
+    func add(paths: [String], in repository: URL) async throws {}
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}

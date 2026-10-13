@@ -18,12 +18,22 @@ struct ReviewRepository: Sendable {
     var pushes: [PushRequest] = []
     var merges: [(branch: String, strategy: MergeStrategy)] = []
     var removed: [(path: URL, branch: BranchDeletion)] = []
-    var discarded: [String] = []
+    var rollbacks: [RollbackCall] = []
+    var added: [String] = []
+    var trashed: [URL] = []
     /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
     var untrackedDuringMerge: [String] = []
     var headsDuringMerge: [String: String] = [:]
     /// Commits of the branch still outside main after the merge.
     var commitsAfterMerge: [Commit]?
+}
+
+/// A rollback git was asked for.
+struct RollbackCall: Sendable {
+    var paths: [String]
+    var revision: String
+    var deletingAdded: Bool
+    var folder: URL
 }
 
 /// Git for Review tests: one project at `root` with workspaces in `.worktrees`.
@@ -65,7 +75,7 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
-    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { "base-\(first)" }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { state.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] { state.withLock { $0.refs } }
 
@@ -74,7 +84,12 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String { "c" }
-    func discard(paths: [String], in repository: URL) async throws { state.withLock { $0.discarded += paths } }
+    func rollback(paths: [String], to revision: String, deletingAdded: Bool, in repository: URL) async throws {
+        let call = RollbackCall(paths: paths, revision: revision, deletingAdded: deletingAdded, folder: repository)
+        state.withLock { $0.rollbacks.append(call) }
+    }
+
+    func add(paths: [String], in repository: URL) async throws { state.withLock { $0.added += paths } }
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
@@ -196,8 +211,13 @@ struct ReviewHarness {
                 environment: [:]
             )
         )
+        let git = self.git
         center = ReviewCenter(
-            services: ReviewServices(github: ReviewGitHub()) { _ in Data("one\ntwo\n".utf8) }
+            services: ReviewServices(
+                github: ReviewGitHub(),
+                trash: { url in git.state.withLock { $0.trashed.append(url) } },
+                readFile: { _ in Data("one\ntwo\n".utf8) }
+            )
         )
         let sent = self.sent
         center.sendToAgent = { _, pane, text in
