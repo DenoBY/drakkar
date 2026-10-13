@@ -5,17 +5,23 @@ import Testing
 
 @testable import DrakkarState
 
-/// Reads that answer from memory.
-struct FakeReads: GitReads {
-    var files: [String: String] = [:]
+/// Git details that answer from memory.
+struct FakeDetails: GitDetails {
+    func commitMessage(of commit: String, in repository: URL) async throws -> String { "subject\n\nbody" }
+    func userName(in repository: URL) async throws -> String? { "me" }
+    func trackedFiles(in repository: URL) async throws -> [String] { [] }
+    func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
+    func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
+    func remotes(in repository: URL) async throws -> [String] { ["origin"] }
+}
 
-    func message(of commit: String, in repository: URL) async throws -> String { "subject\n\nbody" }
-    func userName(in repository: URL) async -> String? { "me" }
-    func trackedFiles(in repository: URL) async throws -> [String] { Array(files.keys) }
+/// Files that are never there.
+struct NoFiles: FileReader {
+    func read(_ file: URL, limit: Int) async -> Data? { nil }
+}
 
-    func workingFile(_ path: String, in repository: URL, limit: Int) async -> Data? {
-        files[path].map { Data($0.utf8) }
-    }
+extension GitScreenServices {
+    static let fake = GitScreenServices(details: FakeDetails(), files: NoFiles())
 }
 
 @Suite("Commit window")
@@ -48,7 +54,7 @@ struct CommitEntriesTests {
     func defaultsAndCommit() async {
         let harness = Harness(repository: FakeRepository(changes: 2))
         let project = await harness.open()
-        let store = CommitStore(project: project, reads: FakeReads(), allFiles: false, message: nil)
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
         await store.load()
         #expect(store.changes.map(\.path) == ["f0", "f1"])
         #expect(store.included.count == 2)
@@ -68,7 +74,7 @@ struct CommitEntriesTests {
     func firstCommit() async {
         let harness = Harness(repository: FakeRepository(hasCommits: false, changes: 1))
         let project = await harness.open()
-        let store = CommitStore(project: project, reads: FakeReads(), allFiles: true, message: "Initial commit")
+        let store = CommitStore(project: project, services: .fake, allFiles: true, message: "Initial commit")
         await store.load()
         #expect(store.unchecked.isEmpty)
         #expect(store.canCommit)
@@ -205,9 +211,13 @@ struct GitLogQueryTests {
         #expect(GitLogStore.authors(of: commits + commits.prefix(1)).map(\.name) == ["anna", "mike"])
     }
 
-    @Test("An upstream splits into remote and branch at the first slash")
+    @Test("A remote branch splits by the known remotes; an unknown one stays whole")
     func upstream() {
-        #expect(GitText.splitUpstream("origin/feature/x") == ("origin", "feature/x"))
+        #expect(
+            GitText.remoteBranch("origin/feature/x", remotes: ["origin"])
+                == UpstreamRef(remote: "origin", branch: "feature/x")
+        )
+        #expect(GitText.remoteBranch("fork/main", remotes: ["origin"]) == UpstreamRef(remote: "", branch: "fork/main"))
         #expect(GitText.count(1, "commit") == "1 commit")
         #expect(GitText.count(3, "file") == "3 files")
     }

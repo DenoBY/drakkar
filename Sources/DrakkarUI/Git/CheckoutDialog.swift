@@ -155,8 +155,8 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         case .local:
             return "Switches your main checkout to \(target.name)."
         case .remote:
-            return
-                "Checks out a new local \(GitText.splitUpstream(target.name).branch) that tracks \(GitText.splitUpstream(target.name).remote)."
+            let remote = store.remoteBranch(of: target)
+            return "Checks out a new local \(remote.branch) that tracks \(remote.remote)."
         case .inWorkspace(let workspace):
             return "\(target.name) is checked out in workspace \(workspace)."
         }

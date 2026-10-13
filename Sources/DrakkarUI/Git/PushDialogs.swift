@@ -46,19 +46,19 @@ enum PushDialogs {
         dialog.onCancel = onCancel
         dialog.onDefault = onPush
         body.onRender = { [weak dialog] in
-            let all = store.allFiles
             let font = DesignTokens.Text.monoSmall.nsFont
+            let files = GitText.count(store.totals.count, "file")
             let summary = NSMutableAttributedString(
                 attributedString: GitFormat.text(
-                    "\(GitText.count(store.outgoing.count, "commit")) · \(GitText.count(all.count, "file")) · ",
+                    "\(GitText.count(store.outgoing.count, "commit")) · \(files) · ",
                     font,
                     Theme.Color.textMuted
                 )
             )
             summary.append(
                 GitFormat.counts(
-                    additions: all.reduce(0) { $0 + ($1.additions ?? 0) },
-                    deletions: all.reduce(0) { $0 + ($1.deletions ?? 0) },
+                    additions: store.totalAdditions,
+                    deletions: store.totalDeletions,
                     font: font
                 )
             )

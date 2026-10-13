@@ -55,7 +55,7 @@ package final class CommitStore {
     /// Why the last commit failed, shown under the message.
     package private(set) var error: String?
 
-    @ObservationIgnored private let reads: any GitReads
+    @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private var lastCommitMessage = ""
     @ObservationIgnored private var messageBeforeAmend = ""
     @ObservationIgnored private let checkEverything: Bool
@@ -68,12 +68,12 @@ package final class CommitStore {
     ///
     /// - Parameters:
     ///   - project: The project whose main checkout is committed.
-    ///   - reads: File and message reads.
+    ///   - services: Message and file reads.
     ///   - allFiles: Checks every file, untracked ones included, as for a first commit.
     ///   - message: Message to start with.
-    package init(project: ProjectStore, reads: any GitReads, allFiles: Bool, message: String?) {
+    package init(project: ProjectStore, services: GitScreenServices, allFiles: Bool, message: String?) {
         self.project = project
-        self.reads = reads
+        self.services = services
         checkEverything = allFiles
         self.message = message ?? ""
     }
@@ -130,7 +130,7 @@ package final class CommitStore {
             if let head = status.head {
                 lastCommit = try await git.log(LogQuery(scope: .head, limit: 1), in: root).first
                 do {
-                    lastCommitMessage = try await reads.message(of: head, in: root)
+                    lastCommitMessage = try await services.details.commitMessage(of: head, in: root)
                 } catch {
                     // Amending with the subject alone would drop the body, so Amend is not offered.
                     gitLog.error("Last commit message unreadable: \(String(describing: error), privacy: .private)")
@@ -198,7 +198,10 @@ package final class CommitStore {
     private func counted(_ files: [GitFileEntry], in root: URL) async -> [GitFileEntry] {
         var result = files
         for index in result.indices.prefix(Self.countedUntracked) {
-            let data = await reads.workingFile(result[index].path, in: root, limit: GitFileText.byteLimit + 1)
+            let data = await services.files.read(
+                root.appending(path: result[index].path),
+                limit: GitFileText.byteLimit + 1
+            )
             result[index].additions = GitFileText(data: data).lines?.count
         }
         return result
@@ -220,7 +223,7 @@ package final class CommitStore {
         let root = project.project.root
         let text = GitFileText(
             data: entry.kind == .deleted
-                ? nil : await reads.workingFile(path, in: root, limit: GitFileText.byteLimit + 1)
+                ? nil : await services.files.read(root.appending(path: path), limit: GitFileText.byteLimit + 1)
         )
         let diff: FileDiff?
         if entry.kind == .untracked {

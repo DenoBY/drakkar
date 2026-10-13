@@ -67,7 +67,8 @@ package struct AuthorCount: Sendable, Hashable {
 /// The Git log panel ⌘9: branches, commits with the graph, the files of the selected commit.
 @Observable
 package final class GitLogStore {
-    package let project: ProjectStore
+    /// The project; weak, so a closed project is freed while its panel model is still kept.
+    package private(set) weak var project: ProjectStore?
     package var filters = LogFilters() {
         didSet {
             guard filters != oldValue else { return }
@@ -79,6 +80,8 @@ package final class GitLogStore {
         }
     }
     package private(set) var refs: [BranchRef] = []
+    /// Names of the configured remotes, to split remote branch names.
+    package private(set) var remotes: [String] = []
     /// Commits shown, newest first.
     package private(set) var commits: [Commit] = []
     /// The graph cell of each shown commit; empty when the filters cut the history.
@@ -101,7 +104,7 @@ package final class GitLogStore {
     package private(set) var hasCommits = true
     package private(set) var error: String?
 
-    @ObservationIgnored private let reads: any GitReads
+    @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private var loaded: [Commit] = []
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var filesGeneration = 0
@@ -110,9 +113,9 @@ package final class GitLogStore {
     package static let limit = 1000
 
     /// Creates the panel's model; ``reload()`` fills it.
-    package init(project: ProjectStore, reads: any GitReads) {
+    package init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
-        self.reads = reads
+        self.services = services
     }
 
     /// The selected commit.
@@ -124,6 +127,7 @@ package final class GitLogStore {
     package func reload() async {
         generation += 1
         let current = generation
+        guard let project else { return }
         let root = project.project.root
         let git = project.services.git
         do {
@@ -140,10 +144,12 @@ package final class GitLogStore {
             let refs = try await git.refs(in: root)
             let wanted = filters.gitSide
             let log = try await git.log(Self.query(for: wanted, now: Date()), in: root)
-            if userName == nil { userName = await reads.userName(in: root) }
+            let remotes = try await services.details.remotes(in: root)
+            if userName == nil { userName = try await services.details.userName(in: root) }
             // Re-check after await: a newer reload may have started meanwhile.
             guard current == generation else { return }
             self.refs = refs
+            self.remotes = remotes
             loaded = log
             isTruncated = log.count >= Self.limit
             if wanted == LogFilters() {
@@ -214,6 +220,7 @@ package final class GitLogStore {
     }
 
     private func loadFiles(of hash: String) async -> [GitFileEntry] {
+        guard let project else { return [] }
         do {
             return try await project.services.git.diff(
                 .commit(hash),
@@ -230,9 +237,9 @@ package final class GitLogStore {
 
     /// Reads the tracked files once, for the Paths filter.
     package func loadTrackedFiles() async {
-        guard trackedFiles == nil else { return }
+        guard trackedFiles == nil, let project else { return }
         do {
-            trackedFiles = try await reads.trackedFiles(in: project.project.root).sorted()
+            trackedFiles = try await services.details.trackedFiles(in: project.project.root).sorted()
         } catch {
             gitLog.error("Tracked files unreadable: \(String(describing: error), privacy: .private)")
             trackedFiles = []

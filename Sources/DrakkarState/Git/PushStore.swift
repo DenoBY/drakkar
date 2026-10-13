@@ -45,12 +45,14 @@ package final class PushStore {
     package private(set) var phase = Phase.loading
     /// The local branch, `nil` when HEAD is detached.
     package private(set) var branch: String?
-    /// The remote branch: the upstream, or the same name on the first remote.
+    /// The remote branch: the upstream, or the same name on `origin` (else the first remote).
     package private(set) var target: String?
     /// Commits the remote does not have yet, newest first.
     package private(set) var outgoing: [Commit] = []
-    /// Files of each outgoing commit, by hash.
+    /// Files of the outgoing commits shown so far, by hash; read when a commit is selected.
     package private(set) var files: [String: [GitFileEntry]] = [:]
+    /// Line counts of everything that leaves, one entry per file.
+    package private(set) var totals: [DiffStat] = []
     package private(set) var selectedHash: String?
     /// Commits the remote got meanwhile, after a rejected push.
     package private(set) var incoming: [Commit] = []
@@ -61,35 +63,24 @@ package final class PushStore {
     package private(set) var error: String?
 
     @ObservationIgnored private var hasUpstream = false
-    @ObservationIgnored private var remote = "origin"
+    @ObservationIgnored private var remote = ""
+    @ObservationIgnored private var remoteBranch = ""
+    @ObservationIgnored private let details: any GitDetails
 
     private static let outgoingLimit = 500
 
     /// Creates the window's model; ``load()`` fills it.
-    package init(project: ProjectStore, force: Bool = false, updateMode: UpdateMode = .merge) {
+    package init(project: ProjectStore, details: any GitDetails, force: Bool = false, updateMode: UpdateMode = .merge) {
         self.project = project
+        self.details = details
         self.force = force
         self.updateMode = updateMode
     }
 
-    /// Files of all outgoing commits together, each path once.
-    package var allFiles: [GitFileEntry] {
-        var seen: [String: GitFileEntry] = [:]
-        var order: [String] = []
-        for commit in outgoing {
-            for file in files[commit.hash] ?? [] {
-                if var known = seen[file.path] {
-                    known.additions = (known.additions ?? 0) + (file.additions ?? 0)
-                    known.deletions = (known.deletions ?? 0) + (file.deletions ?? 0)
-                    seen[file.path] = known
-                } else {
-                    seen[file.path] = file
-                    order.append(file.path)
-                }
-            }
-        }
-        return order.compactMap { seen[$0] }
-    }
+    /// Lines added by everything that leaves.
+    package var totalAdditions: Int { totals.additionsTotal }
+    /// Lines removed by everything that leaves.
+    package var totalDeletions: Int { totals.deletionsTotal }
 
     /// True when Push can run.
     package var canPush: Bool {
@@ -108,14 +99,15 @@ package final class PushStore {
                 return
             }
             self.branch = branch
-            let refs = try await git.refs(in: root)
-            if let upstream = status.upstream {
+            if let upstream = try await details.upstream(of: branch, in: root), let short = status.upstream {
                 hasUpstream = true
-                remote = GitText.splitUpstream(upstream).remote
-                target = upstream
-            } else if let first = refs.first(where: { $0.kind == .remote }) {
-                remote = GitText.splitUpstream(first.name).remote
-                target = "\(remote)/\(branch)"
+                remote = upstream.remote
+                remoteBranch = upstream.branch
+                target = short
+            } else if let chosen = GitParser.defaultRemote(try await details.remotes(in: root)) {
+                remote = chosen
+                remoteBranch = branch
+                target = "\(chosen)/\(branch)"
             } else {
                 error = "There is no remote to push to. Add one with git remote add."
                 phase = .ready
@@ -123,21 +115,50 @@ package final class PushStore {
             }
             let range: [String] = hasUpstream ? ["\(target ?? "")..HEAD"] : ["HEAD", "--not", "--remotes"]
             outgoing = try await git.log(LogQuery(scope: .revisions(range), limit: Self.outgoingLimit), in: root)
-            for commit in outgoing {
-                files[commit.hash] = try await git.diff(.commit(commit.hash), paths: [], contextLines: 0, in: root)
-                    .map(GitFileEntry.init(diff:))
-            }
-            selectedHash = outgoing.first?.hash
+            totals = try await outgoingTotals(root: root)
             if outgoing.isEmpty, !force { error = "Nothing to push: \(target ?? "the remote") has every commit." }
         } catch {
             self.error = ProjectStore.message(of: error)
         }
         phase = .ready
+        if let first = outgoing.first { select(first.hash) }
     }
 
-    /// Shows the files of an outgoing commit.
+    /// Counts from the fork point when there is an upstream; a new branch adds up its commits.
+    private func outgoingTotals(root: URL) async throws -> [DiffStat] {
+        if hasUpstream, let target {
+            return try await details.numstat(from: target, to: "HEAD", in: root)
+        }
+        var byPath: [String: DiffStat] = [:]
+        for commit in outgoing {
+            for stat in try await project.services.git.numstat(.commit(commit.hash), paths: [], in: root) {
+                var sum = byPath[stat.path] ?? DiffStat(path: stat.path, additions: 0, deletions: 0)
+                sum.additions = stat.additions.map { ($0) + (sum.additions ?? 0) }
+                sum.deletions = stat.deletions.map { ($0) + (sum.deletions ?? 0) }
+                byPath[stat.path] = sum
+            }
+        }
+        return Array(byPath.values)
+    }
+
+    /// Shows the files of an outgoing commit, reading them the first time.
     package func select(_ hash: String) {
         selectedHash = hash
+        guard files[hash] == nil else { return }
+        Task {
+            do {
+                let diffs = try await project.services.git.diff(
+                    .commit(hash),
+                    paths: [],
+                    contextLines: 0,
+                    in: project.project.root
+                )
+                files[hash] = diffs.map(GitFileEntry.init(diff:))
+            } catch {
+                gitLog.error("Files of an outgoing commit unreadable: \(String(describing: error), privacy: .private)")
+                files[hash] = []
+            }
+        }
     }
 
     /// Pushes; a rejection lists the incoming commits instead of finishing.
@@ -210,7 +231,6 @@ package final class PushStore {
     }
 
     private func sendBranch(_ branch: String) async throws {
-        let remoteBranch = target.map { GitText.splitUpstream($0).branch }
         try await project.services.git.push(
             PushRequest(
                 remote: remote,

@@ -1,25 +1,20 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 
-/// Reads of a repository the Git screens need that ``GitClient`` does not offer yet.
+/// The services the Git screens use besides the project's `GitClient`.
 ///
-/// The composition root implements it on the git CLI and the file system; tests pass a fake.
-package protocol GitReads: Sendable {
-    /// Returns the full message of a commit: subject, blank line, body.
-    ///
-    /// - Throws: `GitError` when git fails.
-    func message(of commit: String, in repository: URL) async throws -> String
+/// The composition root passes `CLIGitClient` and `SystemFileReader`; tests pass fakes.
+package struct GitScreenServices: Sendable {
+    /// Messages, config, tracked files, counts over a range, upstreams and remotes.
+    package var details: any GitDetails
+    /// Contents of files git does not track yet.
+    package var files: any FileReader
 
-    /// Returns `user.name` from git's config, `nil` when it is not set.
-    func userName(in repository: URL) async -> String?
-
-    /// Returns the paths git tracks, relative to the repository root.
-    ///
-    /// - Throws: `GitError` when git fails.
-    func trackedFiles(in repository: URL) async throws -> [String]
-
-    /// Returns at most `limit` bytes of a file in the working tree, `nil` when it cannot be read.
-    func workingFile(_ path: String, in repository: URL, limit: Int) async -> Data?
+    package init(details: any GitDetails, files: any FileReader) {
+        self.details = details
+        self.files = files
+    }
 }
 
 /// A changed file with its line counts, as the Git screens list it.
@@ -120,9 +115,9 @@ package enum GitText {
         ProjectStore.message(of: error)
     }
 
-    /// The remote and branch of an upstream such as `origin/feature/x`.
-    package static func splitUpstream(_ upstream: String) -> (remote: String, branch: String) {
-        guard let slash = upstream.firstIndex(of: "/") else { return ("origin", upstream) }
-        return (String(upstream[..<slash]), String(upstream[upstream.index(after: slash)...]))
+    /// The remote and branch of a remote branch such as `origin/feature/x`, split by the known
+    /// remotes; a name no remote matches keeps it whole as the branch.
+    package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef {
+        GitParser.remoteBranch(name, remotes: remotes) ?? UpstreamRef(remote: "", branch: name)
     }
 }

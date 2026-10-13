@@ -15,13 +15,15 @@ struct GitFormatTests {
             Ref(name: "origin/main", kind: .remote),
             Ref(name: "v1", kind: .tag),
         ]
-        #expect(RefChip.chips(for: refs).map(\.text) == ["origin & ghostty-pin", "origin/main", "v1"])
+        #expect(
+            RefChip.chips(for: refs, remotes: ["origin"]).map(\.text) == ["origin & ghostty-pin", "origin/main", "v1"]
+        )
     }
 
     @Test("The checked-out branch keeps its own chip")
     func headChip() {
         let refs = [Ref(name: "main", kind: .head), Ref(name: "HEAD", kind: .head)]
-        #expect(RefChip.chips(for: refs).map(\.text) == ["main", "HEAD"])
+        #expect(RefChip.chips(for: refs, remotes: ["origin"]).map(\.text) == ["main", "HEAD"])
     }
 
     @Test("Dates read Today, Yesterday, or the day and time")

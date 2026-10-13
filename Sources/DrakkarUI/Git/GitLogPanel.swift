@@ -167,7 +167,7 @@ final class GitLogPanel: FlippedView {
         if search.field.stringValue != filters.text { search.field.stringValue = filters.text }
         let total = store.totalCount.map { store.isTruncated ? "\($0)+" : "\($0)" } ?? "?"
         count.stringValue = filters.isActive ? "\(store.commits.count) of \(total) commits" : ""
-        table.show(commits: store.commits, graph: store.graph, selected: store.selectedHash)
+        table.show(commits: store.commits, graph: store.graph, remotes: store.remotes, selected: store.selectedHash)
         noMatch.isHidden = !hasCommits || !store.commits.isEmpty || store.isLoading
         noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
         clearFilters.isHidden = !filters.isActive
@@ -181,7 +181,7 @@ final class GitLogPanel: FlippedView {
 
     /// Reads the log again when the branch, its counts or the changes move, as after a commit or a fetch.
     private func reloadWhenGitMoved() {
-        let project = store.project
+        guard let project = store.project else { return }
         let signature =
             "\(project.main.branch ?? "")|\(project.ahead)|\(project.behind)|\(project.uncommittedCount)|\(project.repository)"
         if let gitSignature, gitSignature != signature {
@@ -232,13 +232,14 @@ final class GitLogPanel: FlippedView {
                 )
             )
             if !collapsed.contains("Remote") {
-                let byRemote = Dictionary(grouping: remotes) { GitText.splitUpstream($0.name).remote }
+                let known = store.remotes
+                let byRemote = Dictionary(grouping: remotes) { GitText.remoteBranch($0.name, remotes: known).remote }
                 for remote in byRemote.keys.sorted() {
                     rows.append(BranchTree.Row(title: remote, depth: 1, icon: .folder, ref: nil))
                     for ref in byRemote[remote] ?? [] {
                         rows.append(
                             BranchTree.Row(
-                                title: GitText.splitUpstream(ref.name).branch,
+                                title: GitText.remoteBranch(ref.name, remotes: known).branch,
                                 depth: 2,
                                 icon: .branch,
                                 ref: ref.name
@@ -543,12 +544,12 @@ final class GitLogPanel: FlippedView {
     // MARK: - Actions
 
     private func openFile(_ path: String) {
-        guard let commit = store.selected else { return }
-        feature?.openDiff(store.project, commit: commit, path: path)
+        guard let commit = store.selected, let project = store.project else { return }
+        feature?.openDiff(project, commit: commit, path: path)
     }
 
     private func commitFirst() {
-        let project = store.project
+        guard let project = store.project else { return }
         Task {
             await feature?.showCommit(
                 project,

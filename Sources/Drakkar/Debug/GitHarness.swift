@@ -47,7 +47,7 @@ final class GitHarness {
                 writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
             )
         )
-        feature = GitFeature(reads: CLIGitReads(runner: runner))
+        feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
         feature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: TerminalPool(app: terminalApp, store: store), hooks: hooks)
     }

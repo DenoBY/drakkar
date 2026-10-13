@@ -8,7 +8,8 @@ import Observation
 /// A project has one such tab; opening another file shows it in the same tab.
 @Observable
 package final class CommitDiffStore {
-    package let project: ProjectStore
+    /// The project; weak, so a closed project is freed while its tab model is still kept.
+    package private(set) weak var project: ProjectStore?
     package private(set) var commit: Commit?
     /// Files of the commit, in git's order.
     package private(set) var files: [GitFileEntry] = []
@@ -20,6 +21,8 @@ package final class CommitDiffStore {
     package private(set) var error: String?
 
     @ObservationIgnored private var generation = 0
+    /// The commit ``files`` belong to; set only once they are read, so a failed read is tried again.
+    @ObservationIgnored private var filesHash: String?
 
     private static let contextLines = 3
 
@@ -45,15 +48,17 @@ package final class CommitDiffStore {
     package func open(_ commit: Commit, path: String) async {
         generation += 1
         let current = generation
+        guard let project else { return }
         let root = project.project.root
         let git = project.services.git
-        if self.commit?.hash != commit.hash {
-            self.commit = commit
+        self.commit = commit
+        if filesHash != commit.hash {
             files = []
             do {
                 let all = try await git.diff(.commit(commit.hash), paths: [], contextLines: 0, in: root)
                 guard current == generation else { return }
                 files = all.map(GitFileEntry.init(diff:))
+                filesHash = commit.hash
             } catch {
                 guard current == generation else { return }
                 self.error = ProjectStore.message(of: error)

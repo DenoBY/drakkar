@@ -15,7 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
     /// Commit, branch actions, the Git log and commit diffs.
-    private let git = GitFeature(reads: CLIGitReads(runner: SystemProcessRunner()))
+    private let git = GitFeature(
+        services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let resources = Self.ghosttyResources() else {

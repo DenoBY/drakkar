@@ -31,10 +31,13 @@ package final class UpdateStore {
     private static let incomingLimit = 500
 
     /// Creates the window's model; ``load()`` fetches and fills it.
-    package init(project: ProjectStore, mode: UpdateMode = .merge) {
+    package init(project: ProjectStore, details: any GitDetails, mode: UpdateMode = .merge) {
         self.project = project
+        self.details = details
         self.mode = mode
     }
+
+    @ObservationIgnored private let details: any GitDetails
 
     /// True when Update can run.
     package var canUpdate: Bool {
@@ -90,10 +93,7 @@ package final class UpdateStore {
                 await project.refreshGit()
                 return GitActionReport(title: "\(branch) is up to date", detail: "Nothing new on \(upstream)")
             }
-            var paths: Set<String> = []
-            for commit in incoming {
-                paths.formUnion(try await git.numstat(.commit(commit.hash), paths: [], in: root).map(\.path))
-            }
+            let paths = try await details.numstat(from: "HEAD", to: upstream, in: root)
             try await git.pull(mode.pullMode, in: root)
             await project.refreshGit()
             phase = .ready

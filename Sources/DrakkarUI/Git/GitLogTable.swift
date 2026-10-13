@@ -35,25 +35,26 @@ struct RefChip: Hashable {
     var color: RGBA
 
     /// Chips for the refs of a commit; a local branch and its remote twin share one chip.
-    static func chips(for refs: [Ref]) -> [RefChip] {
-        let remoteNames = refs.filter { $0.kind == .remote }.map(\.name)
+    ///
+    /// - Parameters:
+    ///   - refs: The commit's refs in git's order.
+    ///   - remotes: Names of the remotes, to split remote branch names.
+    /// - Returns: The chips in git's order.
+    static func chips(for refs: [Ref], remotes: [String]) -> [RefChip] {
+        let remoteRefs = refs.filter { $0.kind == .remote }.map { GitText.remoteBranch($0.name, remotes: remotes) }
         let localNames = Set(refs.filter { $0.kind == .local }.map(\.name))
         // A remote branch whose local twin is on the same commit is told by the shared chip.
-        let used = Set(remoteNames.filter { localNames.contains(GitText.splitUpstream($0).branch) })
+        let twins = remoteRefs.filter { !$0.remote.isEmpty && localNames.contains($0.branch) }
+        let used = Set(twins.map { "\($0.remote)/\($0.branch)" })
         var result: [RefChip] = []
         for ref in refs {
             switch ref.kind {
             case .head where ref.name == "HEAD":
                 result.append(RefChip(text: "HEAD", color: Theme.Color.accentText))
             case .head, .local:
-                let twin = used.first { GitText.splitUpstream($0).branch == ref.name }
+                let twin = twins.first { $0.branch == ref.name }
                 if let twin, ref.kind == .local {
-                    result.append(
-                        RefChip(
-                            text: "\(GitText.splitUpstream(twin).remote) & \(ref.name)",
-                            color: Theme.Color.statusRemote
-                        )
-                    )
+                    result.append(RefChip(text: "\(twin.remote) & \(ref.name)", color: Theme.Color.statusRemote))
                 } else {
                     result.append(RefChip(text: ref.name, color: Theme.Color.accentText))
                 }
@@ -75,6 +76,7 @@ final class GitLogTable: NSView {
     private var commits: [Commit] = []
     private var graph: [GraphRow] = []
     private var chips: [[RefChip]] = []
+    private var remotes: [String] = []
     private var selectedHash: String?
     private var graphWidth = LogTableMetrics.graphMinimum
 
@@ -83,13 +85,14 @@ final class GitLogTable: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     /// Shows commits; `graph` is empty when the filters cut the history and only dots are drawn.
-    func show(commits: [Commit], graph: [GraphRow], selected: String?) {
-        let changed = commits != self.commits || graph != self.graph
+    func show(commits: [Commit], graph: [GraphRow], remotes: [String], selected: String?) {
+        let changed = commits != self.commits || graph != self.graph || remotes != self.remotes
         self.commits = commits
         self.graph = graph
+        self.remotes = remotes
         selectedHash = selected
         if changed {
-            chips = commits.map { RefChip.chips(for: $0.refs) }
+            chips = commits.map { RefChip.chips(for: $0.refs, remotes: remotes) }
             let lanes = graph.map(\.width).max() ?? 1
             graphWidth = min(
                 LogTableMetrics.graphMaximum,

@@ -62,10 +62,15 @@ package struct BranchNameCheck: Sendable, Hashable {
 
 /// A revision a new branch can start from.
 package struct BranchBase: Sendable, Hashable, Identifiable {
+    /// Where the revision comes from, shown as its note in the From list.
     package enum Kind: Sendable, Hashable {
+        /// The branch checked out in the main checkout, or HEAD when detached.
         case current
+        /// Another local branch.
         case local
+        /// A remote branch, the current branch's upstream first.
         case remote
+        /// A tag.
         case tag
     }
 

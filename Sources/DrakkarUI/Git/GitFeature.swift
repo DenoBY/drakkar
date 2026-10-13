@@ -8,12 +8,12 @@ import DrakkarState
 /// its own log and diff models, made when first needed.
 @MainActor
 package final class GitFeature {
-    private let reads: any GitReads
+    private let services: GitScreenServices
     private var projects: [ObjectIdentifier: ProjectGit] = [:]
 
-    /// Creates the feature on the reads the stores need beyond `GitClient`.
-    package init(reads: any GitReads) {
-        self.reads = reads
+    /// Creates the feature on the services the stores need beyond the project's `GitClient`.
+    package init(services: GitScreenServices) {
+        self.services = services
     }
 
     /// Fills the Git hooks of the project window.
@@ -52,7 +52,7 @@ package final class GitFeature {
     private func state(of project: ProjectStore) -> ProjectGit {
         projects = projects.filter { $0.value.project != nil }
         if let known = projects[ObjectIdentifier(project)] { return known }
-        let made = ProjectGit(project: project, reads: reads)
+        let made = ProjectGit(project: project, services: services)
         projects[ObjectIdentifier(project)] = made
         return made
     }
@@ -93,12 +93,6 @@ package final class GitFeature {
         notice.show(in: window)
     }
 
-    /// Shows a failure at the bottom right of the project's window.
-    func fail(_ title: String, detail: String, for project: ProjectStore) {
-        guard let window = window(for: project) else { return }
-        NoticeView(dot: .error, title: title, detail: detail).show(in: window)
-    }
-
     /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.
     package func openDiff(_ project: ProjectStore, commit: Commit, path: String) {
         let title = CommitDiffStore.title(path: path, hash: commit.hash)
@@ -133,7 +127,12 @@ package final class GitFeature {
             request.completion(false)
             return nil
         }
-        let store = CommitStore(project: project, reads: reads, allFiles: request.allFiles, message: request.message)
+        let store = CommitStore(
+            project: project,
+            services: services,
+            allFiles: request.allFiles,
+            message: request.message
+        )
         await store.load()
         let (dialog, focus) = CommitDialog.make(store: store) { [weak self, weak project] committed, push in
             guard let self, let project else { return }
@@ -165,8 +164,8 @@ package final class GitFeature {
     package func showPush(_ project: ProjectStore, force: Bool = false) async -> PushStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
-        let store = PushStore(project: project, force: force, updateMode: state.updateMode)
-        var shown: DialogView?
+        let store = PushStore(project: project, details: services.details, force: force, updateMode: state.updateMode)
+        weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -196,7 +195,7 @@ package final class GitFeature {
     }
 
     private func showRejected(_ store: PushStore, project: ProjectStore) {
-        var shown: DialogView?
+        weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -227,8 +226,8 @@ package final class GitFeature {
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
-        let store = UpdateStore(project: project, mode: state.updateMode)
-        var shown: DialogView?
+        let store = UpdateStore(project: project, details: services.details, mode: state.updateMode)
+        weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -258,7 +257,7 @@ package final class GitFeature {
         guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
         let store = NewBranchStore(project: project, base: base)
         await store.load()
-        var shown: DialogView?
+        weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -280,12 +279,17 @@ package final class GitFeature {
         return store
     }
 
-    /// Opens Checkout tag or revision…; resolves to its model once it is shown and loading.
+    /// Opens Checkout tag or revision….
+    ///
+    /// - Parameters:
+    ///   - project: The project whose main checkout changes.
+    ///   - preselect: A tag or branch highlighted first, such as a branch row's.
+    /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
     @discardableResult
-    package func showCheckout(_ project: ProjectStore) async -> CheckoutStore? {
+    package func showCheckout(_ project: ProjectStore, preselect: String? = nil) async -> CheckoutStore? {
         guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
-        let store = CheckoutStore(project: project)
-        var shown: DialogView?
+        let store = CheckoutStore(project: project, details: services.details, preselect: preselect)
+        weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -308,28 +312,16 @@ package final class GitFeature {
         return store
     }
 
-    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log.
+    /// The `›` menu of a branch row in the branch menu: Checkout…, New branch from it, Show in Git log.
+    ///
+    /// Checkout… opens Checkout tag or revision with the branch highlighted, so the note on what
+    /// happens and the Checkout button come first.
     func showBranchActions(_ project: ProjectStore, ref: BranchRef) {
         guard let window = window(for: project) else { return }
-        let target = CheckoutTarget(
-            name: ref.name,
-            revision: ref.name,
-            kind: ref.kind == .remote ? .remote : (ref.kind == .tag ? .tag : .local),
-            subject: "",
-            hash: ref.target
-        )
         let hint = "Switch your main checkout to \(ref.name)"
-        var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
-            Task {
-                guard let self, let project else { return }
-                do {
-                    let report = try await CheckoutStore.checkout(target, in: project)
-                    self.report(report, for: project)
-                    await self.state(of: project).log.reload()
-                } catch {
-                    self.fail("Checkout failed", detail: GitText.message(of: error), for: project)
-                }
-            }
+        var checkout = MenuItem("Checkout…", icon: .branch, hint: hint) { [weak self, weak project] in
+            guard let self, let project else { return }
+            Task { await self.showCheckout(project, preselect: ref.name) }
         }
         checkout.isEnabled = !ref.isCurrent
         let newBranch = MenuItem("New branch from \(ref.name)…", icon: .plus) { [weak self, weak project] in
@@ -359,9 +351,9 @@ private final class ProjectGit {
     /// True while one of the Git dialogs is open.
     var isPresenting = false
 
-    init(project: ProjectStore, reads: any GitReads) {
+    init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
-        log = GitLogStore(project: project, reads: reads)
+        log = GitLogStore(project: project, services: services)
         diff = CommitDiffStore(project: project)
     }
 }
