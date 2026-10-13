@@ -50,6 +50,8 @@ package struct StatusSnapshot: Sendable, Hashable {
     package var ahead: Int
     package var behind: Int
     package var changes: [FileChange]
+    /// Ignored paths, listed only when status runs with `--ignored`.
+    package var ignored: [String]
 
     package init(
         branch: String?,
@@ -57,7 +59,8 @@ package struct StatusSnapshot: Sendable, Hashable {
         upstream: String? = nil,
         ahead: Int = 0,
         behind: Int = 0,
-        changes: [FileChange] = []
+        changes: [FileChange] = [],
+        ignored: [String] = []
     ) {
         self.branch = branch
         self.head = head
@@ -65,12 +68,14 @@ package struct StatusSnapshot: Sendable, Hashable {
         self.ahead = ahead
         self.behind = behind
         self.changes = changes
+        self.ignored = ignored
     }
 }
 
 /// A branch, tag or HEAD pointer shown next to a commit.
 package struct Ref: Sendable, Hashable, Codable {
     package enum Kind: String, Sendable, Hashable, Codable {
+        /// The checked-out branch, or `HEAD` itself when detached.
         case head
         case local
         case remote
@@ -113,6 +118,61 @@ package struct Commit: Sendable, Hashable, Codable, Identifiable {
         self.date = date
         self.subject = subject
         self.refs = refs
+    }
+}
+
+/// Added and removed line counts of one file (`git diff --numstat`).
+package struct DiffStat: Sendable, Hashable {
+    /// Path relative to the repository root; the new path for renames.
+    package var path: String
+    /// Previous path for renames and copies.
+    package var oldPath: String?
+    /// `nil` for binary files.
+    package var additions: Int?
+    /// `nil` for binary files.
+    package var deletions: Int?
+
+    /// True when git printed `-` instead of counts.
+    package var isBinary: Bool { additions == nil && deletions == nil }
+
+    package init(path: String, oldPath: String? = nil, additions: Int?, deletions: Int?) {
+        self.path = path
+        self.oldPath = oldPath
+        self.additions = additions
+        self.deletions = deletions
+    }
+}
+
+/// Outcome of a trial merge (`git merge-tree --write-tree`), made without touching the work tree.
+package struct MergeTreeResult: Sendable, Hashable {
+    /// An informational message of the merge, such as a conflict or an auto-merge note.
+    package struct Message: Sendable, Hashable {
+        /// Files the message is about.
+        package var paths: [String]
+        /// Stable machine-readable kind, for example `CONFLICT (contents)`.
+        package var kind: String
+        package var text: String
+
+        package init(paths: [String], kind: String, text: String) {
+            self.paths = paths
+            self.kind = kind
+            self.text = text
+        }
+    }
+
+    /// Object id of the merged tree, `nil` when git printed nothing.
+    package var tree: String?
+    /// Files the merge cannot resolve, each listed once.
+    package var conflictedPaths: [String]
+    package var messages: [Message]
+
+    /// True when no file conflicts; git's exit status 0 says the same.
+    package var isClean: Bool { conflictedPaths.isEmpty }
+
+    package init(tree: String?, conflictedPaths: [String], messages: [Message] = []) {
+        self.tree = tree
+        self.conflictedPaths = conflictedPaths
+        self.messages = messages
     }
 }
 
