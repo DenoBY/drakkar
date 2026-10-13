@@ -28,14 +28,15 @@ package struct DiffChangeSpan: Sendable, Hashable {
         return spans
     }
 
-    /// Where the span sits on a map of `mapHeight`.
-    ///
-    /// A document shorter than the map is not stretched, so each mark sits right beside
-    /// its rows; a longer one is scaled down to fit.
+    /// Where the span sits on a map of `mapHeight`; see `ChangeMapScale`.
     package func mapRect(documentHeight: CGFloat, mapHeight: CGFloat, minimumHeight: CGFloat) -> ClosedRange<CGFloat> {
-        let scale = documentHeight > mapHeight && documentHeight > 0 ? mapHeight / documentHeight : 1
-        let start = top * scale
-        return start...max(start + minimumHeight, bottom * scale)
+        ChangeMapScale.range(
+            top: top,
+            bottom: bottom,
+            documentHeight: documentHeight,
+            mapHeight: mapHeight,
+            minimumHeight: minimumHeight
+        )
     }
 }
 
@@ -95,8 +96,7 @@ final class DiffChangeMapView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let scale = documentHeight > bounds.height && bounds.height > 0 ? documentHeight / bounds.height : 1
-        onClick?(point.y * scale)
+        onClick?(ChangeMapScale.documentY(forMapY: point.y, documentHeight: documentHeight, mapHeight: bounds.height))
     }
 
     private static func color(_ change: DiffChange) -> NSColor {

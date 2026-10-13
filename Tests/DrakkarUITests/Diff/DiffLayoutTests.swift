@@ -144,3 +144,17 @@ func documentWidth() {
     #expect(cut == columns.codeX + CGFloat(fitting + 1) * metrics.advance + metrics.trailingPadding)
     #expect(cut > 800)
 }
+
+@Test("The shared change map scale: short not stretched, long scaled, minimum height, clamped at the bottom")
+func changeMapScaleShared() {
+    func range(_ top: CGFloat, _ bottom: CGFloat, doc: CGFloat, map: CGFloat, min: CGFloat = 2) -> ClosedRange<CGFloat>
+    {
+        ChangeMapScale.range(top: top, bottom: bottom, documentHeight: doc, mapHeight: map, minimumHeight: min)
+    }
+    #expect(range(100, 120, doc: 300, map: 600) == 100...120)
+    #expect(range(400, 800, doc: 1000, map: 500) == 200...400)
+    #expect(range(100, 100, doc: 300, map: 600, min: 4) == 100...104)
+    #expect(range(599, 600, doc: 600, map: 600, min: 4) == 596...600)
+    #expect(ChangeMapScale.documentY(forMapY: 50, documentHeight: 1000, mapHeight: 500) == 100)
+    #expect(ChangeMapScale.documentY(forMapY: 50, documentHeight: 300, mapHeight: 600) == 50)
+}
