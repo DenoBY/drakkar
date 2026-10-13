@@ -67,6 +67,7 @@ package final class FilesSidebarView: FlippedView {
 
     private func render() {
         copyButton.title = store.name(of: store.copyPath)
+        copyButton.isHidden = !store.showsCopyPicker
         filter.selectedIndex = store.filter == .all ? 0 : 1
         let count = store.changeCount
         filter.toolTip = count == 1 ? "1 changed file" : "\(count) changed files"
@@ -137,7 +138,11 @@ package final class FilesSidebarView: FlippedView {
             width: filterSize.width,
             height: filterSize.height
         )
-        copyButton.frame = NSRect(x: 0, y: 0, width: filter.frame.minX - gap, height: Dims.treeHeaderHeight)
+        if store.showsCopyPicker {
+            copyButton.frame = NSRect(x: 0, y: 0, width: filter.frame.minX - gap, height: Dims.treeHeaderHeight)
+        } else {
+            filter.frame.origin.x = 0
+        }
         let top = Dims.treeHeaderHeight + Dims.treeHeaderGap
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         table.tableColumns.first?.width = scroll.contentSize.width
