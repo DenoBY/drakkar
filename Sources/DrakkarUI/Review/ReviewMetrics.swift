@@ -117,6 +117,19 @@ enum ReviewMetrics {
     static let remoteFieldHeight: CGFloat = 28
     static let descriptionHeight: CGFloat = 140
     static let basePickerWidth: CGFloat = 300
+    /// The form's padding: `padding: 14px 16px 4px`.
+    static let formInsets = NSEdgeInsets(top: 14, left: 16, bottom: 4, right: 16)
+    /// A checkbox row in a dialog: `height: 26px`.
+    static let checkboxRow: CGFloat = 26
+    /// The branch icon next to a name in a dialog title.
+    static let branchIcon: CGFloat = 13
+    /// Padding of the conflict list (`4px 6px 4px 10px`), the REMOVED box (`4px 10px`) and the Discard list (`4px 6px`).
+    static let conflictBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 6)
+    static let removedBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+    static let discardBoxInsets = NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+    /// The tick and the dash of the Discard check boxes, as fractions of the box.
+    static let tick: [CGPoint] = [CGPoint(x: 0.25, y: 0.52), CGPoint(x: 0.43, y: 0.70), CGPoint(x: 0.76, y: 0.32)]
+    static let dash: [CGPoint] = [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
 }
 
 /// Fonts of the Review board between the token sizes.

@@ -211,7 +211,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
     func show(github: GitHubState) {
         guard github != self.github else { return }
         self.github = github
-        let mono = DesignTokens.Text.monoSmall.resized(to: 12)
+        let mono = ReviewType.mono12
         let small = DesignTokens.Text.small.nsFont
         let text = RichText()
         // Commands to type sit on a chip, as on the board.
@@ -256,7 +256,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
 
     @objc private func remoteChanged() {
         let name = remoteBranch.isEmpty ? facts.remoteBranch : remoteBranch
-        let mono = DesignTokens.Text.monoSmall.resized(to: 12)
+        let mono = ReviewType.mono12
         let small = DesignTokens.Text.small.nsFont
         remoteNote.attributedStringValue =
             facts.isPushed
@@ -271,7 +271,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
 
     // MARK: - Layout
 
-    private var insets: NSEdgeInsets { NSEdgeInsets(top: 14, left: 16, bottom: 4, right: 16) }
+    private var insets: NSEdgeInsets { ReviewMetrics.formInsets }
 
     private var hasError: Bool { !error.isHidden }
 
@@ -286,7 +286,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
         let rows =
             ReviewMetrics.remoteFieldHeight + gap + ReviewMetrics.remoteFieldHeight + DesignTokens.Space.s4
             + DesignTokens.Text.small.lineHeight + gap + ReviewMetrics.formFieldHeight + gap
-            + ReviewMetrics.descriptionHeight + gap + Metrics.dialogButtonHeight - 4
+            + ReviewMetrics.descriptionHeight + gap + ReviewMetrics.checkboxRow
         return insets.top + rows + insets.bottom + errorHeight(width: width)
     }
 
@@ -342,8 +342,8 @@ private final class PullRequestForm: FlippedView, DialogBody {
         )
         descriptionView.frame.size.width = descriptionScroll.contentSize.width
         y += descriptionHeight + gap
-        draft.frame = NSRect(x: fieldX, y: y, width: draft.fittingSize.width, height: Metrics.dialogButtonHeight - 4)
-        y += Metrics.dialogButtonHeight - 4
+        draft.frame = NSRect(x: fieldX, y: y, width: draft.fittingSize.width, height: ReviewMetrics.checkboxRow)
+        y += ReviewMetrics.checkboxRow
         if hasError {
             y += DesignTokens.Space.s6
             let dot = Metrics.dotMedium

@@ -62,13 +62,11 @@ final class TickBox: NSView {
         let mark = NSBezierPath()
         let width = bounds.width
         let height = bounds.height
-        if state == .on {
-            mark.move(to: NSPoint(x: width * 0.25, y: height * 0.52))
-            mark.line(to: NSPoint(x: width * 0.43, y: height * 0.70))
-            mark.line(to: NSPoint(x: width * 0.76, y: height * 0.32))
-        } else {
-            mark.move(to: NSPoint(x: width * 0.28, y: height * 0.5))
-            mark.line(to: NSPoint(x: width * 0.72, y: height * 0.5))
+        let points = (state == .on ? ReviewMetrics.tick : ReviewMetrics.dash).map {
+            NSPoint(x: width * $0.x, y: height * $0.y)
+        }
+        for (index, point) in points.enumerated() {
+            if index == 0 { mark.move(to: point) } else { mark.line(to: point) }
         }
         mark.lineWidth = Metrics.iconStroke
         mark.lineCapStyle = .round
@@ -183,7 +181,7 @@ enum DialogParts {
     }
 
     /// The purple branch icon and a mono name: `⑂ main`.
-    static func branch(_ name: String, size: CGFloat = 13) -> InlineRow {
+    static func branch(_ name: String, size: CGFloat = ReviewMetrics.branchIcon) -> InlineRow {
         InlineRow([
             (IconView(.branch, size: size, color: Theme.Color.statusRemote), 0),
             (TextLabel(name, font: Typography.monoRow, color: Theme.Color.textPrimary), DesignTokens.Space.s6),

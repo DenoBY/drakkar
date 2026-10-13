@@ -45,7 +45,7 @@ enum ReviewDialogs {
                 + ReviewNaming.plural(files, "file", "files") + ". Nothing was merged: \(facts.target) is untouched."
             : "\(facts.target) and \(name) changed the same lines in "
                 + ReviewNaming.plural(files, "file", "files") + ". Nothing was merged: \(facts.target) is untouched."
-        let box = DialogBox(padding: NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 6))
+        let box = DialogBox(padding: ReviewMetrics.conflictBoxInsets)
         box.set(
             facts.files.map { file in
                 let url = facts.workspace.path.appending(path: file.path)
@@ -146,7 +146,7 @@ private final class MergeDialog {
                 right: ReviewMetrics.boxPadding
             )
         )
-        let mono = DesignTokens.Text.monoSmall.resized(to: 12)
+        let mono = ReviewType.mono12
         let small = DesignTokens.Text.monoSmall.nsFont
         let line = RichText()
             .add("\(facts.branch) ", mono, Theme.Color.textPrimary)
@@ -192,7 +192,7 @@ private final class MergeDialog {
             .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
             .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
             .init(view: DialogParts.note(explanation), gapBefore: DesignTokens.Space.s12),
-            .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: Metrics.dialogButtonHeight - 4),
+            .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
             .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
         ])
         view = DialogView(
@@ -329,7 +329,7 @@ private final class DeleteDialog {
     private let facts: DeleteFacts
     private weak var store: ReviewStore?
     private var keepBranch = false
-    private let removed = DialogBox(padding: NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10))
+    private let removed = DialogBox(padding: ReviewMetrics.removedBoxInsets)
     private let lostTitle = DialogParts.caps("LOST WITH IT")
     private let lost = FlippedView()
     private let keepHint = DialogParts.note("")
@@ -395,7 +395,7 @@ private final class DeleteDialog {
         }
         if facts.branch != nil {
             items.append(
-                .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: Metrics.dialogButtonHeight - 4)
+                .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow)
             )
             items.append(.init(view: keepHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint))
         }
@@ -413,12 +413,12 @@ private final class DeleteDialog {
                 style: DesignTokens.Text.monoSmall,
                 color: struck ? Theme.Color.textMuted : Theme.Color.textPrimary
             )
-            label.font = DesignTokens.Text.monoSmall.resized(to: 12)
+            label.font = ReviewType.mono12
             if struck {
                 label.attributedStringValue = NSAttributedString(
                     string: name,
                     attributes: [
-                        .font: DesignTokens.Text.monoSmall.resized(to: 12),
+                        .font: ReviewType.mono12,
                         .foregroundColor: Theme.Color.textMuted.nsColor,
                         .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                     ]
@@ -557,7 +557,7 @@ private final class DiscardDialog {
     private let facts: DiscardFacts
     private weak var store: ReviewStore?
     private var picked: Set<String>
-    private let box = DialogBox(padding: NSEdgeInsets(top: 4, left: 6, bottom: 4, right: 6))
+    private let box = DialogBox(padding: ReviewMetrics.discardBoxInsets)
     private let run = FilledButton("", fill: Theme.Color.statusError)
 
     init(_ facts: DiscardFacts, store: ReviewStore) {

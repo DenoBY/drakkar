@@ -27,6 +27,12 @@ extension ReviewStore {
         return CopyFacts(status: status, commits: commits)
     }
 
+    /// True while `workspace` is still a copy of the project.
+    func isCurrent(_ workspace: WorkspaceModel) -> Bool {
+        guard let project else { return false }
+        return workspace.isMain || project.workspaces.contains { $0 === workspace }
+    }
+
     /// Looks up the pull request of a pushed workspace branch.
     func loadPullRequest(of workspace: WorkspaceModel, facts: CopyFacts) {
         guard !workspace.isMain, let upstream = facts.status.upstream, let github = services?.github else { return }
@@ -60,6 +66,8 @@ extension ReviewStore {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard isCurrent(workspace) else { return }
             show(
                 .merge(
                     MergeFacts(
@@ -214,6 +222,8 @@ extension ReviewStore {
             let tab = project.tab(for: workspace)
             let folder = PathKey.normalized(workspace.path)
             let root = PathKey.normalized(project.project.root) + "/"
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard isCurrent(workspace) else { return }
             show(
                 .delete(
                     DeleteFacts(
@@ -387,6 +397,8 @@ extension ReviewStore {
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
                 ?? (facts.commits.count == 1 ? facts.commits[0].subject : workspace.name)
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard isCurrent(workspace) else { return }
             github = .checking
             show(
                 .pullRequest(
