@@ -64,6 +64,19 @@ package enum TerminalEvent: Sendable, Equatable {
     case openURL(String)
     /// The view gained or lost keyboard focus.
     case focusChanged(Bool)
+    /// The terminal has a new number of columns or rows: the view was resized or the font changed.
+    case gridSizeChanged(TerminalGridSize)
+}
+
+/// The size of a terminal in character cells.
+package struct TerminalGridSize: Sendable, Hashable {
+    package var columns: Int
+    package var rows: Int
+
+    package init(columns: Int, rows: Int) {
+        self.columns = columns
+        self.rows = rows
+    }
 }
 
 /// Progress reported by a program through OSC 9;4.

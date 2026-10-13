@@ -67,6 +67,8 @@ package final class TerminalPool {
         switch event {
         case .titleChanged(let title):
             pane.terminalTitle = title
+        case .gridSizeChanged(let size):
+            pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
         case .childExited(let code, _):
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:

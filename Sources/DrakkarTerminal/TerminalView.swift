@@ -15,6 +15,8 @@ package final class TerminalView: NSView {
     package private(set) var workingDirectory: String?
     /// The link under the mouse, if any.
     package private(set) var hoveredLink: String?
+    /// Columns and rows of the terminal; `nil` until the surface exists.
+    package private(set) var gridSize: TerminalGridSize?
 
     let app: TerminalApp
     private let launch: TerminalLaunch
@@ -164,6 +166,17 @@ package final class TerminalView: NSView {
         guard let surface else { return }
         let pixels = convertToBacking(bounds).size
         ghostty_surface_set_size(surface, UInt32(pixels.width), UInt32(pixels.height))
+        updateGridSize()
+    }
+
+    /// Reads the grid libghostty derived from the size and the font, and reports a change.
+    private func updateGridSize() {
+        guard let surface else { return }
+        let size = ghostty_surface_size(surface)
+        let grid = TerminalGridSize(columns: Int(size.columns), rows: Int(size.rows))
+        guard grid != gridSize else { return }
+        gridSize = grid
+        onEvent?(.gridSizeChanged(grid))
     }
 
     private func createSurface(in window: NSWindow) {
@@ -336,6 +349,8 @@ package final class TerminalView: NSView {
             hoveredLink = link
         case .cellSize(let width, let height):
             cellSize = convertFromBacking(NSSize(width: Double(width), height: Double(height)))
+            // A new font size changes the grid without a resize.
+            updateGridSize()
         case .rendererHealthy(let healthy):
             if !healthy { Self.log.error("Terminal renderer is unhealthy") }
         }
