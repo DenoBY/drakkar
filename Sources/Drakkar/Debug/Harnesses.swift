@@ -14,6 +14,8 @@ enum Harnesses {
     static func show(_ name: String, terminalApp: TerminalApp) -> Bool {
         let harness: AnyObject?
         switch name {
+        case "transcript":
+            harness = TranscriptHarness.open()
         case "terminal":
             let spike = TerminalSpike(app: terminalApp)
             spike.show()
@@ -22,6 +24,7 @@ enum Harnesses {
             let window = WindowHarness(terminalApp: terminalApp)
             window.show()
             harness = window
+        case "diff": harness = DiffHarness.open()
         default:
             harness = nil
         }

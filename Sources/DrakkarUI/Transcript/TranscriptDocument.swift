@@ -1,0 +1,236 @@
+import DrakkarCore
+import Foundation
+
+/// The transcript as blocks with fold state, laid out for one width; no drawing.
+///
+/// A block keeps its lines and layout between changes, so folding one block or appending to a live
+/// session re-lays out only the blocks that changed; the offsets of the rest are a prefix sum.
+final class TranscriptDocument {
+    struct Block {
+        var item: TranscriptItem
+        var content: TranscriptBlockContent
+        var isExpanded = false
+        var layout: TranscriptBlockLayout = .empty
+
+        var isPrompt: Bool {
+            if case .prompt = content.kind { true } else { false }
+        }
+    }
+
+    /// A search hit: a range of a line's text.
+    struct Match: Equatable {
+        var block: Int
+        var line: Int
+        /// UTF-16 offsets in the line's text.
+        var range: Range<Int>
+    }
+
+    private(set) var blocks: [Block] = []
+    /// Top of every block from the top of the content (padding excluded).
+    private(set) var tops: [CGFloat] = []
+    private(set) var contentHeight: CGFloat = 0
+    /// Indices of prompt blocks, in order.
+    private(set) var prompts: [Int] = []
+    private(set) var matches: [Match] = []
+    private(set) var query = ""
+
+    var builder: TranscriptBlockBuilder {
+        didSet { rebuildAll() }
+    }
+
+    var geometry: TranscriptGeometry? {
+        didSet {
+            if geometry != oldValue { relayout(from: 0) }
+        }
+    }
+
+    init(builder: TranscriptBlockBuilder) {
+        self.builder = builder
+    }
+
+    // MARK: - Items
+
+    /// Replaces the items, keeping blocks and fold states up to the first item that changed.
+    ///
+    /// - Returns: The index of the first block that changed, `nil` when nothing did.
+    @discardableResult
+    func update(_ items: [TranscriptItem]) -> Int? {
+        var first = 0
+        while first < blocks.count, first < items.count, blocks[first].item == items[first] {
+            first += 1
+        }
+        guard first < blocks.count || first < items.count else { return nil }
+        // A live item that grew (a call got its result) keeps the fold the reader chose.
+        let folds = blocks[first...].map(\.isExpanded)
+        blocks.removeSubrange(first...)
+        for index in first..<items.count {
+            var block = Block(item: items[index], content: builder.content(of: items[index]))
+            block.isExpanded = index - first < folds.count ? folds[index - first] : false
+            blocks.append(block)
+        }
+        prompts = blocks.indices.filter { blocks[$0].isPrompt }
+        relayout(from: first)
+        research()
+        return first
+    }
+
+    private func rebuildAll() {
+        for index in blocks.indices {
+            blocks[index].content = builder.content(of: blocks[index].item)
+        }
+        relayout(from: 0)
+        research()
+    }
+
+    // MARK: - Folding
+
+    /// True when some block has something to fold.
+    var hasFoldable: Bool {
+        blocks.contains { $0.content.isFoldable }
+    }
+
+    /// True when every foldable block is unfolded.
+    var isAllExpanded: Bool {
+        let foldable = blocks.filter(\.content.isFoldable)
+        return !foldable.isEmpty && foldable.allSatisfy(\.isExpanded)
+    }
+
+    func setExpanded(_ expanded: Bool, block index: Int) {
+        guard blocks.indices.contains(index), blocks[index].content.isFoldable,
+            blocks[index].isExpanded != expanded
+        else { return }
+        blocks[index].isExpanded = expanded
+        layoutBlock(index)
+        updateTops(from: index)
+    }
+
+    func setAllExpanded(_ expanded: Bool) {
+        var first: Int?
+        for index in blocks.indices where blocks[index].content.isFoldable && blocks[index].isExpanded != expanded {
+            blocks[index].isExpanded = expanded
+            layoutBlock(index)
+            first = first ?? index
+        }
+        if let first { updateTops(from: first) }
+    }
+
+    // MARK: - Layout
+
+    private func relayout(from first: Int) {
+        for index in first..<blocks.count {
+            layoutBlock(index)
+        }
+        updateTops(from: first)
+    }
+
+    private func layoutBlock(_ index: Int) {
+        guard let geometry else {
+            blocks[index].layout = .empty
+            return
+        }
+        let block = blocks[index]
+        blocks[index].layout = TranscriptBlockLayout.make(
+            block.content,
+            expanded: block.isExpanded,
+            isFirst: index == 0,
+            afterPrompt: index > 0 && blocks[index - 1].isPrompt,
+            geometry: geometry
+        )
+    }
+
+    private func updateTops(from first: Int) {
+        tops.removeSubrange(min(first, tops.count)...)
+        var y = first > 0 ? tops[first - 1] + blocks[first - 1].layout.height : 0
+        for index in first..<blocks.count {
+            tops.append(y)
+            y += blocks[index].layout.height
+        }
+        contentHeight = y
+    }
+
+    /// The block at `y` from the top of the content; the last one below the end.
+    func block(at y: CGFloat) -> Int? {
+        guard !blocks.isEmpty else { return nil }
+        var low = 0
+        var high = blocks.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if tops[mid] <= y {
+                low = mid
+            } else {
+                high = mid - 1
+            }
+        }
+        return low
+    }
+
+    // MARK: - Prompts
+
+    /// The prompt at or before `block`, as an index into ``prompts``.
+    func prompt(containing block: Int) -> Int? {
+        var low = 0
+        var high = prompts.count
+        while low < high {
+            let mid = (low + high) / 2
+            if prompts[mid] <= block {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low > 0 ? low - 1 : nil
+    }
+
+    // MARK: - Search
+
+    /// Finds every case-insensitive occurrence of `query` in prompts, answers and tool output,
+    /// folded parts included.
+    func search(_ query: String) {
+        self.query = query
+        research()
+    }
+
+    private func research() {
+        matches = []
+        guard !query.isEmpty else { return }
+        for (blockIndex, block) in blocks.enumerated() {
+            for (lineIndex, line) in block.content.lines.enumerated() where line.isSearchable {
+                let text = line.text as NSString
+                var searchRange = NSRange(location: 0, length: text.length)
+                while searchRange.length > 0 {
+                    let found = text.range(of: query, options: .caseInsensitive, range: searchRange)
+                    guard found.location != NSNotFound, found.length > 0 else { break }
+                    matches.append(Match(block: blockIndex, line: lineIndex, range: found.location..<NSMaxRange(found)))
+                    searchRange = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+                }
+            }
+        }
+    }
+
+    /// Matches of the search in each prompt; matches before the first prompt are not counted.
+    var matchesPerPrompt: [Int] {
+        var counts = Array(repeating: 0, count: prompts.count)
+        for match in matches {
+            if let prompt = prompt(containing: match.block) {
+                counts[prompt] += 1
+            }
+        }
+        return counts
+    }
+
+    /// Unfolds the block of `match` when the match is in its folded part.
+    func reveal(_ match: Match) {
+        let block = blocks[match.block]
+        let line = block.content.lines[match.line]
+        if !line.visibility.isShown(expanded: block.isExpanded) {
+            setExpanded(!block.isExpanded, block: match.block)
+        }
+    }
+
+    /// Top of the row that shows the start of `match`, from the top of the content.
+    func y(of match: Match) -> CGFloat? {
+        let layout = blocks[match.block].layout
+        let row = layout.rows.last { $0.line == match.line && $0.range.lowerBound <= match.range.lowerBound }
+        return row.map { tops[match.block] + $0.y }
+    }
+}

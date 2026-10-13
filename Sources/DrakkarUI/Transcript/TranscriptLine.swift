@@ -1,0 +1,140 @@
+import DrakkarCore
+import Foundation
+
+/// Colour roles of transcript text; ``TranscriptStyle`` maps them to theme tokens.
+nonisolated enum TranscriptInk: Hashable {
+    case primary
+    case body
+    case terminal
+    case muted
+    case faint
+    case done
+    case error
+    /// Code coloured by the syntax highlighter.
+    case syntax(SyntaxRole)
+}
+
+/// A background behind part of a line.
+nonisolated enum TranscriptMark: Hashable {
+    case inlineCode
+    case addedWord
+    case removedWord
+}
+
+/// A run of text in one style.
+nonisolated struct TranscriptRun: Hashable {
+    var text: String
+    var ink: TranscriptInk
+    var isBold = false
+    var isItalic = false
+    var mark: TranscriptMark?
+}
+
+/// A background across the whole width of a line.
+nonisolated enum TranscriptFill: Hashable {
+    case added
+    case removed
+    case code
+}
+
+/// Space above a line, as on the Session board.
+nonisolated enum TranscriptGap: Hashable {
+    case none
+    /// Between tool calls, answers and paragraphs.
+    case item
+    /// Above a prompt card.
+    case prompt
+}
+
+/// When a line of a foldable block is shown.
+nonisolated enum TranscriptVisibility: Hashable {
+    case always
+    case collapsed
+    case expanded
+
+    func isShown(expanded: Bool) -> Bool {
+        switch self {
+        case .always: true
+        case .collapsed: !expanded
+        case .expanded: expanded
+        }
+    }
+}
+
+/// A glyph in the column left of the text: `⏺`, `⎿`.
+nonisolated struct TranscriptGutter: Hashable {
+    var glyph: String
+    var ink: TranscriptInk
+
+    static func dot(_ ink: TranscriptInk) -> Self { Self(glyph: "⏺", ink: ink) }
+    static let output = Self(glyph: "⎿", ink: .muted)
+}
+
+/// One logical line of a block, before wrapping to the width of the view.
+nonisolated struct TranscriptLine: Hashable {
+    let runs: [TranscriptRun]
+    /// Text column, counted in gutter widths from the left edge of the conversation.
+    var level: Int
+    /// Drawn one gutter width left of the text, on the first visual row only.
+    var gutter: TranscriptGutter?
+    /// Columns that rows after the first are shifted by: list items, diff code under its number.
+    var hanging = 0
+    var fill: TranscriptFill?
+    var gap: TranscriptGap = .none
+    var visibility: TranscriptVisibility = .always
+    /// Clicking the line folds or unfolds its block.
+    var isToggle = false
+    /// False for tables and code blocks: they are cut at the right edge instead of wrapped.
+    var wraps = true
+    /// The text of all runs; search and wrapping work on it.
+    let text: String
+
+    init(
+        _ runs: [TranscriptRun],
+        level: Int,
+        gutter: TranscriptGutter? = nil,
+        hanging: Int = 0,
+        fill: TranscriptFill? = nil,
+        gap: TranscriptGap = .none,
+        visibility: TranscriptVisibility = .always,
+        isToggle: Bool = false,
+        wraps: Bool = true
+    ) {
+        // Wrapping counts columns; a tab drawn at the font's tab stops would break that count.
+        self.runs = runs.map { run in
+            guard run.text.utf8.contains(UInt8(ascii: "\t")) else { return run }
+            var run = run
+            run.text = run.text.replacingOccurrences(of: "\t", with: "    ")
+            return run
+        }
+        self.level = level
+        self.gutter = gutter
+        self.hanging = hanging
+        self.fill = fill
+        self.gap = gap
+        self.visibility = visibility
+        self.isToggle = isToggle
+        self.wraps = wraps
+        text = self.runs.map(\.text).joined()
+    }
+
+    /// Fold labels are controls, not content, so search skips them.
+    var isSearchable: Bool { !isToggle || visibility == .always }
+}
+
+/// The lines of one transcript item.
+nonisolated struct TranscriptBlockContent: Hashable {
+    enum Kind: Hashable {
+        /// A prompt card; `time` is shown at its right edge.
+        case prompt(time: String?)
+        case plain
+    }
+
+    var kind: Kind
+    var lines: [TranscriptLine]
+
+    /// True when the block has lines that only show in one fold state.
+    var isFoldable: Bool {
+        lines.contains { $0.visibility != .always }
+    }
+}
