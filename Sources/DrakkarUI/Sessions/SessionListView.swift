@@ -86,6 +86,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     private var entries: [Entry] = []
     private var selectedID: String?
     private var renamingID: String?
+    /// The row under the mouse, and whether the mouse is on its star slot.
+    private var hoveredID: String?
+    private var isStarHovered = false
     private var query = ""
     private var buttons: [SessionButton] = []
     private var buttonsRowID: String?
@@ -520,10 +523,11 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         )
     }
 
-    /// The star of `row` where a click toggles it: ★ on a favourite, ☆ on the selected row.
+    /// The star of `row` where a click toggles it: ★ on a favourite, ☆ on the selected or hovered row.
     private func starRect(of row: SessionRow, top: CGFloat) -> NSRect? {
         let isSelected = row.id == selectedID
-        guard row.isFavourite || isSelected, !(isSelected && renamingID == row.id) else { return nil }
+        let isShown = row.isFavourite || isSelected || row.id == hoveredID
+        guard isShown, !(isSelected && renamingID == row.id) else { return nil }
         let columns = columns(in: rowRect(top: top), actionsWidth: isSelected ? overlayWidth : 0)
         let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
         return titleLayout(of: row, in: columns.title, tag: tag).star
@@ -533,7 +537,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         typealias Dims = SessionListMetrics
         let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
         let layout = titleLayout(of: row, in: rect, tag: tag)
-        if row.isFavourite || isSelected {
+        let isHovered = row.id == hoveredID
+        if row.isFavourite || isSelected || isHovered {
             let icon = Dims.starIcon
             FavouriteStar.draw(
                 in: NSRect(
@@ -542,7 +547,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                     width: icon,
                     height: icon
                 ),
-                isFavourite: row.isFavourite
+                isFavourite: row.isFavourite,
+                outline: isHovered && isStarHovered ? Theme.Color.textBody : Theme.Color.textMuted
             )
         }
         if let tag, let tagRect = layout.tag {
@@ -674,6 +680,45 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func resetCursorRects() {
         for case .row(_, let top) in entries { addPointingHand(over: rowRect(top: top)) }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        updateHover(at: nil)
+    }
+
+    /// Moves the hover to the row at `point`, redrawing the rows it leaves and enters.
+    private func updateHover(at point: NSPoint?) {
+        let hit = point.flatMap { row(at: $0) }
+        var starHovered = false
+        if let point, let (row, top) = hit {
+            let before = hoveredID
+            hoveredID = row.id
+            starHovered = starRect(of: row, top: top)?.contains(point) == true
+            hoveredID = before
+        }
+        let newID = hit?.row.id
+        guard newID != hoveredID || starHovered != isStarHovered else { return }
+        for case .row(let row, let top) in entries where row.id == hoveredID || row.id == newID {
+            setNeedsDisplay(rowRect(top: top))
+        }
+        hoveredID = newID
+        isStarHovered = starHovered
     }
 
     override func mouseDown(with event: NSEvent) {
