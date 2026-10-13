@@ -265,9 +265,9 @@ package final class FilesSidebarView: FlippedView {
 
     private func perform(_ command: TreeCommand, on row: FileTreeRow) {
         switch command {
-        case .copyPath: Self.copy(store.absolutePath(row.path))
-        case .copyReference: Self.copy(Self.reference(row))
-        case .reveal: Self.reveal(store.absolutePath(row.path))
+        case .copyPath: TreeActions.copy(store.absolutePath(row.path))
+        case .copyReference: TreeActions.copy(Self.reference(row))
+        case .reveal: TreeActions.reveal(store.absolutePath(row.path))
         case .rename: store.beginRename(row.path)
         case .delete: store.requestDelete(row)
         }
@@ -399,12 +399,12 @@ package final class FilesSidebarView: FlippedView {
                 self?.perform(command, on: row)
             }
         }
-        let atHint = "Copies \(Self.reference(row)) to paste into a claude prompt"
+        let atHint = "Copies \(Self.reference(row)) to paste into an agent prompt"
         var delete = item(.delete, "Delete…", .trash, hint: "Moves it to the Trash after a confirmation")
         delete.isDestructive = true
         return [
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
-            .item(item(.copyReference, "Copy @path for claude", .at, hint: atHint)),
+            .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
             .divider,
             .item(item(.rename, "Rename…", .pencil, hint: "The name turns into a field in the tree")),
@@ -412,18 +412,8 @@ package final class FilesSidebarView: FlippedView {
         ]
     }
 
-    /// `@path` for a claude prompt; a folder's ends with `/`.
     private static func reference(_ row: FileTreeRow) -> String {
-        "@" + row.id
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    private static func reveal(_ path: String) {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+        TreeActions.reference(row.path, isFolder: row.isFolder)
     }
 }
 

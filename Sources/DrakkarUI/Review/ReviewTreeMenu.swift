@@ -12,7 +12,12 @@ enum ReviewTreeMenu {
         var openFile: (URL) -> Void
     }
 
-    static func entries(_ scope: ReviewScope, store: ReviewStore, links: Links) -> [MenuEntry] {
+    static func entries(
+        _ scope: ReviewScope,
+        store: ReviewStore,
+        links: Links,
+        keymap: [String: String] = [:]
+    ) -> [MenuEntry] {
         let files = store.files(in: scope)
         guard let first = files.first else { return [] }
         let untracked = ReviewFileActions.untracked(files)
@@ -34,22 +39,55 @@ enum ReviewTreeMenu {
         if !untracked.isEmpty { entries.append(.item(addToGit)) }
         entries.append(.item(rollback))
         let trashable = files.contains { $0.kind != .deleted }
-        let trash: () -> Void = { [weak store] in store?.beginTrash(scope) }
         var delete = MenuItem(
             "Delete…",
             icon: .trash,
-            hint: "Moves it to the Trash after a confirmation",
-            action: trash
-        )
+            key: Keymap.keys(of: .delete, in: keymap),
+            hint: "Moves it to the Trash after a confirmation"
+        ) { [weak store] in
+            guard let store else { return }
+            perform(.delete, scope, store: store)
+        }
         delete.isDestructive = true
         delete.isEnabled = trashable
         delete.note = count
         entries += [.item(delete), .divider]
-        if let url = store.url(of: path(of: scope)) {
-            let absolute = url.path(percentEncoded: false)
-            entries.append(.item(MenuItem("Copy path", icon: .copy, hint: absolute) { copy(absolute) }))
+        guard let url = store.url(of: path(of: scope)) else { return entries }
+        func item(_ command: TreeCommand, _ title: String, _ icon: Icon, hint: String?) -> MenuEntry {
+            .item(
+                MenuItem(title, icon: icon, key: Keymap.keys(of: command, in: keymap), hint: hint) { [weak store] in
+                    guard let store else { return }
+                    perform(command, scope, store: store)
+                }
+            )
         }
+        let reference = TreeActions.reference(path(of: scope), isFolder: isFolder(scope))
+        entries += [
+            item(.copyPath, "Copy path", .copy, hint: url.path(percentEncoded: false)),
+            item(
+                .copyReference,
+                TreeCommand.copyReference.command.name,
+                .at,
+                hint: "Copies \(reference) for an agent prompt"
+            ),
+            item(.reveal, "Reveal in Finder", .reveal, hint: nil),
+        ]
         return entries
+    }
+
+    /// A tree command on the row of `scope`, from its menu or its shortcut; Rename… has no place here.
+    static func perform(_ command: TreeCommand, _ scope: ReviewScope, store: ReviewStore) {
+        let path = path(of: scope)
+        guard !path.isEmpty, let url = store.url(of: path) else { return }
+        let absolute = url.path(percentEncoded: false)
+        switch command {
+        case .copyPath: TreeActions.copy(absolute)
+        case .copyReference: TreeActions.copy(TreeActions.reference(path, isFolder: isFolder(scope)))
+        case .reveal: TreeActions.reveal(absolute)
+        case .delete:
+            if store.files(in: scope).contains(where: { $0.kind != .deleted }) { store.beginTrash(scope) }
+        case .rename: break
+        }
     }
 
     private static func rollbackItem(_ scope: ReviewScope, store: ReviewStore, isEnabled: Bool) -> MenuItem {
@@ -78,15 +116,14 @@ enum ReviewTreeMenu {
         return item
     }
 
+    private static func isFolder(_ scope: ReviewScope) -> Bool {
+        if case .folder = scope { true } else { false }
+    }
+
     private static func path(of scope: ReviewScope) -> String {
         switch scope {
         case .file(let path), .folder(let path): path
         case .all: ""
         }
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }

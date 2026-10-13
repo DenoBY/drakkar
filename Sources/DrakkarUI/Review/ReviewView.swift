@@ -69,7 +69,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         fileList.menuEntries = { [weak self] scope in
             guard let self else { return [] }
-            return ReviewTreeMenu.entries(scope, store: store, links: treeMenuLinks)
+            return ReviewTreeMenu.entries(scope, store: store, links: treeMenuLinks, keymap: keymap)
+        }
+        fileList.keymap = { [weak self] in self?.keymap ?? [:] }
+        fileList.onTreeCommand = { [weak store] command, scope in
+            guard let store else { return }
+            ReviewTreeMenu.perform(command, scope, store: store)
         }
         fileList.onRollback = { [weak store] scope in
             guard let store else { return }
@@ -392,6 +397,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
         if let button { footer.flashCopied(button) }
+    }
+
+    private var keymap: [String: String] {
+        project?.app?.settings.keymap ?? [:]
     }
 
     private var treeMenuLinks: ReviewTreeMenu.Links {
