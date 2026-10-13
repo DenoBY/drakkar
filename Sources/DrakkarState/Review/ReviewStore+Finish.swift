@@ -350,7 +350,7 @@ extension ReviewStore {
         notesByCopy[Self.key(workspace)] = nil
         pullRequests[Self.key(workspace)] = nil
         if target === workspace {
-            review(project.main)
+            pick(project.main)
         }
         do {
             try await project.services.worktrees.remove(

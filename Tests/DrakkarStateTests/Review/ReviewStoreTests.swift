@@ -27,8 +27,8 @@ struct ReviewStoreTests {
         return Reviewed(harness: harness, project: project, review: review, workspace: workspace)
     }
 
-    @Test("Review opens one tab named after the copy and lists tracked and untracked changes")
-    func opensTab() async throws {
+    @Test("Review opens the Review mode without a tab and lists tracked and untracked changes")
+    func opensMode() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("daemon/conn.py")]
         repository.untracked = ["scratch.py", ".venv/bin/python"]
@@ -36,15 +36,14 @@ struct ReviewStoreTests {
         let project = setup.project
         let review = setup.review
         let workspace = setup.workspace
-        let tabs = project.tabs.filter { $0.content != .panes }
-        #expect(tabs.count == 1)
-        #expect(tabs.first.map(project.title(of:)) == "Review · fix")
+        #expect(project.mode == .review)
+        #expect(project.tabs.allSatisfy { $0.content == .panes })
         #expect(review.files.map(\.path) == ["daemon/conn.py", "scratch.py"])
         #expect(review.files.last?.additions == 2)
         #expect(review.selection?.file.path == "daemon/conn.py")
         #expect(review.selection?.newFileLines == ["one", "two"])
         review.review(project.main)
-        #expect(project.tabs.filter { $0.content != .panes }.map(project.title(of:)) == ["Review · main"])
+        #expect(project.tabs.allSatisfy { $0.content == .panes })
         #expect(review.target === project.main)
         #expect(workspace.isMerged == false)
     }
