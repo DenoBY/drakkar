@@ -526,7 +526,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     /// The star of `row` where a click toggles it: ★ on a favourite, ☆ on the selected or hovered row.
     private func starRect(of row: SessionRow, top: CGFloat) -> NSRect? {
         let isSelected = row.id == selectedID
-        guard row.isFavourite || isSelected || row.id == hoveredID, !(isSelected && renamingID == row.id) else { return nil }
+        let isShown = row.isFavourite || isSelected || row.id == hoveredID
+        guard isShown, !(isSelected && renamingID == row.id) else { return nil }
         let columns = columns(in: rowRect(top: top), actionsWidth: isSelected ? overlayWidth : 0)
         let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
         return titleLayout(of: row, in: columns.title, tag: tag).star
