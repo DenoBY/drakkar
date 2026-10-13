@@ -162,7 +162,9 @@ enum SessionLine {
     static let width: CGFloat = 1
 }
 
-/// Sizes of the status bars of the Sessions mode, as the project's: `gap: 18px; padding: 0 14px`.
+/// Sizes of the status bars of the Sessions mode, from the status bar of `AllSessions.dc.html` and
+/// `Session.dc.html`: `gap: 18px; padding: 0 14px`, as the project's own bar (whose metrics are
+/// private to `SidebarView`).
 enum SessionStatusMetrics {
     static let gap: CGFloat = 18
     static let padding: CGFloat = 14

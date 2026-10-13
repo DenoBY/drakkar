@@ -62,7 +62,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private var isFindOpen = false
     private var shownItems: [TranscriptItem]?
     private var opensAtLastPrompt = false
-    private var loop: ObservationLoop?
+    private var rendering: VisibleRendering?
 
     init(store: SessionsStore, viewer: SessionViewer) {
         self.store = store
@@ -101,12 +101,17 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         prompts.onPrevious = { [weak self] in self?.stepPrompt(by: -1) }
         prompts.onNext = { [weak self] in self?.stepPrompt(by: 1) }
         [transcript, prompts, pathBar, sessionBar, findBar].forEach(addSubview)
-        loop = ObservationLoop { [weak self] in self?.render() }
+        rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 
     /// Gives the conversation the keyboard.
     func focusTranscript() {
         window?.makeFirstResponder(transcript)
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        rendering?.viewDidUnhide()
     }
 
     // MARK: - Render

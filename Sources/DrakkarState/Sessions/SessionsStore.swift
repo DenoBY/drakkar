@@ -33,6 +33,8 @@ package final class SessionsStore {
     @ObservationIgnored private var liveTask: Task<Void, Never>?
     @ObservationIgnored private var followedFolders: [URL] = []
     @ObservationIgnored private var isFollowing = false
+    /// Changes on every resume and pause, so observations of an earlier round stop.
+    @ObservationIgnored private var followGeneration = 0
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
@@ -52,7 +54,8 @@ package final class SessionsStore {
     package func resume() {
         guard !isFollowing else { return }
         isFollowing = true
-        followSummaries()
+        followGeneration += 1
+        followSummaries(generation: followGeneration)
         let updates = services.sessions.liveSessionUpdates()
         liveTask = Task { [weak self] in
             for await live in updates {
@@ -66,6 +69,7 @@ package final class SessionsStore {
     /// Stops following the files while the mode is off screen; what was read stays.
     package func pause() {
         isFollowing = false
+        followGeneration += 1
         summariesTask?.cancel()
         liveTask?.cancel()
         summariesTask = nil
@@ -74,13 +78,17 @@ package final class SessionsStore {
         viewer?.pause()
     }
 
-    private func followSummaries() {
-        guard isFollowing else { return }
+    /// Follows the transcripts of the project's folders, again whenever the folders change.
+    ///
+    /// Each observation fires once; one from before the last pause or resume carries an old
+    /// `generation` and stops instead of starting a second chain.
+    private func followSummaries(generation: Int) {
+        guard isFollowing, generation == followGeneration else { return }
         // Workspaces come and go; the list follows their folders.
         let folders = withObservationTracking {
             project.sessionFolders
         } onChange: { [weak self] in
-            Task { @MainActor in self?.followSummaries() }
+            Task { @MainActor in self?.followSummaries(generation: generation) }
         }
         guard folders != followedFolders || summariesTask == nil else { return }
         followedFolders = folders
@@ -182,13 +190,14 @@ package final class SessionsStore {
             project.notice = .failure(title: "Session not renamed", detail: Self.message(of: error))
             return
         }
-        // Re-check after await: the list may have been reloaded with the new title already.
+        // Re-check after await: the list may have been reloaded with the new title already, and
+        // the Session screen may show another session by now.
         guard let index = summaries.firstIndex(where: { $0.id == id }), summaries[index].title != trimmed else {
             return
         }
         summaries[index].title = trimmed
         summaries[index].titleSource = .custom
-        viewer?.update(summaries[index])
+        if let viewer, viewer.summary.id == id { viewer.update(summaries[index]) }
     }
 
     private static func message(of error: SessionStoreError) -> String {

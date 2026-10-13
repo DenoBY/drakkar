@@ -132,12 +132,17 @@ private final class SessionsArea: NSView {
 /// The status bar of the Sessions mode: counts on the list, the session's facts on the Session screen.
 private final class SessionsStatusBar: SessionsBarView {
     private let store: SessionsStore
-    private var loop: ObservationLoop?
+    private var rendering: VisibleRendering?
 
     init(store: SessionsStore) {
         self.store = store
         super.init()
-        loop = ObservationLoop { [weak self] in self?.render() }
+        rendering = VisibleRendering(self) { [weak self] in self?.render() }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        rendering?.viewDidUnhide()
     }
 
     private func render() {

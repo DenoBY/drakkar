@@ -26,6 +26,8 @@ final class PromptsColumn: Panel {
     private let legend = Panel(edges: [.top])
     private var legendLabels: [TextLabel] = []
     private var current: Int?
+    /// Set when the current prompt changed; the next layout scrolls its row into view.
+    private var revealsCurrent = false
 
     init() {
         super.init(fill: Theme.Color.surfaceSidebar, edges: [.left])
@@ -64,13 +66,13 @@ final class PromptsColumn: Panel {
 
     /// Shows the prompts; `matches` are the search hits per prompt, empty while find is closed.
     func show(_ outline: [PromptOutline], current: Int?, matches: [Int]) {
-        count.stringValue = "\(outline.count)"
-        rows.show(outline, current: current, matches: matches)
-        let changed = current != self.current
-        self.current = current
-        needsLayout = true
-        layoutSubtreeIfNeeded()
-        if changed, let rect = rows.rect(of: current) { rows.scrollToVisible(rect) }
+        if count.stringValue != "\(outline.count)" { count.stringValue = "\(outline.count)" }
+        if rows.show(outline, current: current, matches: matches) { needsLayout = true }
+        if current != self.current {
+            self.current = current
+            revealsCurrent = true
+            needsLayout = true
+        }
     }
 
     override func layout() {
@@ -129,6 +131,10 @@ final class PromptsColumn: Panel {
             width: scroll.contentSize.width,
             height: max(rows.contentHeight(width: scroll.contentSize.width), scroll.contentSize.height)
         )
+        if revealsCurrent, let rect = rows.rect(of: current) {
+            revealsCurrent = false
+            rows.scrollToVisible(rect)
+        }
     }
 }
 
@@ -138,23 +144,22 @@ private final class PromptRows: NSView {
     private var outline: [PromptOutline] = []
     private var current: Int?
     private var matches: [Int] = []
+    /// Row frames for ``framesWidth``; measured again only when the prompts or the width change.
     private var frames: [NSRect] = []
+    private var framesWidth: CGFloat?
 
     override var isFlipped: Bool { true }
 
-    func show(_ outline: [PromptOutline], current: Int?, matches: [Int]) {
-        guard outline != self.outline || current != self.current || matches != self.matches else { return }
+    /// Takes new content; returns true when the rows must be measured again.
+    func show(_ outline: [PromptOutline], current: Int?, matches: [Int]) -> Bool {
+        guard outline != self.outline || current != self.current || matches != self.matches else { return false }
+        let remeasure = outline != self.outline
         self.outline = outline
         self.current = current
         self.matches = matches
-        frames = []
+        if remeasure { framesWidth = nil }
         needsDisplay = true
-    }
-
-    private var textWidth: CGFloat {
-        typealias Dims = SessionScreenMetrics
-        return bounds.width - Dims.promptsListPadding * 2 - Dims.promptPaddingH * 2 - Dims.promptNumber
-            - Dims.promptColumnGap
+        return remeasure
     }
 
     private var textAttributes: [NSAttributedString.Key: Any] {
@@ -183,15 +188,19 @@ private final class PromptRows: NSView {
         text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
+    /// Measures the rows for `width` if needed and returns their total height; called from layout.
     func contentHeight(width: CGFloat) -> CGFloat {
-        layoutFrames(width: width)
+        if framesWidth != width {
+            layoutFrames(width: width)
+            framesWidth = width
+        }
         return (frames.last?.maxY ?? 0) + SessionScreenMetrics.promptsListPadding
     }
 
+    /// The frame of row `index` as last measured.
     func rect(of index: Int?) -> NSRect? {
-        guard let index else { return nil }
-        if frames.count != outline.count { layoutFrames(width: bounds.width) }
-        return frames.indices.contains(index) ? frames[index] : nil
+        guard let index, frames.indices.contains(index) else { return nil }
+        return frames[index]
     }
 
     /// The number column: 16 points as on the board, wider once numbers reach three digits.
@@ -222,7 +231,8 @@ private final class PromptRows: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         typealias Dims = SessionScreenMetrics
-        if frames.count != outline.count { layoutFrames(width: bounds.width) }
+        // Rows are measured in layout; until then there is nothing to draw.
+        guard frames.count == outline.count else { return }
         let calendar = Calendar.current
         for (index, prompt) in outline.enumerated() where frames[index].intersects(dirtyRect) {
             let frame = frames[index]

@@ -76,28 +76,39 @@ extension ProjectStore {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id, newSessionID: UUID())
             }
+        // Claude Code finds a session by the folder it was started in, so the pane starts there;
+        // the copy's own folder only when that one is gone.
+        func folder(or fallback: URL) -> URL {
+            services.files.kind(of: session.cwd) == .folder ? session.cwd : fallback
+        }
         switch place(of: session) {
         case .workspace(_, let path):
             guard let workspace = workspace(at: path) else { return }
+            let directory = folder(or: workspace.path)
             if let tab = tab(for: workspace) {
-                let pane = PaneModel(kind: .claude, directory: workspace.path)
+                let pane = PaneModel(kind: .claude, directory: directory)
                 tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
                 launch(pane, start: start)
                 activate(tab)
             } else {
-                addTab(in: workspace.path, kind: .claude, start: start)
+                workspace.lastAgent = .claude
+                workspace.markStopped(nil)
+                openClaudeTab(in: workspace.path, directory: directory, start: start)
             }
         case .main, .elsewhere:
-            // Claude Code finds a session by the folder it ran in, so the pane starts there.
-            let tab = TabModel(workspacePath: main.path)
-            let directory = services.files.kind(of: session.cwd) == .folder ? session.cwd : main.path
-            let pane = PaneModel(kind: .claude, directory: directory)
-            tab.add(pane, beside: nil, axis: .sideBySide)
-            tabs.append(tab)
-            launch(pane, start: start)
-            activate(tab)
+            openClaudeTab(in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
             return
         }
+    }
+
+    /// A new tab of the copy at `copy` with one claude pane started in `directory`.
+    private func openClaudeTab(in copy: URL, directory: URL, start: ClaudeStart) {
+        let tab = TabModel(workspacePath: copy)
+        let pane = PaneModel(kind: .claude, directory: directory)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        tabs.append(tab)
+        launch(pane, start: start)
+        activate(tab)
     }
 }

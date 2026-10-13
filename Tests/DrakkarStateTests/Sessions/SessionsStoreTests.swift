@@ -13,6 +13,8 @@ final class ListedSessions: SessionStore, Sendable {
     let items = Mutex<[TranscriptItem]>([])
     let renames = Mutex<[String]>([])
     let requestedFolders = Mutex<[[URL]]>([])
+    /// Runs inside the next rename, before it returns, as other work would while the file is written.
+    let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
     func sessions(in directories: [URL]) async -> [SessionSummary] { summaries.withLock { $0 } }
 
@@ -37,6 +39,11 @@ final class ListedSessions: SessionStore, Sendable {
     }
 
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
+        let hook = duringRename.withLock { hook in
+            defer { hook = nil }
+            return hook
+        }
+        if let hook { await hook() }
         renames.withLock { $0.append("\(session.id)=\(title)") }
     }
 }
@@ -279,6 +286,25 @@ struct SessionsStoreTests {
         store.pause()
     }
 
+    @Test("A rename that finishes after another session was opened leaves that session's screen alone")
+    func renameWhileViewingAnother() async throws {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", title: "A", in: harness.folder("")), summary("b", title: "B", in: harness.folder(""))]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.summaries.count == 2 })
+        let other = try #require(store.summaries.first { $0.id == "b" })
+        harness.sessions.duringRename.withLock { $0 = { store.view(other) } }
+        await store.rename("a", to: "Renamed")
+        #expect(store.viewer?.summary.id == "b")
+        #expect(store.viewer?.summary.title == "B")
+        #expect(store.summaries.first { $0.id == "a" }?.title == "Renamed")
+        store.pause()
+    }
+
     @Test("Continue opens a claude tab that resumes the session; Fork in a workspace joins its tab")
     func reopen() async throws {
         let harness = SessionsHarness(workspaces: ["ws-1"])
@@ -294,11 +320,18 @@ struct SessionsStoreTests {
         let workspace = try #require(project.workspaces.first)
         project.open(workspace)
         let workspaceTab = try #require(project.tab(for: workspace))
-        project.reopen(summary("b", in: harness.folder(".worktrees/ws-1")), as: .fork)
+        // Claude Code looks the session up by the folder it started in, a subfolder here.
+        let subfolder = harness.folder(".worktrees/ws-1/sub")
+        harness.files.add(subfolder, .folder)
+        project.reopen(summary("b", in: subfolder), as: .fork)
         #expect(workspaceTab.orderedPanes.count == 2)
         let forked = try #require(workspaceTab.orderedPanes.last)
         #expect(await eventually { forked.command != nil })
         #expect(forked.command?.command?.contains("--fork-session") == true)
         #expect(forked.sessionID != "b")
+        #expect(forked.directory == subfolder)
+        // A folder that is gone falls back to the workspace itself.
+        project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
+        #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 }

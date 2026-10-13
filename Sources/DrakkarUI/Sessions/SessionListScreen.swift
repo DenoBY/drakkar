@@ -8,7 +8,7 @@ final class SessionListScreen: Panel {
     private let filters: SessionFiltersBar
     private let list: SessionListView
     private let empty: EmptyResult
-    private var loop: ObservationLoop?
+    private var rendering: VisibleRendering?
     /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
     private var revealedID: String?
 
@@ -35,7 +35,7 @@ final class SessionListScreen: Panel {
         [list, empty, filters].forEach(addSubview)
         list.onKey = { [weak self] event in self?.handle(event) ?? false }
         filters.onListKey = { [weak self] key in self?.handle(key) }
-        loop = ObservationLoop { [weak self] in self?.render() }
+        rendering = VisibleRendering(self) { [weak self] in self?.render() }
     }
 
     /// Puts the cursor in the text filter (⌘F).
@@ -46,6 +46,11 @@ final class SessionListScreen: Panel {
     /// Gives the list the keyboard, as the mode comes on screen.
     func focusList() {
         list.focus()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        rendering?.viewDidUnhide()
     }
 
     private func render() {

@@ -147,12 +147,12 @@ final class SessionButton: NSControl {
             }
             if look == .bordered {
                 let border = NSBezierPath(
-                    roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                    roundedRect: bounds.insetBy(dx: SessionLine.width / 2, dy: SessionLine.width / 2),
                     xRadius: radius,
                     yRadius: radius
                 )
                 Theme.Color.borderControl.nsColor.setStroke()
-                border.lineWidth = 1
+                border.lineWidth = SessionLine.width
                 border.stroke()
             }
         }
@@ -319,9 +319,13 @@ class Panel: NSView {
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
         if let border {
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+            let path = NSBezierPath(
+                roundedRect: bounds.insetBy(dx: SessionLine.width / 2, dy: SessionLine.width / 2),
+                xRadius: radius,
+                yRadius: radius
+            )
             border.nsColor.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = SessionLine.width
             path.stroke()
         }
         Theme.Color.borderDivider.nsColor.setFill()
@@ -380,5 +384,43 @@ class SessionsBarView: Panel {
             place(label, x: end - width, height: bounds.height, width: width)
             end -= width + Dims.gap - Dims.labelSlack
         }
+    }
+}
+
+/// Renders a view through an ``ObservationLoop`` only while it is on screen.
+///
+/// A render that finds the view hidden reads nothing, so the loop stops following the stores;
+/// ``viewDidUnhide()`` starts it again with a fresh render.
+final class VisibleRendering {
+    private weak var view: NSView?
+    private let render: () -> Void
+    private var loop: ObservationLoop?
+    private var isStale = false
+
+    /// Starts rendering `view`; `render` runs at once when the view is not hidden.
+    init(_ view: NSView, render: @escaping () -> Void) {
+        self.view = view
+        self.render = render
+        start()
+    }
+
+    /// Call from the view's `viewDidUnhide()`.
+    func viewDidUnhide() {
+        guard isStale else { return }
+        isStale = false
+        start()
+    }
+
+    private func start() {
+        loop = ObservationLoop { [weak self] in self?.step() }
+    }
+
+    private func step() {
+        guard let view else { return }
+        if view.isHiddenOrHasHiddenAncestor {
+            isStale = true
+            return
+        }
+        render()
     }
 }

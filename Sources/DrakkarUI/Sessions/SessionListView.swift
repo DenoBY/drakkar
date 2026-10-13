@@ -496,12 +496,12 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 height: Dims.tagHeight
             )
             let path = NSBezierPath(
-                roundedRect: tagRect.insetBy(dx: 0.5, dy: 0.5),
+                roundedRect: tagRect.insetBy(dx: SessionLine.width / 2, dy: SessionLine.width / 2),
                 xRadius: DesignTokens.Radius.xs,
                 yRadius: DesignTokens.Radius.xs
             )
             Theme.Color.borderControl.nsColor.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = SessionLine.width
             path.stroke()
             drawCentered(tag, in: tagRect, alignment: .center)
         }
