@@ -25,7 +25,8 @@ final class TabContentView: FlippedView {
         self.hooks = hooks
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = Theme.Color.borderDivider.nsColor.cgColor
+        // Opaque behind the translucent split dividers, so they read as one hairline.
+        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         if case .custom(let content) = tab.content {
             let view = hooks.tabContent[content.kind]?(project, tab) ?? EmptyStateView(title: content.title)
             addSubview(view)

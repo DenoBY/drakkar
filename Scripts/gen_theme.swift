@@ -93,6 +93,10 @@ func rgba(_ raw: String) -> String {
     if value.hasPrefix("#"), value.count == 7, let hex = UInt32(value.dropFirst(), radix: 16) {
         return "RGBA(hex: 0x\(String(format: "%06X", hex)))"
     }
+    if value.hasPrefix("#"), value.count == 9, let hex = UInt32(value.dropFirst(), radix: 16) {
+        let alpha = String(format: "%.2f", Double(hex & 0xFF) / 255)
+        return "RGBA(hex: 0x\(String(format: "%06X", hex >> 8)), alpha: \(alpha))"
+    }
     if value.hasPrefix("rgba(") {
         let parts = value.dropFirst(5).dropLast().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count == 4, let r = Int(parts[0]), let g = Int(parts[1]), let b = Int(parts[2]) else {

@@ -21,8 +21,8 @@ extension DesignTokens {
         package static let surfacePressed = RGBA(hex: 0x45484B)
         /// Borders of inputs, secondary buttons, swatches. Decorative 1.7:1 on surface-terminal; a control also needs its fill or label to be found.
         package static let borderControl = RGBA(hex: 0x4A4D50)
-        /// Split dividers, panel edges, window outline.
-        package static let borderDivider = RGBA(hex: 0x1E1F20)
+        /// Split dividers, panel edges, window outline, separators. Translucent so it reads the same on every surface.
+        package static let borderDivider = RGBA(hex: 0xFFFFFF, alpha: 0.07)
         /// Titles, names, focused labels. 11.7:1 on surface-terminal.
         package static let textPrimary = RGBA(hex: 0xE6EAEE)
         /// Interface text by default. 9.4:1 on surface-terminal.
