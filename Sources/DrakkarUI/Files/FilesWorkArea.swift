@@ -420,6 +420,11 @@ extension FilesWorkArea: EditorPaneOwner {
     func paneTextChanged() {
         if findBar.isOpen { updateMatches(moveToNearest: false) }
     }
+
+    func paneWantsReview(of copy: URL) {
+        guard let project = store.project else { return }
+        actions?.review(project, copy)
+    }
 }
 
 /// Virtual key codes the editor reads directly.
