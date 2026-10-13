@@ -16,7 +16,7 @@ package struct SystemProcessRunner: ProcessRunner {
     private let baseEnvironment: [String: String]
 
     /// Creates a runner whose processes inherit `environment`.
-    package init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+    package init(environment: [String: String] = SessionEnvironment.current) {
         self.baseEnvironment = environment
     }
 

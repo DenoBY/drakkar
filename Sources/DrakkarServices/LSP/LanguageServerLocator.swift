@@ -35,7 +35,7 @@ package struct LanguageServerLocator: Sendable {
         let caches = manager.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appending(path: "Drakkar/lsp").path(percentEncoded: false)
         return LanguageServerLocator(
-            environment: ProcessInfo.processInfo.environment,
+            environment: SessionEnvironment.current,
             homeDirectory: home,
             userConfigPath: support ?? home + "/Library/Application Support/Drakkar/lsp.json",
             cacheDirectory: caches ?? home + "/Library/Caches/Drakkar/lsp"
