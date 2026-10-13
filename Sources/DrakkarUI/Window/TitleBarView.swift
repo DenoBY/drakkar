@@ -8,6 +8,8 @@ private enum TitleBarMetrics {
     static let trafficLight: CGFloat = 12
     /// Sidebar toggle, "+" and the branch widget.
     static let button: CGFloat = 28
+    /// Gap between the Git log button and the branch widget.
+    static let logGap: CGFloat = 8
     static let openIcon: CGFloat = 14
     static let openGap: CGFloat = 8
     /// Project tabs: smallest width while squeezed, room kept for "+", gap opened where a tab drops.
@@ -50,6 +52,7 @@ package final class TitleBarView: Surface {
     private var tabs: [ProjectTabButton] = []
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
+    private let logButton = LogButton()
     private var dropIndex: Int?
     private var loop: ObservationLoop?
     /// True from a press on "+" until the project picker closes.
@@ -79,7 +82,8 @@ package final class TitleBarView: Surface {
         openButton.toolTip = "Open a project (⇧⌘O)"
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
-        [sidebarButton, openButton, branchButton].forEach(addSubview)
+        logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
+        [sidebarButton, openButton, logButton, branchButton].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -118,6 +122,8 @@ package final class TitleBarView: Surface {
         } else {
             branchButton.isHidden = true
         }
+        logButton.isHidden = !(selected?.repository.isGit ?? false)
+        logButton.isOn = selected?.isGitLogOpen ?? false
         needsLayout = true
     }
 
@@ -131,7 +137,8 @@ package final class TitleBarView: Surface {
         sidebarButton.frame = NSRect(x: lightsWidth, y: buttonTop, width: Dims.button, height: Dims.button)
         var x = lightsWidth + Dims.button + DesignTokens.Space.s8
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
-        let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2)
+        let logRoom = logButton.isHidden ? 0 : Dims.button + Dims.logGap
+        let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2) - logRoom
         for (index, tab) in tabs.enumerated() {
             if dropIndex == index { x += Dims.dropGap }
             let width = min(tab.fittingWidth, max(Dims.squeezedTabWidth, right - x - Dims.openButtonRoom))
@@ -145,6 +152,15 @@ package final class TitleBarView: Surface {
                 x: bounds.width - DesignTokens.Space.s12 - branchWidth,
                 y: buttonTop,
                 width: branchWidth,
+                height: Dims.button
+            )
+        }
+        if !logButton.isHidden {
+            let branchLeft = branchButton.isHidden ? bounds.width - DesignTokens.Space.s12 : branchButton.frame.minX
+            logButton.frame = NSRect(
+                x: branchLeft - Dims.logGap - Dims.button,
+                y: buttonTop,
+                width: Dims.button,
                 height: Dims.button
             )
         }
@@ -490,6 +506,28 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         // Dropped on a window's content (not a title bar) counts as no move either.
         let overWindow = NSApp.windows.contains { $0.isVisible && $0.frame.contains(screenPoint) }
         if !overWindow { onDetach?(screenPoint) }
+    }
+}
+
+/// The Git log button (⌘9) left of the branch widget: lit while the log is open.
+private final class LogButton: ChromeButton {
+    init() {
+        super.init(icon: .commit, style: .secondary)
+        iconSize = TitleBarMetrics.branchIcon
+        toolTip = "Git log (⌘9)"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = DesignTokens.Radius.sm
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        (isOn ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome).nsColor.setFill()
+        shape.fill()
+        super.draw(dirtyRect)
     }
 }
 

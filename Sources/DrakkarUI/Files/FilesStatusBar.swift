@@ -8,7 +8,6 @@ import DrakkarState
 /// In a narrow window the items give way in the order of ``StatusBarFit``.
 package final class FilesStatusBar: Surface {
     private let store: FilesStore
-    private let gitLog: GitLogToggle
     private let copy = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let stat = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
@@ -23,11 +22,10 @@ package final class FilesStatusBar: Surface {
 
     init(store: FilesStore, project: ProjectStore) {
         self.store = store
-        gitLog = GitLogToggle(project: project)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
-        [gitLog, copy, path, stat, save, caret, language, format, server].forEach(addSubview)
+        [copy, path, stat, save, caret, language, format, server].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -116,7 +114,7 @@ package final class FilesStatusBar: Surface {
         let padding = FilesMetrics.panelInset
         // Labels carry 2 points of inset on each side; the gap between their texts is the board's.
         let gap = FilesMetrics.statusGap - DesignTokens.Space.s4
-        let start = gitLog.layoutLeading(padding: padding)
+        let start = padding
         let font = FilesFonts.monoSmall
         let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4 }
         let shows = !path.isHidden
