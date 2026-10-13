@@ -29,6 +29,8 @@ package final class TerminalView: NSView {
     private var cursor = NSCursor.iBeam
     private var reportedVisible: Bool?
     private var suppressNextLeftMouseUp = false
+    /// True between a left press sent to libghostty and its release.
+    private var leftPressSent = false
 
     private(set) var focused = false
     /// The size of one cell in points, for placing the input method window.
@@ -415,6 +417,7 @@ package final class TerminalView: NSView {
 
     override package func mouseDown(with event: NSEvent) {
         guard let surface else { return }
+        leftPressSent = true
         _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods(event))
     }
 
@@ -424,6 +427,19 @@ package final class TerminalView: NSView {
             return
         }
         guard let surface else { return }
+        leftPressSent = false
+        _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods(event))
+        ghostty_surface_mouse_pressure(surface, 0, 0)
+    }
+
+    /// Releases a left press whose mouse-up never arrived, so a selection does not follow the pointer.
+    ///
+    /// AppKit sends `mouseMoved` only while no button is down, so a press still marked as sent then
+    /// lost its release somewhere on the way.
+    private func releaseLostLeftPress(_ event: NSEvent) {
+        guard leftPressSent, NSEvent.pressedMouseButtons & 1 == 0, let surface else { return }
+        leftPressSent = false
+        Self.log.notice("Released a left press whose mouse-up was lost")
         _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods(event))
         ghostty_surface_mouse_pressure(surface, 0, 0)
     }
@@ -454,6 +470,7 @@ package final class TerminalView: NSView {
 
     override package func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        releaseLostLeftPress(event)
         // The position was reset to -1 on exit; mouse reporting depends on it being inside.
         sendMousePosition(event)
     }
@@ -465,6 +482,7 @@ package final class TerminalView: NSView {
     }
 
     override package func mouseMoved(with event: NSEvent) {
+        releaseLostLeftPress(event)
         sendMousePosition(event)
     }
 
