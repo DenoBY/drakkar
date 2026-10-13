@@ -1,0 +1,15 @@
+diff --git a/src/renderer/cursor.zig b/src/renderer/cursor.zig
+index 3314db29f..fb07f0a6b 100644
+--- a/src/renderer/cursor.zig
++++ b/src/renderer/cursor.zig
+@@ -57,7 +57,9 @@ pub fn style(
+ 
+     // If we're not focused, our cursor is always visible so that
+     // we can show the hollow box.
+-    if (!opts.focused) return .block_hollow;
++    // An unfocused pane draws no cursor: only the pane being typed into shows
++    // one (Drakkar patch: drakkar-no-cursor-when-unfocused).
++    if (!opts.focused) return null;
+ 
+     // If the cursor is blinking and our blink state is not visible,
+     // then we don't show the cursor.
