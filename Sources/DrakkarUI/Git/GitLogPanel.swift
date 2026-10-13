@@ -23,14 +23,12 @@ private enum LogPanelMetrics {
     static let tableTop: CGFloat = 2
     /// The "No commits match" row: 40 tall, `padding: 0 16px`.
     static let emptyRow: CGFloat = 40
-    /// Details: `padding: 12px 14px`, 10 between parts, file rows at least 26, letters 12 wide.
+    /// Details: `padding: 12px 14px`, 10 between parts.
     static let detailsPadding = NSSize(width: 14, height: 12)
     static let detailsGap: CGFloat = 10
     static let subjectLine: CGFloat = 18
     static let metaLine: CGFloat = 16
     static let filesLabelTop: CGFloat = 4
-    static let fileRow: CGFloat = 26
-    static let letterWidth: CGFloat = 12
     /// Paths rows shown at once; typing finds the others.
     static let pathRowsLimit = 400
 }
@@ -118,7 +116,7 @@ final class GitLogPanel: FlippedView {
             self.render()
         }
         table.onSelect = { [weak self] hash in self?.store.select(hash) }
-        details.onOpen = { [weak self] path in self?.openFile(path) }
+        setUpFiles()
         bar.dividers = [.bottom]
         search.field.delegate = self
         for chip in [branchChip, userChip, dateChip, pathsChip] {
@@ -551,6 +549,60 @@ final class GitLogPanel: FlippedView {
         store.filters.paths = paths
     }
 
+    // MARK: - Files of the commit
+
+    /// The files of the selected commit: a click or Return opens the file's diff in a tab, the arrows only
+    /// move, as in the Files tree.
+    private func setUpFiles() {
+        let files = details.tree
+        files.selectsOnMove = false
+        files.onSelect = { [weak self] path in self?.openFile(path) }
+        files.keymap = { [weak self] in self?.store.project?.app?.settings.keymap ?? [:] }
+        files.menuEntries = { [weak self] scope in self?.fileMenu(scope) ?? [] }
+        files.onTreeCommand = { [weak self] command, scope in self?.perform(command, scope) }
+    }
+
+    /// Copy path and Copy @path for agent, as in the other trees; the file may be gone since the commit,
+    /// so there is no Reveal in Finder.
+    private func fileMenu(_ scope: ReviewScope) -> [MenuEntry] {
+        guard let (path, isFolder) = Self.row(of: scope), let root = store.project?.main.path else { return [] }
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        func item(_ command: TreeCommand, _ icon: Icon, hint: String) -> MenuEntry {
+            let key = Keymap.keys(of: command, in: keymap)
+            return .item(
+                MenuItem(command.command.name, icon: icon, key: key, hint: hint) { [weak self] in
+                    self?.perform(command, scope)
+                }
+            )
+        }
+        let reference = TreeActions.reference(path, isFolder: isFolder)
+        return [
+            item(.copyPath, .copy, hint: root.appending(path: path).path(percentEncoded: false)),
+            item(.copyReference, .at, hint: "Copies \(reference) for an agent prompt"),
+        ]
+    }
+
+    private func perform(_ command: TreeCommand, _ scope: ReviewScope) {
+        guard let (path, isFolder) = Self.row(of: scope), let root = store.project?.main.path else { return }
+        switch command {
+        case .copyPath:
+            let absolute = root.appending(path: path).path(percentEncoded: false)
+            CopyNotice.copy(absolute, as: isFolder ? .folderPath : .path, in: window)
+        case .copyReference:
+            CopyNotice.copy(TreeActions.reference(path, isFolder: isFolder), as: .reference, in: window)
+        case .reveal, .rename, .delete:
+            break
+        }
+    }
+
+    private static func row(of scope: ReviewScope) -> (path: String, isFolder: Bool)? {
+        switch scope {
+        case .file(let path): (path, false)
+        case .folder(let path): (path, true)
+        case .all: nil
+        }
+    }
+
     // MARK: - Actions
 
     private func openFile(_ path: String) {
@@ -735,7 +787,8 @@ private final class TreeRowView: ClickableSurface {
 
 /// The selected commit: subject, hash, author, date and its files.
 private final class CommitDetails: FlippedView {
-    var onOpen: ((String) -> Void)?
+    /// The files as a tree, the same as Review's CHANGED FILES.
+    let tree = ChangedFilesTree()
     private let subject = TextLabel(
         "",
         font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size),
@@ -744,7 +797,6 @@ private final class CommitDetails: FlippedView {
     .wraps()
     private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
     private let filesLabel = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-    private var rows: [DetailFileRow] = []
     private let hint = TextLabel(
         "Click a file to open its diff in a tab",
         style: DesignTokens.Text.small,
@@ -761,7 +813,11 @@ private final class CommitDetails: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [subject, meta, filesLabel, hint].forEach(addSubview)
+        [subject, meta, filesLabel, tree, hint].forEach(addSubview)
+        tree.onResize = { [weak self] in
+            guard let self else { return }
+            self.resize(width: self.width)
+        }
     }
 
     @available(*, unavailable)
@@ -772,6 +828,7 @@ private final class CommitDetails: FlippedView {
     func show(commit: Commit?, files: [GitFileEntry], current: String?) {
         let next = Shown(hash: commit?.hash, files: files, current: current)
         guard shown != next else { return }
+        let otherCommit = shown?.hash != next.hash
         shown = next
         isHidden = commit == nil
         guard let commit else { return }
@@ -783,13 +840,8 @@ private final class CommitDetails: FlippedView {
         text.append(GitFormat.text("  \(commit.author)  \(GitFormat.date(commit.date))", font, Theme.Color.textMuted))
         meta.attributedStringValue = text
         filesLabel.attributedStringValue = GitFormat.caps(files.count == 1 ? "1 FILE" : "\(files.count) FILES")
-        rows.forEach { $0.removeFromSuperview() }
-        rows = files.map { file in
-            let row = DetailFileRow(file: file, isCurrent: file.path == current)
-            row.onClick = { [weak self] in self?.onOpen?(file.path) }
-            addSubview(row)
-            return row
-        }
+        // Every folder opens again for another commit: the folds are not kept.
+        tree.show(files.map(ReviewFile.init), selected: current, resetFolds: otherCommit)
         resize(width: width)
     }
 
@@ -807,60 +859,27 @@ private final class CommitDetails: FlippedView {
         y += metaHeight + Dims.detailsGap + Dims.filesLabelTop
         place(filesLabel, x: x, top: y, height: Dims.metaLine, width: inner)
         y += Dims.metaLine + Dims.detailsGap
-        for row in rows {
-            row.frame = NSRect(x: x, y: y, width: inner, height: Dims.fileRow)
-            y += Dims.fileRow
-        }
-        y += Dims.detailsGap
+        // The rows pad themselves: their chevrons line up with FILES above, as under CHANGED FILES.
+        let rowPadding = ReviewMetrics.fileRowPadding
+        tree.resize(width: max(0, width - (x - rowPadding) - DesignTokens.Space.s6))
+        tree.setFrameOrigin(NSPoint(x: x - rowPadding, y: y))
+        y += tree.frame.height + Dims.detailsGap
         place(hint, x: x, top: y, height: Dims.subjectLine, width: inner)
         y += Dims.subjectLine + Dims.detailsPadding.height
         setFrameSize(NSSize(width: width, height: y))
     }
 }
 
-/// `A  daemon/ring_buffer.py  +62`: a file of the selected commit; a click opens its diff.
-private final class DetailFileRow: ClickableSurface {
-    private let letter: TextLabel
-    private let name: TextLabel
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    init(file: GitFileEntry, isCurrent: Bool) {
-        let bold = NSFontManager.shared.convert(DesignTokens.Text.monoSmall.nsFont, toHaveTrait: .boldFontMask)
-        letter = TextLabel(GitColors.letter(file.kind), font: bold, color: GitColors.kind(file.kind))
-        name = TextLabel(
-            file.path,
-            style: DesignTokens.Text.small,
-            color: isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
-        )
-        super.init(background: isCurrent ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
-        name.lineBreakMode = .byTruncatingHead
-        counts.attributedStringValue = GitFormat.counts(
-            additions: file.additions,
-            deletions: file.deletions,
-            muted: isCurrent,
-            font: DesignTokens.Text.monoSmall.nsFont
-        )
-        toolTip = "Open the diff of \(file.name) in a tab"
-        [letter, name, counts].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let padding = DesignTokens.Space.s6
-        place(letter, x: padding, height: bounds.height, width: LogPanelMetrics.letterWidth)
-        let countsWidth = counts.fittingWidth
-        place(counts, x: bounds.width - padding - countsWidth, height: bounds.height, width: countsWidth)
-        let x = padding + LogPanelMetrics.letterWidth + DesignTokens.Space.s8
-        place(
-            name,
-            x: x,
-            height: bounds.height,
-            width: max(0, bounds.width - padding - countsWidth - DesignTokens.Space.s8 - x)
+extension ReviewFile {
+    /// The entry of a commit's file for the tree; binary files have no counts.
+    fileprivate init(_ entry: GitFileEntry) {
+        self.init(
+            path: entry.path,
+            oldPath: entry.oldPath,
+            kind: entry.kind,
+            additions: entry.additions ?? 0,
+            deletions: entry.deletions ?? 0,
+            isBinary: entry.additions == nil
         )
     }
 }
