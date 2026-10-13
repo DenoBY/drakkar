@@ -33,6 +33,12 @@ package nonisolated struct DiffDocument: Sendable, Hashable {
         self.newFileLines = newFileLines
     }
 
+    /// False for an added file: it has no old line numbers.
+    package var hasOldNumbers: Bool { diff.change.kind != .added && diff.change.kind != .untracked }
+
+    /// False for a deleted file: it has no new line numbers.
+    package var hasNewNumbers: Bool { diff.change.kind != .deleted }
+
     /// Splits file contents into lines the way git counts them.
     ///
     /// A trailing newline does not start an extra line, and `\r` of CRLF files is dropped

@@ -32,7 +32,8 @@ package struct DiffMetrics {
     /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge
     /// (`.claude/boards/ReviewHunkRollback.dc.html`).
     package let noteInset: CGFloat
-    package let numberColumn: CGFloat
+    /// Fewest digits a number column is sized for.
+    package let minimumNumberDigits = 2
     /// Space between a line number and the column's right edge.
     package let numberPadding: CGFloat = Theme.Space.s8
     package let signColumn: CGFloat = Theme.Space.s20
@@ -85,15 +86,14 @@ package struct DiffMetrics {
         advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         rowHeight = style.lineHeight
         baseline = ((style.lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()
-        // The board's 44 pt fits five digits; longer files grow the column instead of clipping.
-        numberColumn = 44
         self.numberColumns = numberColumns
         self.noteInset = noteInset
     }
 
-    /// Width of a number column's text that fits `digits` digits, padding not included.
+    /// Width of a number column's text that fits `digits` digits (at least ``minimumNumberDigits``),
+    /// padding not included.
     package func numberColumnWidth(digits: Int) -> CGFloat {
-        max(numberColumn, (CGFloat(digits) * advance).rounded(.up))
+        (CGFloat(max(digits, minimumNumberDigits)) * advance).rounded(.up)
     }
 }
 
@@ -111,9 +111,21 @@ package struct DiffColumns: Sendable, Equatable {
 
     /// Lays out the columns for a mode and the widest line number.
     ///
-    /// A number column is its text width plus padding on the right, as the board's
-    /// `width: 44px; padding-right: 8px` boxes.
-    package init(metrics: DiffMetrics, mode: DiffMode, maxNumber: Int) {
+    /// A number column is as wide as the digits of `maxNumber` plus padding on the right.
+    ///
+    /// - Parameters:
+    ///   - metrics: Fonts and sizes of the rows.
+    ///   - mode: How the file is shown.
+    ///   - maxNumber: The largest line number in the file.
+    ///   - hasOldNumbers: False for an added file: the old number column is left out.
+    ///   - hasNewNumbers: False for a deleted file: the new number column is left out.
+    package init(
+        metrics: DiffMetrics,
+        mode: DiffMode,
+        maxNumber: Int,
+        hasOldNumbers: Bool = true,
+        hasNewNumbers: Bool = true
+    ) {
         let digits = String(max(maxNumber, 1)).count
         let width = metrics.numberColumnWidth(digits: digits)
         noteX = metrics.noteInset
@@ -129,10 +141,13 @@ package struct DiffColumns: Sendable, Equatable {
         }
         let slot = width + metrics.numberPadding
         switch metrics.numberColumns {
-        case .oldAndNew:
+        case .oldAndNew where hasOldNumbers && hasNewNumbers:
             oldNumberRight = numbersX + width
             newNumberRight = numbersX + slot + width
-        case .newOnly:
+        case .oldAndNew where !hasNewNumbers && hasOldNumbers:
+            oldNumberRight = numbersX + width
+            newNumberRight = numbersX + width
+        case .oldAndNew, .newOnly:
             oldNumberRight = nil
             newNumberRight = numbersX + width
         }

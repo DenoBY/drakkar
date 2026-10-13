@@ -30,6 +30,8 @@ struct DiffDrag {
     var character: Int?
     /// True once the drag left its row: it picks whole rows from then on.
     var picksRows = false
+    /// The word picked by a double-click: dragging in the row extends it by whole words.
+    var wordRange: Range<Int>?
 }
 
 /// The rows the selection or the line cursor picks, and what they go out as.
@@ -552,7 +554,18 @@ extension DiffView {
         guard let index = lineRow(at: point) else { return }
         let inGutter = content.isInGutter(point.x)
         if event.clickCount == 2, !inGutter {
-            pickWord(row: index, x: point.x)
+            if let word = pickWord(row: index, x: point.x) {
+                drag = DiffDrag(row: index, inGutter: false, character: nil, wordRange: word)
+            }
+            return
+        }
+        if event.clickCount >= 3, !inGutter, let line = rows[index].line {
+            // A triple-click picks the row; dragging goes on by whole rows.
+            setCursor(index, extend: false)
+            selection = DiffSelection(anchor: line.id, head: line.id)
+            textPick = nil
+            showPicks()
+            drag = DiffDrag(row: index, inGutter: false, character: nil, picksRows: true)
             return
         }
         if event.modifierFlags.contains(.shift) {
@@ -574,6 +587,13 @@ extension DiffView {
             selection = DiffSelection(anchor: line.id, head: head.id)
             textPick = nil
             cursor = .line(head.id)
+            showPicks()
+        } else if let word = current.wordRange {
+            guard let offset = content.characterIndex(row: row, x: point.x) else { return }
+            let text = Array(line.text.utf16)
+            let hit = Self.wordRange(in: text, at: offset) ?? offset..<offset
+            let range = min(word.lowerBound, hit.lowerBound)..<max(word.upperBound, hit.upperBound)
+            textPick = DiffTextPick(line: line.id, range: range)
             showPicks()
         } else if !current.inGutter, let start = current.character,
             let end = content.characterIndex(row: row, x: point.x)
@@ -606,10 +626,8 @@ extension DiffView {
         showLineMenu(at: event.locationInWindow)
     }
 
-    /// Picks the word under `x` in row `index` (double-click).
-    private func pickWord(row index: Int, x: CGFloat) {
-        guard let line = rows[index].line, let offset = content.characterIndex(row: index, x: x) else { return }
-        let text = Array(line.text.utf16)
+    /// The word at UTF-16 `offset` in `text`, `nil` when there is none (a word is letters, digits, `_`).
+    static func wordRange(in text: [UInt16], at offset: Int) -> Range<Int>? {
         func isWord(_ unit: UInt16) -> Bool {
             guard let scalar = Unicode.Scalar(unit) else { return false }
             return scalar == "_" || CharacterSet.alphanumerics.contains(scalar)
@@ -620,11 +638,21 @@ extension DiffView {
             lower -= 1
             upper -= 1
         }
-        guard upper < text.count, isWord(text[upper]) else { return }
+        guard upper < text.count, isWord(text[upper]) else { return nil }
         while lower > 0, isWord(text[lower - 1]) { lower -= 1 }
         while upper < text.count, isWord(text[upper]) { upper += 1 }
+        return lower..<upper
+    }
+
+    /// Picks the word under `x` in row `index` (double-click); returns its range.
+    @discardableResult
+    private func pickWord(row index: Int, x: CGFloat) -> Range<Int>? {
+        guard let line = rows[index].line, let offset = content.characterIndex(row: index, x: x),
+            let word = Self.wordRange(in: Array(line.text.utf16), at: offset)
+        else { return nil }
         setCursor(index, extend: false)
-        textPick = DiffTextPick(line: line.id, range: lower..<upper)
+        textPick = DiffTextPick(line: line.id, range: word)
         showPicks()
+        return word
     }
 }
