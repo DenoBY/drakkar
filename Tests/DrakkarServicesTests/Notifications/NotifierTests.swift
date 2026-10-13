@@ -23,10 +23,14 @@ struct NotifierTests {
         #expect(content.userInfo[AgentNotification.kindKey] as? String == "needsYou")
     }
 
-    @Test("One identifier per tab, so a later notification replaces the earlier one")
+    @Test("Every post gets a new identifier that still names its tab")
     func identifier() {
-        #expect(UserNotifier.identifier(of: "tab-4") == UserNotifier.identifier(of: "tab-4"))
-        #expect(UserNotifier.identifier(of: "tab-4") != UserNotifier.identifier(of: "tab-5"))
+        let first = UserNotifier.newIdentifier(of: "tab-4")
+        #expect(first != UserNotifier.newIdentifier(of: "tab-4"))
+        #expect(UserNotifier.tab(of: first) == "tab-4")
+        #expect(UserNotifier.tab(of: UserNotifier.newIdentifier(of: "a.b")) == "a.b")
+        #expect(UserNotifier.tab(of: "tab-4") == nil)
+        #expect(UserNotifier.tab(of: "tab-4.not-a-uuid") == nil)
     }
 
     @Test("The count stream starts at zero without touching the notification center")

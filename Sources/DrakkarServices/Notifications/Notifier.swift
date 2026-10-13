@@ -44,7 +44,7 @@ package protocol Notifier: Sendable {
     /// - Returns: True when notifications are allowed.
     func requestAuthorization() async -> Bool
 
-    /// Shows `notification`, replacing an earlier one of the same tab.
+    /// Shows `notification` as a new banner; earlier ones of the tab stay until `clear(tabID:)`.
     func post(_ notification: AgentNotification) async
 
     /// Removes the notification of a tab, once the user has seen the tab.
@@ -67,6 +67,8 @@ package actor UserNotifier: Notifier {
     private let delegate: NotificationDelegate
     /// Tabs with a notification → number of their latest post.
     private var pending: [String: Int] = [:]
+    /// Tabs → request identifiers posted for them in this run.
+    private var identifiers: [String: Set<String>] = [:]
     private var posts = 0
     private var listeners: [UUID: AsyncStream<Int>.Continuation] = [:]
     /// Plays the alert sound; the app layer supplies it, `UNNotificationSound` finds only bundled sounds.
@@ -82,9 +84,17 @@ package actor UserNotifier: Notifier {
         delegate = NotificationDelegate(activations: continuation)
     }
 
-    package func requestAuthorization() async -> Bool {
+    /// The notification center with our delegate set, so no post precedes it.
+    private func center() -> UNUserNotificationCenter {
         let center = UNUserNotificationCenter.current()
-        center.delegate = delegate
+        if center.delegate !== delegate {
+            center.delegate = delegate
+        }
+        return center
+    }
+
+    package func requestAuthorization() async -> Bool {
+        let center = center()
         do {
             return try await center.requestAuthorization(options: [.alert, .sound, .badge])
         } catch {
@@ -96,13 +106,14 @@ package actor UserNotifier: Notifier {
     }
 
     package func post(_ notification: AgentNotification) async {
+        let identifier = Self.newIdentifier(of: notification.tabID)
         let request = UNNotificationRequest(
-            identifier: Self.identifier(of: notification.tabID),
+            identifier: identifier,
             content: Self.content(for: notification),
             trigger: nil
         )
         do {
-            try await UNUserNotificationCenter.current().add(request)
+            try await center().add(request)
         } catch {
             Self.log.error(
                 "Posting a notification failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
@@ -110,16 +121,21 @@ package actor UserNotifier: Notifier {
             return
         }
         playSound()
+        identifiers[notification.tabID, default: []].insert(identifier)
         posts += 1
         pending[notification.tabID] = posts
         publishCount()
     }
 
-    package func clear(tabID: String) {
-        let identifier = Self.identifier(of: tabID)
-        let center = UNUserNotificationCenter.current()
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    package func clear(tabID: String) async {
+        let known = identifiers.removeValue(forKey: tabID) ?? []
+        let delivered = await Self.deliveredIdentifiers()
+        let all = known.union(delivered.filter { Self.tab(of: $0) == tabID })
+        if !all.isEmpty {
+            let center = center()
+            center.removeDeliveredNotifications(withIdentifiers: Array(all))
+            center.removePendingNotificationRequests(withIdentifiers: Array(all))
+        }
         if pending.removeValue(forKey: tabID) != nil {
             publishCount()
         }
@@ -132,6 +148,7 @@ package actor UserNotifier: Notifier {
         let refreshed = Self.reconciled(pending, before: before, delivered: delivered)
         if refreshed.count != pending.count {
             pending = refreshed
+            identifiers = identifiers.filter { refreshed[$0.key] != nil }
             publishCount()
         }
     }
@@ -143,12 +160,14 @@ package actor UserNotifier: Notifier {
 
     /// Tab identifiers of the notifications in Notification Center.
     private static func deliveredTabs() async -> Set<String> {
+        Set(await deliveredIdentifiers().compactMap(tab(of:)))
+    }
+
+    /// Request identifiers of the notifications in Notification Center.
+    private static func deliveredIdentifiers() async -> [String] {
         await withCheckedContinuation { continuation in
             UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
-                let tabs = notifications.compactMap {
-                    $0.request.content.userInfo[AgentNotification.tabKey] as? String
-                }
-                continuation.resume(returning: Set(tabs))
+                continuation.resume(returning: notifications.map(\.request.identifier))
             }
         }
     }
@@ -174,9 +193,17 @@ package actor UserNotifier: Notifier {
         }
     }
 
-    /// One identifier per tab, so a newer notification replaces the older one.
-    static func identifier(of tabID: String) -> String {
-        "dev.drakkar.agent.\(tabID)"
+    /// A fresh identifier per post: re-using one makes macOS update the old record without a banner.
+    static func newIdentifier(of tabID: String) -> String {
+        "\(tabID).\(UUID().uuidString)"
+    }
+
+    /// The tab of an identifier made by `newIdentifier(of:)`; nil for any other.
+    static func tab(of identifier: String) -> String? {
+        guard let dot = identifier.lastIndex(of: "."), dot != identifier.startIndex else { return nil }
+        let suffix = identifier[identifier.index(after: dot)...]
+        guard UUID(uuidString: String(suffix)) != nil else { return nil }
+        return String(identifier[..<dot])
     }
 
     /// The notification content, with the tab identifier and kind in `userInfo`.
