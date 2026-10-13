@@ -50,6 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate()
             return
         }
+        Task {
+            // Before any service, terminal or language server starts: children inherit this environment.
+            await ShellEnvironment.load()
+            launch(terminalApp: terminalApp, settingsStore: settingsStore, folder: folder)
+        }
+    }
+
+    /// Creates the stores and windows and restores the saved projects.
+    private func launch(terminalApp: TerminalApp, settingsStore: FileSettingsStore, folder: AppSupportFolder) {
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
