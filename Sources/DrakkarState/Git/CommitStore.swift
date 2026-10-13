@@ -2,6 +2,10 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 import Observation
+import os
+
+/// Logger of the Git screens' stores.
+let gitLog = Logger(subsystem: "dev.drakkar", category: "git")
 
 /// Whether every file of a group is in the commit.
 package enum GroupCheck: Sendable, Hashable {
@@ -125,7 +129,13 @@ package final class CommitStore {
             lastCommitIsPushed = status.upstream != nil && status.ahead == 0
             if let head = status.head {
                 lastCommit = try await git.log(LogQuery(scope: .head, limit: 1), in: root).first
-                lastCommitMessage = (try? await reads.message(of: head, in: root)) ?? lastCommit?.subject ?? ""
+                do {
+                    lastCommitMessage = try await reads.message(of: head, in: root)
+                } catch {
+                    // Amending with the subject alone would drop the body, so Amend is not offered.
+                    gitLog.error("Last commit message unreadable: \(String(describing: error), privacy: .private)")
+                    lastCommit = nil
+                }
             }
             let refs = try await git.refs(in: root)
             canPush = status.upstream != nil || refs.contains { $0.kind == .remote }
@@ -225,6 +235,8 @@ package final class CommitStore {
                     in: root
                 ).first { $0.change.path == path }
             } catch {
+                // The list still works; the panel shows the file without lines.
+                gitLog.error("Diff of a changed file failed: \(String(describing: error), privacy: .private)")
                 diff = nil
             }
         }

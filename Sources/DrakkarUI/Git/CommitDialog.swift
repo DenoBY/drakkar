@@ -18,6 +18,8 @@ private enum CommitMetrics {
     static let firstCommitMessageHeight: CGFloat = 72
     static let messageInset = NSSize(width: 10, height: 8)
     static let messageLineHeight: CGFloat = 20
+    /// Text sits a point higher in its 20-point line than centring puts it, as the board's does.
+    static let baselineNudge: CGFloat = 1
     static let gap: CGFloat = 6
     static let amendRow: CGFloat = 26
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
@@ -226,7 +228,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         messageView.defaultParagraphStyle = paragraph
         messageView.typingAttributes = [
             .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
-            .baselineOffset: (lineHeight - font.ascender + font.descender) / 2 - 1,
+            .baselineOffset: (lineHeight - font.ascender + font.descender) / 2 - CommitMetrics.baselineNudge,
         ]
         messageView.string = store.message
         messageView.delegate = self

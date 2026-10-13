@@ -223,6 +223,7 @@ package final class GitLogStore {
             )
             .map(GitFileEntry.init(diff:))
         } catch {
+            gitLog.error("Files of a commit unreadable: \(String(describing: error), privacy: .private)")
             return []
         }
     }
@@ -233,6 +234,7 @@ package final class GitLogStore {
         do {
             trackedFiles = try await reads.trackedFiles(in: project.project.root).sorted()
         } catch {
+            gitLog.error("Tracked files unreadable: \(String(describing: error), privacy: .private)")
             trackedFiles = []
         }
     }
