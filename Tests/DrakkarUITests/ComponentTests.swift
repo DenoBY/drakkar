@@ -38,3 +38,25 @@ func statusDots() {
     #expect(AgentStatus.idle.dotStyle == .idle)
     #expect(AgentStatus.stopped.dotStyle == .idle)
 }
+
+@Test("A dialog over a dialog keeps one scrim, on the topmost; closing it moves the scrim back")
+func oneScrim() {
+    let host = OverlayHost(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let first = NSView()
+    let second = NSView()
+    // Catchers are the views the host adds under each dialog; the dimmed ones have a colour.
+    func dimmed() -> [Int] {
+        host.subviews.indices.filter { index in
+            let view = host.subviews[index]
+            guard view !== first, view !== second else { return false }
+            view.updateLayer()
+            return (view.layer?.backgroundColor?.alpha ?? 0) > 0
+        }
+    }
+    host.present(first, scrim: true, dismissOnOutsideClick: nil)
+    #expect(dimmed() == [0])
+    host.present(second, scrim: true, dismissOnOutsideClick: nil)
+    #expect(dimmed() == [2])
+    host.dismiss(second)
+    #expect(dimmed() == [0])
+}
