@@ -197,17 +197,25 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         crumb.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: crumbHeight)
         scroll.frame = NSRect(x: 0, y: crumbHeight, width: bounds.width - mapWidth, height: bounds.height - crumbHeight)
         changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
-        // The text view grows with its text but never gets narrower or shorter than the view.
+        fitCodeView()
+    }
+
+    /// Sizes the text view to the visible text area: never narrower or shorter, and no wider than
+    /// its longest line, so the view scrolls sideways only when a line does not fit.
+    ///
+    /// The gutter is a ruler that the clip view runs under, inset by the gutter's width; the text
+    /// sees the clip view's width less that inset.
+    private func fitCodeView() {
+        scroll.tile()
         let content = scroll.contentSize
-        codeView.minSize = NSSize(width: content.width, height: content.height)
-        if codeView.frame.width < content.width || codeView.frame.height < content.height {
-            codeView.setFrameSize(
-                NSSize(
-                    width: max(codeView.frame.width, content.width),
-                    height: max(codeView.frame.height, content.height)
-                )
-            )
-        }
+        let visible = NSSize(
+            width: max(0, content.width - scroll.contentView.contentInsets.left),
+            height: content.height
+        )
+        codeView.minSize = visible
+        let lineWidth = codeView.textLayoutManager.map { ceil($0.usageBoundsForTextContainer.maxX) } ?? 0
+        let size = NSSize(width: max(visible.width, lineWidth), height: max(codeView.frame.height, visible.height))
+        if codeView.frame.size != size { codeView.setFrameSize(size) }
     }
 
     // MARK: - Text delegate
