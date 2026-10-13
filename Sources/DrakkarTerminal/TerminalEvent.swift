@@ -1,0 +1,68 @@
+import Foundation
+
+/// What a terminal surface runs and where.
+package struct TerminalLaunch: Sendable, Hashable {
+    /// Command line run through the shell; `nil` starts the user's login shell.
+    ///
+    /// libghostty keeps a pane with a command open after the command exits ("Process
+    /// exited. Press any key…"); a login shell closes its pane as soon as it exits.
+    package var command: String?
+    /// Starting directory; `nil` is the home directory.
+    package var workingDirectory: URL?
+    /// Extra environment variables on top of the app's environment.
+    package var environment: [String: String]
+    /// Text typed into the terminal right after start.
+    package var initialInput: String?
+
+    /// Describes a launch; every value has a plain-shell default.
+    package init(
+        command: String? = nil,
+        workingDirectory: URL? = nil,
+        environment: [String: String] = [:],
+        initialInput: String? = nil
+    ) {
+        self.command = command
+        self.workingDirectory = workingDirectory
+        self.environment = environment
+        self.initialInput = initialInput
+    }
+}
+
+/// Something the program in a terminal did that the app may show.
+package enum TerminalEvent: Sendable, Equatable {
+    /// The title set by the program (OSC 0/2) or by shell integration.
+    case titleChanged(String)
+    /// The working directory reported by the shell (OSC 7).
+    case workingDirectoryChanged(String)
+    /// The program rang the bell.
+    case bell
+    /// The program asked for a desktop notification (OSC 9 / OSC 777).
+    case desktopNotification(title: String, body: String)
+    /// The progress the program reports (OSC 9;4); `nil` when it is cleared.
+    case progress(TerminalProgress?)
+    /// A shell command finished; needs shell integration.
+    case commandFinished(exitCode: Int?, duration: Duration)
+    /// The child process exited.
+    ///
+    /// On macOS the code is often the one of the `login` wrapper, not of the command.
+    case childExited(exitCode: UInt32, runtime: Duration)
+    /// libghostty wants the surface closed, usually because the process exited.
+    case closeRequested(processAlive: Bool)
+    /// The user opened a link (⌘-click); the app decides where it goes.
+    case openURL(String)
+    /// The view gained or lost keyboard focus.
+    case focusChanged(Bool)
+}
+
+/// Progress reported by a program through OSC 9;4.
+package struct TerminalProgress: Sendable, Equatable {
+    /// How the progress should look.
+    package enum State: Sendable, Equatable {
+        case normal, error, indeterminate, paused
+    }
+
+    /// How the progress should look.
+    package let state: State
+    /// Percent done, `0...100`, or `nil` when the program gave no value.
+    package let percent: Int?
+}

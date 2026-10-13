@@ -1,0 +1,120 @@
+import DrakkarCore
+import Foundation
+
+/// Terminal settings that Drakkar turns into a libghostty configuration.
+///
+/// Colours always come from ``DesignTokens``; everything else from the Terminal and
+/// Appearance sections of ``Settings``. The user's own Ghostty config is never read.
+package struct TerminalConfiguration: Sendable, Hashable {
+    /// Font family name as Core Text knows it.
+    package var fontFamily: String
+    /// Font size in points.
+    package var fontSize: Double
+    /// Shape of the text cursor.
+    package var cursor: Settings.CursorStyle
+    /// Lines kept above the visible screen.
+    package var scrollbackLines: Int
+    /// Whether Option types symbols or acts as Meta (Alt).
+    package var optionKey: Settings.OptionKey
+    /// Whether selecting text copies it to the clipboard.
+    package var copyOnSelect: Bool
+    /// Whether shortcuts match the physical key, so ⌘C works on any layout.
+    package var shortcutsFollowKeyPosition: Bool
+
+    /// Takes the terminal-related values from the user's settings.
+    package init(settings: Settings) {
+        fontFamily = settings.terminalFont
+        fontSize = settings.terminalFontSize
+        cursor = settings.cursor
+        scrollbackLines = settings.scrollbackLines
+        optionKey = settings.optionKey
+        copyOnSelect = settings.copyOnSelect
+        shortcutsFollowKeyPosition = settings.shortcutsFollowKeyPosition
+    }
+
+    /// The configuration in Ghostty's `key = value` file syntax.
+    package var ghosttyConfig: String {
+        var lines = [
+            "font-family = \(fontFamily)",
+            "font-size = \(fontSize)",
+            "cursor-style = \(cursor.rawValue)",
+            "scrollback-limit-lines = \(max(0, scrollbackLines))",
+            "macos-option-as-alt = \(optionKey.ghosttyValue)",
+            "copy-on-select = \(copyOnSelect ? "clipboard" : "false")",
+        ]
+        lines += Self.colorLines
+        lines += Self.behaviorLines
+        lines += keybindLines
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static var colorLines: [String] {
+        let color = DesignTokens.Color.self
+        let palette = [
+            color.ansi0, color.ansi1, color.ansi2, color.ansi3, color.ansi4, color.ansi5, color.ansi6, color.ansi7,
+            color.ansi8, color.ansi9, color.ansi10, color.ansi11, color.ansi12, color.ansi13, color.ansi14,
+            color.ansi15,
+        ]
+        return [
+            "background = \(color.termBackground.hexString)",
+            "foreground = \(color.termForeground.hexString)",
+            "cursor-color = \(color.termCursor.hexString)",
+            "selection-background = \(color.termSelection.hexString)",
+        ] + palette.enumerated().map { "palette = \($0.offset)=\($0.element.hexString)" }
+    }
+
+    /// Behaviour Drakkar owns instead of Ghostty: windows, tabs, splits, closing and
+    /// prompts belong to the app, so Ghostty must never ask or act on its own.
+    private static var behaviorLines: [String] {
+        [
+            "window-padding-x = \(Int(DesignTokens.Space.s12))",
+            "window-padding-y = \(Int(DesignTokens.Space.s8))",
+            "window-padding-balance = true",
+            "confirm-close-surface = false",
+            // A command that exits fast would get Ghostty's "failed to launch … Press any
+            // key to close the window" text; the app reports the exit itself instead.
+            "abnormal-command-exit-runtime = 0",
+            // Shell integration would force a bar cursor at the prompt, overriding Settings.
+            "shell-integration-features = no-cursor",
+            // No approved dialog exists for clipboard prompts: programs may write the
+            // clipboard but never read it, and multi-line pastes are not confirmed.
+            "clipboard-read = deny",
+            "clipboard-write = allow",
+            "clipboard-paste-protection = false",
+        ]
+    }
+
+    /// Terminal-level shortcuts; everything else (tabs, splits, windows) is the app menu's.
+    private var keybindLines: [String] {
+        let key: (_ physical: String, _ character: String) -> String = { physical, character in
+            shortcutsFollowKeyPosition ? physical : character
+        }
+        return [
+            "keybind = clear",
+            "keybind = super+\(key("key_c", "c"))=copy_to_clipboard",
+            "keybind = super+\(key("key_v", "v"))=paste_from_clipboard",
+            "keybind = super+\(key("key_a", "a"))=select_all",
+            "keybind = super+\(key("key_k", "k"))=clear_screen",
+            "keybind = super+\(key("equal", "="))=increase_font_size:1",
+            "keybind = super+plus=increase_font_size:1",
+            "keybind = super+\(key("minus", "-"))=decrease_font_size:1",
+            "keybind = super+\(key("digit_0", "0"))=reset_font_size",
+            "keybind = super+home=scroll_to_top",
+            "keybind = super+end=scroll_to_bottom",
+            "keybind = super+page_up=scroll_page_up",
+            "keybind = super+page_down=scroll_page_down",
+            "keybind = super+arrow_up=jump_to_prompt:-1",
+            "keybind = super+arrow_down=jump_to_prompt:1",
+        ]
+    }
+}
+
+extension Settings.OptionKey {
+    fileprivate var ghosttyValue: String {
+        switch self {
+        case .symbols: "false"
+        case .leftMeta: "left"
+        case .bothMeta: "true"
+        }
+    }
+}
