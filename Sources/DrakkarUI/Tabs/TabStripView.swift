@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the inner tab strip, from the tab bar of `Main.dc.html`.
+/// Sizes of the inner tab strip, from the tab bar of `Main.dc.html`; the × of a tab is the one
+/// of the file tabs in `Editor.dc.html`, so every tab closes the same way.
 private enum StripMetrics {
     /// Split buttons: 32×28.
     static let splitWidth: CGFloat = 32
@@ -24,6 +25,12 @@ private enum StripMetrics {
     static let renameHeight: CGFloat = 24
     static let renamePull: CGFloat = 4
     static let renameRight: CGFloat = 10
+    /// The × of a tab: a 20-point button with a 12-point icon, 6 after the name, 8 from the
+    /// right edge (`padding: 0 8px 0 14px; gap: 6px` of the Editor board's file tab).
+    static let closeButton: CGFloat = 20
+    static let closeIcon: CGFloat = 12
+    static let closeGap: CGFloat = 6
+    static let closeRightPadding: CGFloat = 8
 }
 
 /// The tabs of a project above its panes: tab buttons, "+" for a new tab, Review and split buttons.
@@ -69,6 +76,7 @@ package final class TabStripView: Surface {
             let button = TabButton(tab: tab, project: project, hooks: hooks)
             button.onSelect = { [weak project] in project?.activate(tab) }
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
+            button.onClose = { [weak project] in project?.requestClose(tab) }
             addSubview(button)
             return button
         }
@@ -227,10 +235,13 @@ package final class TabStripView: Surface {
     }
 }
 
-/// One tab of the strip: glyph, name, status dot, pane count; an inline field while renamed.
+/// One tab of the strip: glyph, name, status dot, pane count, and × on the active tab or under the
+/// mouse; an inline field while renamed.
 private final class TabButton: Surface {
     var onSelect: (() -> Void)?
     var onMenu: ((NSPoint) -> Void)?
+    /// The × or a middle click: closes the tab as its menu's Close tab does.
+    var onClose: (() -> Void)?
     private let tab: TabModel
     private weak var project: ProjectStore?
     private let icon: NSView
@@ -238,8 +249,12 @@ private final class TabButton: Surface {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let count: TextLabel
     private let accentLine = Surface(background: Theme.Color.accent)
+    private let close = ChromeButton(icon: .close, style: .tabClose)
     private var renameField: FieldBox?
     private let isSelected: Bool
+    private var hovering = false {
+        didSet { updateClose() }
+    }
 
     init(tab: TabModel, project: ProjectStore, hooks: WindowHooks) {
         self.tab = tab
@@ -272,9 +287,13 @@ private final class TabButton: Surface {
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
         dot.toolTip = tab.agentPane?.statusWord
-        [icon, name, dot, count, accentLine].forEach(addSubview)
+        close.iconSize = StripMetrics.closeIcon
+        close.toolTip = "Close tab"
+        close.onPress = { [weak self] in self?.onClose?() }
+        [icon, name, dot, count, close, accentLine].forEach(addSubview)
         accentLine.isHidden = !isSelected
         if project.renaming == .tab(tab.id) { startRename(project) }
+        updateClose()
     }
 
     @available(*, unavailable)
@@ -292,6 +311,7 @@ private final class TabButton: Surface {
         field.field.delegate = self
         addSubview(field)
         renameField = field
+        updateClose()
         DispatchQueue.main.async { [weak field] in
             guard let field else { return }
             field.window?.makeFirstResponder(field.field)
@@ -301,7 +321,10 @@ private final class TabButton: Surface {
 
     var fittingWidth: CGFloat {
         typealias Dims = StripMetrics
-        var width = Dims.tabPadding * 2 + Dims.glyphColumn + DesignTokens.Space.s8 + name.fittingWidth
+        // The × keeps its room on every tab, so names do not move when it shows.
+        var width =
+            Dims.tabPadding + Dims.glyphColumn + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
+            + Dims.closeButton + Dims.closeRightPadding
         if dot.style != .hidden { width += DesignTokens.Space.s8 + Metrics.dotMedium }
         if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
         if renameField != nil { width = max(width, Dims.renameMinWidth) }
@@ -321,6 +344,13 @@ private final class TabButton: Surface {
             icon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         }
         x += Dims.glyphColumn + DesignTokens.Space.s8
+        let closeX = bounds.width - Dims.closeRightPadding - Dims.closeButton
+        close.frame = NSRect(
+            x: closeX,
+            y: (height - Dims.closeButton) / 2,
+            width: Dims.closeButton,
+            height: Dims.closeButton
+        )
         if let renameField {
             renameField.frame = NSRect(
                 x: x - Dims.renamePull,
@@ -334,7 +364,7 @@ private final class TabButton: Surface {
         let trailing =
             (dot.style == .hidden ? 0 : DesignTokens.Space.s8 + Metrics.dotMedium)
             + (count.stringValue.isEmpty ? 0 : DesignTokens.Space.s8 + count.fittingWidth)
-        let nameWidth = min(name.fittingWidth, bounds.width - x - trailing - DesignTokens.Space.s12)
+        let nameWidth = min(name.fittingWidth, max(0, closeX - Dims.closeGap - x - trailing))
         place(name, x: x, height: height, width: nameWidth)
         x += nameWidth
         if dot.style != .hidden {
@@ -352,8 +382,38 @@ private final class TabButton: Surface {
         }
     }
 
+    private func updateClose() {
+        close.isHidden = renameField != nil || !(isSelected || hovering)
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+        hovering = isMouseInside
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+    }
+
     override func mouseDown(with event: NSEvent) {
         if renameField == nil { onSelect?() }
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        // A middle click closes the tab, as in browsers and the file tabs.
+        if event.buttonNumber == 2, renameField == nil { onClose?() }
     }
 
     override func rightMouseDown(with event: NSEvent) {

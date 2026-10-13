@@ -95,7 +95,7 @@ private final class FileTabView: Surface {
     private let name = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     private let copy = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let dirty = StatusDotView(.hidden, diameter: Metrics.dotSmall)
-    private let close = ChromeButton(icon: .close, style: .toolbar)
+    private let close = ChromeButton(icon: .close, style: .tabClose)
     private let accentLine = Surface(background: Theme.Color.accent)
     private var loop: ObservationLoop?
 

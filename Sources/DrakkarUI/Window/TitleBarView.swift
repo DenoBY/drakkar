@@ -15,6 +15,12 @@ private enum TitleBarMetrics {
     static let squeezedTabWidth: CGFloat = 100
     static let openButtonRoom: CGFloat = 44
     static let dropGap: CGFloat = 24
+    /// The × of a project tab, the same as on the file tabs of `Editor.dc.html`: a 20-point button
+    /// with a 12-point icon, 6 after the name, 8 from the right edge.
+    static let closeButton: CGFloat = 20
+    static let closeIcon: CGFloat = 12
+    static let closeGap: CGFloat = 6
+    static let closeRightPadding: CGFloat = 8
     /// How far the mouse moves before a tab is dragged.
     static let dragThreshold: CGFloat = 6
     /// A window made from a dropped tab: its size when there is no window to copy, and where the
@@ -84,6 +90,10 @@ package final class TitleBarView: Surface {
             tab.onDetach = { [weak self, weak project] screenPoint in
                 guard let self, let project else { return }
                 self.detach(project, at: screenPoint)
+            }
+            tab.onClose = { [weak self, weak project] in
+                guard let self, let project else { return }
+                self.close(project)
             }
             addSubview(tab)
             return tab
@@ -213,6 +223,48 @@ package final class TitleBarView: Surface {
         store.detach(project, frame: frame)
     }
 
+    /// Closes one project of the window: busy agents and editor tabs not yet saved are asked about
+    /// first, then its terminals stop.
+    private func close(_ project: ProjectStore) {
+        let agents = store.busyAgents(in: project)
+        guard !agents.isEmpty, let window else {
+            closeAfterEditors(project)
+            return
+        }
+        let confirmation = BusyAgentsDialog(
+            title: "Close \(project.project.name)?",
+            consequence: "Closing stops them; their sessions can be resumed later.",
+            agents: agents,
+            action: "Close"
+        )
+        let dialog = confirmation.dialog
+        let cancel: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak self, weak dialog, weak project] in
+            dialog?.close()
+            guard let self, let project else { return }
+            self.closeAfterEditors(project)
+        }
+        confirmation.cancel.onPress = cancel
+        dialog.onCancel = cancel
+        confirmation.confirm.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
+    }
+
+    /// Settles the project's editor tabs as a window close does, then closes the project.
+    private func closeAfterEditors(_ project: ProjectStore) {
+        guard let beforeClose = hooks.beforeClose else {
+            store.closeProject(project)
+            return
+        }
+        Task { [weak self, weak project] in
+            guard let project, await beforeClose([project]) else { return }
+            // Re-check after await: the project may have closed or moved meanwhile.
+            guard let self, self.store.window(of: project) != nil else { return }
+            self.store.closeProject(project)
+        }
+    }
+
     // MARK: - Branch menu
 
     private func showBranchMenu() {
@@ -235,19 +287,27 @@ package final class TitleBarView: Surface {
     }
 }
 
-/// A project tab: worst status dot, name, tab count.
+/// A project tab: worst status dot, name, tab count, and × on the selected tab or under the mouse.
 private final class ProjectTabButton: Surface, NSDraggingSource {
     var onSelect: (() -> Void)?
     /// The tab was dropped outside every Drakkar window, at a point on screen.
     var onDetach: ((NSPoint) -> Void)?
+    /// The ×: closes the project in this window.
+    var onClose: (() -> Void)?
     private weak var project: ProjectStore?
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name: TextLabel
     private let count: TextLabel
+    private let close = ChromeButton(icon: .close, style: .tabClose)
+    private let isSelected: Bool
     private var mouseDownPoint: NSPoint?
+    private var hovering = false {
+        didSet { close.isHidden = !(isSelected || hovering) }
+    }
 
     init(project: ProjectStore, isSelected: Bool) {
         self.project = project
+        self.isSelected = isSelected
         name = TextLabel(
             project.project.name,
             font: isSelected ? DesignTokens.Text.bodyStrong.nsFont : DesignTokens.Text.body.nsFont,
@@ -264,7 +324,11 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         dot.style = project.tabs.isEmpty ? .idle : project.status.dotStyle
         if project.status == .idle || project.status == .stopped { dot.style = .idle }
         toolTip = project.project.root.path(percentEncoded: false)
-        [dot, name, count].forEach(addSubview)
+        close.iconSize = TitleBarMetrics.closeIcon
+        close.toolTip = "Close project"
+        close.onPress = { [weak self] in self?.onClose?() }
+        close.isHidden = !isSelected
+        [dot, name, count, close].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -273,7 +337,11 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     }
 
     var fittingWidth: CGFloat {
-        var width = DesignTokens.Space.s16 * 2 + Metrics.dotLarge + DesignTokens.Space.s8 + name.fittingWidth
+        typealias Dims = TitleBarMetrics
+        // The × keeps its room on every tab, so names do not move when it shows.
+        var width =
+            DesignTokens.Space.s16 + Metrics.dotLarge + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
+            + Dims.closeButton + Dims.closeRightPadding
         if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
         return max(TitleBarMetrics.tabMinWidth, ceil(width))
     }
@@ -285,12 +353,42 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         var x = DesignTokens.Space.s16
         dot.frame = NSRect(x: x, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         x += dotSize + DesignTokens.Space.s8
+        typealias Dims = TitleBarMetrics
+        let closeX = bounds.width - Dims.closeRightPadding - Dims.closeButton
+        close.frame = NSRect(
+            x: closeX,
+            y: (height - Dims.closeButton) / 2,
+            width: Dims.closeButton,
+            height: Dims.closeButton
+        )
         let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
-        let nameWidth = min(name.fittingWidth, bounds.width - x - DesignTokens.Space.s16 - countWidth)
+        let countRoom = countWidth > 0 ? countWidth + DesignTokens.Space.s8 : 0
+        let nameWidth = min(name.fittingWidth, max(0, closeX - Dims.closeGap - x - countRoom))
         place(name, x: x, height: height, width: nameWidth)
         if countWidth > 0 {
             place(count, x: x + nameWidth + DesignTokens.Space.s8, height: height, width: countWidth)
         }
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+        hovering = isMouseInside
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
     }
 
     override func mouseDown(with event: NSEvent) {

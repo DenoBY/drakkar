@@ -4,13 +4,6 @@ import DrakkarState
 import DrakkarTerminal
 import os
 
-/// Sizes of the quit confirmation, in the style of the close dialog of `Main.dc.html`.
-private enum QuitMetrics {
-    static let width: CGFloat = 460
-    /// Agents listed by name; more are counted.
-    static let listed = 6
-}
-
 /// What the quit confirmation decided.
 package enum QuitDecision: Sendable {
     case quit
@@ -125,29 +118,14 @@ package final class AppScreens {
             return Self.askWithAlert(agents) ? .quit : .stay
         }
         let dontAsk = Checkbox("Don't ask again", isOn: false)
-        var parts: [NSView] = [
-            TextLabel(Self.summary(agents), style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
-        ]
-        parts += agents.prefix(QuitMetrics.listed).map(AgentLine.init)
-        if agents.count > QuitMetrics.listed {
-            parts.append(
-                TextLabel(
-                    "and \(agents.count - QuitMetrics.listed) more",
-                    style: DesignTokens.Text.small,
-                    color: Theme.Color.textMuted
-                )
-            )
-        }
-        parts.append(dontAsk)
-        let cancel = ChromeButton("Cancel", style: .plain)
-        let quit = ChromeButton("Quit", style: .destructive)
-        let dialog = DialogView(
+        let confirmation = BusyAgentsDialog(
             title: "Quit Drakkar?",
-            width: QuitMetrics.width,
-            body: TextDialogBody(parts, spacing: DesignTokens.Space.s8),
-            hint: "↵ quit · Esc cancel",
-            buttons: [cancel, quit]
+            consequence: Self.consequence,
+            agents: agents,
+            action: "Quit",
+            extra: [dontAsk]
         )
+        let dialog = confirmation.dialog
         let stay: () -> Void = { [weak dialog] in
             dialog?.close()
             answer(false)
@@ -163,24 +141,21 @@ package final class AppScreens {
                 answer(true)
             }
         }
-        cancel.onPress = stay
+        confirmation.cancel.onPress = stay
         dialog.onCancel = stay
-        quit.onPress = leave
+        confirmation.confirm.onPress = leave
         dialog.onDefault = leave
         window.makeKeyAndOrderFront(nil)
         dialog.show(in: window)
         return .asking
     }
 
-    private static func summary(_ agents: [BusyAgent]) -> String {
-        let count = agents.count == 1 ? "An agent is" : "\(agents.count) agents are"
-        return "\(count) still working or waiting for you. Quitting stops them; their sessions can be resumed later."
-    }
+    private static let consequence = "Quitting stops them; their sessions can be resumed later."
 
     private static func askWithAlert(_ agents: [BusyAgent]) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Drakkar?"
-        alert.informativeText = summary(agents)
+        alert.informativeText = BusyAgentsDialog.summary(agents, consequence: consequence)
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
@@ -214,43 +189,5 @@ package final class AppScreens {
             .applicationName: "Drakkar", .applicationVersion: version, .version: "", .credits: credits,
         ])
         NSApp.activate()
-    }
-}
-
-/// `✻ drakkar · fix-reattach   ● working` in the quit confirmation.
-private final class AgentLine: FlippedView {
-    private let glyph = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
-    private let location: TextLabel
-    private let status = StatusWordView()
-
-    init(_ agent: BusyAgent) {
-        location = TextLabel(
-            "\(agent.project) · \(agent.tab)",
-            style: DesignTokens.Text.body,
-            color: Theme.Color.textPrimary
-        )
-        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: DesignTokens.Size.controlSm))
-        status.show(agent.status)
-        [glyph, location, status].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(width: 0, height: DesignTokens.Size.controlSm)
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        let glyphWidth = glyph.fittingWidth
-        place(glyph, x: 0, height: height, width: glyphWidth)
-        let statusWidth = status.fittingSize.width
-        status.frame = NSRect(x: bounds.width - statusWidth, y: 0, width: statusWidth, height: height)
-        let x = glyphWidth + DesignTokens.Space.s8
-        place(location, x: x, height: height, width: max(0, bounds.width - x - statusWidth - DesignTokens.Space.s8))
     }
 }

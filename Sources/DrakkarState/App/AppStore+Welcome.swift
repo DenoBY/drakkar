@@ -186,11 +186,15 @@ extension AppStore {
 extension AppStore {
     /// Agents that work or wait for an answer, project by project, for the quit confirmation.
     package var busyAgents: [BusyAgent] {
-        projects.flatMap { project in
-            project.tabs.flatMap { tab in
-                tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }.map { pane in
-                    BusyAgent(project: project.project.name, tab: project.title(of: tab), status: pane.displayStatus)
-                }
+        projects.flatMap(busyAgents(in:))
+    }
+
+    /// Agents of one project that work or wait for an answer: closing its tab asks first when
+    /// there are any, since it stops them.
+    package func busyAgents(in project: ProjectStore) -> [BusyAgent] {
+        project.tabs.flatMap { tab in
+            tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }.map { pane in
+                BusyAgent(project: project.project.name, tab: project.title(of: tab), status: pane.displayStatus)
             }
         }
     }

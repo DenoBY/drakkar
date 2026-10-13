@@ -228,6 +228,25 @@ package final class AppStore {
         scheduleSave()
     }
 
+    /// Closes one project tab of a window, as closing the window does for each of them.
+    ///
+    /// The tab next to it is shown; the window goes with its last project.
+    package func closeProject(_ project: ProjectStore) {
+        guard let window = window(of: project), let index = window.projects.firstIndex(where: { $0 === project })
+        else { return }
+        let wasSelected = window.selectedProject === project
+        keepLayout(of: project)
+        project.close()
+        window.projects.remove(at: index)
+        if window.projects.isEmpty {
+            windows.removeAll { $0 === window }
+        } else if wasSelected {
+            window.selectedProjectID = window.projects[min(index, window.projects.count - 1)].id
+            visibilityChanged()
+        }
+        scheduleSave()
+    }
+
     /// Remembers where a window is, for the next launch.
     package func windowMoved(_ window: WindowModel, to frame: WindowGeometry) {
         guard window.frame != frame else { return }

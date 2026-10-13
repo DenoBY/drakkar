@@ -96,6 +96,54 @@ struct WelcomeStoreTests {
         #expect(harness.store.savedLayout(for: harness.root) == nil)
     }
 
+    @Test("Closing a project tab keeps its tabs for Welcome and shows the project next to it")
+    func closeProjectTab() async throws {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        let first = await harness.open()
+        first.newTab(.shell)
+        let window = try #require(harness.store.window(of: first))
+        let second = await harness.store.open(project("/p/second"), in: window)
+        let third = await harness.store.open(project("/p/third"), in: window)
+        harness.store.select(second)
+        harness.store.closeProject(second)
+        #expect(window.projects.map(\.id) == [first.id, third.id])
+        #expect(window.selectedProject === third)
+        #expect(second.tabs.isEmpty)
+        #expect(harness.store.savedLayout(for: second.project.root) != nil)
+        harness.store.closeProject(third)
+        #expect(window.selectedProject === first)
+        #expect(harness.store.windows.count == 1)
+    }
+
+    @Test("Closing a project tab asks while one of its agents is busy and closes at once when they are idle")
+    func closeProjectWithBusyAgent() async throws {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        let project = await harness.open()
+        let window = try #require(harness.store.window(of: project))
+        let other = await harness.store.open(self.project("/p/other"), in: window)
+        let tab = project.newTab(.claude)
+        #expect(await eventually { tab.agentPane?.command != nil })
+        let pane = try #require(tab.agentPane)
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        let agents = harness.store.busyAgents(in: project)
+        #expect(agents == [BusyAgent(project: project.project.name, tab: project.title(of: tab), status: .working)])
+        #expect(harness.store.busyAgents(in: other).isEmpty)
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        #expect(harness.store.busyAgents(in: project).isEmpty)
+    }
+
+    @Test("Closing the last project tab of a window closes the window; its tabs come back on open")
+    func closeLastProjectTab() async {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        let project = await harness.open()
+        project.newTab(.shell)
+        harness.store.closeProject(project)
+        #expect(harness.store.windows.isEmpty)
+        #expect(project.tabs.isEmpty)
+        let reopened = await harness.store.open(harness.root)
+        #expect(reopened.tabs.count == 2)
+    }
+
     @Test("Tabs of a closed project are saved and listed again on the next launch, also with Show Welcome")
     func closedTabsSurviveRelaunch() async throws {
         let harness = Harness()
