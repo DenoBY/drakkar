@@ -165,6 +165,19 @@ struct SessionStoreTests {
         #expect(rewritten.title == "Rewritten")
     }
 
+    @Test("A transcript longer than the head and shorter than the tail is indexed")
+    func midSize() async throws {
+        let fixture = try Fixture()
+        let filler = Lines.assistant("a1", parent: "u1", String(repeating: "x", count: 100 * 1024), cwd: fixture.rootPath)
+        try fixture.transcript(
+            "mid",
+            in: fixture.rootPath,
+            lines: [Lines.user("u1", "Start", cwd: fixture.rootPath), filler]
+        )
+        let sessions = await fixture.store().sessions(in: [fixture.root])
+        #expect(sessions.map(\.title) == ["Start"])
+    }
+
     @Test("A deleted transcript leaves the index")
     func deleted() async throws {
         let fixture = try Fixture()

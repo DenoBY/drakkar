@@ -321,7 +321,8 @@ package actor ClaudeSessionStore: SessionStore {
             let head = try handle.read(upToCount: Int(min(stamp.size, headBytes))) ?? Data()
             var tail: Data?
             if stamp.size > headBytes {
-                let start = max(headBytes, stamp.size - UInt64(SessionSummaryReader.tailBytes))
+                // A file between the head and the tail size has no bytes before its tail.
+                let start = max(headBytes, stamp.size - min(stamp.size, UInt64(SessionSummaryReader.tailBytes)))
                 try handle.seek(toOffset: start)
                 tail = try handle.read(upToCount: Int(stamp.size - start)) ?? Data()
             }
