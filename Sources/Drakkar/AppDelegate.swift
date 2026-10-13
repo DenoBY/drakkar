@@ -202,7 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
-            notifier: UserNotifier(),
+            notifier: UserNotifier(playSound: {
+                Task { @MainActor in NSSound(named: "Glass")?.play() }
+            }),
             fileWatcher: watcher,
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
