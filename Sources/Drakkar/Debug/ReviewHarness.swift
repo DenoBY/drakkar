@@ -11,7 +11,7 @@ import os
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
-/// prmissing, pushed, prcreated, merged, mergeddeleted. Git runs for real (a bare `origin` sits next
+/// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders). Git runs for real (a bare `origin` sits next
 /// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
 /// missing) sets up.
 @MainActor
@@ -104,7 +104,7 @@ final class ReviewHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         let reviewStore = center.store(for: project)
         let target =
-            ["main", "discard", "mergeddeleted"].contains(state)
+            ["main", "discard", "mergeddeleted", "tree"].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
         guard let fix = workspace("fix-reattach", in: project), let shown = workspace(reviewed, in: project) else {
@@ -274,7 +274,7 @@ final class ReviewHarness {
         let request = ProcessRequest(
             executable: "/bin/zsh",
             arguments: ["-c", Self.script],
-            environment: ["DEMO": root.path(percentEncoded: false)]
+            environment: ["DEMO": root.path(percentEncoded: false), "STATE": state]
         )
         let result = try await runner.run(request)
         if result.status != 0 {
@@ -326,6 +326,13 @@ final class ReviewHarness {
         printf '# Plan\n\n- remote workspaces\n- ring buffer\n' > docs/plan.md
         printf '# Drakkar\n\nA native macOS workspace for coding agents.\n' > README.md
         printf '.venv/\n' > .gitignore
+        if [ "$STATE" = tree ]; then
+          mkdir -p app/Domains/Ai/Billing app/Domains/Ai/Providers app/Http
+          for f in AiTaskService Billing/Invoice Billing/Plan Providers/Claude; do
+            printf '<?php\n\nclass %s\n{\n}\n' "${f:t}" > "app/Domains/Ai/$f.php"
+          done
+          printf '<?php\n\nclass Kernel\n{\n}\n' > app/Http/Kernel.php
+        fi
         git add -A; git commit -qm 'Initial daemon'
         git remote add origin "$DEMO/origin.git"; git push -q -u origin main
         for ws in fix-reattach ring-buffer docs-update; do
@@ -360,6 +367,15 @@ final class ReviewHarness {
         printf 'class Session:\n    pass\n' > daemon/session.py
         printf 'def helper():\n    return 2\n' > daemon/helper.py
         echo 'VERSION = 1' > daemon/__init__.py
+        if [ "$STATE" = tree ]; then
+          for f in AiTaskService Billing/Invoice Billing/Plan Providers/Claude; do
+            printf '    public function run(): void\n    {\n    }\n' >> "app/Domains/Ai/$f.php"
+          done
+          printf '// routes\n' >> app/Http/Kernel.php
+          mkdir -p tests/Unit/Ai
+          printf '<?php\n\nclass Codex\n{\n}\n' > app/Domains/Ai/Providers/Codex.php
+          printf '<?php\n\nclass AiTaskServiceTest\n{\n}\n' > tests/Unit/Ai/AiTaskServiceTest.php
+        fi
         """#
 }
 

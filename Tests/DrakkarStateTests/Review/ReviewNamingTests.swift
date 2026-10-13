@@ -85,12 +85,12 @@ struct ReviewTreeTests {
         let rows = ReviewTree.rows(files)
         #expect(
             rows == [
-                .folder(path: "daemon", fileCount: 2),
-                .file(file("daemon/a.py"), indented: true),
-                .file(file("daemon/conn.py"), indented: true),
-                .folder(path: "docs", fileCount: 1),
-                .file(file("docs/plan.md"), indented: true),
-                .file(file("README.md"), indented: false),
+                .folder(path: "daemon", name: "daemon", depth: 0, fileCount: 2),
+                .file(file("daemon/a.py"), depth: 1),
+                .file(file("daemon/conn.py"), depth: 1),
+                .folder(path: "docs", name: "docs", depth: 0, fileCount: 1),
+                .file(file("docs/plan.md"), depth: 1),
+                .file(file("README.md"), depth: 0),
             ]
         )
         #expect(
@@ -98,10 +98,78 @@ struct ReviewTreeTests {
         )
     }
 
-    @Test("A collapsed folder hides its files but keeps its count")
+    @Test("Folders nest, chains of single folders join into one row, counts take in every level below")
+    func nested() {
+        let files = [
+            file("app/Domains/Ai/Providers/Codex.php"),
+            file("app/Domains/Ai/AiTaskService.php"),
+            file("app/Domains/Ai/Billing/Plan.php"),
+            file("app/Domains/Ai/Billing/Invoice.php"),
+            file("app/Domains/Ai/Providers/Claude.php"),
+            file("tests/Unit/Ai/AiTaskServiceTest.php"),
+        ]
+        #expect(
+            ReviewTree.rows(files) == [
+                .folder(path: "app/Domains/Ai", name: "app/Domains/Ai", depth: 0, fileCount: 5),
+                .folder(path: "app/Domains/Ai/Billing", name: "Billing", depth: 1, fileCount: 2),
+                .file(file("app/Domains/Ai/Billing/Invoice.php"), depth: 2),
+                .file(file("app/Domains/Ai/Billing/Plan.php"), depth: 2),
+                .folder(path: "app/Domains/Ai/Providers", name: "Providers", depth: 1, fileCount: 2),
+                .file(file("app/Domains/Ai/Providers/Claude.php"), depth: 2),
+                .file(file("app/Domains/Ai/Providers/Codex.php"), depth: 2),
+                .file(file("app/Domains/Ai/AiTaskService.php"), depth: 1),
+                .folder(path: "tests/Unit/Ai", name: "tests/Unit/Ai", depth: 0, fileCount: 1),
+                .file(file("tests/Unit/Ai/AiTaskServiceTest.php"), depth: 1),
+            ]
+        )
+    }
+
+    @Test("A folder that holds a file is not joined with the folder under it")
+    func compactionStopsAtFiles() {
+        let rows = ReviewTree.rows([file("app/Kernel.php"), file("app/Domains/Ai/Task.php")])
+        #expect(
+            rows == [
+                .folder(path: "app", name: "app", depth: 0, fileCount: 2),
+                .folder(path: "app/Domains/Ai", name: "Domains/Ai", depth: 1, fileCount: 1),
+                .file(file("app/Domains/Ai/Task.php"), depth: 2),
+                .file(file("app/Kernel.php"), depth: 1),
+            ]
+        )
+    }
+
+    @Test("Names sort in natural order, folders before files")
+    func sorting() {
+        let rows = ReviewTree.rows([file("b.txt"), file("a10/x"), file("a2/x"), file("A.txt")])
+        #expect(
+            rows == [
+                .folder(path: "a2", name: "a2", depth: 0, fileCount: 1),
+                .file(file("a2/x"), depth: 1),
+                .folder(path: "a10", name: "a10", depth: 0, fileCount: 1),
+                .file(file("a10/x"), depth: 1),
+                .file(file("A.txt"), depth: 0),
+                .file(file("b.txt"), depth: 0),
+            ]
+        )
+    }
+
+    @Test("A collapsed folder hides everything under it but keeps its count")
     func collapsed() {
         let rows = ReviewTree.rows([file("daemon/conn.py"), file("x.py")], collapsed: ["daemon"])
-        #expect(rows == [.folder(path: "daemon", fileCount: 1), .file(file("x.py"), indented: false)])
+        #expect(
+            rows == [.folder(path: "daemon", name: "daemon", depth: 0, fileCount: 1), .file(file("x.py"), depth: 0)]
+        )
+        let nested = ReviewTree.rows(
+            [file("app/Ai/Billing/Plan.php"), file("app/Ai/Task.php")],
+            collapsed: ["app/Ai/Billing"]
+        )
+        #expect(
+            nested == [
+                .folder(path: "app/Ai", name: "app/Ai", depth: 0, fileCount: 2),
+                .folder(path: "app/Ai/Billing", name: "Billing", depth: 1, fileCount: 1),
+                .file(file("app/Ai/Task.php"), depth: 1),
+            ]
+        )
+        #expect(ReviewTree.rows([file("app/Ai/Task.php")], collapsed: ["app/Ai"]).count == 1)
     }
 
     @Test("A diff gives the file's counts and letter")
