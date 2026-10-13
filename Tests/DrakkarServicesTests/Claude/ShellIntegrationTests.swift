@@ -1,0 +1,229 @@
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Shell integration")
+struct ShellIntegrationTests {
+    private let folder = AppSupportFolder(url: URL(filePath: "/Users/dev/Library/Application Support/Drakkar/"))
+
+    @Test("A shell pane gets its id, the shim first on PATH, the bash function and, for zsh, the ZDOTDIR")
+    func environment() {
+        let integration = ShellIntegration(folder: folder)
+        let bin = "/Users/dev/Library/Application Support/Drakkar/bin"
+        let zsh = integration.environment(
+            paneID: "pane-1",
+            shell: nil,
+            inherited: ["PATH": "/usr/bin:\(bin):/bin", "SHELL": "/bin/zsh", "ZDOTDIR": "/Users/dev/.config/zsh"]
+        )
+        #expect(zsh["DRAKKAR_PANE_ID"] == "pane-1")
+        #expect(zsh["DRAKKAR_BIN"] == bin)
+        #expect(zsh["PATH"] == "\(bin):/usr/bin:/bin")
+        #expect(zsh["ZDOTDIR"] == "/Users/dev/Library/Application Support/Drakkar/shell/zsh")
+        #expect(zsh["GHOSTTY_ZSH_ZDOTDIR"] == "/Users/dev/.config/zsh")
+        #expect(zsh["BASH_FUNC_claude%%"]?.hasPrefix("() {") == true)
+        #expect(zsh["DRAKKAR_AGENT_ID"] == "")
+
+        let bash = integration.environment(
+            paneID: "pane-2",
+            shell: "/opt/homebrew/bin/bash -l",
+            inherited: ["SHELL": "/bin/zsh"]
+        )
+        #expect(bash["ZDOTDIR"] == nil)
+        #expect(bash["PATH"] == "\(bin):/usr/bin:/bin:/usr/sbin:/sbin")
+        #expect(ShellIntegration.isZsh("/usr/local/bin/zsh-5.9"))
+        #expect(!ShellIntegration.isZsh("/opt/homebrew/bin/fish"))
+    }
+
+    @Test("The shim adds the hooks and the pane id to a session and passes every argument on")
+    func session() async throws {
+        let setup = try ShimSetup()
+        let run = try await setup.run(["--model", "opus", "it's"])
+        #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus", "it's"])
+        #expect(run.environment["DRAKKAR_AGENT_ID"] == "pane-7")
+        #expect(run.environment["DRAKKAR_TOKEN"] == "secret-token")
+        #expect(run.environment["DRAKKAR_HOOK_URL"] == "http://127.0.0.1:50000/hook")
+        #expect(run.environment["NO_PROXY"] == "corp.example,127.0.0.1,localhost")
+        #expect(run.environment["no_proxy"] == "corp.example,127.0.0.1,localhost")
+        #expect(run.status == 0)
+
+        let version = try await setup.run(["--version"])
+        #expect(version.arguments == ["--settings", setup.settingsFile, "--version"])
+    }
+
+    @Test("Print runs, the user's own --settings, nested runs and runs outside a pane stay untouched")
+    func untouched() async throws {
+        let setup = try ShimSetup()
+        for arguments in [["-p", "hi"], ["--print", "hi"], ["--settings", "mine.json"], ["--settings={}"]] {
+            let run = try await setup.run(arguments)
+            #expect(run.arguments == arguments)
+            #expect(run.environment["DRAKKAR_AGENT_ID"] == nil)
+        }
+        let afterDashes = try await setup.run(["--", "-p"])
+        #expect(afterDashes.arguments == ["--settings", setup.settingsFile, "--", "-p"])
+        let nested = try await setup.run(["mcp", "list"], environment: ["DRAKKAR_AGENT_ID": "outer"])
+        #expect(nested.arguments == ["mcp", "list"])
+        #expect(nested.environment["DRAKKAR_AGENT_ID"] == "outer")
+        let outside = try await setup.run(["x"], environment: ["DRAKKAR_PANE_ID": ""])
+        #expect(outside.arguments == ["x"])
+    }
+
+    @Test("The shim skips itself and another Drakkar's shim on PATH, then tries the install folders")
+    func lookup() async throws {
+        let setup = try ShimSetup()
+        let other = ShellIntegration(folder: AppSupportFolder(url: setup.temp.url.appending(path: "other")))
+        try other.writeShim(endpoint: setup.endpoint, settingsFile: URL(filePath: "/other.json"), home: setup.home)
+        let path = [
+            setup.integration.binDirectory.path(percentEncoded: false),
+            other.binDirectory.path(percentEncoded: false),
+            setup.realBin.path(percentEncoded: false),
+            "/usr/bin:/bin",
+        ].joined(separator: ":")
+        let run = try await setup.run(["a"], environment: ["PATH": path])
+        #expect(run.arguments == ["--settings", setup.settingsFile, "a"])
+        #expect(run.status == 0)
+
+        let fromHome = try await setup.run(["b"], environment: ["PATH": "/usr/bin:/bin"], fake: .home)
+        #expect(fromHome.arguments == ["--settings", setup.settingsFile, "b"])
+
+        let missing = try await setup.run(["c"], environment: ["PATH": "/usr/bin:/bin"], fake: nil)
+        #expect(missing.status == 127)
+    }
+
+    @Test("zsh in a pane defines claude, reads the user's startup files and gets its ZDOTDIR back")
+    func zshStartup() async throws {
+        let setup = try ShimSetup()
+        try setup.integration.installShellFiles()
+        try setup.temp.write("export FROM_ZSHENV=1\n", to: "home/.zshenv")
+        // An rc file that rebuilds PATH, as many do: the function must not depend on PATH.
+        try setup.temp.write("export PATH=/usr/bin:/bin\nexport FROM_ZSHRC=1\n", to: "home/.zshrc")
+        let environment = setup.integration.environment(paneID: "pane-7", shell: "/bin/zsh", inherited: [:])
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: "/bin/zsh",
+                arguments: [
+                    "-i", "-c",
+                    "print -r -- \"$(whence -w claude) $FROM_ZSHENV $FROM_ZSHRC ${ZDOTDIR-unset}\"",
+                ],
+                environment: environment.merging([
+                    "HOME": setup.home.path(percentEncoded: false), "GHOSTTY_RESOURCES_DIR": "",
+                ]) { $1 },
+                timeout: .seconds(20)
+            )
+        )
+        #expect(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) == "claude: function 1 1 unset")
+    }
+
+    @Test("bash imports claude from the environment, even in the --posix mode of Ghostty's integration")
+    func bashFunction() async throws {
+        let setup = try ShimSetup()
+        let environment = setup.integration.environment(paneID: "pane-7", shell: "/bin/bash", inherited: [:])
+        let run = try await setup.run(
+            [],
+            environment: environment.merging(["PATH": "/usr/bin:/bin"]) { $1 },
+            fake: .home,
+            through: ["/bin/bash", "--posix", "-c", "PATH=/usr/bin:/bin; claude --model opus"]
+        )
+        #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
+        #expect(run.environment["DRAKKAR_AGENT_ID"] == "pane-7")
+    }
+}
+
+/// A shim in a temporary support folder and a fake `claude` that records how it was run.
+private struct ShimSetup {
+    enum Place {
+        case path, home
+    }
+
+    struct Run {
+        var arguments: [String]
+        var environment: [String: String]
+        var status: Int32
+    }
+
+    let temp: TempFolder
+    let integration: ShellIntegration
+    let endpoint: HookEndpoint
+    let settingsFile: String
+    let home: URL
+    let realBin: URL
+
+    init() throws {
+        temp = try TempFolder()
+        integration = ShellIntegration(folder: AppSupportFolder(url: temp.url.appending(path: "support")))
+        endpoint = HookEndpoint(
+            url: try #require(URL(string: "http://127.0.0.1:50000/hook")),
+            token: "secret-token"
+        )
+        settingsFile = temp.url.appending(path: "support/claude hooks.json").path(percentEncoded: false)
+        home = try temp.folder("home")
+        realBin = try temp.folder("real bin")
+        try integration.writeShim(endpoint: endpoint, settingsFile: URL(filePath: settingsFile), home: home)
+    }
+
+    /// A `claude` that writes its arguments and environment next to itself.
+    private func installFake(in folder: URL) throws {
+        let log = temp.url.path(percentEncoded: false)
+        let script = """
+            #!/bin/sh
+            for arg in "$@"; do printf '%s\\n' "$arg"; done > '\(log)/argv'
+            env > '\(log)/env'
+
+            """
+        let file = folder.appending(path: "claude")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(script.utf8).write(to: file)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
+    }
+
+    /// Runs the shim, or `command` when given, with `arguments` in a pane `pane-7`, with the fake
+    /// `claude` at `fake`.
+    func run(
+        _ arguments: [String],
+        environment: [String: String] = [:],
+        fake: Place? = .path,
+        through command: [String]? = nil
+    ) async throws -> Run {
+        try? FileManager.default.removeItem(at: realBin.appending(path: "claude"))
+        try? FileManager.default.removeItem(at: home.appending(path: ".local/bin/claude"))
+        switch fake {
+        case .path: try installFake(in: realBin)
+        case .home: try installFake(in: home.appending(path: ".local/bin"))
+        case nil: break
+        }
+        try? FileManager.default.removeItem(at: temp.url.appending(path: "argv"))
+        var variables = [
+            "PATH": [integration.binDirectory, realBin].map { $0.path(percentEncoded: false) }.joined(separator: ":")
+                + ":/usr/bin:/bin",
+            "DRAKKAR_PANE_ID": "pane-7",
+            "DRAKKAR_AGENT_ID": "",
+            "DRAKKAR_SHIMS": "",
+            "NO_PROXY": "corp.example",
+            "no_proxy": "",
+        ]
+        variables.merge(environment) { $1 }
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: command?.first ?? integration.shim.path(percentEncoded: false),
+                arguments: command.map { Array($0.dropFirst()) } ?? arguments,
+                environment: variables,
+                timeout: .seconds(20)
+            )
+        )
+        let argv = (try? String(contentsOf: temp.url.appending(path: "argv"), encoding: .utf8)) ?? ""
+        let env = (try? String(contentsOf: temp.url.appending(path: "env"), encoding: .utf8)) ?? ""
+        var parsed: [String: String] = [:]
+        for line in env.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2, !parts[1].isEmpty { parsed[String(parts[0])] = String(parts[1]) }
+        }
+        return Run(
+            arguments: argv.split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init),
+            environment: parsed,
+            status: result.status
+        )
+    }
+}

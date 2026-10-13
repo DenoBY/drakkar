@@ -406,8 +406,10 @@ package final class AppStore {
         let tab = place.tab
         let pane = place.pane
         let before = pane.displayStatus
-        pane.apply(event)
+        let wasInShell = pane.isInShell
+        if pane.admit(event) { pane.apply(event) }
         let after = pane.displayStatus
+        if wasInShell != pane.isInShell { scheduleSave() }
         guard before != after else { return }
         if after == .needsYou, settings.notifyWhenNeedsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)

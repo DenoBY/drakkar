@@ -97,11 +97,18 @@ extension ProjectStore {
     func launch(_ pane: PaneModel, start: ClaudeStart?) {
         pane.exit = nil
         pane.claudeMissing = nil
+        pane.isInShell = false
         switch pane.kind {
         case .shell:
             pane.isStarting = false
             pane.status = .idle
-            pane.command = PaneCommand(command: app?.settings.shell, directory: pane.directory)
+            let shell = app?.settings.shell
+            let environment = services.shellIntegration?.environment(
+                paneID: pane.agentID,
+                shell: shell,
+                inherited: services.environment
+            )
+            pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment ?? [:])
             pane.generation += 1
         case .claude:
             pane.isStarting = true
@@ -288,6 +295,10 @@ extension ProjectStore {
 
     /// The agent ended; its last screen stays with Restart and Open shell here under it.
     package func paneExited(_ pane: PaneModel, code: Int32) {
+        if pane.isInShell {
+            commandFinished(in: pane)
+            return
+        }
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
         pane.exit = PaneExit(code: code, date: Date())
         pane.isStarting = false
@@ -299,12 +310,20 @@ extension ProjectStore {
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
     package func paneRequestedClose(_ pane: PaneModel) {
         guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
-        if pane.kind == .claude {
+        if pane.kind == .claude, !pane.isInShell {
             // ↵ under the exit strip means Restart, as the strip says.
             if pane.exit != nil { restart(pane) }
             return
         }
         removePane(pane, from: tab)
+    }
+
+    /// A command in the pane's shell finished: a `claude` typed there is gone even if it never said
+    /// goodbye (killed, crashed), so the pane is a shell again.
+    package func commandFinished(in pane: PaneModel) {
+        guard pane.isInShell else { return }
+        pane.leaveShell()
+        app?.scheduleSave()
     }
 
     /// Starts claude again in the pane: the same session when it has one, a new one otherwise.

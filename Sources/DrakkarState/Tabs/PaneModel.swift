@@ -68,6 +68,11 @@ package final class PaneModel: Identifiable {
     package internal(set) var claudeMissing: ClaudeMissing?
     /// Set after the agent process ended; its last screen stays visible.
     package internal(set) var exit: PaneExit?
+    /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
+    /// shows an agent, but its process is still the shell.
+    package internal(set) var isInShell = false
+    /// The last session typed in the shell that ended; its late events must not bring it back.
+    @ObservationIgnored var endedShellSession: String?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
     /// Set on an agent restored at launch until it first reports work: what a resumed session
@@ -97,8 +102,48 @@ package final class PaneModel: Identifiable {
     }
 
     /// What to save to start the pane again on the next launch.
+    ///
+    /// A `claude` typed in the shell comes back as Drakkar's own once it has a transcript to resume.
     var persistedState: PaneState {
-        PaneState(kind: kind, directory: directory, sessionID: hasTranscript ? sessionID : nil)
+        let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
+        let session = saved == .claude && hasTranscript ? sessionID : nil
+        return PaneState(kind: saved, directory: directory, sessionID: session)
+    }
+
+    /// Lets an event of a `claude` typed in the shell turn the pane into an agent pane until the
+    /// session ends.
+    ///
+    /// - Returns: False when the event must not be applied: a shell pane got the end or a late
+    ///   event of a session that is over, or the agent in the shell just ended.
+    func admit(_ event: HookEvent) -> Bool {
+        if kind == .shell {
+            guard event.name != .sessionEnd, event.sessionID != endedShellSession else { return false }
+            kind = .claude
+            isInShell = true
+            status = .idle
+            sessionID = event.sessionID
+            return true
+        }
+        // `/clear` and `/resume` end one session and start another in the same claude.
+        guard isInShell, event.name == .sessionEnd, event.reason != "clear", event.reason != "resume" else {
+            return true
+        }
+        endedShellSession = event.sessionID
+        leaveShell()
+        return false
+    }
+
+    /// The `claude` typed in the shell is gone: the pane is a plain shell again.
+    func leaveShell() {
+        guard isInShell else { return }
+        isInShell = false
+        kind = .shell
+        status = .idle
+        statusDetail = nil
+        sessionID = nil
+        sessionTitle = nil
+        hasTranscript = false
+        isQuietAfterRestore = false
     }
 }
 

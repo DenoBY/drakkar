@@ -189,11 +189,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         filesProvider = provider
     }
 
+    private nonisolated static let shellLog = Logger(subsystem: "dev.drakkar", category: "terminal")
+
     private static func makeServices(folder: AppSupportFolder, settings: FileSettingsStore) -> StoreServices {
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let integration = ShellIntegration(folder: folder)
+        let integrationReady: Bool
+        do {
+            try integration.installShellFiles()
+            integrationReady = true
+        } catch {
+            integrationReady = false
+            shellLog.error("Shell integration files not written: \(String(describing: error), privacy: .private)")
+        }
         let playAlert: @Sendable () -> Void = {
             Task { @MainActor in NSSound(named: "Glass")?.play() }
         }
@@ -208,8 +219,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifier: UserNotifier(playSound: playAlert),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) },
-            playAlert: playAlert
+            writeHookSettings: { endpoint in
+                let file = try HookSettings.write(for: endpoint, in: folder)
+                do {
+                    try integration.writeShim(endpoint: endpoint, settingsFile: file)
+                } catch {
+                    // Shells still work; a claude typed there just runs without status.
+                    shellLog.error("Claude shim not written: \(String(describing: error), privacy: .private)")
+                }
+                return file
+            },
+            playAlert: playAlert,
+            // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
+            shellIntegration: integrationReady ? integration : nil
         )
     }
 
