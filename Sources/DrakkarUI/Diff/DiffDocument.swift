@@ -1,6 +1,6 @@
 import DrakkarCore
 
-/// How ``DiffView`` lays out a file diff; the review header switches it with `w`, `h` and `f`.
+/// How ``DiffView`` lays out a file diff; the review header switches it with `w`, `c` and `f`.
 package nonisolated enum DiffMode: Sendable, Hashable, CaseIterable {
     /// Every line of the file with the changes inline.
     case wholeFile

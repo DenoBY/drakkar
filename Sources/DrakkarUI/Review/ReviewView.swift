@@ -436,7 +436,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
         .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
-        .init(title: "Changes", key: "h", hint: "Only changed hunks, the rest folded"),
+        .init(title: "Changes", key: "c", hint: "Only changed hunks, the rest folded"),
         .init(title: "Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
     ])
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
