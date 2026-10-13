@@ -307,7 +307,7 @@ private final class ScopeRow: Surface {
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
-        label.font = DesignTokens.Text.code.resized(to: 12)
+        label.font = FilesFonts.codeCaption
         addSubview(label)
         isHidden = true
     }

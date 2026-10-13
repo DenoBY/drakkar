@@ -138,6 +138,15 @@ enum FilesMetrics {
     static let mergeBarGap: CGFloat = 12
     static let mergeChipHeight: CGFloat = 24
     static let mergeStripButton: CGFloat = 22
+    /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
+    static let mergeTick: CGFloat = 11
+    static let tickStroke: CGFloat = 2.6
+    /// Chevrons are stroked 2.4 on the 24 grid.
+    static let chevronStroke: CGFloat = 2.4
+    /// Left inset of the panels' rows: `padding: 0 9px 0 14px`.
+    static let panelInset: CGFloat = 14
+    /// Status bar: `gap: 18px`.
+    static let statusGap: CGFloat = 18
 }
 
 /// Fonts of the Files mode built from the type tokens.
@@ -152,4 +161,10 @@ enum FilesFonts {
     static var row: NSFont { Typography.row }
     /// Folder rows: semibold.
     static var folder: NSFont { DesignTokens.Text.title.resized(to: 12.5) }
+    /// The scope row and the preview header: mono 12.
+    static var codeCaption: NSFont { DesignTokens.Text.code.resized(to: 12) }
+    /// `Yours` and `claude's` over the comparison: medium 12.
+    static var sideTitle: NSFont { DesignTokens.Text.bodyStrong.resized(to: 12) }
+    /// Matched letters in Open file: semibold 13.
+    static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: 13) }
 }

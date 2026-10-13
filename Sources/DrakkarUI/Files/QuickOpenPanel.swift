@@ -9,7 +9,7 @@ import DrakkarState
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
-    private let searchIcon = IconView(.search, size: 15, color: Theme.Color.textMuted)
+    private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = PlainField(font: DesignTokens.Text.body.resized(to: 14), placeholder: "File name or path")
     private let scope = SegmentedControl(
         [
@@ -181,7 +181,12 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         super.layout()
         typealias Dims = FilesMetrics
         let header = Dims.panelHeader
-        searchIcon.frame = NSRect(x: DesignTokens.Space.s16 - 2, y: (header - 15) / 2, width: 15, height: 15)
+        searchIcon.frame = NSRect(
+            x: Dims.panelInset,
+            y: (header - Dims.panelIcon) / 2,
+            width: Dims.panelIcon,
+            height: Dims.panelIcon
+        )
         let scopeSize = scope.fittingSize
         scope.frame = NSRect(
             x: bounds.width - DesignTokens.Space.s8 - 1 - scopeSize.width,
@@ -314,7 +319,7 @@ private final class QuickList: FlippedView {
         let length = text.length
         for offset in matches where offset < length {
             text.addAttributes(
-                [.backgroundColor: Theme.Color.searchMatch.nsColor, .font: DesignTokens.Text.title.resized(to: 13)],
+                [.backgroundColor: Theme.Color.searchMatch.nsColor, .font: FilesFonts.matchedLetters],
                 range: NSRange(location: offset, length: 1)
             )
         }
@@ -373,7 +378,7 @@ package final class PanelFooter: Surface {
 
     override package func layout() {
         super.layout()
-        let padding = DesignTokens.Space.s16 - 2
+        let padding = FilesMetrics.panelInset
         let countWidth = count.fittingWidth
         place(count, x: bounds.width - padding - countWidth, height: bounds.height, width: countWidth)
         place(hints, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2 - countWidth))

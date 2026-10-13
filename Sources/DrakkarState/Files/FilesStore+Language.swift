@@ -89,7 +89,12 @@ extension FilesStore {
         document.syncTask = Task { [weak document] in
             try? await Task.sleep(for: Self.syncDelay)
             guard !Task.isCancelled, let document else { return }
-            try? await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
+            do {
+                try await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
+            } catch {
+                // The state event of the server says it stopped; the next request starts it again.
+                Self.log.error("Sync with \(server.name, privacy: .public) failed: \(String(describing: error))")
+            }
         }
     }
 

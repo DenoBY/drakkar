@@ -232,7 +232,8 @@ final class FilesWorkArea: FlippedView {
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
         for view in mergeViews.values { view.frame = content }
-        unreadable.frame = NSRect(x: 0, y: content.midY - 10, width: width, height: 20)
+        let labelHeight = FilesMetrics.emptyTitleHeight
+        unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
         noFile.frame = bounds
     }
 
@@ -393,6 +394,7 @@ extension FilesWorkArea: EditorPaneOwner {
 enum FilesKeyCode {
     static let f7 = 98
     static let escape = 53
+    static let enter = 36
 }
 
 /// "No file open": every tab closed.

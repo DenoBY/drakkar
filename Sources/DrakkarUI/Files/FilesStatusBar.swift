@@ -86,8 +86,8 @@ package final class FilesStatusBar: Surface {
     override package func layout() {
         super.layout()
         let height = bounds.height
-        let padding = DesignTokens.Space.s16 - 2
-        let gap: CGFloat = DesignTokens.Space.s16 + 2
+        let padding = FilesMetrics.panelInset
+        let gap = FilesMetrics.statusGap
         var x = padding
         for label in [copy, path] where !label.isHidden {
             let width = label.fittingWidth

@@ -7,8 +7,8 @@ import DrakkarState
 package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
     private let store: FilesStore
     private let search: FileSearch
-    private let searchIcon = IconView(.search, size: 15, color: Theme.Color.textMuted)
-    private let field = PlainField(font: DesignTokens.Text.code.resized(to: 13), placeholder: "Text to find")
+    private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
+    private let field = PlainField(font: FilesFonts.code, placeholder: "Text to find")
     private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
     private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
     private let regex = OptionToggle(
@@ -30,9 +30,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         border: Theme.Color.borderControl,
         cornerRadius: DesignTokens.Radius.sm
     )
-    private let folderIcon = IconView(.folder, size: 12, color: Theme.Color.textMuted)
-    private let folderField = PlainField(font: DesignTokens.Text.code.resized(to: 12), placeholder: "folder/")
-    private let copyIcon = IconView(.branch, size: 12, color: Theme.Color.statusRemote)
+    private let folderIcon = IconView(.folder, size: FilesMetrics.smallIcon, color: Theme.Color.textMuted)
+    private let folderField = PlainField(font: FilesFonts.codeCaption, placeholder: "folder/")
+    private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
     private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let mask = ChromeButton("Files", style: .secondary)
     private let scopeLine = Surface(background: Theme.Color.borderDivider)
@@ -303,7 +303,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.keyCode == 36 {
+        if flags == .command, Int(event.keyCode) == FilesKeyCode.enter {
             openSelected(newTab: true)
             return true
         }
@@ -317,7 +317,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         typealias Dims = FilesMetrics
         let header = Dims.panelHeader
         let width = bounds.width
-        searchIcon.frame = NSRect(x: DesignTokens.Space.s16 - 2, y: (header - 15) / 2, width: 15, height: 15)
+        searchIcon.frame = NSRect(
+            x: Dims.panelInset,
+            y: (header - Dims.panelIcon) / 2,
+            width: Dims.panelIcon,
+            height: Dims.panelIcon
+        )
         var right = width - DesignTokens.Space.s8 - 1
         for toggle in [regex, words, matchCase] {
             toggle.frame = NSRect(
@@ -341,7 +346,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         let scopeTop = header
         let row = Dims.findScopeRow
         let scopeSize = scope.fittingSize
-        var x = DesignTokens.Space.s16 - 2
+        var x = FilesMetrics.panelInset
         scope.frame = NSRect(
             x: x,
             y: scopeTop + (row - scopeSize.height) / 2,
@@ -357,18 +362,28 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
                 width: boxWidth,
                 height: Dims.maskHeight
             )
-            folderIcon.frame = NSRect(x: DesignTokens.Space.s8, y: (Dims.maskHeight - 12) / 2, width: 12, height: 12)
+            folderIcon.frame = NSRect(
+                x: DesignTokens.Space.s8,
+                y: (Dims.maskHeight - Dims.smallIcon) / 2,
+                width: Dims.smallIcon,
+                height: Dims.smallIcon
+            )
             let folderHeight = folderField.fittingSize.height
             folderField.frame = NSRect(
-                x: 26,
+                x: folderIcon.frame.maxX + DesignTokens.Space.s6,
                 y: (Dims.maskHeight - folderHeight) / 2,
-                width: boxWidth - 30,
+                width: boxWidth - folderIcon.frame.maxX - DesignTokens.Space.s10,
                 height: folderHeight
             )
             x += boxWidth + DesignTokens.Space.s10
         }
-        copyIcon.frame = NSRect(x: x, y: scopeTop + (row - 12) / 2, width: 12, height: 12)
-        x += 12 + DesignTokens.Space.s4 + 1
+        copyIcon.frame = NSRect(
+            x: x,
+            y: scopeTop + (row - Dims.smallIcon) / 2,
+            width: Dims.smallIcon,
+            height: Dims.smallIcon
+        )
+        x += Dims.smallIcon + DesignTokens.Space.s4 + 1
         place(copyLabel, x: x, top: scopeTop, height: row, width: copyLabel.fittingWidth)
         let maskWidth = mask.intrinsicContentSize.width
         mask.frame = NSRect(
@@ -521,7 +536,7 @@ enum HitText {
 private final class HitPreview: FlippedView {
     private let header = Surface(background: Theme.Color.surfaceSidebar)
     private let icon = IconView(.file, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
-    private let title = TextLabel("", font: DesignTokens.Text.code.resized(to: 12), color: Theme.Color.textMuted)
+    private let title = TextLabel("", font: FilesFonts.codeCaption, color: Theme.Color.textMuted)
     private var hit: SearchHit?
     private var first = 1
     private var lines: [String] = []
@@ -573,7 +588,7 @@ private final class HitPreview: FlippedView {
         super.layout()
         let height = FilesMetrics.findPreviewHeader
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        let x = DesignTokens.Space.s16 - 2
+        let x = FilesMetrics.panelInset
         icon.frame = NSRect(
             x: x,
             y: (height - FilesMetrics.tabIcon) / 2,
@@ -668,7 +683,7 @@ private final class FindEmptyState: FlippedView {
             NSAttributedString(
                 string: query,
                 attributes: [
-                    .font: DesignTokens.Text.code.resized(to: 13), .foregroundColor: Theme.Color.textPrimary.nsColor,
+                    .font: FilesFonts.code, .foregroundColor: Theme.Color.textPrimary.nsColor,
                 ]
             )
         )

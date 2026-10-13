@@ -114,8 +114,8 @@ private final class MergeHeader: Surface {
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
-        yours.font = DesignTokens.Text.bodyStrong.resized(to: 12)
-        theirs.font = DesignTokens.Text.bodyStrong.resized(to: 12)
+        yours.font = FilesFonts.sideTitle
+        theirs.font = FilesFonts.sideTitle
         [yours, yoursNote, star, theirs, theirsNote, readOnly, divider].forEach(addSubview)
     }
 
@@ -552,7 +552,11 @@ private final class StripControls: Surface {
 /// `Use mine` / `✓ Using mine` over one side of a difference.
 private final class StripButton: Surface {
     var onPress: (() -> Void)?
-    private let tick = PathButton(path: FilesIcon.tick, iconSize: 11, lineWidth: 2.6)
+    private let tick = PathButton(
+        path: FilesIcon.tick,
+        iconSize: FilesMetrics.mergeTick,
+        lineWidth: FilesMetrics.tickStroke
+    )
     private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private var chosen = false
 
@@ -579,15 +583,20 @@ private final class StripButton: Surface {
 
     var fittingWidth: CGFloat {
         DesignTokens.Space.s10 * 2 + label.fittingWidth - DesignTokens.Space.s4
-            + (chosen ? 11 + DesignTokens.Space.s6 : 0)
+            + (chosen ? FilesMetrics.mergeTick + DesignTokens.Space.s6 : 0)
     }
 
     override func layout() {
         super.layout()
         var x = DesignTokens.Space.s10
         if chosen {
-            tick.frame = NSRect(x: x, y: (bounds.height - 11) / 2, width: 11, height: 11)
-            x += 11 + DesignTokens.Space.s6
+            tick.frame = NSRect(
+                x: x,
+                y: (bounds.height - FilesMetrics.mergeTick) / 2,
+                width: FilesMetrics.mergeTick,
+                height: FilesMetrics.mergeTick
+            )
+            x += FilesMetrics.mergeTick + DesignTokens.Space.s6
         }
         place(label, x: x, height: bounds.height, width: bounds.width - x)
     }

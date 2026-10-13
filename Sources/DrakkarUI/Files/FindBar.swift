@@ -20,8 +20,16 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         }
     }
 
-    private let chevron = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.treeChevron, lineWidth: 2.4)
-    private let chevronRight = PathButton(path: "m9 6 6 6-6 6", iconSize: FilesMetrics.treeChevron, lineWidth: 2.4)
+    private let chevron = PathButton(
+        path: FilesIcon.chevronDown,
+        iconSize: FilesMetrics.treeChevron,
+        lineWidth: FilesMetrics.chevronStroke
+    )
+    private let chevronRight = PathButton(
+        path: "m9 6 6 6-6 6",
+        iconSize: FilesMetrics.treeChevron,
+        lineWidth: FilesMetrics.chevronStroke
+    )
     private let fieldBox = Surface(
         background: Theme.Color.surfaceTerminal,
         border: Theme.Color.borderControl,
