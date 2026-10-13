@@ -70,6 +70,9 @@ final class GitLogPanel: FlippedView {
     private var popover: FilterPopover?
     private var rangeOpen = false
     private var openDirs: Set<String> = []
+    /// Tracked files by folder, folders sorted, for the list they were grouped from: the Paths
+    /// popover filters them on every key, and grouping thousands of files each time held it up.
+    private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
     private var collapsed: Set<String> = []
     private var loop: ObservationLoop?
     private var gitSignature: String?
@@ -453,15 +456,10 @@ final class GitLogPanel: FlippedView {
             return [.search("Find a file or folder"), .hint("Reading files…")]
         }
         let chosen = store.filters.paths
-        func folder(of path: String) -> String {
-            path.lastIndex(of: "/").map { String(path[...$0]) } ?? ""
-        }
-        var byFolder: [String: [String]] = [:]
-        for file in files { byFolder[folder(of: file), default: []].append(file) }
+        let folders = foldersOfPaths(files)
         var rows: [PopoverRow] = [.search("Find a file or folder")]
         var budget = LogPanelMetrics.pathRowsLimit
-        for dir in byFolder.keys.sorted() where !dir.isEmpty && budget > 0 {
-            let inside = byFolder[dir] ?? []
+        for (dir, inside) in folders where !dir.isEmpty && budget > 0 {
             let shown = query.isEmpty || matches(dir, query) ? inside : inside.filter { matches($0, query) }
             guard query.isEmpty || matches(dir, query) || !shown.isEmpty else { continue }
             let on = chosen.contains(dir)
@@ -496,12 +494,24 @@ final class GitLogPanel: FlippedView {
                 budget -= 1
             }
         }
-        for file in (byFolder[""] ?? []) where matches(file, query) && budget > 0 {
+        let rootFiles = folders.first { $0.dir.isEmpty }?.files ?? []
+        for file in rootFiles where matches(file, query) && budget > 0 {
             rows.append(fileRow(file, folder: nil, siblings: [], folderOn: false, indent: 0))
             budget -= 1
         }
         rows.append(.hint("Shows commits that touch any checked path"))
         return rows
+    }
+
+    private func foldersOfPaths(_ files: [String]) -> [(dir: String, files: [String])] {
+        if let pathIndex, pathIndex.files == files { return pathIndex.folders }
+        var byFolder: [String: [String]] = [:]
+        for file in files {
+            byFolder[file.lastIndex(of: "/").map { String(file[...$0]) } ?? "", default: []].append(file)
+        }
+        let folders = byFolder.keys.sorted().map { (dir: $0, files: byFolder[$0] ?? []) }
+        pathIndex = (files, folders)
+        return folders
     }
 
     private func fileRow(_ file: String, folder: String?, siblings: [String], folderOn: Bool, indent: CGFloat)
@@ -627,7 +637,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
 final class BranchTree: FlippedView {
-    struct Row {
+    struct Row: Equatable {
         var title: String
         var depth: Int
         var icon: GitIcon?
@@ -642,8 +652,12 @@ final class BranchTree: FlippedView {
     var onToggleGroup: ((String) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
+    private var shown: (rows: [Row], selected: String?)?
 
     func show(rows: [Row], selected: String?) {
+        // The panel renders on every key typed in its search; the branches rarely change.
+        if let shown, shown.rows == rows, shown.selected == selected { return }
+        shown = (rows, selected)
         views.forEach { $0.removeFromSuperview() }
         views = rows.map { row in
             let view = TreeRowView(row: row, isSelected: row.ref != nil && row.ref == selected)

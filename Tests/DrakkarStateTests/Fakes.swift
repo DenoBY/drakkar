@@ -11,6 +11,10 @@ struct FakeRepository: Sendable {
     var branch = "main"
     var changes = 2
     var workspaces: [String] = []
+    /// What `log` returns.
+    var commits: [Commit] = []
+    /// Commits whose files `diff` was asked for, in order.
+    var diffedCommits: [String] = []
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -44,7 +48,8 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
-        []
+        if case .commit(let hash) = target { self.repository.withLock { $0.diffedCommits.append(hash) } }
+        return []
     }
 
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
@@ -52,7 +57,7 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
-    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { [] }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] { [] }
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }
 
