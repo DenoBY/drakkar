@@ -55,6 +55,8 @@ final class NewWorkspaceDialog {
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
     private let dialog: DialogView
+    /// The caller does not hold the dialog, yet its buttons and resizing run through it.
+    private var openSelf: NewWorkspaceDialog?
 
     init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
         self.project = project
@@ -76,25 +78,31 @@ final class NewWorkspaceDialog {
             buttons: [cancel, create]
         )
         dialog.requiresCommandForDefault = true
-        cancel.onPress = { [weak self] in self?.dialog.close() }
+        cancel.onPress = { [weak self] in self?.close() }
         create.onPress = { [weak self] in self?.create() }
-        dialog.onCancel = { [weak self] in self?.dialog.close() }
+        dialog.onCancel = { [weak self] in self?.close() }
         dialog.onDefault = { [weak self] in self?.create() }
         body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
         body.onSubmit = { [weak self] in self?.create() }
         body.onOpenTaken = { [weak self] workspace in
-            self?.dialog.close()
+            self?.close()
             self?.project?.open(workspace)
         }
     }
 
     func show(in window: NSWindow) {
+        openSelf = self
         dialog.show(in: window, focus: body.nameField.field)
+    }
+
+    private func close() {
+        dialog.close()
+        openSelf = nil
     }
 
     private func create() {
         guard let project, let (agent, request) = body.request() else { return }
-        dialog.close()
+        close()
         project.rememberSetupCommand(request.setupCommand)
         Task { await project.newWorkspace(agent: agent, request: request) }
     }
