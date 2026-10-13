@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hooks = WindowHooks()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
             return
