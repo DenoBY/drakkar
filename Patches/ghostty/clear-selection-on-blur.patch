@@ -1,0 +1,20 @@
+diff --git a/src/Surface.zig b/src/Surface.zig
+index b5b0ee4a0..241013872 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -3442,6 +3442,15 @@ pub fn focusCallback(self: *Surface, focused: bool) !void {
+         .focus = focused,
+     }, .{ .forever = {} });
+ 
++    // A pane that loses focus to another pane drops its selection (Drakkar patch:
++    // drakkar-clear-selection-on-blur).
++    if (!focused) {
++        self.renderer_state.mutex.lockUncancelable(global.io());
++        defer self.renderer_state.mutex.unlock(global.io());
++        self.setSelection(null) catch {};
++        self.queueRender() catch {};
++    }
++
+     if (!focused) unfocused: {
+         // If we lost focus and we have a keypress, then we want to send a key
+         // release event for it. Depending on the apprt, this CAN result in
