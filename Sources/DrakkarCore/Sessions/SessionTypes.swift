@@ -62,10 +62,9 @@ package struct SessionSummary: Sendable, Hashable, Identifiable {
 
 /// One rendered block of a session transcript, in the order Claude Code shows it.
 package enum TranscriptItem: Sendable, Hashable {
-    /// A prompt typed by the user; prompts are the navigation stops.
-    case prompt(text: String, date: Date?)
-    /// A block the user pasted into the prompt above, tidied; the view folds it.
-    case paste(text: String)
+    /// A prompt typed by the user; prompts are the navigation stops. `text` is empty when the user
+    /// only pasted; `pastes` are the tidied blocks pasted into it, which the view folds inside the prompt.
+    case prompt(text: String, date: Date?, pastes: [String] = [])
     /// Markdown text of an answer.
     case answer(markdown: String)
     /// An image or file attached to the prompt above, such as `[Image #2]`.

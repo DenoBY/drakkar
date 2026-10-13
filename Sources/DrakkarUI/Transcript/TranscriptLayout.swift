@@ -128,7 +128,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             let top = isFirst ? 0 : geometry.promptGap
             var y = top + geometry.cardPadding.height
             let columns = geometry.cardColumns
-            for (index, line) in content.lines.enumerated() {
+            for (index, line) in content.lines.enumerated() where line.visibility.isShown(expanded: expanded) {
                 for (number, range) in TranscriptWrap.rows(line.text, first: columns, rest: columns).enumerated() {
                     rows.append(TranscriptRow(line: index, range: range, y: y, isFirst: number == 0))
                     y += geometry.lineHeight

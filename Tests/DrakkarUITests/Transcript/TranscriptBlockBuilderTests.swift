@@ -20,6 +20,15 @@ struct TranscriptBlockBuilderTests {
         #expect(content.lines.map(\.text) == ["Go.", "Now"])
     }
 
+    @Test("Pastes are folded rows inside the prompt card, after the typed text")
+    func promptPastes() {
+        let typed = builder.content(of: .prompt(text: "Why?", date: nil, pastes: ["a\nb"]))
+        #expect(shown(typed) == ["Why?", "▸ Pasted text · 2 lines"])
+        #expect(shown(typed, expanded: true) == ["Why?", "▾ Pasted text · 2 lines", "  a", "  b"])
+        let only = builder.content(of: .prompt(text: "", date: nil, pastes: ["a"]))
+        #expect(shown(only) == ["▸ Pasted text · 1 line"])
+    }
+
     @Test("Long output shows three lines, then a fold that unfolds the rest")
     func foldedOutput() {
         let output = (1...8).map { "line \($0)" }.joined(separator: "\n")

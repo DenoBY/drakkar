@@ -24,10 +24,8 @@ nonisolated struct TranscriptBlockBuilder {
 
     func content(of item: TranscriptItem) -> TranscriptBlockContent {
         switch item {
-        case .prompt(let text, let date):
-            return prompt(text, date: date)
-        case .paste(let text):
-            return plain(paste(text))
+        case .prompt(let text, let date, let pastes):
+            return prompt(text, date: date, pastes: pastes)
         case .answer(let markdown):
             return plain(answer(markdown))
         case .attachment(let label):
@@ -50,42 +48,47 @@ nonisolated struct TranscriptBlockBuilder {
 
     // MARK: - Items
 
-    private func prompt(_ text: String, date: Date?) -> TranscriptBlockContent {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            TranscriptLine([run(String($0), .primary)], level: 0)
+    /// The typed text, then each paste as a folded row inside the card.
+    private func prompt(_ text: String, date: Date?, pastes: [String]) -> TranscriptBlockContent {
+        var lines =
+            text.isEmpty
+            ? []
+            : text.split(separator: "\n", omittingEmptySubsequences: false).map {
+                TranscriptLine([run(String($0), .primary)], level: 0)
+            }
+        for paste in pastes {
+            lines += self.paste(paste)
         }
         return TranscriptBlockContent(kind: .prompt(time: date.map(time)), lines: lines)
     }
 
-    /// A pasted block: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
+    /// A pasted block inside the prompt card: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
     private func paste(_ text: String) -> [TranscriptLine] {
         let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
         let title = "Pasted text · \(TranscriptWords.plural(rows.count, "line"))"
         let closed = TranscriptLine(
             [run("▸ " + title, .muted)],
-            level: 1,
-            gap: .item,
+            level: 0,
             visibility: .collapsed,
             isToggle: true
         )
         let open = TranscriptLine(
             [run("▾ " + title, .muted)],
-            level: 1,
-            gap: .item,
+            level: 0,
             visibility: .expanded,
             isToggle: true
         )
         var lines = [closed, open]
         for row in rows.prefix(Self.pasteLines) {
             lines.append(
-                TranscriptLine([run(String(row), .output)], level: 2, visibility: .expanded, wraps: false)
+                TranscriptLine([run("  " + row, .output)], level: 0, visibility: .expanded)
             )
         }
         if rows.count > Self.pasteLines {
             lines.append(
                 TranscriptLine(
-                    [run("… +\(rows.count - Self.pasteLines) lines", .muted)],
-                    level: 2,
+                    [run("  … +\(rows.count - Self.pasteLines) lines", .muted)],
+                    level: 0,
                     visibility: .expanded
                 )
             )

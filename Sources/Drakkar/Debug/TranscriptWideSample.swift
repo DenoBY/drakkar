@@ -23,11 +23,14 @@ enum TranscriptWideSample {
                     | id | 42 |
                     """
             ),
-            .prompt(text: "Why does this fail?", date: date(minute: 4)),
-            .paste(
-                text: "error: cannot find 'TranscriptText' in scope\n  435 | #expect(prompt == x)\nerror: fatalError"
+            .prompt(
+                text: "Why does this fail?",
+                date: date(minute: 4),
+                pastes: [
+                    "error: cannot find 'TranscriptText' in scope\n  435 | #expect(prompt == x)\nerror: fatalError",
+                    "second pasted block\nwith two lines",
+                ]
             ),
-            .paste(text: "second pasted block\nwith two lines"),
             .toolCall(
                 ToolCall(
                     id: "t1",
