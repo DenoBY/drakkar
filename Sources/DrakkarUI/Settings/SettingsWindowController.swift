@@ -46,6 +46,10 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         titleBar.positionTrafficLights()
     }
 
+    package func windowDidResignKey(_ notification: Notification) {
+        model.recording = nil
+    }
+
     package func windowWillClose(_ notification: Notification) {
         model.openMenu = nil
         model.recording = nil

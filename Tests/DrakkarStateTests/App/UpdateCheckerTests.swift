@@ -1,3 +1,4 @@
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -5,10 +6,13 @@ import Testing
 
 struct FakeFeed: ReleaseFeed {
     var version: String?
+    var host = "github.com"
 
     func latest() async throws(ReleaseFeedError) -> Release {
-        guard let version else { throw .unreachable("offline") }
-        return Release(version: version, page: URL(filePath: "/releases/\(version)"))
+        guard let version, let page = URL(string: "https://\(host)/DenoBY/drakkar/releases/tag/v\(version)") else {
+            throw .unreachable("offline")
+        }
+        return Release(version: version, page: page)
     }
 }
 
@@ -23,11 +27,16 @@ struct UpdateCheckerTests {
     }
 
     @Test("A newer release is available and announced once; an equal one is up to date")
-    func newerRelease() async {
+    func newerRelease() async throws {
         let harness = Harness()
-        let updates = UpdateChecker(feed: FakeFeed(version: "v0.2.0"), currentVersion: "0.1.0", app: harness.store)
+        let updates = UpdateChecker(feed: FakeFeed(version: "0.2.0"), currentVersion: "0.1.0", app: harness.store)
         await updates.check(announcing: true)
-        #expect(updates.state == .available(Release(version: "v0.2.0", page: URL(filePath: "/releases/v0.2.0"))))
+        guard case .available(let update) = updates.state else {
+            Issue.record("expected an available update")
+            return
+        }
+        #expect(update.version == "0.2.0")
+        #expect(update.page.host() == "github.com")
         #expect(updates.announcement != nil)
         updates.announcementShown()
         await updates.check(announcing: true)
@@ -36,6 +45,16 @@ struct UpdateCheckerTests {
         let current = UpdateChecker(feed: FakeFeed(version: "0.1.0"), currentVersion: "0.1.0", app: harness.store)
         await current.check()
         #expect(current.state == .upToDate)
+    }
+
+    @Test("A release page outside github.com is not offered")
+    func foreignPage() async {
+        let harness = Harness()
+        let feed = FakeFeed(version: "0.2.0", host: "example.com")
+        let updates = UpdateChecker(feed: feed, currentVersion: "0.1.0", app: harness.store)
+        await updates.check(announcing: true)
+        #expect(updates.state == .failed)
+        #expect(updates.announcement == nil)
     }
 
     @Test("A failed request leaves the failed state; a local build is not checked on schedule")

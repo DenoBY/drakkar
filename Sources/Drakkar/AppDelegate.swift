@@ -105,26 +105,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard store != nil else { return .terminateNow }
-        let asked = screens?.confirmQuit { [weak self] quit in
-            if quit {
-                self?.finish(sender)
-            } else {
-                sender.reply(toApplicationShouldTerminate: false)
-            }
+        let decision =
+            screens?.confirmQuit { [weak self] quit in
+                if quit {
+                    self?.finish(sender)
+                } else {
+                    sender.reply(toApplicationShouldTerminate: false)
+                }
+            } ?? .quit
+        switch decision {
+        case .stay:
+            return .terminateCancel
+        case .quit:
+            finish(sender)
+            return .terminateLater
+        case .asking:
+            return .terminateLater
         }
-        if asked != true { finish(sender) }
-        return .terminateLater
     }
 
     /// Saves the state and lets the app quit.
     private func finish(_ sender: NSApplication) {
         updates?.stop()
-        guard let store else {
-            sender.reply(toApplicationShouldTerminate: true)
-            return
-        }
-        Task {
-            await store.shutdown()
+        Task { [store] in
+            await store?.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
     }

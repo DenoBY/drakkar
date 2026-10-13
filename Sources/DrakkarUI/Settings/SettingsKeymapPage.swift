@@ -130,6 +130,8 @@ final class ShortcutRecorder {
     func start(_ done: @escaping (Shortcut?) -> Void) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // Only keys pressed in Settings; the other windows keep their shortcuts.
+            guard event.window?.windowController is SettingsWindowController else { return event }
             if event.keyCode == KeyCode.escape {
                 self?.stop()
                 done(nil)

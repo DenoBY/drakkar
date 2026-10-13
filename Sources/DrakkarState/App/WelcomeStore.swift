@@ -117,7 +117,9 @@ package final class WelcomeStore {
 
     /// Looks for folders in Claude Code and for `claude` again.
     package func refresh() async {
-        let projects = await finder.projects()
+        let projects = await finder.projects().map {
+            FoundProject(folder: $0.folder, sessions: $0.sessions, lastActivity: $0.lastActivity)
+        }
         activity = Dictionary(projects.map { (PathKey.normalized($0.folder), $0.lastActivity) }) { first, _ in first }
         scanned = projects
         hasScanned = true

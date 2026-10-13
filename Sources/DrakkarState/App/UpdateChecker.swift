@@ -1,36 +1,20 @@
+import DrakkarServices
 import Foundation
 import Observation
 import os
 
-/// A published Drakkar release.
-nonisolated package struct Release: Sendable, Hashable {
-    /// Version without the `v` of the tag: `0.2.0`.
+/// A newer release the app can point to: its version and a page on `https://github.com`.
+package struct AvailableUpdate: Sendable, Hashable {
     package var version: String
     /// The release page, where the download is.
     package var page: URL
 
-    package init(version: String, page: URL) {
-        self.version = version
-        self.page = page
+    /// The update for `release`; `nil` when its page is not on `https://github.com`, since the app opens it.
+    init?(_ release: Release) {
+        guard release.page.scheme == "https", release.page.host() == "github.com" else { return nil }
+        version = release.version
+        page = release.page
     }
-}
-
-/// Why the latest release could not be read.
-nonisolated package enum ReleaseFeedError: Error, Sendable, Hashable {
-    /// No connection, or the request timed out.
-    case unreachable(String)
-    /// The server answered with an HTTP error.
-    case status(Int)
-    /// The answer was not a release.
-    case unreadable
-}
-
-/// Reads the latest published release.
-nonisolated package protocol ReleaseFeed: Sendable {
-    /// The newest release that is not a draft or pre-release.
-    ///
-    /// - Throws: `ReleaseFeedError`.
-    func latest() async throws(ReleaseFeedError) -> Release
 }
 
 /// A dotted version such as `0.10.2`; a `v` in front and a `-beta` after are ignored.
@@ -66,7 +50,7 @@ package enum UpdateState: Sendable, Hashable {
     case unknown
     case checking
     case upToDate
-    case available(Release)
+    case available(AvailableUpdate)
     case failed
 }
 
@@ -77,7 +61,7 @@ package final class UpdateChecker {
     package let currentVersion: String
     package private(set) var state: UpdateState = .unknown
     /// A newer release to tell about once, in a notice.
-    package private(set) var announcement: Release?
+    package private(set) var announcement: AvailableUpdate?
 
     @ObservationIgnored private let feed: any ReleaseFeed
     @ObservationIgnored private let app: AppStore
@@ -144,10 +128,15 @@ package final class UpdateChecker {
             state = .upToDate
             return
         }
-        state = .available(release)
-        if announcing, !announced.contains(release.version) {
-            announced.insert(release.version)
-            announcement = release
+        guard let update = AvailableUpdate(release) else {
+            Self.log.error("Release page is not on github.com; not offered")
+            state = .failed
+            return
+        }
+        state = .available(update)
+        if announcing, !announced.contains(update.version) {
+            announced.insert(update.version)
+            announcement = update
         }
     }
 

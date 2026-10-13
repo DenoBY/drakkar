@@ -11,6 +11,14 @@ private enum QuitMetrics {
     static let listed = 6
 }
 
+/// What the quit confirmation decided.
+package enum QuitDecision: Sendable {
+    case quit
+    case stay
+    /// A dialog is open; its answer comes later.
+    case asking
+}
+
 /// The app-level screens and behaviour: Settings, Welcome, the quit confirmation, the update
 /// notice, About, and settings that apply to the whole app (terminal, shortcuts).
 package final class AppScreens {
@@ -108,14 +116,13 @@ package final class AppScreens {
 
     /// Asks before quitting while agents work, when Settings says so.
     ///
-    /// - Parameter answer: Gets true to quit, false to stay.
-    /// - Returns: False when there is nothing to ask; `answer` is not called then.
-    package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> Bool {
-        guard store.shouldConfirmQuit else { return false }
+    /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.
+    /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
+    package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
+        guard store.shouldConfirmQuit else { return .quit }
         let agents = store.busyAgents
         guard let window = Self.frontWindow else {
-            answer(Self.askWithAlert(agents))
-            return true
+            return Self.askWithAlert(agents) ? .quit : .stay
         }
         let dontAsk = Checkbox("Don't ask again", isOn: false)
         var parts: [NSView] = [
@@ -162,7 +169,7 @@ package final class AppScreens {
         dialog.onDefault = leave
         window.makeKeyAndOrderFront(nil)
         dialog.show(in: window)
-        return true
+        return .asking
     }
 
     private static func summary(_ agents: [BusyAgent]) -> String {

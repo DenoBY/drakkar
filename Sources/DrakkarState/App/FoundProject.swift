@@ -1,7 +1,7 @@
 import Foundation
 
-/// A folder Claude Code has worked in, from its transcripts in `~/.claude/projects`.
-nonisolated package struct FoundProject: Sendable, Hashable {
+/// A folder Claude Code has worked in, offered on the first run.
+package struct FoundProject: Sendable, Hashable {
     /// The working directory of the sessions.
     package var folder: URL
     /// Number of session transcripts.
@@ -14,10 +14,4 @@ nonisolated package struct FoundProject: Sendable, Hashable {
         self.sessions = sessions
         self.lastActivity = lastActivity
     }
-}
-
-/// Lists the folders Claude Code has worked in.
-nonisolated package protocol ClaudeProjectFinder: Sendable {
-    /// Folders that still exist on disk, most recently active first.
-    func projects() async -> [FoundProject]
 }
