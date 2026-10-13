@@ -1,0 +1,46 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+struct RemotesParserTests {
+    @Test("Reads the remote and the branch there, slashes included")
+    func upstream() {
+        let output = "origin\0refs/heads/feature/x\n"
+        #expect(GitParser.upstream(output) == UpstreamRef(remote: "origin", branch: "feature/x"))
+        #expect(
+            GitParser.upstream("team/upstream\0refs/heads/main\n")
+                == UpstreamRef(remote: "team/upstream", branch: "main")
+        )
+    }
+
+    @Test("A branch without an upstream, and lines it does not understand, give none")
+    func noUpstream() {
+        #expect(GitParser.upstream("\0\n") == nil)
+        #expect(GitParser.upstream("") == nil)
+        #expect(GitParser.upstream("origin\0refs/tags/v1\n") == nil)
+        #expect(GitParser.upstream("garbage") == nil)
+    }
+
+    @Test("Remotes come one per line; origin is preferred, else the first")
+    func remotes() {
+        let remotes = GitParser.remotes("backup\norigin\n\n")
+        #expect(remotes == ["backup", "origin"])
+        #expect(GitParser.defaultRemote(remotes) == "origin")
+        #expect(GitParser.defaultRemote(["backup", "mirror"]) == "backup")
+        #expect(GitParser.defaultRemote([]) == nil)
+    }
+
+    @Test("A remote branch splits at the longest known remote")
+    func remoteBranch() {
+        let remotes = ["origin", "team", "team/origin"]
+        #expect(
+            GitParser.remoteBranch("origin/feature/x", remotes: remotes)
+                == UpstreamRef(remote: "origin", branch: "feature/x")
+        )
+        #expect(
+            GitParser.remoteBranch("team/origin/main", remotes: remotes)
+                == UpstreamRef(remote: "team/origin", branch: "main")
+        )
+        #expect(GitParser.remoteBranch("other/main", remotes: remotes) == nil)
+    }
+}

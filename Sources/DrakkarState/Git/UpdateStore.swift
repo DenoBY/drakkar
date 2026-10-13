@@ -1,0 +1,113 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// Update project ⌥⌘T: brings the upstream into the main checkout's branch by merge or rebase.
+@Observable
+package final class UpdateStore {
+    /// Where the window is in its work.
+    package enum Phase: Sendable, Hashable {
+        /// Fetching, so the counts are current.
+        case loading
+        case ready
+        case updating
+    }
+
+    package let project: ProjectStore
+    package private(set) var phase = Phase.loading
+    package private(set) var branch: String?
+    package private(set) var upstream: String?
+    /// Commits the upstream has that the branch lacks.
+    package private(set) var behind = 0
+    /// Commits of the branch the upstream lacks.
+    package private(set) var ahead = 0
+    /// Files with uncommitted changes; they are stashed for the update and put back.
+    package private(set) var uncommitted = 0
+    package var mode: UpdateMode
+    /// Why the update cannot run, or why it failed.
+    package private(set) var error: String?
+
+    private static let incomingLimit = 500
+
+    /// Creates the window's model; ``load()`` fetches and fills it.
+    package init(project: ProjectStore, details: any GitDetails, mode: UpdateMode = .merge) {
+        self.project = project
+        self.details = details
+        self.mode = mode
+    }
+
+    @ObservationIgnored private let details: any GitDetails
+
+    /// True when Update can run.
+    package var canUpdate: Bool {
+        phase == .ready && upstream != nil
+    }
+
+    /// Fetches, then reads how far the branch and its upstream went apart.
+    package func load() async {
+        let root = project.project.root
+        let git = project.services.git
+        do {
+            try await git.fetch(in: root)
+        } catch {
+            // Offline still lets the user merge what the last fetch brought.
+            self.error = "Fetch failed: \(ProjectStore.message(of: error))"
+        }
+        do {
+            let status = try await git.status(in: root)
+            branch = status.branch
+            upstream = status.upstream
+            behind = status.behind
+            ahead = status.ahead
+            uncommitted = Set(status.changes.map(\.path)).count
+            if status.branch == nil {
+                error = "HEAD is detached: check out a branch to update it."
+            } else if status.upstream == nil {
+                error = "\(status.branch ?? "The branch") has no upstream branch to update from."
+            }
+        } catch {
+            self.error = ProjectStore.message(of: error)
+        }
+        phase = .ready
+    }
+
+    /// Pulls with the chosen mode and autostash.
+    ///
+    /// - Returns: The notice to show, `nil` when it failed and ``error`` says why.
+    package func update() async -> GitActionReport? {
+        guard canUpdate, let upstream else { return nil }
+        let branch = self.branch ?? "HEAD"
+        phase = .updating
+        error = nil
+        let root = project.project.root
+        let git = project.services.git
+        let incoming: [Commit]
+        do {
+            incoming = try await git.log(
+                LogQuery(scope: .revisions(["HEAD..\(upstream)"]), limit: Self.incomingLimit),
+                in: root
+            )
+            if incoming.isEmpty {
+                phase = .ready
+                await project.refreshGit()
+                return GitActionReport(title: "\(branch) is up to date", detail: "Nothing new on \(upstream)")
+            }
+            let paths = try await details.numstat(from: "HEAD", to: upstream, in: root)
+            try await git.pull(mode.pullMode, in: root)
+            await project.refreshGit()
+            phase = .ready
+            return GitActionReport(
+                title:
+                    "Updated \(branch): \(GitText.count(incoming.count, "commit")), \(GitText.count(paths.count, "file"))",
+                detail: mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)",
+                showsCommits: true
+            )
+        } catch {
+            self.error = ProjectStore.message(of: error)
+            phase = .ready
+            await project.refreshGit()
+            return nil
+        }
+    }
+}
