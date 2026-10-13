@@ -26,6 +26,7 @@ enum Harnesses {
             harness = window
         case "diff": harness = DiffHarness.open()
         case "git": harness = GitHarness(terminalApp: terminalApp).shown()
+        case "review": harness = ReviewHarness.open(terminalApp: terminalApp)
         case "sessions": harness = SessionsHarness(terminalApp: terminalApp).shown()
         default:
             harness = nil

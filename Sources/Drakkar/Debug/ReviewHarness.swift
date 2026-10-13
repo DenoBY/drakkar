@@ -1,0 +1,447 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+import os
+
+/// The project window on a real throwaway repository shaped like the Git board, with Review open.
+///
+/// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
+/// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
+/// prmissing, pushed, prcreated, merged, mergeddeleted. Git runs for real (a bare `origin` sits next
+/// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
+/// missing) sets up.
+@MainActor
+final class ReviewHarness {
+    private let store: AppStore
+    private let coordinator: WindowCoordinator
+    private let center: ReviewCenter
+    private let review: ReviewCoordinator
+    private let state: String
+    private let root: URL
+    private let runner = SystemProcessRunner()
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+
+    init(terminalApp: TerminalApp) {
+        let environment = ProcessInfo.processInfo.environment
+        root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-review-demo")
+        state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
+        let git = CLIGitClient(runner: runner)
+        let claude = root.appending(path: "fake-claude.sh")
+        let services = StoreServices(
+            git: git,
+            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            claudeLocator: HarnessLocator(claude: claude),
+            hookServer: HarnessHookServer(),
+            sessions: HarnessSessions(),
+            settings: HarnessSettings(state == "final" ? Self.finalSettings : Settings()),
+            appState: HarnessAppState(),
+            notifier: HarnessNotifier(),
+            fileWatcher: SystemFileWatcher(),
+            files: SystemFileProbe(),
+            writeHookSettings: { _ in URL(filePath: "/dev/null") }
+        )
+        store = AppStore(services: services)
+        let pool = TerminalPool(app: terminalApp, store: store)
+        let hooks = WindowHooks()
+        coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
+        let gh = HarnessGitHub(
+            mode: environment["DRAKKAR_GH"]
+                ?? (state == "prsignedout" ? "signedout" : (state == "prmissing" ? "missing" : "ready"))
+        )
+        center = ReviewCenter(services: ReviewServices(github: gh, readFile: AppDelegate.readFile))
+        review = ReviewCoordinator(center: center, pool: pool)
+        review.install(in: hooks)
+    }
+
+    private static var finalSettings: Settings {
+        var settings = Settings()
+        settings.reviewOpenMode = .final
+        return settings
+    }
+
+    /// Creates the harness and shows its window.
+    static func open(terminalApp: TerminalApp) -> ReviewHarness {
+        let harness = ReviewHarness(terminalApp: terminalApp)
+        harness.show()
+        return harness
+    }
+
+    func show() {
+        coordinator.start()
+        Task { await build() }
+    }
+
+    private func build() async {
+        do {
+            try await makeRepository()
+        } catch {
+            Self.log.error("Review harness repository failed: \(String(describing: error), privacy: .public)")
+            return
+        }
+        await store.start(launchDirectory: nil)
+        let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory))
+        await settle()
+        if let shell = project.tabs.first { project.split(.sideBySide, kind: .shell, in: shell) }
+        project.newTab(.claude)
+        for name in ["fix-reattach", "ring-buffer", "docs-update"] {
+            guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
+            project.open(workspace)
+            await settle(0.4)
+        }
+        await settle()
+        injectStatus(project)
+        await apply(state, to: project)
+    }
+
+    private func workspace(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
+        name == "main" ? project.main : project.workspaces.first { $0.folderName == name }
+    }
+
+    private func apply(_ state: String, to project: ProjectStore) async {
+        let reviewStore = center.store(for: project)
+        let target =
+            ["main", "discard", "mergeddeleted"].contains(state)
+            ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
+        let reviewed = (state == "merged" ? "docs-update" : target)
+        guard let fix = workspace("fix-reattach", in: project), let shown = workspace(reviewed, in: project) else {
+            return
+        }
+        reviewStore.review(shown)
+        await settle()
+        if reviewed == "fix-reattach" { addBoardNotes(reviewStore) }
+        await settle(0.6)
+        if await runFinish(state, store: reviewStore, fix: fix, project: project) { return }
+        switch state {
+        case "notes":
+            // The pencil of the note on line 53, the board's note being edited.
+            if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+                let pencils = views(of: ChromeButton.self, in: window.contentView).filter { $0.toolTip == "Edit note" }
+                pencils.last?.onPress?()
+            }
+        case "endmenu":
+            pressSplitMore()
+        case "delete":
+            await reviewStore.beginDelete(fix)
+        case "discard":
+            await reviewStore.beginDiscard()
+        default:
+            break
+        }
+    }
+
+    /// Runs the states that end a workspace: merge, push, pull request; false for any other state.
+    private func runFinish(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel, project: ProjectStore)
+        async -> Bool
+    {
+        switch state {
+        case "pr", "prsignedout", "prmissing":
+            await reviewStore.beginPullRequest(fix)
+        case "pushed":
+            await reviewStore.push(fix)
+        case "prcreated":
+            await reviewStore.beginPullRequest(fix)
+            await settle(0.4)
+            await reviewStore.createPullRequest(
+                remoteBranch: "fix-reattach-after-ssh-drop",
+                title: "Fix reattach after ssh drop",
+                body: "",
+                base: "main",
+                isDraft: false
+            )
+        case "merge":
+            await reviewStore.beginMerge(fix)
+        case "squash":
+            await reviewStore.beginMerge(fix)
+            await settle(0.4)
+            press { $0.title == "Squash" }
+            press { $0.title == "Delete workspace after merge" }
+        case "conflict":
+            await reviewStore.beginMerge(fix)
+            await reviewStore.runMerge(.mergeCommit, deleteAfter: false)
+        case "merged", "mergeddeleted":
+            guard let docs = workspace("docs-update", in: project) else { return true }
+            await reviewStore.beginMerge(docs)
+            await reviewStore.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// The board's notes on fix-reattach.
+    private func addBoardNotes(_ reviewStore: ReviewStore) {
+        reviewStore.addNote(
+            path: "daemon/conn.py",
+            line: 47,
+            onRemovedLine: false,
+            code: "argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
+            text: "Take the daemon command from settings instead of hardcoding drakkar-daemon."
+        )
+        reviewStore.addNote(
+            path: "daemon/conn.py",
+            line: 53,
+            onRemovedLine: false,
+            code: "return self._attached[session_id]",
+            text: "If the ssh master dropped, reconnect once before failing the attach."
+        )
+        reviewStore.addNote(
+            path: "tests/test_daemon.py",
+            line: 3,
+            onRemovedLine: false,
+            code: "",
+            text: "Also test a second attach after the reconnect."
+        )
+    }
+
+    /// Sends the hook events that put the agents in the board's statuses and titles.
+    private func injectStatus(_ project: ProjectStore) {
+        for tab in project.tabs {
+            guard let pane = tab.agentPane else { continue }
+            let name = project.workspace(of: tab).folderName
+            let session = pane.sessionID ?? UUID().uuidString
+            let title = name == "fix-reattach" ? "Fix reattach after ssh drop" : nil
+            func send(_ event: HookEvent.Name, tool: String? = nil) {
+                store.handle(
+                    HookEvent(
+                        name: event,
+                        sessionID: session,
+                        agentID: pane.agentID,
+                        toolName: tool,
+                        sessionTitle: title
+                    )
+                )
+            }
+            send(.sessionStart)
+            send(.userPromptSubmit)
+            switch name {
+            case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
+            case "docs-update": send(.stop)
+            default: break
+            }
+        }
+    }
+
+    private func press(where matches: (ChromeButton) -> Bool) {
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
+            return
+        }
+        for button in views(of: ChromeButton.self, in: window.contentView)
+        where !button.isHiddenOrHasHiddenAncestor && matches(button) {
+            button.onPress?()
+            return
+        }
+        let click = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )
+        for box in views(of: Checkbox.self, in: window.contentView)
+        where box.accessibilityLabel() == "Delete workspace after merge" {
+            if let click { box.mouseDown(with: click) }
+        }
+    }
+
+    private func pressSplitMore() {
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
+            return
+        }
+        let split = views(of: FooterSplitButton.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
+        split?.more.onPress?()
+    }
+
+    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
+    }
+
+    private func settle(_ seconds: Double = 1.2) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    // MARK: - Repository
+
+    private func makeRepository() async throws {
+        let request = ProcessRequest(
+            executable: "/bin/zsh",
+            arguments: ["-c", Self.script],
+            environment: ["DEMO": root.path(percentEncoded: false)]
+        )
+        let result = try await runner.run(request)
+        if result.status != 0 {
+            Self.log.error("Demo script: \(String(bytes: result.stderr, encoding: .utf8) ?? "", privacy: .public)")
+        }
+    }
+
+    /// Builds `$DEMO/drakkar` with an `origin`, three workspaces and uncommitted changes in main.
+    private static let script = #"""
+        set -e
+        rm -rf "$DEMO"; mkdir -p "$DEMO"; cd "$DEMO"
+        printf '#!/bin/sh\nprintf "\\033[38;5;173m✻\\033[0m claude (stand-in)\\n> "\nexec cat\n' > fake-claude.sh
+        chmod +x fake-claude.sh
+        git init -q --bare origin.git
+        git init -q -b main drakkar; cd drakkar
+        git config user.email demo@drakkar.dev; git config user.name Demo
+        mkdir -p daemon docs tests
+        {
+          echo '"""Connections to the hosts the daemon talks to."""'
+          echo 'import subprocess'
+          echo 'from subprocess import PIPE'
+          echo ''
+          for i in {5..35}; do echo "# connection helper notes, line $i"; done
+          echo 'class Connection:'
+          echo '    """One ssh connection to a host, shared by its sessions."""'
+          echo ''
+          echo '    PROTOCOL = 2'
+          echo ''
+          echo '    def __init__(self, host: str) -> None:'
+          echo '        self.host = host'
+          echo '        self._proc = None'
+          echo ''
+          echo '    def open(self) -> None:'
+          echo "        argv = ['ssh', self.host, 'python3', '-', '--helper']"
+          echo '        self._proc = subprocess.Popen(argv, stdin=PIPE, stdout=PIPE)'
+          echo ''
+          echo '    def attach(self, session_id: str) -> Session:'
+          echo "        session = self._daemon.call('attach', id=session_id)"
+          echo '        self._attached[session_id] = session'
+          echo '        return session'
+          echo ''
+          echo '    def close(self) -> None:'
+          echo '        # sessions keep running on the host'
+          echo '        pass'
+        } > daemon/conn.py
+        printf 'def helper():\n    return 1\n' > daemon/helper.py
+        printf '' > daemon/__init__.py
+        printf 'from daemon.conn import Connection\n\n\ndef test_open():\n    assert Connection("h").host == "h"\n' > tests/test_daemon.py
+        printf '# Plan\n\n- remote workspaces\n- ring buffer\n' > docs/plan.md
+        printf '# Drakkar\n\nA native macOS workspace for coding agents.\n' > README.md
+        printf '.venv/\n' > .gitignore
+        git add -A; git commit -qm 'Initial daemon'
+        git remote add origin "$DEMO/origin.git"; git push -q -u origin main
+        for ws in fix-reattach ring-buffer docs-update; do
+          git worktree add -q .worktrees/$ws -b worktree-$ws main
+        done
+        echo '.worktrees/' >> .git/info/exclude
+        cd .worktrees/fix-reattach
+        python3 - <<'EOF'
+        p = 'daemon/conn.py'
+        s = open(p).read()
+        s = s.replace("        self._proc = None\n", "        self._daemon: DaemonClient | None = None\n        self._attached: dict[str, Session] = {}\n")
+        s = s.replace("        argv = ['ssh', self.host, 'python3', '-', '--helper']\n        self._proc = subprocess.Popen(argv, stdin=PIPE, stdout=PIPE)\n", "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']\n        self._daemon = DaemonClient.spawn(argv)\n        self._daemon.hello(version=PROTOCOL_VERSION)\n")
+        s = s.replace("    def attach(self, session_id: str) -> Session:\n", "    def attach(self, session_id: str) -> Session:\n        if session_id in self._attached:\n            return self._attached[session_id]\n")
+        open(p, 'w').write(s)
+        EOF
+        git commit -qam 'fix(conn): reattach to live sessions after ssh drop'
+        printf '\n\ndef test_reattach_returns_same_session():\n    c = Connection("h")\n    assert c.attach("s") is c.attach("s")\n' >> tests/test_daemon.py
+        printf 'from daemon.conn import Connection\n' > daemon/session.py
+        git add -A; git commit -qm 'test(daemon): reattach returns the same session'
+        echo 'print("scratch")' > scratch.py
+        cd ../ring-buffer
+        { for i in {1..62}; do echo "# ring buffer line $i"; done } > daemon/ring_buffer.py
+        git add -A; git commit -qm 'feat(daemon): ring buffer for pane output'
+        echo 'pending' > tests_ring_buffer.txt
+        cd ../docs-update
+        printf '# Plan\n\n- remote workspaces over ssh\n- ring buffer for pane output\n- docs for review\n' > docs/plan.md
+        printf '# Drakkar\n\nA native macOS workspace for coding agents.\nEvery pane is a real terminal.\n' > README.md
+        git commit -qam 'docs: plan for remote workspaces'
+        cd ../..
+        sed -i '' 's/        self._proc = None/        self._proc: subprocess.Popen | None = None/' daemon/conn.py
+        git commit -qam 'conn: type the helper process'
+        printf 'class Session:\n    pass\n' > daemon/session.py
+        printf 'def helper():\n    return 2\n' > daemon/helper.py
+        echo 'VERSION = 1' > daemon/__init__.py
+        """#
+}
+
+// MARK: - Stand-in services
+
+private struct HarnessLocator: ClaudeLocator {
+    let claude: URL
+    func locate(configuredPath: String?) async -> ClaudeLocation { .found(claude) }
+    func forget() async {}
+}
+
+private struct HarnessHookServer: HookServer {
+    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+
+    func start() async throws(HookServerError) -> HookEndpoint {
+        HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")
+    }
+
+    func stop() async {}
+}
+
+private struct HarnessSessions: SessionStore {
+    func sessions(in directories: [URL]) async -> [SessionSummary] { [] }
+    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        AsyncThrowingStream { _ in }
+    }
+    func liveSessions() async -> [LiveSession] { [] }
+    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+}
+
+private actor HarnessSettings: SettingsStore {
+    private var settings: Settings
+
+    init(_ settings: Settings) {
+        self.settings = settings
+    }
+
+    func load() async -> Settings { settings }
+    func save(_ settings: Settings) async throws(PersistenceError) { self.settings = settings }
+    func changes() async -> AsyncStream<Settings> { AsyncStream { _ in } }
+}
+
+private struct HarnessAppState: AppStateStore {
+    func load() async throws(PersistenceError) -> AppState? { nil }
+    func save(_ state: AppState) async throws(PersistenceError) {}
+}
+
+private struct HarnessNotifier: Notifier {
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func post(_ notification: AgentNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
+}
+
+/// `gh` without the network: ready, signed out or missing, and pull request #12 on create.
+private struct HarnessGitHub: GitHubClient {
+    let mode: String
+
+    func availability(in repository: URL) async throws -> GitHubAvailability {
+        switch mode {
+        case "signedout": .signedOut
+        case "missing": .notInstalled
+        default: .ready
+        }
+    }
+
+    func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
+        PullRequest(
+            number: 12,
+            url: URL(string: "https://github.com/DenoBY/drakkar/pull/12") ?? URL(filePath: "/"),
+            title: draft.title,
+            state: .open,
+            isDraft: draft.isDraft,
+            base: draft.base,
+            head: draft.head
+        )
+    }
+
+    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? { nil }
+}
