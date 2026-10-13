@@ -232,6 +232,18 @@ struct ProjectStoreTests {
         #expect(project.activeTab === shell)
     }
 
+    @Test("Custom tabs sit at the end of the strip, after main's and the workspaces' tabs")
+    func customTabsLast() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let review = project.openCustomTab(CustomTabContent(kind: "review", key: "main", title: "Review · main"))
+        let claude = project.newTab(.claude)
+        project.open(project.workspaces[0])
+        #expect(project.openTabs.last === review)
+        #expect(project.openTabs.count == 4)
+        #expect(project.openTabs[1] === claude)
+    }
+
     @Test("A workspace's name and the project's setup script survive a restart; a gone folder's name is dropped")
     func preferences() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))

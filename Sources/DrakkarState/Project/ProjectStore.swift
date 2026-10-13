@@ -71,10 +71,12 @@ package final class ProjectStore: Identifiable {
 
     // MARK: - Derived
 
-    /// Tabs in strip order: the main checkout's tabs, then each workspace's, in sidebar order.
+    /// Tabs in strip order: the main checkout's terminal tabs, then each workspace's in sidebar
+    /// order, then custom tabs such as Review in the order they opened.
     package var orderedTabs: [TabModel] {
-        let mainTabs = tabs.filter { $0.workspacePath == main.path }
-        let workspaceTabs = workspaces.flatMap { workspace in tabs.filter { $0.workspacePath == workspace.path } }
+        let workspaceTabs = workspaces.flatMap { workspace in
+            tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
+        }
         let known = Set(mainTabs.map(\.id) + workspaceTabs.map(\.id))
         return mainTabs + workspaceTabs + tabs.filter { !known.contains($0.id) }
     }
