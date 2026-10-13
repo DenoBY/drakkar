@@ -1,11 +1,38 @@
 #!/bin/sh
 # Runs every mechanical check in the order the review skill expects:
 # build, lint, format, tests. Stops at the first failure.
-set -eu
+#
+# Prints one line per step, the errors of a failed step and the test summary;
+# the whole output goes to .build/check.log (and to the console on CI).
+set -u
 cd "$(dirname "$0")/.."
 
-Scripts/build_ghosttykit.sh
-swift build --explicit-target-dependency-import-check error
-swiftlint lint --strict --quiet
-swift format lint --strict --recursive Package.swift Sources Tests Scripts
-swift test --explicit-target-dependency-import-check error
+log=.build/check.log
+mkdir -p .build
+: >"$log"
+
+step() {
+    name=$1
+    shift
+    printf '%s… ' "$name"
+    if "$@" >>"$log" 2>&1; then
+        echo ok
+        return
+    fi
+    echo FAILED
+    if [ -n "${CI:-}" ]; then
+        cat "$log"
+    else
+        errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
+        if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
+        echo "Full log: $log"
+    fi
+    exit 1
+}
+
+step ghosttykit Scripts/build_ghosttykit.sh
+step build swift build --explicit-target-dependency-import-check error
+step lint swiftlint lint --strict --quiet
+step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+step test swift test --explicit-target-dependency-import-check error
+grep -E 'Test run with [0-9]+ tests' "$log" | tail -1
