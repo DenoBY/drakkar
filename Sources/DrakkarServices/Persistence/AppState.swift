@@ -63,15 +63,26 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sidebarWidth: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
+    /// Width of the branches column of the Git log panel in points.
+    package var gitTreeWidth: Double?
+    /// Width of the commit details column of the Git log panel in points.
+    package var gitDetailsWidth: Double?
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight
+        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth
     }
 
-    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil) {
+    package init(
+        sidebarWidth: Double? = nil,
+        gitLogHeight: Double? = nil,
+        gitTreeWidth: Double? = nil,
+        gitDetailsWidth: Double? = nil
+    ) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
+        self.gitTreeWidth = gitTreeWidth
+        self.gitDetailsWidth = gitDetailsWidth
     }
 
     package init(from decoder: any Decoder) throws {
@@ -79,6 +90,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         // A size this Drakkar cannot read is the default size, not a broken file.
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
+        gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
+        gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
     }
 }
 

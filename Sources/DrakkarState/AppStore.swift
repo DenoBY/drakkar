@@ -79,6 +79,10 @@ package final class AppStore {
     package internal(set) var sidebarWidth: Double?
     /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
     package internal(set) var gitLogHeight: Double?
+    /// Width the user dragged the Git log's branches column to, the same in every window; `nil` for the default.
+    package internal(set) var gitTreeWidth: Double?
+    /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
+    package internal(set) var gitDetailsWidth: Double?
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -277,6 +281,20 @@ package final class AppStore {
     package func resizeGitLog(to height: Double?) {
         guard gitLogHeight != height else { return }
         gitLogHeight = height
+        scheduleSave()
+    }
+
+    /// Keeps the width of the Git log's branches column, for every window and the next launch.
+    package func resizeGitTree(to width: Double?) {
+        guard gitTreeWidth != width else { return }
+        gitTreeWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the width of the Git log's commit details column, for every window and the next launch.
+    package func resizeGitDetails(to width: Double?) {
+        guard gitDetailsWidth != width else { return }
+        gitDetailsWidth = width
         scheduleSave()
     }
 
@@ -617,7 +635,9 @@ package final class AppStore {
             },
             panels: PanelSizes(
                 sidebarWidth: sidebarWidth,
-                gitLogHeight: gitLogHeight
+                gitLogHeight: gitLogHeight,
+                gitTreeWidth: gitTreeWidth,
+                gitDetailsWidth: gitDetailsWidth
             )
         )
     }
@@ -658,6 +678,8 @@ package final class AppStore {
         preferences = state.projectPreferences
         sidebarWidth = state.panels.sidebarWidth
         gitLogHeight = state.panels.gitLogHeight
+        gitTreeWidth = state.panels.gitTreeWidth
+        gitDetailsWidth = state.panels.gitDetailsWidth
         keepLayouts(state.closedProjects)
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)

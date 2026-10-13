@@ -32,4 +32,26 @@ package enum PanelLimits {
         let tallest = areaHeight - GitLogMetrics.workAreaReserve
         return max(0, min(max(CGFloat(wanted), GitLogMetrics.minHeight), tallest))
     }
+
+    /// The widths of the Git log's branches and details columns.
+    ///
+    /// - Parameters:
+    ///   - tree: Branches width the user dragged to, `nil` for the default.
+    ///   - details: Details width the user dragged to, `nil` for the default.
+    ///   - totalWidth: Width of the whole panel.
+    /// - Returns: Details within 220 and half the panel; branches within 120 and 40% of it; the log
+    ///   keeps at least 200 unless the panel is too narrow for that.
+    package static func gitColumns(
+        tree: Double?,
+        details: Double?,
+        totalWidth: CGFloat
+    ) -> (tree: CGFloat, details: CGFloat) {
+        let minLog: CGFloat = 200
+        let detailsWanted = details.map { CGFloat($0) } ?? 260
+        let detailsWidth = max(220, min(detailsWanted, totalWidth / 2))
+        let treeWanted = tree.map { CGFloat($0) } ?? 200
+        let treeWidest = max(120, min(totalWidth * 0.4, totalWidth - detailsWidth - minLog))
+        let treeWidth = max(120, min(treeWanted, treeWidest))
+        return (treeWidth, detailsWidth)
+    }
 }
