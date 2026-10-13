@@ -13,7 +13,7 @@ import Foundation
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwadvanced,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long.
+/// picker-long, notices.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -75,6 +75,7 @@ final class WindowHarness {
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
+        if state == "notices", let main = drakkar.tabs.first { drakkar.activate(main) }
         injectStatus(drakkar)
         await settle()
         if state.hasPrefix("picker") {
@@ -147,7 +148,12 @@ final class WindowHarness {
     }
 
     /// Sends the hook events that put the agents in the boards' statuses.
+    ///
+    /// Drakkar counts as in the background meanwhile, so the agents raise no notices in the window;
+    /// only the notices state draws them.
     private func injectStatus(_ project: ProjectStore) {
+        store.isActive = state == "notices"
+        defer { store.isActive = true }
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }
             let name = project.workspace(of: tab).folderName

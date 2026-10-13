@@ -53,7 +53,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
-        diffView.copyNoticePlacement = (ReviewMetrics.noticeBottom, ReviewMetrics.copyNotice)
+        diffView.copyNoticeWidth = ReviewMetrics.copyNotice
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
         [header, diffView, footer].forEach(addSubview)
         fileList.onSelect = { [weak self] path in
@@ -72,9 +72,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             return ReviewTreeMenu.entries(scope, store: store, links: treeMenuLinks, keymap: keymap)
         }
         fileList.keymap = { [weak self] in self?.keymap ?? [:] }
-        fileList.onTreeCommand = { [weak store] command, scope in
+        fileList.onTreeCommand = { [weak self, weak store] command, scope in
             guard let store else { return }
-            ReviewTreeMenu.perform(command, scope, store: store)
+            ReviewTreeMenu.perform(command, scope, store: store, window: self?.window)
         }
         fileList.onRollback = { [weak store] scope in
             guard let store else { return }
@@ -405,7 +405,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private var treeMenuLinks: ReviewTreeMenu.Links {
         ReviewTreeMenu.Links(
-            openFile: { [weak self] url in self?.actions.openFile(url, nil) }
+            openFile: { [weak self] url in self?.actions.openFile(url, nil) },
+            window: { [weak self] in self?.window }
         )
     }
 

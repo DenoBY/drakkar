@@ -19,6 +19,8 @@ package struct StoreServices: Sendable {
     package var writeHookSettings: @Sendable (HookEndpoint) throws -> URL
     /// Environment the panes inherit, for the proxy exceptions of the launcher.
     package var environment: [String: String]
+    /// Plays the alert sound of an agent notice shown inside the app.
+    package var playAlert: @Sendable () -> Void
 
     package init(
         git: any GitClient,
@@ -32,7 +34,8 @@ package struct StoreServices: Sendable {
         fileWatcher: any FileWatcher,
         files: any FileProbe,
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        playAlert: @escaping @Sendable () -> Void = {}
     ) {
         self.git = git
         self.worktrees = worktrees
@@ -46,6 +49,7 @@ package struct StoreServices: Sendable {
         self.files = files
         self.writeHookSettings = writeHookSettings
         self.environment = environment
+        self.playAlert = playAlert
     }
 }
 

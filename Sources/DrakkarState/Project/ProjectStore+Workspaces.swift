@@ -288,6 +288,7 @@ extension ProjectStore {
                 tab.rename(tabLayout.title)
                 tabs.append(tab)
                 for (pane, state) in panes {
+                    pane.isQuietAfterRestore = pane.kind == .claude
                     launch(pane, start: pane.kind == .claude ? state.sessionID.map { .resume(sessionID: $0) } : nil)
                 }
                 if workspaceLayout.path == layout.selectedWorkspace, index == workspaceLayout.selectedTab {

@@ -116,3 +116,13 @@ func noticeLinkInside() throws {
     #expect(long.detail.height > short.detail.height)
     #expect(long.link.minY >= long.detail.maxY && long.link.minX < long.detail.minX + 4)
 }
+
+@MainActor
+@Test("A copied path is cut in the middle on its notice, keeping both ends")
+func copyNoticeDetail() {
+    #expect(CopyNotice.detail(for: "@src/") == "@src/ · paste with ⌘V")
+    let long = "/Users/deno/Projects/drakkar/Sources/DrakkarUI/Components/CopyNotice.swift"
+    let cut = CopyNotice.middleTruncated(long, limit: 20)
+    #expect(cut.count == 20)
+    #expect(cut.hasPrefix("/Users/de") && cut.hasSuffix("tice.swift") && cut.contains("…"))
+}

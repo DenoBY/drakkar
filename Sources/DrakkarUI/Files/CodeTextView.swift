@@ -472,9 +472,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             )
         }
         let path = context.path
-        let copyPath = MenuItem("Copy path", hint: path) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(path, forType: .string)
+        let copyPath = MenuItem("Copy path", hint: path) { [weak self] in
+            CopyNotice.copy(path, as: .path, in: self?.window)
         }
         entries.append(.item(copyPath))
         return entries

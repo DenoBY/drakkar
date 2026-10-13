@@ -63,6 +63,8 @@ package final class AppStore {
     package internal(set) var pendingNotifications = 0
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
+    /// Agent notices shown inside Drakkar while it is in front, newest first.
+    package internal(set) var notices: [AgentNotice] = []
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
@@ -431,12 +433,63 @@ package final class AppStore {
         tab: TabModel,
         pane: PaneModel
     ) {
-        guard !isVisible(tab, in: project) else { return }
+        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
         let place = "\(project.project.name) · \(project.title(of: tab))"
         let body = Self.notificationBody(kind, detail: pane.statusDetail)
         notifiedPanes[tab.id.uuidString] = pane.id
+        // macOS files a banner of the frontmost app straight into Notification Center without showing
+        // it, so while Drakkar is in front the notice is drawn in the window instead; posting both
+        // would leave a duplicate there.
+        if isActive, let windowID = noticeWindow(for: project) {
+            let notice = AgentNotice(kind: kind, tabID: tab.id, windowID: windowID, title: place, body: body)
+            notices = Self.adding(notice, to: notices)
+            services.playAlert()
+            return
+        }
         let notification = AgentNotification(kind: kind, tabID: tab.id.uuidString, title: place, body: body)
         Task { [services] in await services.notifier.post(notification) }
+    }
+
+    /// The window a notice goes to: the key one, where the user looks, else the project's own.
+    private func noticeWindow(for project: ProjectStore) -> UUID? {
+        if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return keyWindowID }
+        return window(of: project)?.id
+    }
+
+    /// `notices` with `notice` on top: an older one of the same tab goes, and its window keeps the
+    /// newest ``maxNotices``.
+    static func adding(_ notice: AgentNotice, to notices: [AgentNotice]) -> [AgentNotice] {
+        var inWindow = 0
+        return ([notice] + notices.filter { $0.tabID != notice.tabID }).filter { other in
+            guard other.windowID == notice.windowID else { return true }
+            inWindow += 1
+            return inWindow <= maxNotices
+        }
+    }
+
+    /// How many notices stack in a window.
+    package static let maxNotices = 3
+
+    /// The notices `window` shows, newest first.
+    package func notices(in window: WindowModel) -> [AgentNotice] {
+        notices.filter { $0.windowID == window.id }
+    }
+
+    /// Removes a notice: closed with ×, faded, or its tab was opened.
+    package func dismissNotice(id: UUID) {
+        guard notices.contains(where: { $0.id == id }) else { return }
+        notices.removeAll { $0.id == id }
+    }
+
+    /// Opens the tab of a notice, as a click on the macOS notification does, and removes the notice.
+    package func openNotice(_ notice: AgentNotice) {
+        dismissNotice(id: notice.id)
+        showTab(id: notice.tabID.uuidString)
+    }
+
+    private func dismissNotices(ofTab tabID: UUID) {
+        guard notices.contains(where: { $0.tabID == tabID }) else { return }
+        notices.removeAll { $0.tabID == tabID }
     }
 
     /// The second line of a notification.
@@ -451,12 +504,14 @@ package final class AppStore {
     func visibilityChanged() {
         for project in projects {
             guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
+            dismissNotices(ofTab: tab.id)
             let id = tab.id.uuidString
             Task { [services] in await services.notifier.clear(tabID: id) }
         }
     }
 
     func tabClosed(_ tab: TabModel) {
+        dismissNotices(ofTab: tab.id)
         let id = tab.id.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }
     }
@@ -629,6 +684,7 @@ extension PaneModel {
         isStarting = false
         if let status = event.agentStatus {
             self.status = status
+            if status == .working { isQuietAfterRestore = false }
         }
         switch event.name {
         case .sessionStart:

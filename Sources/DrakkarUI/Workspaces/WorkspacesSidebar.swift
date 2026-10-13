@@ -453,9 +453,8 @@ package final class WorkspacesSidebar: FlippedView {
                 }
             ),
             .item(
-                MenuItem("Copy path", icon: .copy, hint: display) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(path.path(percentEncoded: false), forType: .string)
+                MenuItem("Copy path", icon: .copy, hint: display) { [weak self] in
+                    CopyNotice.copy(path.path(percentEncoded: false), as: .folderPath, in: self?.window)
                 }
             ),
         ]

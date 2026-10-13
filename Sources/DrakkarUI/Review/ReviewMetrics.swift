@@ -116,8 +116,6 @@ enum ReviewMetrics {
 
     // MARK: - Notices
 
-    /// Notices sit above the review footer: 92 points from the window's bottom.
-    static let noticeBottom: CGFloat = 92
     /// Push and pull request notices are wider than the default.
     static let wideNotice: CGFloat = 400
     /// "Copied @path#L47-49": `width: 380px` on `ReviewNavigation.dc.html`.

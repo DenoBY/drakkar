@@ -22,6 +22,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let titleBar: TitleBarView
     private var projectViews: [URL: ProjectView] = [:]
     private var presentedDialog: (ProjectDialog, DialogView)?
+    private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
@@ -111,6 +112,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         window?.title = selected?.project.name ?? "Drakkar"
         updateDialog(selected)
         showNotice(selected)
+        agentNotices.update(store.notices(in: model))
         if store.windowToFocus == model.id {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
             NSApp.activate()
