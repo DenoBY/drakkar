@@ -130,6 +130,8 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var deletions = 0
     /// The agent the user stopped from the close dialog; the row says `claude · stopped`.
     package internal(set) var stoppedAgent: AgentKind?
+    /// Tip of the branch when Review merged it into the main branch; cleared once the branch moves on.
+    package internal(set) var mergedTip: String?
     /// What ran in the workspace's last tab, to start it again on click.
     var lastAgent: AgentKind?
     var lastSessionID: String?
@@ -157,6 +159,15 @@ package final class WorkspaceModel: Identifiable {
 
     func rename(_ name: String?) {
         displayName = name
+    }
+
+    /// True after a merge into the main branch, while the branch has nothing new: the row says "merged".
+    package var isMerged: Bool {
+        mergedTip != nil
+    }
+
+    func markMerged(tip: String?) {
+        mergedTip = tip
     }
 
     func markStopped(_ agent: AgentKind?) {

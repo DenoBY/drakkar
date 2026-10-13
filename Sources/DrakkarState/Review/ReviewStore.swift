@@ -1,0 +1,356 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// The Review tab of a project: the changes of one working copy, notes on its lines, and the ways a
+/// workspace ends (merge, push, pull request, delete) or the main checkout's changes are thrown away.
+///
+/// One review tab per project; ⌘R on another copy points it there.
+@Observable
+package final class ReviewStore {
+    /// ``CustomTabContent/kind`` of the Review tab.
+    package static let tabKind = "review"
+    /// Lines of context around changes, as `git diff` gives by default.
+    static let contextLines = 3
+    /// Untracked files larger than this are listed without their lines.
+    static let largestUntrackedFile = 2_000_000
+
+    /// The working copy being reviewed.
+    package private(set) var target: WorkspaceModel?
+    package private(set) var files: [ReviewFile] = []
+    package private(set) var isLoading = false
+    /// Why the changes could not be read.
+    package private(set) var loadError: String?
+    package private(set) var selection: ReviewSelection?
+    /// Branch, upstream and commits of the target.
+    package private(set) var targetFacts: CopyFacts?
+    /// Pull requests of workspace branches, by workspace path.
+    package internal(set) var pullRequests: [String: ReviewPullRequest] = [:]
+    package internal(set) var dialog: ReviewDialog?
+    /// Changes every time another dialog is shown, so the UI knows to replace it.
+    package internal(set) var dialogGeneration = 0
+    /// Whether `gh` can make pull requests; checked when the Create PR dialog opens.
+    package internal(set) var github: GitHubState = .checking
+    /// The latest notice; the UI shows it and calls ``noticeShown()``.
+    package internal(set) var notice: ReviewNotice?
+    /// True while a merge, push or delete runs.
+    package internal(set) var isRunning = false
+
+    @ObservationIgnored package private(set) weak var project: ProjectStore?
+    @ObservationIgnored weak var center: ReviewCenter?
+    var notesByCopy: [String: [LineNote]] = [:]
+    @ObservationIgnored private var diffs: [String: FileDiff] = [:]
+    @ObservationIgnored private var fileLines: [String: [String]] = [:]
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var selectTask: Task<Void, Never>?
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "git")
+
+    init(project: ProjectStore, center: ReviewCenter) {
+        self.project = project
+        self.center = center
+    }
+
+    var services: ReviewServices? { center?.services }
+
+    // MARK: - Derived
+
+    /// The branch workspaces merge into: the main checkout's.
+    package var mainBranch: String {
+        project?.main.branch ?? "HEAD"
+    }
+
+    /// The name Review shows for a copy: the branch of the main checkout, a workspace's own name.
+    package func name(of workspace: WorkspaceModel) -> String {
+        workspace.isMain ? (project?.mainName ?? workspace.name) : workspace.name
+    }
+
+    /// Notes on the target, in the order they were written.
+    package var notes: [LineNote] {
+        target.map(notes(of:)) ?? []
+    }
+
+    /// Notes on a working copy.
+    package func notes(of workspace: WorkspaceModel) -> [LineNote] {
+        notesByCopy[Self.key(workspace)] ?? []
+    }
+
+    /// Notes on a file of the target.
+    package func notes(inFile path: String) -> [LineNote] {
+        notes.filter { $0.note.path == path }
+    }
+
+    /// The target's notes as one markdown message, `nil` without notes.
+    package var notesMarkdown: String? {
+        ReviewMarkdown.render(notes.map(\.note))
+    }
+
+    /// The pull request of the target's branch.
+    package var targetPullRequest: ReviewPullRequest? {
+        target.flatMap { pullRequests[Self.key($0)] }
+    }
+
+    /// True when the target is a workspace merged into the main branch with nothing new since.
+    package var isTargetMerged: Bool {
+        target.map { !$0.isMain && $0.isMerged } ?? false
+    }
+
+    /// The agent pane of the target's tab, which notes are sent to.
+    package var targetAgent: PaneModel? {
+        guard let target, !target.isMain, let tab = project?.tab(for: target) else { return nil }
+        return tab.agentPane
+    }
+
+    static func key(_ workspace: WorkspaceModel) -> String {
+        PathKey.normalized(workspace.path)
+    }
+
+    // MARK: - Target
+
+    /// Shows the changes of `workspace` in the Review tab, opening the tab or pointing it there.
+    package func review(_ workspace: WorkspaceModel) {
+        guard let project, project.repository.isGit else { return }
+        openTab(for: workspace, in: project)
+        if target !== workspace {
+            target = workspace
+            files = []
+            selection = nil
+            targetFacts = nil
+            loadError = nil
+            diffs = [:]
+            fileLines = [:]
+        }
+        reload()
+    }
+
+    /// Reads the target's changes again, keeping the selected file when it is still changed.
+    package func reload() {
+        guard let target else { return }
+        loadTask?.cancel()
+        isLoading = true
+        loadTask = Task { [weak self] in
+            await self?.load(target)
+        }
+    }
+
+    /// Switches to the tab of the target's agent (the status link in the header).
+    package func openAgentTab() {
+        guard let project, let target else { return }
+        project.open(target)
+    }
+
+    private func openTab(for workspace: WorkspaceModel, in project: ProjectStore) {
+        let key = Self.key(workspace)
+        let existing = project.tabs.filter {
+            if case .custom(let content) = $0.content { return content.kind == Self.tabKind }
+            return false
+        }
+        for tab in existing {
+            if case .custom(let content) = tab.content, content.key == key {
+                project.activate(tab)
+                return
+            }
+        }
+        // The tab's title names its copy; another copy gets a fresh tab in its place.
+        existing.forEach(project.removeTab)
+        project.openCustomTab(
+            CustomTabContent(kind: Self.tabKind, key: key, title: "Review · \(name(of: workspace))", glyph: "±")
+        )
+    }
+
+    private func load(_ workspace: WorkspaceModel) async {
+        guard let project else { return }
+        let git = project.services.git
+        let base = mainBranch
+        do {
+            let facts = try await copyFacts(of: workspace, base: base)
+            let target: DiffTarget = workspace.isMain ? .workingTree : .sinceMergeBase(base: base)
+            var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
+            for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
+                found.append(await untrackedDiff(change.path, in: workspace.path))
+            }
+            // Re-check after await: ⌘R may have pointed the review elsewhere.
+            guard !Task.isCancelled, self.target === workspace else { return }
+            apply(found, facts: facts)
+            loadPullRequest(of: workspace, facts: facts)
+        } catch {
+            guard !Task.isCancelled, self.target === workspace else { return }
+            Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
+            loadError = ProjectStore.message(of: error)
+            isLoading = false
+        }
+    }
+
+    private func apply(_ found: [FileDiff], facts: CopyFacts) {
+        diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
+        fileLines = [:]
+        files = ReviewTree.ordered(found.map(ReviewFile.init))
+        targetFacts = facts
+        loadError = nil
+        isLoading = false
+        let keep = selection.flatMap { current in files.first { $0.path == current.file.path } }
+        if let file = keep ?? files.first {
+            select(file.path)
+        } else {
+            selection = nil
+        }
+    }
+
+    /// The diff of a new file git does not track yet: every line added.
+    func untrackedDiff(_ path: String, in folder: URL) async -> FileDiff {
+        let change = FileChange(path: path, kind: .untracked)
+        let data: Data?
+        do {
+            data = try await services?.readFile(folder.appending(path: path))
+        } catch {
+            data = nil
+        }
+        guard let data, data.count <= Self.largestUntrackedFile, let text = String(data: data, encoding: .utf8),
+            !data.contains(0)
+        else {
+            return FileDiff(change: change, hunks: [], isBinary: data != nil)
+        }
+        let lines = Self.lines(of: text)
+        fileLines[path] = lines
+        guard !lines.isEmpty else { return FileDiff(change: change, hunks: []) }
+        let hunk = Hunk(
+            oldStart: 0,
+            oldCount: 0,
+            newStart: 1,
+            newCount: lines.count,
+            header: "",
+            lines: lines.enumerated().map { DiffLine(kind: .added, text: $1, oldNumber: nil, newNumber: $0 + 1) }
+        )
+        return FileDiff(change: change, hunks: [hunk])
+    }
+
+    // MARK: - Files
+
+    /// Shows the diff of a changed file.
+    package func select(_ path: String) {
+        guard let file = files.first(where: { $0.path == path }), let diff = diffs[path], let target else { return }
+        selectTask?.cancel()
+        if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
+            selection = ReviewSelection(file: file, diff: diff, newFileLines: cached)
+            return
+        }
+        selectTask = Task { [weak self] in
+            guard let self else { return }
+            let lines = await self.readLines(path, in: target.path, isBinary: file.isBinary)
+            // Re-check after await: another file may have been picked meanwhile.
+            guard !Task.isCancelled, self.target === target, self.files.contains(file) else { return }
+            if let lines { self.fileLines[path] = lines }
+            self.selection = ReviewSelection(file: file, diff: diff, newFileLines: lines)
+        }
+    }
+
+    private func readLines(_ path: String, in folder: URL, isBinary: Bool) async -> [String]? {
+        guard !isBinary else { return nil }
+        do {
+            guard let data = try await services?.readFile(folder.appending(path: path)),
+                let text = String(data: data, encoding: .utf8)
+            else { return nil }
+            return Self.lines(of: text)
+        } catch {
+            Self.log.error("Review failed to read a file: \(String(describing: error), privacy: .private)")
+            return nil
+        }
+    }
+
+    /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
+    static func lines(of text: String) -> [String] {
+        var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
+            String(Substring(line.last == UInt8(ascii: "\r") ? line.dropLast() : line))
+        }
+        if lines.last == "" { lines.removeLast() }
+        return lines
+    }
+
+    // MARK: - Notes
+
+    /// Adds a note on a line of the target.
+    ///
+    /// - Parameters:
+    ///   - path: File of the line.
+    ///   - line: Line number: in the new file, or in the old one for a removed line.
+    ///   - onRemovedLine: True for a removed line.
+    ///   - code: Text of the line, quoted in the markdown.
+    ///   - text: The note.
+    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
+    @discardableResult
+    package func addNote(path: String, line: Int, onRemovedLine: Bool, code: String, text: String) -> LineNote? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let target, !trimmed.isEmpty else { return nil }
+        let note = LineNote(
+            note: ReviewNote(path: path, line: line, code: code, text: trimmed),
+            onRemovedLine: onRemovedLine
+        )
+        notesByCopy[Self.key(target), default: []].append(note)
+        return note
+    }
+
+    /// Changes the text of a note; empty text removes it.
+    package func updateNote(_ id: UUID, text: String) {
+        guard let target else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            removeNote(id)
+            return
+        }
+        let key = Self.key(target)
+        guard let index = notesByCopy[key]?.firstIndex(where: { $0.id == id }) else { return }
+        notesByCopy[key]?[index].note.text = trimmed
+    }
+
+    /// Removes a note.
+    package func removeNote(_ id: UUID) {
+        guard let target else { return }
+        notesByCopy[Self.key(target)]?.removeAll { $0.id == id }
+    }
+
+    /// Removes every note on the target.
+    package func clearNotes() {
+        guard let target else { return }
+        notesByCopy[Self.key(target)] = nil
+    }
+
+    /// Types all notes as one message into the agent's prompt and switches to its tab.
+    ///
+    /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
+    package func sendNotes() {
+        guard let project, let target, let markdown = notesMarkdown else { return }
+        guard let tab = project.tab(for: target), let pane = tab.agentPane, pane.command != nil else {
+            notice = .failure(
+                title: "Notes not sent",
+                detail: "No claude runs in \(target.name). Open its tab, then send again."
+            )
+            return
+        }
+        project.activate(tab)
+        guard center?.sendToAgent?(project, pane, markdown) == true else {
+            notice = .failure(title: "Notes not sent", detail: "The terminal of \(target.name) is not ready yet.")
+            return
+        }
+        clearNotes()
+    }
+
+    // MARK: - Notices and dialogs
+
+    /// Forgets the notice once the UI has shown it.
+    package func noticeShown() {
+        notice = nil
+    }
+
+    /// Closes the open dialog without doing anything.
+    package func closeDialog() {
+        dialog = nil
+        dialogGeneration += 1
+    }
+
+    func show(_ dialog: ReviewDialog) {
+        self.dialog = dialog
+        dialogGeneration += 1
+    }
+}

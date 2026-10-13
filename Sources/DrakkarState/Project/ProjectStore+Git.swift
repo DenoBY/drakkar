@@ -59,6 +59,7 @@ extension ProjectStore {
                 // Re-check after await: the workspace may have been removed meanwhile.
                 guard workspaces.contains(where: { $0 === workspace }) else { continue }
                 workspace.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal)
+                await forgetMergeIfMoved(workspace)
             }
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
