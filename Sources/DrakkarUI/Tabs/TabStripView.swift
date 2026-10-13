@@ -66,7 +66,7 @@ package final class TabStripView: Surface {
         let open = project.openTabs
         tabButtons.forEach { $0.removeFromSuperview() }
         tabButtons = open.map { tab in
-            let button = TabButton(tab: tab, project: project)
+            let button = TabButton(tab: tab, project: project, hooks: hooks)
             button.onSelect = { [weak project] in project?.activate(tab) }
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
             addSubview(button)
@@ -241,21 +241,26 @@ private final class TabButton: Surface {
     private var renameField: FieldBox?
     private let isSelected: Bool
 
-    init(tab: TabModel, project: ProjectStore) {
+    init(tab: TabModel, project: ProjectStore, hooks: WindowHooks) {
         self.tab = tab
         self.project = project
         isSelected = project.activeTabID == tab.id
+        let nameColor =
+            isSelected
+            ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
         switch tab.content {
         case .custom(let content):
-            icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
+            // The boards draw a custom tab's icon in the colour of its name.
+            if let symbol = hooks.tabIcons[content.kind] {
+                icon = IconView(symbol, size: StripMetrics.icon, color: nameColor)
+            } else {
+                icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
+            }
         case .panes where tab.primaryKind == .claude:
             icon = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
         case .panes:
             icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }
-        let nameColor =
-            isSelected
-            ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
         name = TextLabel(project.title(of: tab), font: DesignTokens.Text.body.nsFont, color: nameColor)
         let panes = tab.orderedPanes.count
         count = TextLabel(
