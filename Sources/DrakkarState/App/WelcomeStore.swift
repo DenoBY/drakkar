@@ -187,7 +187,9 @@ package final class WelcomeStore {
         var rows: [WelcomeRow] = []
         if !searching, let newGroup {
             let inside = visible.filter { project in
-                if case .project(let root) = newGroup { return PathKey.normalized(root) == PathKey.normalized(project.root) }
+                if case .project(let root) = newGroup {
+                    return PathKey.normalized(root) == PathKey.normalized(project.root)
+                }
                 return false
             }
             rows.append(.newGroup(projects: inside.count))
@@ -230,7 +232,8 @@ package final class WelcomeStore {
     private func projectRow(_ project: Project) -> WelcomeProjectRow {
         let key = PathKey.normalized(project.root)
         let open = app.project(at: project.root)
-        let tabs = open.map(Self.liveTabs) ?? app.savedLayout(for: project.root).map { Self.savedTabs($0, root: key) } ?? []
+        let tabs =
+            open.map(Self.liveTabs) ?? app.savedLayout(for: project.root).map { Self.savedTabs($0, root: key) } ?? []
         return WelcomeProjectRow(
             root: project.root,
             name: project.name,

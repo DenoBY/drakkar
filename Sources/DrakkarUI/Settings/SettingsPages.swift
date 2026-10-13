@@ -1,0 +1,666 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import SwiftUI
+
+/// The Settings window's content: the page list with search, and the page.
+struct SettingsRootView: View {
+    @Bindable var model: SettingsModel
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            nav
+            Theme.Color.borderDivider.color.frame(width: 1)
+            ScrollView {
+                SettingsPageView(model: model)
+                    .padding(SettingsMetrics.pageInsets)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Theme.Color.surfaceChrome.color)
+            .onTapGesture { model.openMenu = nil }
+        }
+        .environment(
+            \.settingsFonts,
+            SettingsFonts(scale: model.settings.interfaceFontSize / DesignTokens.Text.body.size)
+        )
+        .background(
+            Button("") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .hidden()
+        )
+    }
+
+    private var nav: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            SearchBox(text: $model.query, placeholder: "Search settings", shortcut: "⌘F", focus: $searchFocused)
+                .help("Finds settings on every page: matching sections stay in the list, matching rows are highlighted")
+                .padding(.bottom, DesignTokens.Space.s8)
+            ForEach(model.visiblePages) { page in
+                NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
+                    model.show(page)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Metrics.sidebarPadding)
+        .frame(width: SettingsMetrics.navWidth - 1)
+        .frame(maxHeight: .infinity)
+        .background(Theme.Color.surfaceSidebar.color)
+    }
+}
+
+private struct NavItem: View {
+    var page: SettingsPage
+    var isCurrent: Bool
+    var count: Int?
+    var pick: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: DesignTokens.Space.s10) {
+                PathIcon(data: page.icon).icon(size: SettingsMetrics.navIcon, color: foreground)
+                Text(page.title).font(fonts.body).foregroundStyle(foreground)
+                Spacer(minLength: 0)
+                if let count {
+                    Text("\(count)")
+                        .font(fonts.monoSmall)
+                        .foregroundStyle((isCurrent ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                }
+            }
+            .padding(.horizontal, SettingsMetrics.navItemPadding)
+            .frame(height: SettingsMetrics.navItemHeight)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill(isCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+
+    private var foreground: Color {
+        (isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color
+    }
+}
+
+/// A caps heading and its rows.
+private struct SettingsGroup<Content: View>: View {
+    var title: String?
+    @ViewBuilder var content: Content
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            if let title {
+                Text(title)
+                    .font(fonts.caps)
+                    .tracking(DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+            }
+            content
+        }
+    }
+}
+
+/// A label on the left, the control and its hint on the right.
+private struct SettingsRow<Control: View>: View {
+    var label: String
+    var mark: (String, RGBA)?
+    var hint: String?
+    var hintIndent: CGFloat = 0
+    var highlighted = false
+    @ViewBuilder var control: Control
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                if let mark { Text(mark.0).foregroundStyle(mark.1.color) }
+                Text(label)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
+            }
+            .font(fonts.body)
+            .padding(.top, SettingsMetrics.labelTop)
+            .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                control
+                if let hint {
+                    Text(hint)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+                        .padding(.leading, hintIndent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// The page shown on the right.
+struct SettingsPageView: View {
+    @Bindable var model: SettingsModel
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+                Text(model.page.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                if let lead {
+                    Text(lead)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
+                }
+            }
+            switch model.page {
+            case .general: general
+            case .appearance: appearance
+            case .terminal: terminal
+            case .agents: agents
+            case .git: git
+            case .keymap: KeymapPage(model: model)
+            }
+        }
+        .onAppear { model.checkClaude() }
+    }
+
+    private var settings: DrakkarCore.Settings { model.settings }
+
+    private var lead: String? {
+        model.page == .agents
+            ? "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
+            : nil
+    }
+
+    private func lit(_ id: String) -> Bool { model.isHighlighted(id) }
+
+    private func switchRow(
+        _ id: String,
+        label: String,
+        text: String,
+        hint: String? = nil,
+        value: Bool,
+        set: @escaping (inout DrakkarCore.Settings, Bool) -> Void
+    ) -> some View {
+        SettingsRow(label: label, hint: hint, hintIndent: SettingsMetrics.switchHintIndent, highlighted: lit(id)) {
+            SwitchLine(text: text, isOn: value) { model.update { set(&$0, !value) } }
+        }
+    }
+
+    private func menuBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { model.openMenu == id }, set: { model.openMenu = $0 ? id : nil })
+    }
+
+    // MARK: - General
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            SettingsGroup(title: "STARTUP") {
+                SettingsRow(
+                    label: "On start",
+                    hint: settings.onStart == .reopen
+                        ? "Tabs come back with their splits and folders; a claude tab resumes its own session (claude --resume)."
+                        : "Each project still opens with the tabs it had when you closed it.",
+                    highlighted: lit("start")
+                ) {
+                    Segmented(
+                        options: [
+                            SegmentOption(
+                                id: DrakkarCore.Settings.StartBehavior.reopen.rawValue,
+                                label: "Reopen projects and tabs"
+                            ),
+                            SegmentOption(
+                                id: DrakkarCore.Settings.StartBehavior.welcome.rawValue,
+                                label: "Show Welcome"
+                            ),
+                        ],
+                        selected: settings.onStart.rawValue
+                    ) { id in model.update { $0.onStart = DrakkarCore.Settings.StartBehavior(rawValue: id) ?? .reopen }
+                    }
+                }
+            }
+            SettingsGroup(title: "CLOSING") {
+                switchRow(
+                    "quit",
+                    label: "Quit",
+                    text: "Ask before quitting while agents are working",
+                    hint: "Lists the live agents. They stop when Drakkar quits.",
+                    value: settings.askBeforeQuitWhileWorking
+                ) { $0.askBeforeQuitWhileWorking = $1 }
+                switchRow(
+                    "pane",
+                    label: "Close pane",
+                    text: "Ask before ⌘W closes a pane with a running program",
+                    hint: "Names what runs in it. A pane at the shell prompt closes without asking.",
+                    value: settings.askBeforeClosingRunningPane
+                ) { $0.askBeforeClosingRunningPane = $1 }
+            }
+            SettingsGroup(title: "UPDATES") {
+                SettingsRow(label: "Updates", highlighted: lit("updates")) {
+                    SwitchLine(text: "Check for updates automatically", isOn: settings.checkForUpdates) {
+                        let enable = !settings.checkForUpdates
+                        model.update { $0.checkForUpdates = enable }
+                        if enable { Task { await model.updates.check() } }
+                    }
+                    UpdateStatus(updates: model.updates).padding(.leading, SettingsMetrics.switchHintIndent)
+                }
+            }
+        }
+    }
+
+    // MARK: - Appearance
+
+    private var appearance: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            SettingsGroup(title: "THEME") {
+                SettingsRow(
+                    label: "Theme",
+                    hint: "Darcula is the only theme for now. It colours the interface and the terminal.",
+                    highlighted: lit("theme")
+                ) {
+                    SelectField(
+                        options: [SelectOption(id: "darcula", label: "Darcula", note: "dark")],
+                        selected: "darcula",
+                        footnote: "More themes later",
+                        isOpen: menuBinding("theme")
+                    ) { _ in }
+                }
+                .zIndex(model.openMenu == "theme" ? 1 : 0)
+            }
+            .zIndex(model.openMenu == "theme" ? 1 : 0)
+            SettingsGroup(title: "FONTS") {
+                SettingsRow(
+                    label: "Interface font size",
+                    hint: "Geist. This window for now.",
+                    highlighted: lit("uiSize")
+                ) {
+                    SizeStepper(value: settings.interfaceFontSize, range: 12...15) { size in
+                        model.update { $0.interfaceFontSize = size }
+                    }
+                }
+                SettingsRow(label: "Terminal font", hint: "Monospaced fonts on this Mac.", highlighted: lit("font")) {
+                    SelectField(
+                        options: model.monospacedFonts.map {
+                            SelectOption(id: $0, label: $0, note: $0 == DesignTokens.Font.mono ? "bundled" : nil)
+                        },
+                        selected: settings.terminalFont,
+                        isOpen: menuBinding("font")
+                    ) { font in model.update { $0.terminalFont = font } }
+                }
+                .zIndex(model.openMenu == "font" ? 1 : 0)
+                SettingsRow(
+                    label: "Terminal font size",
+                    hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
+                    highlighted: lit("termSize")
+                ) {
+                    SizeStepper(value: settings.terminalFontSize, range: 10...18) { size in
+                        model.update { $0.terminalFontSize = size }
+                    }
+                }
+                SettingsRow(label: "Preview") {
+                    TerminalPreview(family: settings.terminalFont, size: settings.terminalFontSize)
+                }
+            }
+            .zIndex(model.openMenu == "font" ? 1 : 0)
+        }
+    }
+
+    // MARK: - Terminal
+
+    private var terminal: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            SettingsRow(
+                label: "Shell",
+                hint: "For new tabs and panes. Agents start inside it.",
+                highlighted: lit("shell")
+            ) {
+                SelectField(
+                    options: [SelectOption(id: "", label: "Login shell", note: model.loginShell)]
+                        + model.shells.map { SelectOption(id: $0, label: $0) },
+                    selected: settings.shell ?? "",
+                    isOpen: menuBinding("shell")
+                ) { shell in model.update { $0.shell = shell.isEmpty ? nil : shell } }
+            }
+            .zIndex(model.openMenu == "shell" ? 1 : 0)
+            SettingsRow(label: "Scrollback", hint: "Older lines are dropped.", highlighted: lit("scrollback")) {
+                HStack(spacing: DesignTokens.Space.s8) {
+                    CommitField(value: "\(settings.scrollbackLines)", placeholder: "", width: 110) { text in
+                        guard let lines = Int(text.trimmingCharacters(in: .whitespaces)), lines >= 0 else { return }
+                        model.update { $0.scrollbackLines = lines }
+                    }
+                    Text("lines per pane").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+            SettingsRow(label: "Cursor", highlighted: lit("cursor")) {
+                Segmented(
+                    options: [
+                        SegmentOption(id: "block", label: "Block"), SegmentOption(id: "bar", label: "Bar"),
+                        SegmentOption(id: "underline", label: "Underline"),
+                    ],
+                    selected: settings.cursor.rawValue
+                ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
+            }
+            SettingsRow(label: "Option key", hint: optionHint, highlighted: lit("option")) {
+                Segmented(
+                    options: [
+                        SegmentOption(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
+                        SegmentOption(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
+                        SegmentOption(id: DrakkarCore.Settings.OptionKey.bothMeta.rawValue, label: "Both are Meta"),
+                    ],
+                    selected: settings.optionKey.rawValue
+                ) { id in model.update { $0.optionKey = DrakkarCore.Settings.OptionKey(rawValue: id) ?? .symbols } }
+            }
+            switchRow(
+                "copy",
+                label: "Copy on select",
+                text: "Copy selected text to the clipboard",
+                value: settings.copyOnSelect
+            ) {
+                $0.copyOnSelect = $1
+            }
+        }
+    }
+
+    private var optionHint: String {
+        switch settings.optionKey {
+        case .symbols: "⌥ types @, € and other symbols, as in every Mac app. Word jumps in the shell need Esc instead."
+        case .leftMeta: "Left ⌥ sends Meta for word jumps (⌥←) and Emacs keys; right ⌥ still types @, €."
+        case .bothMeta: "Both ⌥ keys send Meta. Symbols like @ and € can no longer be typed with ⌥."
+        }
+    }
+
+    // MARK: - Agents
+
+    private var agents: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            SettingsGroup(title: "PROGRAMS") {
+                SettingsRow(label: "claude", mark: ("✻", Theme.Color.accent), highlighted: lit("claude")) {
+                    ClaudePathField(model: model)
+                }
+            }
+            SettingsGroup(title: "NOTIFICATIONS") {
+                switchRow(
+                    "notifyWait",
+                    label: "Notify",
+                    text: "When an agent needs you",
+                    hint: "A permission prompt or a question.",
+                    value: settings.notifyWhenNeedsYou
+                ) { $0.notifyWhenNeedsYou = $1 }
+                switchRow(
+                    "notifyDone",
+                    label: "",
+                    text: "When an agent finishes",
+                    hint:
+                        "Both come only while Drakkar is in the background or the agent is in another window; in the window "
+                        + "you are looking at, the dot on the tab is enough. Click one to open its tab.",
+                    value: settings.notifyWhenFinished
+                ) { $0.notifyWhenFinished = $1 }
+                .padding(.top, -DesignTokens.Space.s4)
+                switchRow(
+                    "dock",
+                    label: "",
+                    text: "Count agents that need you on the Dock icon",
+                    value: settings.dockBadge
+                ) {
+                    $0.dockBadge = $1
+                }
+                .padding(.top, -DesignTokens.Space.s4)
+            }
+        }
+    }
+
+    // MARK: - Workspaces & Git
+
+    private var git: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            SettingsGroup(title: "WORKSPACES") {
+                SettingsRow(
+                    label: "Worktrees folder",
+                    hint:
+                        "Inside each project: drakkar + fix-reattach → ~/Projects/drakkar/.worktrees/fix-reattach, hidden "
+                        + "from git status. An absolute path collects all projects there.",
+                    highlighted: lit("worktrees")
+                ) {
+                    HStack(spacing: DesignTokens.Space.s8) {
+                        CommitField(value: settings.worktreesFolder, placeholder: ".worktrees", width: nil) { text in
+                            let folder = text.trimmingCharacters(in: .whitespaces)
+                            model.update { $0.worktreesFolder = folder.isEmpty ? ".worktrees" : folder }
+                        }
+                        SecondaryButton(title: "Choose…") { chooseWorktreesFolder() }
+                    }
+                    .frame(maxWidth: SettingsMetrics.pathWidth)
+                }
+                SettingsRow(
+                    label: "Branch prefix",
+                    hint:
+                        "Workspace fix-reattach works on branch \(settings.branchPrefix)fix-reattach, so workspace branches "
+                        + "stand apart from yours. Empty: plain fix-reattach.",
+                    highlighted: lit("prefix")
+                ) {
+                    CommitField(value: settings.branchPrefix, placeholder: "none", width: 160) { text in
+                        model.update { $0.branchPrefix = text.trimmingCharacters(in: .whitespaces) }
+                    }
+                }
+                switchRow(
+                    "deleteBranch",
+                    label: "Delete workspace",
+                    text: "Also delete its branch when it is merged",
+                    hint: "An unmerged branch is never deleted silently: the confirmation asks.",
+                    value: settings.deleteBranchWhenMerged
+                ) { $0.deleteBranchWhenMerged = $1 }
+            }
+            SettingsGroup(title: "GIT") {
+                switchRow(
+                    "fetch",
+                    label: "Fetch",
+                    text: "Fetch from remotes every \(fetchMinutes) minutes",
+                    hint: "Keeps ↑ ↓ in the branch widget current. Never pulls or merges.",
+                    value: settings.fetchIntervalMinutes > 0
+                ) { settings, on in settings.fetchIntervalMinutes = on ? Self.defaultFetchMinutes : 0 }
+            }
+            SettingsGroup(title: "REVIEW") {
+                SettingsRow(
+                    label: "Open files as",
+                    hint: settings.reviewOpenMode == .diff
+                        ? "Lines with + and −, changed words highlighted."
+                        : "The file as it will be after merge, changes marked in the gutter.",
+                    highlighted: lit("review")
+                ) {
+                    Segmented(
+                        options: [
+                            SegmentOption(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
+                            SegmentOption(id: DrakkarCore.Settings.ReviewOpenMode.final.rawValue, label: "Final code"),
+                        ],
+                        selected: settings.reviewOpenMode.rawValue
+                    ) { id in
+                        model.update { $0.reviewOpenMode = DrakkarCore.Settings.ReviewOpenMode(rawValue: id) ?? .diff }
+                    }
+                }
+                switchRow(
+                    "noise",
+                    label: "File tree",
+                    text: "Hide .idea, node_modules, __pycache__ and other noise",
+                    value: settings.hideNoiseInFileTree
+                ) { $0.hideNoiseInFileTree = $1 }
+            }
+        }
+    }
+
+    private static let defaultFetchMinutes = DrakkarCore.Settings().fetchIntervalMinutes
+
+    private var fetchMinutes: Int {
+        settings.fetchIntervalMinutes > 0 ? settings.fetchIntervalMinutes : Self.defaultFetchMinutes
+    }
+
+    private func chooseWorktreesFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = "Choose a folder for the workspaces of every project"
+        panel.prompt = "Use"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in model.update { $0.worktreesFolder = url.path(percentEncoded: false) } }
+        }
+    }
+}
+
+/// `Drakkar 0.1.0 · up to date`, or the newer release with its link.
+private struct UpdateStatus: View {
+    var updates: UpdateStore
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            Text(text).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+            switch updates.state {
+            case .available(let release):
+                LinkButton(title: "Download") { NSWorkspace.shared.open(release.page) }
+            case .failed, .unknown:
+                LinkButton(title: "Check now") { Task { await updates.check() } }
+            case .checking, .upToDate:
+                EmptyView()
+            }
+        }
+    }
+
+    private var text: String {
+        let current = "Drakkar \(updates.currentVersion)" + (updates.isDevelopmentBuild ? " (local build)" : "")
+        return switch updates.state {
+        case .unknown: current
+        case .checking: current + " · checking…"
+        case .upToDate: current + " · up to date"
+        case .available(let release): current + " · \(release.version) is out"
+        case .failed: current + " · could not reach GitHub"
+        }
+    }
+}
+
+/// The path of `claude` with Choose…, and whether it was found.
+private struct ClaudePathField: View {
+    var model: SettingsModel
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            HStack(spacing: DesignTokens.Space.s8) {
+                Text(shownPath)
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, DesignTokens.Space.s10)
+                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.control, alignment: .leading)
+                    .modifier(FieldBackground())
+                SecondaryButton(title: "Choose…") { choose() }
+            }
+            .frame(maxWidth: SettingsMetrics.pathWidth)
+            status
+        }
+    }
+
+    private var shownPath: String {
+        if let configured = model.settings.claudePath, !configured.isEmpty { return configured }
+        if case .found(let path) = model.claude { return path }
+        return "Not on your PATH"
+    }
+
+    @ViewBuilder private var status: some View {
+        switch model.claude {
+        case .found:
+            HStack(spacing: DesignTokens.Space.s8) {
+                SettingsStatusLine(
+                    dot: .done,
+                    text: "Found",
+                    color: Theme.Color.statusDone,
+                    meta: model.settings.claudePath == nil ? "on your login shell PATH" : "chosen here"
+                )
+                if model.settings.claudePath != nil {
+                    LinkButton(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                }
+            }
+        case .missing(let configured):
+            HStack(spacing: DesignTokens.Space.s8) {
+                SettingsStatusLine(
+                    dot: .error,
+                    text: configured == nil ? "Not found" : "Not found at this path",
+                    color: Theme.Color.statusError
+                )
+                LinkButton(title: "How to install") {
+                    if let guide = URL(string: "https://docs.claude.com/en/docs/claude-code/setup") {
+                        NSWorkspace.shared.open(guide)
+                    }
+                }
+                if configured != nil {
+                    LinkButton(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                }
+            }
+        case nil:
+            SettingsStatusLine(dot: .idle, text: "Looking…", color: Theme.Color.textMuted)
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = true
+        panel.message = "Choose the claude program"
+        panel.prompt = "Use"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in model.useClaude(at: url.path(percentEncoded: false)) }
+        }
+    }
+}
+
+/// A terminal sample in the chosen font and size, in the libghostty colours.
+private struct TerminalPreview: View {
+    var family: String
+    var size: Double
+
+    private typealias Palette = DesignTokens.Color
+
+    private var lines: [[(String, RGBA)]] {
+        [
+            [
+                ("~/Projects/drakkar ", Palette.textMuted), ("❯ ", Palette.statusWaiting),
+                ("claude", Palette.termForeground),
+            ],
+            [("✻ ", Palette.accent), ("Editing daemon/ring_buffer.py", Palette.termForeground)],
+            [("  − self._buf = []", Palette.ansi1)],
+            [("  + self._buf = deque(maxlen=2000)", Palette.ansi2)],
+            [("14 passed", Palette.ansi2), (" in 0.82s · 0O il1 {} => !=", Palette.termForeground)],
+        ]
+    }
+
+    var body: some View {
+        let font = NSFont(name: family, size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        VStack(alignment: .leading, spacing: size * (SettingsMetrics.previewLineHeight - 1)) {
+            ForEach(lines.indices, id: \.self) { index in
+                Text(
+                    lines[index].reduce(into: AttributedString()) { line, part in
+                        var piece = AttributedString(part.0)
+                        piece.foregroundColor = part.1.color
+                        line += piece
+                    }
+                )
+                .font(Font(font))
+                .lineLimit(1)
+            }
+        }
+        .padding(.vertical, DesignTokens.Space.s10)
+        .padding(.horizontal, DesignTokens.Space.s12)
+        .frame(maxWidth: SettingsMetrics.previewWidth, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.termBackground.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))
+        .clipped()
+    }
+}

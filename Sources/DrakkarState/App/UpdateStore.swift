@@ -3,7 +3,7 @@ import Observation
 import os
 
 /// A published Drakkar release.
-package struct Release: Sendable, Hashable {
+nonisolated package struct Release: Sendable, Hashable {
     /// Version without the `v` of the tag: `0.2.0`.
     package var version: String
     /// The release page, where the download is.
@@ -16,7 +16,7 @@ package struct Release: Sendable, Hashable {
 }
 
 /// Why the latest release could not be read.
-package enum ReleaseFeedError: Error, Sendable, Hashable {
+nonisolated package enum ReleaseFeedError: Error, Sendable, Hashable {
     /// No connection, or the request timed out.
     case unreachable(String)
     /// The server answered with an HTTP error.
@@ -26,7 +26,7 @@ package enum ReleaseFeedError: Error, Sendable, Hashable {
 }
 
 /// Reads the latest published release.
-package protocol ReleaseFeed: Sendable {
+nonisolated package protocol ReleaseFeed: Sendable {
     /// The newest release that is not a draft or pre-release.
     ///
     /// - Throws: `ReleaseFeedError`.
@@ -34,7 +34,7 @@ package protocol ReleaseFeed: Sendable {
 }
 
 /// A dotted version such as `0.10.2`; a `v` in front and a `-beta` after are ignored.
-package struct AppVersion: Sendable, Hashable, Comparable {
+nonisolated package struct AppVersion: Sendable, Hashable, Comparable {
     package let parts: [Int]
 
     /// Parses `text`; `nil` when it has no number.

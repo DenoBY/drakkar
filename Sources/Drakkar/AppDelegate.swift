@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: AppStore?
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
+    private var screens: AppScreens?
+    private var updates: UpdateStore?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
 
@@ -44,24 +46,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        hooks.openSettings = { _ in
-            // Settings is a later task; the file is the place to change them until then.
-            NSWorkspace.shared.open(folder.file("settings.json"))
-        }
+        let updates = UpdateStore(
+            feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
+            currentVersion: Self.version,
+            app: store
+        )
+        let screens = AppScreens(
+            store: store,
+            updates: updates,
+            terminalApp: terminalApp,
+            settingsPath: Self.displayPath(folder.file("settings.json")),
+            version: Self.version
+        )
+        hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
+        coordinator.welcome = WelcomeWindowController(
+            welcome: WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome())),
+            version: Self.version,
+            openFolder: { [weak coordinator] in coordinator?.openFolder() },
+            openSettings: { [weak screens] in screens?.openSettings(page: nil) }
+        )
         self.store = store
         self.coordinator = coordinator
+        self.screens = screens
+        self.updates = updates
         coordinator.start()
         followDockBadge(store)
         let launchDirectory = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
         Task {
             await store.start(launchDirectory: launchDirectory)
-            // Terminal fonts and behaviour follow Settings once they are loaded.
-            do {
-                try terminalApp.update(configuration: TerminalConfiguration(settings: store.settings))
-            } catch {
-                Logger(subsystem: "dev.drakkar", category: "terminal")
-                    .error("Terminal settings not applied: \(String(describing: error), privacy: .public)")
-            }
+            // Terminal fonts, behaviour and shortcuts follow Settings once they are loaded.
+            screens.start()
+            updates.start()
         }
         NSApp.activate()
     }
@@ -80,16 +95,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store else { return .terminateNow }
+        guard store != nil else { return .terminateNow }
+        let asked = screens?.confirmQuit { [weak self] quit in
+            if quit {
+                self?.finish(sender)
+            } else {
+                sender.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        if asked != true { finish(sender) }
+        return .terminateLater
+    }
+
+    /// Saves the state and lets the app quit.
+    private func finish(_ sender: NSApplication) {
+        updates?.stop()
+        guard let store else {
+            sender.reply(toApplicationShouldTerminate: true)
+            return
+        }
         Task {
             await store.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
-        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, store?.windows.isEmpty == true { coordinator?.openFolder() }
+        if !flag, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         return true
     }
 
@@ -101,6 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings(_ sender: Any?) {
         hooks.openSettings?(nil)
+    }
+
+    @objc func showAbout(_ sender: Any?) {
+        screens?.showAbout()
     }
 
     // MARK: - Composition
@@ -123,6 +159,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
         )
+    }
+
+    /// The version stamped by `Scripts/package_app.sh`; `0.0.0` in `swift run`.
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// `url` with `~` for the home folder, as Settings shows the settings file.
+    private static func displayPath(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not
