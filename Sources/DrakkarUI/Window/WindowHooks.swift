@@ -82,6 +82,8 @@ package final class WindowHooks {
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Open file ⌘P.
     package var openFile: ((ProjectStore) -> Void)?
+    /// Opens an absolute file URL in an editor tab of the Files mode.
+    package var openFileInEditor: ((ProjectStore, URL) -> Void)?
     /// Find in files ⇧⌘F.
     package var findInFiles: ((ProjectStore) -> Void)?
 
