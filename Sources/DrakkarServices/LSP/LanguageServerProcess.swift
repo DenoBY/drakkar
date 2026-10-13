@@ -6,8 +6,11 @@ import os
 protocol RPCTransport: Sendable {
     /// Bytes from the peer in arrival order; finishes when the peer closes its output.
     var incoming: AsyncStream<Data> { get }
-    /// Writes bytes to the peer, in call order.
-    func send(_ data: Data) async throws
+    /// Queues bytes for the peer without waiting; bytes reach it in call order.
+    ///
+    /// A failed write is not reported here: a peer that cannot take input is gone, and the
+    /// reader sees its output close.
+    func enqueue(_ data: Data)
 }
 
 /// A long-lived language server process with stdin, stdout and stderr pipes.
@@ -17,9 +20,11 @@ protocol RPCTransport: Sendable {
 /// and stopping is SIGTERM, then SIGKILL after a grace period.
 actor LanguageServerProcess: RPCTransport {
     nonisolated let incoming: AsyncStream<Data>
+    nonisolated let processIdentifier: Int32
     private let process: Process
     private let input: FileHandle
-    private let exitStatus: AsyncStream<Int32>
+    /// How long a SIGTERM may be ignored before SIGKILL.
+    private let killGrace: Duration
     // Writes can block on a full pipe while the server is busy; they run on their own serial
     // queue so the actor stays free, and FIFO order keeps didChange edits in sequence.
     private let writer = DispatchQueue(label: "dev.drakkar.lsp.write")
@@ -35,8 +40,15 @@ actor LanguageServerProcess: RPCTransport {
     ///   - arguments: Arguments after the binary.
     ///   - directory: Working directory, the project root.
     ///   - environment: The whole environment of the process.
+    ///   - killGrace: How long a SIGTERM may be ignored before SIGKILL.
     /// - Throws: `LSPError.launchFailed` when the process cannot be started.
-    init(executable: String, arguments: [String], directory: String, environment: [String: String]) throws {
+    init(
+        executable: String,
+        arguments: [String],
+        directory: String,
+        environment: [String: String],
+        killGrace: Duration = .seconds(5)
+    ) throws {
         let process = Process()
         process.executableURL = URL(filePath: executable)
         process.arguments = arguments
@@ -51,7 +63,6 @@ actor LanguageServerProcess: RPCTransport {
 
         let (incoming, output) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
         let (errors, errorOutput) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
-        let (exitStatus, exit) = AsyncStream.makeStream(of: Int32.self, bufferingPolicy: .bufferingNewest(1))
         // The handlers capture only the stream continuations, never the actor.
         stdout.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
@@ -71,10 +82,6 @@ actor LanguageServerProcess: RPCTransport {
                 errorOutput.yield(data)
             }
         }
-        process.terminationHandler = { finished in
-            exit.yield(finished.terminationStatus)
-            exit.finish()
-        }
         do {
             try process.run()
         } catch {
@@ -88,7 +95,8 @@ actor LanguageServerProcess: RPCTransport {
         self.process = process
         self.input = stdin.fileHandleForWriting
         self.incoming = incoming
-        self.exitStatus = exitStatus
+        self.processIdentifier = process.processIdentifier
+        self.killGrace = killGrace
         let tail = OutputTail()
         self.stderr = tail
         self.stderrDrain = Task {
@@ -100,24 +108,16 @@ actor LanguageServerProcess: RPCTransport {
 
     // Last resort when the owner never stopped the server: it must not outlive every reference to it.
     deinit {
-        if process.isRunning {
-            process.terminate()
-        }
+        Self.stop(process, grace: killGrace)
     }
 
-    /// Writes bytes to the server's stdin.
-    ///
-    /// - Throws: `LSPError.serverExited` when the pipe is closed.
-    func send(_ data: Data) async throws {
+    nonisolated func enqueue(_ data: Data) {
         let input = input
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            writer.async {
-                do {
-                    try input.write(contentsOf: data)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: LSPError.serverExited("write failed: \(error.localizedDescription)"))
-                }
+        writer.async {
+            do {
+                try input.write(contentsOf: data)
+            } catch {
+                Self.log.debug("language server stdin closed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -145,30 +145,23 @@ actor LanguageServerProcess: RPCTransport {
         process.isRunning
     }
 
-    /// Stops the process: SIGTERM now, SIGKILL if it is still alive after `grace`.
+    /// Stops the process: SIGTERM now, SIGKILL if it is still alive after the grace period.
     ///
     /// Returns at once; the wait happens in the background so closing an editor is not delayed.
-    func terminate(grace: Duration = .seconds(5)) {
+    func terminate() {
+        Self.stop(process, grace: killGrace)
+    }
+
+    private static func stop(_ process: Process, grace: Duration) {
         guard process.isRunning else { return }
         let identifier = process.processIdentifier
         process.terminate()
-        let exitStatus = exitStatus
+        // Checks the Process, not just the pid: Foundation reaps the child, so a pid reused by
+        // another program after exit is never killed.
         Task {
-            let exitedInTime = await withTaskGroup(of: Bool.self) { group in
-                group.addTask {
-                    for await _ in exitStatus { return true }
-                    return true
-                }
-                group.addTask {
-                    try? await Task.sleep(for: grace)
-                    return false
-                }
-                let first = await group.next() ?? true
-                group.cancelAll()
-                return first
-            }
-            if !exitedInTime {
-                Self.log.notice("language server \(identifier) ignored SIGTERM, killing it")
+            try? await Task.sleep(for: grace)
+            if process.isRunning {
+                log.notice("language server \(identifier) ignored SIGTERM, killing it")
                 kill(identifier, SIGKILL)
             }
         }

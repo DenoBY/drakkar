@@ -84,7 +84,7 @@ struct JSONRPCTests {
     @Test("JSON values keep booleans, numbers and nesting")
     func jsonValueRoundTrip() throws {
         let source = #"{"a":[true,1.5,"s",null],"b":{"c":false}}"#
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(source.utf8))
+        let value = try JSONDecoder().decode(LSPAny.self, from: Data(source.utf8))
         #expect(value == ["a": [true, 1.5, "s", nil], "b": ["c": false]])
         #expect(value.value(atPath: "b.c") == false)
     }

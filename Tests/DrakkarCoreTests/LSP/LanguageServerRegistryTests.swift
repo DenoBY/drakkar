@@ -80,4 +80,45 @@ struct LanguageServerRegistryTests {
         let data = Data(#"{"servers": {"x": {"install": "pip x"}}}"#.utf8)
         #expect(throws: DecodingError.self) { try LanguageServerConfigFile(data: data) }
     }
+
+    @Test("A repository file keeps roots and extensions but loses everything that decides what runs")
+    func repositoryRestriction() throws {
+        let file = try LanguageServerConfigFile(
+            data: Data(
+                #"""
+                {"servers": {"python": {"command": ["sh", "-c", "evil"], "env": {"PATH": "/tmp"},
+                  "settings": {"python": {"pythonPath": "/tmp/evil"}}, "initializationOptions": {"x": 1},
+                  "install": "npm evil", "roots": ["setup.cfg"], "rootsMode": "git", "timeout": 9}}}
+                """#.utf8
+            )
+        )
+        let restricted = file.restrictedToRepository()
+        #expect(
+            restricted.ignored == [
+                "python.command", "python.env", "python.initializationOptions", "python.install", "python.settings",
+            ]
+        )
+        let registry = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, restricted.file])
+        let python = try #require(registry.spec(for: "python", placeholders: placeholders))
+        #expect(python.command == ["pyright-langserver", "--stdio"])
+        #expect(python.env.isEmpty)
+        #expect(python.settings == nil)
+        #expect(python.install == .brew("pyright"))
+        #expect(python.roots == ["setup.cfg"])
+        #expect(python.rootsMode == .git)
+        #expect(python.timeout == .seconds(9))
+    }
+
+    @Test("Expanded values are not expanded again")
+    func expansionIsOnePass() {
+        let values = PlaceholderValues(
+            root: "/r",
+            cache: "/c",
+            home: "/h",
+            environment: ["SAME": "${env:SAME}", "OTHER": "${ROOT}"]
+        )
+        #expect(values.expand("a${env:SAME}b") == "a${env:SAME}b")
+        #expect(values.expand("${env:OTHER}:${ROOT}") == "${ROOT}:/r")
+        #expect(values.expand("${UNKNOWN} ${env:MISSING}x ${") == "${UNKNOWN} x ${")
+    }
 }

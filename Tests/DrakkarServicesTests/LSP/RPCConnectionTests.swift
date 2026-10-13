@@ -16,10 +16,10 @@ private final class FakeTransport: RPCTransport {
         (written, writtenSink) = AsyncStream.makeStream(of: RPCMessage.self)
     }
 
-    func send(_ data: Data) async throws {
+    func enqueue(_ data: Data) {
         var decoder = RPCFrameDecoder()
         decoder.append(data)
-        while let message = try decoder.nextMessage() {
+        while case .some(.some(let message)) = try? decoder.nextMessage() {
             writtenSink.yield(message)
         }
     }
@@ -139,6 +139,6 @@ struct RPCConnectionTests {
         _ = await written.next()
         transport.server.finish()
         await #expect(throws: LSPError.self) { try await result.value }
-        await #expect(throws: LSPError.self) { try await connection.notify("exit", params: nil) }
+        #expect(throws: LSPError.self) { try connection.notify("exit", params: nil) }
     }
 }

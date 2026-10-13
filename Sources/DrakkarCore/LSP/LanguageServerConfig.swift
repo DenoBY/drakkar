@@ -27,6 +27,7 @@ package enum LanguageServerInstall: Sendable, Hashable, Codable {
         }
     }
 
+    /// The recipe as written in `lsp.json`: `brew <formula>`, `npm <package>` or `xcode`.
     package var recipe: String {
         switch self {
         case .brew(let formula): "brew \(formula)"
@@ -80,9 +81,9 @@ package struct LanguageServerConfig: Sendable, Hashable, Codable {
     /// Files that mark a project root.
     package var roots: [String]?
     package var rootsMode: RootsMode?
-    package var initializationOptions: JSONValue?
+    package var initializationOptions: LSPAny?
     /// Answer to `workspace/configuration`, also sent once in `didChangeConfiguration`.
-    package var settings: JSONValue?
+    package var settings: LSPAny?
     package var env: [String: String]?
     /// Custom notification a server sends when indexing starts, for servers without `$/progress`.
     package var busyNotification: String?
@@ -102,8 +103,8 @@ package struct LanguageServerConfig: Sendable, Hashable, Codable {
         install: LanguageServerInstall? = nil,
         roots: [String]? = nil,
         rootsMode: RootsMode? = nil,
-        initializationOptions: JSONValue? = nil,
-        settings: JSONValue? = nil,
+        initializationOptions: LSPAny? = nil,
+        settings: LSPAny? = nil,
         env: [String: String]? = nil,
         busyNotification: String? = nil,
         readyNotification: String? = nil,
@@ -164,6 +165,34 @@ package struct LanguageServerConfigFile: Sendable, Hashable, Codable {
     package init(data: Data) throws {
         self = try JSONDecoder().decode(Self.self, from: data)
     }
+
+    /// Returns the file without the fields that decide what runs, for a file inside a repository.
+    ///
+    /// Opening a cloned repository must not execute code it ships: `command` and `env` pick the
+    /// program, `initializationOptions` and `settings` can point a server at interpreters and
+    /// plugins, and `install` is a command the user is invited to type. Only the built-in registry
+    /// and the user's own file may set them.
+    ///
+    /// - Returns: The restricted file and the dropped fields as `language.field`, sorted.
+    package func restrictedToRepository() -> (file: LanguageServerConfigFile, ignored: [String]) {
+        var ignored: [String] = []
+        var servers: [String: LanguageServerConfig] = [:]
+        for (language, config) in self.servers {
+            var safe = config
+            let dropped: [(String, Bool)] = [
+                ("command", config.command != nil), ("env", config.env != nil), ("install", config.install != nil),
+                ("initializationOptions", config.initializationOptions != nil), ("settings", config.settings != nil),
+            ]
+            ignored += dropped.filter(\.1).map { "\(language).\($0.0)" }
+            safe.command = nil
+            safe.env = nil
+            safe.install = nil
+            safe.initializationOptions = nil
+            safe.settings = nil
+            servers[language] = safe
+        }
+        return (LanguageServerConfigFile(servers: servers), ignored.sorted())
+    }
 }
 
 /// A server entry with every level merged and placeholders expanded, ready to start.
@@ -178,8 +207,8 @@ package struct LanguageServerSpec: Sendable, Hashable {
     package var install: LanguageServerInstall?
     package var roots: [String]
     package var rootsMode: RootsMode
-    package var initializationOptions: JSONValue?
-    package var settings: JSONValue?
+    package var initializationOptions: LSPAny?
+    package var settings: LSPAny?
     package var env: [String: String]
     package var busyNotification: String?
     package var readyNotification: String?
@@ -213,23 +242,34 @@ package struct PlaceholderValues: Sendable, Hashable {
     }
 
     /// Expands `${ROOT}`, `${CACHE}`, `${HOME}` and `${env:VAR}` in `value`.
+    ///
+    /// One pass from left to right: substituted text is never scanned again, so a value that
+    /// itself contains `${…}` stays literal. Unknown placeholders are kept as written.
     package func expand(_ value: String) -> String {
-        var result =
-            value
-            .replacingOccurrences(of: "${ROOT}", with: root)
-            .replacingOccurrences(of: "${CACHE}", with: cache)
-            .replacingOccurrences(of: "${HOME}", with: home)
-        while let open = result.range(of: "${env:") {
-            guard let close = result[open.upperBound...].firstIndex(of: "}") else { break }
-            let name = String(result[open.upperBound..<close])
-            result.replaceSubrange(open.lowerBound...close, with: environment[name] ?? "")
+        var result = ""
+        var rest = value[...]
+        while let open = rest.range(of: "${"), let close = rest[open.upperBound...].firstIndex(of: "}") {
+            result += rest[..<open.lowerBound]
+            let name = rest[open.upperBound..<close]
+            result += replacement(for: name) ?? String(rest[open.lowerBound...close])
+            rest = rest[rest.index(after: close)...]
         }
-        return result
+        return result + rest
+    }
+
+    private func replacement(for name: Substring) -> String? {
+        switch name {
+        case "ROOT": root
+        case "CACHE": cache
+        case "HOME": home
+        case let name where name.hasPrefix("env:"): environment[String(name.dropFirst(4))] ?? ""
+        default: nil
+        }
     }
 
     /// Expands placeholders in every string of a JSON value; a string that expands to nothing
     /// is dropped, so an unset `${env:LICENCE}` does not send an empty key.
-    package func expand(_ value: JSONValue) -> JSONValue? {
+    package func expand(_ value: LSPAny) -> LSPAny? {
         switch value {
         case .string(let text):
             let expanded = expand(text)

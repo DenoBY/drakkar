@@ -67,7 +67,7 @@ package actor LanguageServer: LanguageServerSession {
     private var serverCapabilities = ServerCapabilities()
     private var currentState = LanguageServerState.starting
     private var documents: [DocumentURI: (version: Int, text: String)] = [:]
-    private var openProgress: Set<JSONValue> = []
+    private var openProgress: Set<LSPAny> = []
     private var serverSaysIndexing = false
     private var startedAt = ContinuousClock.now
     private var tasks: [Task<Void, Never>] = []
@@ -135,18 +135,21 @@ package actor LanguageServer: LanguageServerSession {
             )
             let result = try await connection.request(
                 "initialize",
-                params: try JSONValue(encoding: params),
+                params: try LSPAny(encoding: params),
                 timeout: Self.initializeTimeout
             )
             serverCapabilities = ServerCapabilities(json: result["capabilities"] ?? [:])
-            try await connection.notify("initialized", params: [:])
+            try connection.notify("initialized", params: [:])
             if let settings = spec.settings {
-                try await connection.notify("workspace/didChangeConfiguration", params: ["settings": settings])
+                try connection.notify("workspace/didChangeConfiguration", params: ["settings": settings])
             }
         } catch {
-            let reason = await failureReason(error)
-            // Marked stopped first, so the closing connection does not report the failure twice.
+            // Re-check after await: stop() may already have shut everything down, and then the
+            // failure is just its consequence. Marked stopped before the next await so the closing
+            // connection does not report the failure a second time.
+            guard !stopped else { throw LSPError.notRunning }
             stopped = true
+            let reason = await failureReason(error)
             setState(.failed(reason: reason))
             await shutDownProcess()
             throw LSPError.serverExited(reason)
@@ -185,7 +188,7 @@ package actor LanguageServer: LanguageServerSession {
         guard let known = documents[uri] else {
             documents[uri] = (1, text)
             let params = DidOpenTextDocumentParams(uri: uri, languageId: spec.languageId, version: 1, text: text)
-            try await notify("textDocument/didOpen", params)
+            try notify("textDocument/didOpen", params)
             return
         }
         guard known.text != text else { return }
@@ -193,7 +196,7 @@ package actor LanguageServer: LanguageServerSession {
         // Recorded before sending: a concurrent caller must diff against this text, not the old one.
         documents[uri] = (version, text)
         let change = LineSplice.change(from: known.text, to: text, sync: serverCapabilities.textDocumentSync)
-        try await notify(
+        try notify(
             "textDocument/didChange",
             DidChangeTextDocumentParams(uri: uri, version: version, changes: [change])
         )
@@ -203,13 +206,13 @@ package actor LanguageServer: LanguageServerSession {
         let uri = DocumentURI(path: path)
         guard serverCapabilities.wantsSave, let document = documents[uri] else { return }
         let text = serverCapabilities.saveIncludesText ? document.text : nil
-        try await notify("textDocument/didSave", DidSaveTextDocumentParams(uri: uri, text: text))
+        try notify("textDocument/didSave", DidSaveTextDocumentParams(uri: uri, text: text))
     }
 
     package func close(path: String) async throws {
         let uri = DocumentURI(path: path)
         guard documents.removeValue(forKey: uri) != nil else { return }
-        try await notify("textDocument/didClose", TextDocumentParams(uri: uri))
+        try notify("textDocument/didClose", TextDocumentParams(uri: uri))
     }
 
     package func completion(
@@ -264,29 +267,40 @@ package actor LanguageServer: LanguageServerSession {
         stopped = true
         for task in tasks { task.cancel() }
         tasks.removeAll()
-        if let connection, !(await connection.isClosed) {
+        if let connection {
+            // Polite shutdown per spec, all of it bounded by one deadline: a server that stopped
+            // reading must not hold up closing the editor. Errors only mean it is already gone.
             for uri in documents.keys {
-                let params = try? JSONValue(encoding: TextDocumentParams(uri: uri))
-                try? await connection.notify("textDocument/didClose", params: params)
+                try? connection.notify("textDocument/didClose", params: LSPAny(encoding: TextDocumentParams(uri: uri)))
             }
-            // Polite shutdown per spec, but bounded: the server must exit with us anyway via processId.
-            _ = try? await connection.request("shutdown", params: nil, timeout: spec.shutdownWait)
-            try? await connection.notify("exit", params: nil)
+            let deadline = spec.shutdownWait
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    _ = try? await connection.request("shutdown", params: nil, timeout: nil)
+                    try? connection.notify("exit", params: nil)
+                }
+                group.addTask { try? await Task.sleep(for: deadline) }
+                await group.next()
+                group.cancelAll()
+            }
         }
         documents.removeAll()
+        // Terminated whatever the polite phase did; a server that already exited is left alone.
         await shutDownProcess()
     }
 
     // MARK: - Requests
 
-    private func request(_ method: String, _ params: some Encodable) async throws -> JSONValue {
+    private func request(_ method: String, _ params: some Encodable) async throws -> LSPAny {
         guard let connection, !stopped else { throw LSPError.notRunning }
-        return try await connection.request(method, params: try JSONValue(encoding: params), timeout: spec.timeout)
+        return try await connection.request(method, params: try LSPAny(encoding: params), timeout: spec.timeout)
     }
 
-    private func notify(_ method: String, _ params: some Encodable) async throws {
+    /// Enqueues a notification synchronously, so document changes reach the server in the order
+    /// this actor makes them.
+    private func notify(_ method: String, _ params: some Encodable) throws {
         guard let connection, !stopped else { throw LSPError.notRunning }
-        try await connection.notify(method, params: try JSONValue(encoding: params))
+        try connection.notify(method, params: try LSPAny(encoding: params))
     }
 
     private func lspPosition(_ position: BufferPosition, in uri: DocumentURI) -> LSPPosition {
@@ -301,7 +315,7 @@ package actor LanguageServer: LanguageServerSession {
     }
 
     /// Answers server requests that need the project: configuration sections and workspace folders.
-    private static func answer(_ method: String, params: JSONValue?, settings: JSONValue?, root: String) -> JSONValue? {
+    private static func answer(_ method: String, params: LSPAny?, settings: LSPAny?, root: String) -> LSPAny? {
         switch method {
         case "workspace/configuration":
             let items = params?["items"]?.arrayValue ?? [[:]]

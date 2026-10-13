@@ -13,6 +13,7 @@ package struct WorkspaceFolder: Sendable, Hashable, Codable {
 
 /// Parameters of the `initialize` request.
 package struct InitializeParams: Sendable, Hashable, Codable {
+    /// The client's name, shown in server logs.
     package struct ClientInfo: Sendable, Hashable, Codable {
         package var name: String
         package var version: String?
@@ -24,11 +25,11 @@ package struct InitializeParams: Sendable, Hashable, Codable {
     package var rootUri: DocumentURI
     package var rootPath: String
     package var workspaceFolders: [WorkspaceFolder]
-    package var initializationOptions: JSONValue?
-    package var capabilities: JSONValue
+    package var initializationOptions: LSPAny?
+    package var capabilities: LSPAny
 
     /// Makes the parameters for a project root with the capabilities Drakkar's editor supports.
-    package init(processId: Int?, root: String, initializationOptions: JSONValue?) {
+    package init(processId: Int?, root: String, initializationOptions: LSPAny?) {
         self.processId = processId
         clientInfo = ClientInfo(name: "Drakkar")
         rootUri = DocumentURI(path: root)
@@ -40,7 +41,7 @@ package struct InitializeParams: Sendable, Hashable, Codable {
     }
 
     /// What the editor can do with server answers.
-    package static let clientCapabilities: JSONValue = [
+    package static let clientCapabilities: LSPAny = [
         "general": ["positionEncodings": ["utf-16"]],
         "window": ["workDoneProgress": true],
         "workspace": [
@@ -114,11 +115,11 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
     package init() {}
 
     package init(from decoder: any Decoder) throws {
-        self.init(json: try JSONValue(from: decoder))
+        self.init(json: try LSPAny(from: decoder))
     }
 
     /// Reads the capabilities object of an `initialize` result, ignoring fields it does not know.
-    package init(json: JSONValue) {
+    package init(json: LSPAny) {
         if let encoding = json["positionEncoding"]?.stringValue.flatMap(PositionEncoding.init(rawValue:)) {
             positionEncoding = encoding
         }
@@ -144,11 +145,11 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
         hasWorkspaceSymbol = Self.isProvided(json["workspaceSymbolProvider"])
     }
 
-    private static func characters(_ value: JSONValue?) -> [String] {
+    private static func characters(_ value: LSPAny?) -> [String] {
         (value?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
     }
 
-    private static func isProvided(_ value: JSONValue?) -> Bool {
+    private static func isProvided(_ value: LSPAny?) -> Bool {
         guard let value else { return false }
         return value.boolValue ?? (value.objectValue != nil)
     }
@@ -156,6 +157,7 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
 
 /// Parameters of `textDocument/didOpen`.
 package struct DidOpenTextDocumentParams: Sendable, Hashable, Codable {
+    /// The opened document with its full text.
     package struct Item: Sendable, Hashable, Codable {
         package var uri: DocumentURI
         package var languageId: String
@@ -241,10 +243,12 @@ package struct TextDocumentPositionParams: Sendable, Hashable, Codable {
 
 /// A `$/progress` notification: work done progress of indexing and similar tasks.
 package struct ProgressParams: Sendable, Hashable, Codable {
+    /// The phase of the work: started, progressing, finished.
     package enum Kind: String, Sendable, Codable {
         case begin, report, end
     }
 
+    /// The work-done progress payload; servers fill only some fields.
     package struct Value: Sendable, Hashable, Codable {
         package var kind: Kind?
         package var title: String?
@@ -252,6 +256,6 @@ package struct ProgressParams: Sendable, Hashable, Codable {
         package var percentage: Double?
     }
 
-    package var token: JSONValue
+    package var token: LSPAny
     package var value: Value
 }

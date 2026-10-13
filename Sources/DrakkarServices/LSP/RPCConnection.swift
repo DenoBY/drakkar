@@ -5,7 +5,41 @@ import os
 /// A notification from the server.
 struct RPCNotification: Sendable {
     var method: String
-    var params: JSONValue?
+    var params: LSPAny?
+}
+
+/// The write side of a connection, usable without an actor hop.
+///
+/// Frames go to the transport synchronously in call order, so a caller that sends `didChange`
+/// and then a request from one isolation domain is guaranteed the server sees them in that order.
+final class RPCOutbox: Sendable {
+    private let transport: any RPCTransport
+    private let closedReason = OSAllocatedUnfairLock<LSPError?>(initialState: nil)
+
+    init(transport: any RPCTransport) {
+        self.transport = transport
+    }
+
+    /// Encodes and enqueues a message.
+    ///
+    /// - Throws: The close reason once the connection is closed, `LSPError.protocolViolation`
+    ///   when the message cannot be encoded.
+    func send(_ message: RPCMessage) throws {
+        if let reason = closedReason.withLock({ $0 }) { throw reason }
+        let frame: Data
+        do {
+            frame = try message.frame()
+        } catch {
+            throw LSPError.protocolViolation("cannot encode message: \(error)")
+        }
+        transport.enqueue(frame)
+    }
+
+    func close(_ reason: LSPError) {
+        closedReason.withLock { current in
+            if current == nil { current = reason }
+        }
+    }
 }
 
 /// JSON-RPC 2.0 over a byte transport: request ids, responses, cancellation and server requests.
@@ -14,12 +48,12 @@ struct RPCNotification: Sendable {
 /// task consumes the transport continuously and hands them to `notifications`.
 actor RPCConnection {
     /// Answers a server request that is not in the acknowledge table; `nil` means "method not found".
-    typealias RequestHandler = @Sendable (_ method: String, _ params: JSONValue?) -> JSONValue?
+    typealias RequestHandler = @Sendable (_ method: String, _ params: LSPAny?) -> LSPAny?
 
     /// Server requests that need only an empty answer.
     ///
     /// Without one, gopls and intelephense wait forever and silently stop indexing.
-    static let acknowledged: [String: JSONValue] = [
+    static let acknowledged: [String: LSPAny] = [
         "window/workDoneProgress/create": .null,
         "client/registerCapability": .null,
         "client/unregisterCapability": .null,
@@ -33,6 +67,7 @@ actor RPCConnection {
     nonisolated let notifications: AsyncStream<RPCNotification>
     private let notificationSink: AsyncStream<RPCNotification>.Continuation
     private let transport: any RPCTransport
+    private let outbox: RPCOutbox
     private let handleRequest: RequestHandler
     private var decoder = RPCFrameDecoder()
     private var nextID = 0
@@ -43,12 +78,13 @@ actor RPCConnection {
 
     private struct Pending {
         var method: String
-        var continuation: CheckedContinuation<JSONValue, any Error>
+        var continuation: CheckedContinuation<LSPAny, any Error>
         var timeout: Task<Void, Never>?
     }
 
     init(transport: any RPCTransport, handleRequest: @escaping RequestHandler) {
         self.transport = transport
+        self.outbox = RPCOutbox(transport: transport)
         self.handleRequest = handleRequest
         (notifications, notificationSink) = AsyncStream.makeStream(of: RPCNotification.self)
     }
@@ -77,7 +113,7 @@ actor RPCConnection {
     ///   - timeout: How long to wait; on expiry the request is cancelled on the server too.
     /// - Returns: The `result` member of the response.
     /// - Throws: `LSPError`, or `CancellationError` when the task was cancelled.
-    func request(_ method: String, params: JSONValue?, timeout: Duration?) async throws -> JSONValue {
+    func request(_ method: String, params: LSPAny?, timeout: Duration?) async throws -> LSPAny {
         if let closedReason { throw closedReason }
         nextID += 1
         let id = RPCRequestID.number(nextID)
@@ -91,38 +127,29 @@ actor RPCConnection {
                     }
                 }
                 pending[id] = entry
-                let frame: Data
                 do {
-                    frame = try RPCMessage.request(id: id, method: method, params: params).frame()
+                    try outbox.send(.request(id: id, method: method, params: params))
                 } catch {
-                    abandon(id, error: LSPError.protocolViolation("cannot encode \(method): \(error)"), notify: false)
-                    return
+                    abandon(id, error: error, notify: false)
                 }
-                Task { await self.write(frame, failing: id) }
             }
         } onCancel: {
             Task { await self.abandon(id, error: CancellationError()) }
         }
     }
 
-    /// Sends a notification.
+    /// Enqueues a notification without waiting, in call order relative to other sends.
     ///
-    /// - Throws: `LSPError` when the connection is closed or the write fails.
-    func notify(_ method: String, params: JSONValue?) async throws {
-        if let closedReason { throw closedReason }
-        let frame: Data
-        do {
-            frame = try RPCMessage.notification(method: method, params: params).frame()
-        } catch {
-            throw LSPError.protocolViolation("cannot encode \(method): \(error)")
-        }
-        try await transport.send(frame)
+    /// - Throws: `LSPError` when the connection is closed or the parameters cannot be encoded.
+    nonisolated func notify(_ method: String, params: LSPAny?) throws {
+        try outbox.send(.notification(method: method, params: params))
     }
 
     /// Fails every waiting request and stops reading; later calls throw `reason`.
     func close(_ reason: LSPError) {
         guard closedReason == nil else { return }
         closedReason = reason
+        outbox.close(reason)
         readTask?.cancel()
         notificationSink.finish()
         let waiting = pending
@@ -138,14 +165,6 @@ actor RPCConnection {
 
     // MARK: - Internals
 
-    private func write(_ frame: Data, failing id: RPCRequestID) async {
-        do {
-            try await transport.send(frame)
-        } catch {
-            abandon(id, error: error, notify: false)
-        }
-    }
-
     /// Stops waiting for a request; only the first of response, cancellation, timeout or close wins.
     private func abandon(_ id: RPCRequestID, error: any Error, notify: Bool = true) {
         guard let entry = pending.removeValue(forKey: id) else { return }
@@ -153,7 +172,7 @@ actor RPCConnection {
         entry.continuation.resume(throwing: error)
         if notify, closedReason == nil {
             // Best effort: a server that cannot take the notification has nothing left to cancel.
-            Task { try? await self.notify("$/cancelRequest", params: ["id": id.json]) }
+            try? self.notify("$/cancelRequest", params: ["id": id.json])
         }
     }
 
@@ -185,7 +204,7 @@ actor RPCConnection {
         case .notification(let method, let params):
             notificationSink.yield(RPCNotification(method: method, params: params))
         case .request(let id, let method, let params):
-            let result: Result<JSONValue, RPCResponseError>
+            let result: Result<LSPAny, RPCResponseError>
             if let answer = Self.acknowledged[method] {
                 result = .success(answer)
             } else if let answer = handleRequest(method, params) {
@@ -195,11 +214,9 @@ actor RPCConnection {
                     RPCResponseError(code: RPCResponseError.methodNotFound, message: "\(method) not supported")
                 )
             }
-            // The answer is plain JSON built here, so encoding cannot fail; a failed write means the
-            // server is gone and the reader will close the connection.
-            guard let frame = try? RPCMessage.response(id: id, result: result).frame() else { return }
-            let transport = transport
-            Task { try? await transport.send(frame) }
+            // The answer is plain JSON built here, so encoding cannot fail; a closed connection has
+            // nobody left to answer.
+            try? outbox.send(.response(id: id, result: result))
         }
     }
 }

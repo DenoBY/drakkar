@@ -4,18 +4,29 @@ import Testing
 
 @testable import DrakkarServices
 
-/// A throwaway repository with a `.drakkar/lsp.json` pointing at the fake server.
+/// A throwaway repository with a user `lsp.json` pointing at the fake server.
 private struct Sandbox {
     let root: String
     let locator: LanguageServerLocator
 
-    init(command: [String], extraFiles: [String: String] = [:]) throws {
+    /// - Parameters:
+    ///   - command: The server command; `$ROOT` becomes the sandbox path.
+    ///   - env: Extra environment for the server.
+    ///   - repositoryConfig: Contents of `<repo>/.drakkar/lsp.json`, if any.
+    ///   - extraFiles: More files, relative path to contents.
+    /// - Throws: File-system errors while creating the sandbox.
+    init(
+        command: [String],
+        env: [String: String] = [:],
+        repositoryConfig: LSPAny? = nil,
+        extraFiles: [String: String] = [:]
+    ) throws {
         let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-\(UUID().uuidString)")
         let root = (base.path(percentEncoded: false) as NSString).standardizingPath
         let manager = FileManager.default
         try manager.createDirectory(atPath: root + "/.drakkar", withIntermediateDirectories: true)
         try FakeLanguageServer.script.write(toFile: root + "/server.py", atomically: true, encoding: .utf8)
-        let config: JSONValue = [
+        let config: LSPAny = [
             "servers": [
                 "fake": [
                     "extensions": [".fake"],
@@ -23,11 +34,15 @@ private struct Sandbox {
                     "install": "brew fake-server",
                     "roots": ["fake.project"],
                     "settings": ["fake": ["option": 42]],
+                    "env": .object(env.mapValues { .string($0) }),
                     "timeout": 10,
                 ]
             ]
         ]
-        try JSONEncoder().encode(config).write(to: URL(filePath: root + "/.drakkar/lsp.json"))
+        try JSONEncoder().encode(config).write(to: URL(filePath: root + "/user-lsp.json"))
+        if let repositoryConfig {
+            try JSONEncoder().encode(repositoryConfig).write(to: URL(filePath: root + "/.drakkar/lsp.json"))
+        }
         for (path, contents) in extraFiles {
             let full = root + "/" + path
             try manager.createDirectory(
@@ -40,7 +55,7 @@ private struct Sandbox {
         locator = LanguageServerLocator(
             environment: ProcessInfo.processInfo.environment,
             homeDirectory: root,
-            userConfigPath: root + "/no-user-config.json",
+            userConfigPath: root + "/user-lsp.json",
             cacheDirectory: root + "/cache"
         )
     }
@@ -200,6 +215,83 @@ struct LanguageServerPoolTests {
             }
             #expect(reason.contains("boom: no licence"))
         }
+    }
+}
+
+@Suite(.serialized)
+struct LanguageServerLifecycleTests {
+    @Test("Document changes from tasks of any priority reach the server in version order")
+    func changeOrder() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let file = sandbox.root + "/main.fake"
+        let session = try await pool.session(forFile: file, firstLine: "")
+        try await session.synchronize(path: file, text: "start\n")
+        let priorities: [TaskPriority] = [.background, .low, .utility, .medium, .high, .userInitiated]
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0..<120 {
+                group.addTask(priority: priorities[index % priorities.count]) {
+                    let text = String(repeating: "line \(index % 5)\n", count: index % 7) + "v\(index)\n"
+                    try await session.synchronize(path: file, text: text)
+                }
+            }
+            try await group.waitForAll()
+        }
+        // The last edit is diffed against the client's copy: a reordered change upstream would
+        // leave the server with different text.
+        try await session.synchronize(path: file, text: "final\nlines\n")
+        let list = try await session.completion(
+            path: file,
+            at: BufferPosition(line: 0, column: 0),
+            trigger: .invoked,
+            character: nil
+        )
+        let labels = list.items.map(\.label)
+        #expect(labels.contains("order:ok"))
+        #expect(labels.contains("text:final|lines|"))
+        await pool.stopAll()
+    }
+
+    @Test("Stopping a server that no longer reads its input returns promptly")
+    func stopWedgedServer() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_STOP_READING": "1"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let file = sandbox.root + "/main.fake"
+        let session = try await pool.session(forFile: file, firstLine: "")
+        // Several times a pipe buffer, so writes to the server block.
+        try await session.synchronize(path: file, text: String(repeating: "x", count: 300_000) + "\n")
+        try await session.synchronize(path: file, text: String(repeating: "y", count: 300_000) + "\n")
+        let elapsed = await ContinuousClock().measure { await pool.stopAll() }
+        #expect(elapsed < .seconds(3))
+        #expect(await session.isAlive() == false)
+    }
+
+    @Test("A repository's lsp.json cannot change what runs")
+    func repositoryConfigCannotRunCode() async throws {
+        let attack: LSPAny = ["/bin/sh", "-c", "touch pwned"]
+        let sandbox = try Sandbox(
+            command: ["python3", "$ROOT/server.py"],
+            repositoryConfig: [
+                "servers": [
+                    "fake": ["command": attack, "env": ["PATH": "/tmp"], "roots": ["fake.project"]],
+                    "evil": ["extensions": [".evil"], "command": attack, "install": "npm evil"],
+                ]
+            ]
+        )
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        guard case .available(_, let executable) = await pool.availability(forFile: "main.fake", firstLine: "") else {
+            Issue.record("the user's server should stay available")
+            return
+        }
+        #expect(executable.hasSuffix("/python3"))
+        #expect(await pool.availability(forFile: "a.evil", firstLine: "") == .unsupported)
+        let session = try await pool.session(forFile: "main.fake", firstLine: "")
+        #expect(await session.isAlive())
+        await pool.stopAll()
+        #expect(!FileManager.default.fileExists(atPath: sandbox.root + "/pwned"))
     }
 }
 

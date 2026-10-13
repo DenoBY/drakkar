@@ -40,6 +40,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     /// starting a twin server that would write into the same index.
     private var starting: [LanguageServerKey: Task<LanguageServer, any Error>] = [:]
     private var configCache: [String: (modified: Date, file: LanguageServerConfigFile?)] = [:]
+    /// Grows with every `stopAll`: a start that began before it must not add its server afterwards.
+    private var generation = 0
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
 
     /// Makes an empty pool for a repository.
@@ -97,7 +99,14 @@ package actor LanguageServerPool: LanguageServerProvider {
         }
         starting[key] = start
         defer { starting[key] = nil }
+        let startedIn = generation
         let started = try await start.value
+        // Re-check after await: stopAll() may have run during the start, and the server it
+        // could not see must not survive it.
+        guard generation == startedIn, !Task.isCancelled else {
+            await started.stop()
+            throw CancellationError()
+        }
         live[key] = started
         markUsed(key)
         await evictLeastRecentlyUsed()
@@ -110,6 +119,7 @@ package actor LanguageServerPool: LanguageServerProvider {
     }
 
     package func stopAll() async {
+        generation += 1
         let servers = Array(live.values)
         live.removeAll()
         usage.removeAll()
@@ -147,13 +157,19 @@ package actor LanguageServerPool: LanguageServerProvider {
     }
 
     private func registry() -> LanguageServerRegistry {
-        let levels = [locator.userConfigPath, repositoryRoot + "/" + LanguageServerLocator.projectConfigPath]
-            .compactMap(configFile(at:))
-        return LanguageServerRegistry(levels: [BuiltInLanguageServers.file] + levels)
+        let user = configFile(at: locator.userConfigPath, inRepository: false)
+        let repository = configFile(
+            at: repositoryRoot + "/" + LanguageServerLocator.projectConfigPath,
+            inRepository: true
+        )
+        return LanguageServerRegistry(levels: [BuiltInLanguageServers.file] + [user, repository].compactMap(\.self))
     }
 
     /// Reads a config level, re-reading only when the file changed; a broken file is skipped and logged.
-    private func configFile(at path: String) -> LanguageServerConfigFile? {
+    ///
+    /// A file inside the repository loses the fields that decide what runs; see
+    /// `LanguageServerConfigFile.restrictedToRepository()`.
+    private func configFile(at path: String, inRepository: Bool) -> LanguageServerConfigFile? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
             let modified = attributes[.modificationDate] as? Date
         else {
@@ -164,6 +180,16 @@ package actor LanguageServerPool: LanguageServerProvider {
         var file: LanguageServerConfigFile?
         do {
             file = try LanguageServerConfigFile(data: Data(contentsOf: URL(filePath: path)))
+            if inRepository, let parsed = file {
+                let restricted = parsed.restrictedToRepository()
+                file = restricted.file
+                if !restricted.ignored.isEmpty {
+                    let fields = restricted.ignored.joined(separator: ", ")
+                    Self.log.notice(
+                        "ignored \(fields, privacy: .public) in \(path, privacy: .private): only the user's lsp.json may set them"
+                    )
+                }
+            }
         } catch {
             Self.log.error("ignoring \(path, privacy: .private): \(String(describing: error), privacy: .public)")
         }

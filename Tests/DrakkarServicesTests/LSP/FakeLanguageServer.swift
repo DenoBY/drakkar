@@ -5,9 +5,13 @@ import Foundation
 enum FakeLanguageServer {
     static let script = #"""
         import json
+        import os
         import sys
+        import time
 
         docs = {}
+        versions = {}
+        order = 'ok'
         config = None
 
 
@@ -66,6 +70,9 @@ enum FakeLanguageServer {
                     'definitionProvider': True,
                 }}})
             elif method == 'initialized':
+                if os.environ.get('FAKE_STOP_READING'):
+                    # A wedged server: alive, but never reads stdin again, so the pipe fills up.
+                    time.sleep(600)
                 send({'id': 'cfg', 'method': 'workspace/configuration',
                       'params': {'items': [{'section': 'fake.option'}]}})
                 send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'begin', 'title': 'Indexing'}}})
@@ -75,11 +82,16 @@ enum FakeLanguageServer {
             elif method == 'textDocument/didOpen':
                 document = params['textDocument']
                 docs[document['uri']] = document['text']
+                versions[document['uri']] = document['version']
                 send({'method': 'textDocument/publishDiagnostics', 'params': {
                     'uri': document['uri'], 'version': document['version'],
                     'diagnostics': [{'range': span(0, 0, 3), 'severity': 2, 'message': 'opened'}]}})
             elif method == 'textDocument/didChange':
                 uri = params['textDocument']['uri']
+                version = params['textDocument']['version']
+                if version != versions.get(uri, 0) + 1:
+                    order = 'broken at %d after %d' % (version, versions.get(uri, 0))
+                versions[uri] = version
                 for change in params['contentChanges']:
                     docs[uri] = apply(docs[uri], change)
             elif method == 'textDocument/didSave':
@@ -92,6 +104,7 @@ enum FakeLanguageServer {
                     {'label': 'text:' + docs.get(uri, '').replace('\n', '|')},
                     {'label': 'at:%d:%d' % (position['line'], position['character'])},
                     {'label': 'config:' + json.dumps(config)},
+                    {'label': 'order:' + order},
                     {'label': 'alpha', 'data': {'id': 1}},
                 ]}})
             elif method == 'completionItem/resolve':
