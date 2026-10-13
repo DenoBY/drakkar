@@ -13,7 +13,9 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
     package var selector: String
 }
 
-/// An item of the Files tree's row menu: it acts on the selected row while the tree has the keyboard.
+/// An item of a tree's row menu (Files, Review's CHANGED FILES).
+///
+/// It acts on the selected row while the tree has the keyboard; both trees share the shortcuts.
 package enum TreeCommand: String, CaseIterable, Sendable {
     case copyPath = "treeCopyPath"
     case copyReference = "treeCopyReference"
@@ -25,7 +27,7 @@ package enum TreeCommand: String, CaseIterable, Sendable {
     package var command: KeyCommand {
         switch self {
         case .copyPath: command("Copy path", "⇧⌘C", "copyTreePath:")
-        case .copyReference: command("Copy @path for claude", "⌥⇧⌘C", "copyTreeReference:")
+        case .copyReference: command("Copy @path for agent", "⌥⇧⌘C", "copyTreeReference:")
         case .reveal: command("Reveal in Finder", "⌥⌘R", "revealTreeRow:")
         case .rename: command("Rename…", "⇧F6", "renameTreeRow:")
         case .delete: command("Delete…", "⌘⌫", "deleteTreeRow:")
@@ -33,7 +35,7 @@ package enum TreeCommand: String, CaseIterable, Sendable {
     }
 
     private func command(_ name: String, _ keys: String, _ selector: String) -> KeyCommand {
-        KeyCommand(id: rawValue, name: name, group: "FILES TREE", defaultKeys: keys, selector: selector)
+        KeyCommand(id: rawValue, name: name, group: "TREES", defaultKeys: keys, selector: selector)
     }
 }
 
@@ -107,7 +109,7 @@ package struct Shortcut: Sendable, Hashable {
     }
 }
 
-/// The commands that Settings › Keymap lists: the app menu's, then the Files tree's.
+/// The commands that Settings › Keymap lists: the app menu's, then the trees'.
 package enum Keymap {
     package static let commands: [KeyCommand] = menuCommands + TreeCommand.allCases.map(\.command)
 

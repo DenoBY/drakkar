@@ -51,6 +51,8 @@ struct AppScreensTests {
         #expect(Keymap.treeCommand(pressedBy: delete, in: [:]) == .delete)
         #expect(Keymap.treeCommand(pressedBy: delete, in: ["treeDelete": "⌥⌘⌫"]) == nil)
         #expect(Keymap.keys(of: .copyReference, in: [:]) == "⌥⇧⌘C")
+        #expect(Keymap.commands.filter { $0.group == "TREES" }.count == TreeCommand.allCases.count)
+        #expect(TreeCommand.copyReference.command.name == "Copy @path for agent")
     }
 
     @Test("The keymap sets the menu items it knows and leaves the others alone")

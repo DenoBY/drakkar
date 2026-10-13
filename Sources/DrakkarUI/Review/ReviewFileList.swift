@@ -13,6 +13,10 @@ package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
     /// The menu of a file, a folder or the header (`.all`).
     var menuEntries: ((ReviewScope) -> [MenuEntry])?
+    /// Settings › Keymap, for the shortcuts of the trees' menu.
+    var keymap: () -> [String: String] = { [:] }
+    /// A shortcut of the row menu on the current row (Copy path, Reveal in Finder, Delete…).
+    var onTreeCommand: ((TreeCommand, ReviewScope) -> Void)?
     /// ⌥⌘Z on the current row.
     var onRollback: ((ReviewScope) -> Void)?
     /// Called when a key asks to go into the diff.
@@ -220,7 +224,22 @@ package final class ReviewFileList: Surface {
 
     // MARK: - Keys
 
+    // ⌘-shortcuts come here before the app menu; only while the tree has the keyboard.
+    override package func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if hasKeyboard, handleTreeCommand(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func handleTreeCommand(_ event: NSEvent) -> Bool {
+        guard let command = Keymap.treeCommand(pressedBy: event, in: keymap()), command != .rename else {
+            return false
+        }
+        if let currentRow { onTreeCommand?(command, Self.scope(of: currentRow)) }
+        return true
+    }
+
     override package func keyDown(with event: NSEvent) {
+        if handleTreeCommand(event) { return }
         if Self.isRollbackKey(event) {
             if let currentRow { onRollback?(Self.scope(of: currentRow)) }
             return
