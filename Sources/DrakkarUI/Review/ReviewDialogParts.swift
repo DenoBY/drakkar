@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// A button filled with a colour other than the accent: the red Discard and Delete buttons.
+/// A button filled with a colour other than the accent: the red Rollback and Delete buttons.
 package final class FilledButton: ChromeButton {
     private let fill: RGBA
 
@@ -30,7 +30,7 @@ package final class FilledButton: ChromeButton {
     }
 }
 
-/// A 14-point check box that can also show a mixed state (`–`), for the Discard list.
+/// A 14-point check box that can also show a mixed state (`–`), for the Rollback tree.
 final class TickBox: NSView {
     enum State { case off, on, mixed }
 

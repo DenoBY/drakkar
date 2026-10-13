@@ -77,10 +77,6 @@ package final class ReviewCoordinator {
                 guard let project else { return }
                 self?.hooks?.openFileInEditor?(project, url, line)
             },
-            commit: { [weak self, weak project] in
-                guard let project else { return }
-                self?.commit(project)
-            },
             openURL: { url in NSWorkspace.shared.open(url) }
         )
     }
@@ -219,7 +215,7 @@ private final class Presenter {
             shown = nil
             if let dialog, let window = ReviewCoordinator.window(of: project) {
                 let made = ReviewDialogs.make(dialog, store: store, links: links(project))
-                made.view.show(in: window, focus: (made.owner as? PullRequestDialog)?.firstField)
+                made.view.show(in: window, focus: Self.focus(of: made.owner))
                 shown = made
             }
         }
@@ -227,6 +223,11 @@ private final class Presenter {
             store.noticeShown()
             show(notice, project: project, store: store)
         }
+    }
+
+    /// The view that takes the keyboard in a dialog: the first field, the Rollback tree; else the dialog.
+    private static func focus(of owner: AnyObject?) -> NSView? {
+        (owner as? PullRequestDialog)?.firstField ?? (owner as? RollbackDialog)?.tree
     }
 
     private func links(_ project: ProjectStore) -> ReviewDialogs.Links {

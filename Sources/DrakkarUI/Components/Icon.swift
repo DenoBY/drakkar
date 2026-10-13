@@ -5,7 +5,7 @@ import DrakkarCore
 package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
-    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check
+    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -47,6 +47,7 @@ package enum Icon: Sendable, CaseIterable {
         case .code: "m8 8-4 4 4 4M16 8l4 4-4 4"
         case .note: "M4 5h16v11H9l-5 4z"
         case .check: "M5 12.5l4.5 4.5L19 7.5"
+        case .rollback: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"
         }
     }
 

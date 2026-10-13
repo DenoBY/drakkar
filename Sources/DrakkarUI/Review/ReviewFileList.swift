@@ -7,9 +7,14 @@ import DrakkarState
 ///
 /// A click puts the keyboard here: arrows move through the rows, a file shows in the diff as it is reached.
 /// The current row is bright while the tree has the keyboard and dim while the diff has it; →, Return
-/// and Tab on a file hand the keyboard to the diff.
+/// and Tab on a file hand the keyboard to the diff. A right-click on a row or on the header opens its menu;
+/// ⌥⌘Z rolls back the current row.
 package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
+    /// The menu of a file, a folder or the header (`.all`).
+    var menuEntries: ((ReviewScope) -> [MenuEntry])?
+    /// ⌥⌘Z on the current row.
+    var onRollback: ((ReviewScope) -> Void)?
     /// Called when a key asks to go into the diff.
     var onEnterDiff: (() -> Void)?
     /// Keys the tree does not use, such as the diff's own keys; true when handled.
@@ -28,6 +33,8 @@ package final class ReviewFileList: Surface {
     /// The file this list asked to show and the store has not shown yet: when it arrives the cursor stays
     /// where the keyboard took it since; any other selection brings the cursor to the shown file.
     private var picked: String?
+    /// Path of the row whose menu is open: it stays lit until the menu closes.
+    private var menuPath: String?
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
@@ -99,7 +106,7 @@ package final class ReviewFileList: Surface {
                     count: fileCount,
                     notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
                     open: !collapsed.contains(path),
-                    highlight: path == current ? highlight : nil
+                    highlight: path == menuPath ? Theme.Color.surfaceSelected : (path == current ? highlight : nil)
                 )
                 folder.onToggle = { [weak self] in
                     self?.cursor = path
@@ -112,7 +119,8 @@ package final class ReviewFileList: Surface {
                     file,
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
-                    highlight: file.path == current ? highlight : nil
+                    highlight: file.path == menuPath
+                        ? Theme.Color.surfaceSelected : (file.path == current ? highlight : nil)
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row) }
                 view = fileRow
@@ -157,10 +165,66 @@ package final class ReviewFileList: Surface {
     }
 
     override package func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
         takeFocus()
     }
 
+    // MARK: - Menu
+
+    override package func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if point.y < scrollView.frame.minY {
+            showMenu(.all, row: nil, at: event.locationInWindow)
+            return
+        }
+        let inList = list.convert(event.locationInWindow, from: nil)
+        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
+        let index = Int((inList.y / step).rounded(.down))
+        guard inList.y >= 0, rows.indices.contains(index) else { return }
+        showMenu(Self.scope(of: rows[index]), row: rows[index].path, at: event.locationInWindow)
+    }
+
+    /// Opens the menu of the row at `path` under it, or the header's for `nil`.
+    package func showMenu(forRow path: String?) {
+        guard let path else {
+            let anchor = convert(NSPoint(x: header.frame.minX, y: header.frame.maxY), to: nil)
+            showMenu(.all, row: nil, at: anchor)
+            return
+        }
+        guard let index = rows.firstIndex(where: { $0.path == path }) else { return }
+        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
+        let bottom = NSPoint(x: DesignTokens.Space.s24, y: CGFloat(index) * step + ReviewMetrics.fileRowHeight)
+        showMenu(Self.scope(of: rows[index]), row: path, at: list.convert(bottom, to: nil))
+    }
+
+    private func showMenu(_ scope: ReviewScope, row path: String?, at point: NSPoint) {
+        guard let window, let entries = menuEntries?(scope), !entries.isEmpty else { return }
+        let menu = PopupMenu(entries, width: ReviewMetrics.treeMenuWidth)
+        menuPath = path
+        rebuild()
+        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in
+            self?.menuPath = nil
+            self?.rebuild()
+        }
+    }
+
+    private static func scope(of row: ReviewTreeRow) -> ReviewScope {
+        switch row {
+        case .folder(let path, _, _, _): .folder(path)
+        case .file(let file, _): .file(file.path)
+        }
+    }
+
+    // MARK: - Keys
+
     override package func keyDown(with event: NSEvent) {
+        if Self.isRollbackKey(event) {
+            if let currentRow { onRollback?(Self.scope(of: currentRow)) }
+            return
+        }
         if handleDiffKey(event) { return }
         guard let key = Self.treeKey(of: event) else {
             // The diff's own keys work from the tree too; the diff sits outside the sidebar.
@@ -205,6 +269,12 @@ package final class ReviewFileList: Surface {
             return false
         }
         return true
+    }
+
+    /// ⌥⌘Z: Rollback… of the current row.
+    private static func isRollbackKey(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .option]
+            && event.charactersIgnoringModifiers?.lowercased() == "z"
     }
 
     private static func treeKey(of event: NSEvent) -> TreeKey? {
@@ -352,6 +422,10 @@ private final class FolderRow: TreeRow {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
         onToggle?()
     }
 }
@@ -367,7 +441,7 @@ private final class FileRow: TreeRow {
 
     init(_ file: ReviewFile, depth: Int, notes: Int, highlight: RGBA?) {
         self.depth = depth
-        name = TextLabel(file.name, font: Typography.row, color: Self.nameColor(file.kind))
+        name = TextLabel(file.name, font: Typography.row, color: file.nameColor)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         if file.isBinary {
@@ -392,15 +466,6 @@ private final class FileRow: TreeRow {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    /// The colour the Files tree gives the file's mark; a deleted file, which that tree never shows, is red.
-    static func nameColor(_ kind: FileChangeKind) -> RGBA {
-        switch kind {
-        case .added, .copied: Theme.Color.statusDone
-        case .untracked, .deleted, .conflicted: Theme.Color.statusError
-        case .modified, .renamed: Theme.Color.statusWorking
-        }
     }
 
     /// The change in words for the tooltip, as the Files tree words its marks.
@@ -432,6 +497,21 @@ private final class FileRow: TreeRow {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
         onSelect?()
+    }
+}
+
+extension ReviewFile {
+    /// The colour the Files tree gives the file's mark; a deleted file, which that tree never shows, is red.
+    var nameColor: RGBA {
+        switch kind {
+        case .added, .copied: Theme.Color.statusDone
+        case .untracked, .deleted, .conflicted: Theme.Color.statusError
+        case .modified, .renamed: Theme.Color.statusWorking
+        }
     }
 }

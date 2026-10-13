@@ -9,8 +9,6 @@ struct ReviewActions {
     var showEndMenu: (ReviewStore, WorkspaceModel, NSView) -> Void
     /// Opens a file of the reviewed copy in an editor tab, at a one-based line when given.
     var openFile: (URL, Int?) -> Void
-    /// Opens Commit for the main checkout.
-    var commit: () -> Void
     /// Opens a pull request in the browser.
     var openURL: (URL) -> Void
 }
@@ -70,6 +68,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.onOtherKey = { [weak self] event in
             self?.handleKey(event) ?? false
         }
+        fileList.menuEntries = { [weak self] scope in
+            guard let self else { return [] }
+            return ReviewTreeMenu.entries(scope, store: store, links: treeMenuLinks)
+        }
+        fileList.onRollback = { [weak store] scope in
+            guard let store else { return }
+            Task { await store.beginRollback(scope) }
+        }
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
             self.diffView.mode = Self.modes[index]
@@ -103,8 +109,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         for note in notes { counts[note.note.path, default: 0] += 1 }
         fileList.show(files, selected: selection?.file.path, notes: counts, isLoading: store.isLoading)
         footer.show(store: store, project: project, target: target, notes: notes)
-        // A clean target has nothing to act on; a merged one still offers Delete workspace.
-        footer.isHidden = isClean(files) && !store.isTargetMerged
+        footer.isHidden = !store.showsFooter
         if let selection {
             fileHeader.show(selection.file)
         }
@@ -129,11 +134,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             reloadSignature = signature
             store.reload()
         }
-    }
-
-    /// True once the changes are read and there are none.
-    private func isClean(_ files: [ReviewFile]) -> Bool {
-        files.isEmpty && !store.isLoading && store.loadError == nil
     }
 
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
@@ -379,11 +379,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.clear.onPress = { [weak store] in store?.clearNotes() }
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
-        footer.discard.onPress = { [weak store] in
-            guard let store else { return }
-            Task { await store.beginDiscard() }
-        }
-        footer.commit.onPress = { [weak self] in self?.actions.commit() }
         footer.split.main.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
             Task { await store.beginMerge(target) }
@@ -403,6 +398,16 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         guard let markdown = store.notesMarkdown else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
+    }
+
+    private var treeMenuLinks: ReviewTreeMenu.Links {
+        ReviewTreeMenu.Links(
+            showDiff: { [weak self] path in
+                self?.closeEditor()
+                self?.store.select(path)
+            },
+            openFile: { [weak self] url in self?.actions.openFile(url, nil) }
+        )
     }
 
     private func openSelectedFile() {
@@ -669,7 +674,7 @@ private final class FileHeader: Surface {
 
 // MARK: - Footer
 
-/// The actions under the diff: notes and the ways the workspace ends; Discard and Commit for your branch.
+/// The actions under the diff: notes, and the ways a workspace ends; your branch has only the notes.
 private final class ReviewFooter: Surface {
     let send = ChromeButton("", style: .primary)
     let copy = ChromeButton("Copy as markdown", style: .secondary)
@@ -677,15 +682,8 @@ private final class ReviewFooter: Surface {
     let delete = ChromeButton("Delete workspace…", style: .plain)
     let split = FooterSplitButton("Merge into main…", onMain: {}, onMore: { _ in })
     let copyMain = ChromeButton("Copy notes as markdown", style: .secondary)
-    let discard = ChromeButton("Discard…", style: .secondary)
-    let commit = ChromeButton("Commit…", style: .primary)
     let deleteMerged = ChromeButton("Delete workspace…", style: .secondary)
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
-    private let mainLabel = TextLabel(
-        "Uncommitted changes in your main tab",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
     private let mergedDot = StatusDotView(.done, diameter: Metrics.dotMedium)
     private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private enum Kind { case workspace, merged, main }
@@ -696,18 +694,15 @@ private final class ReviewFooter: Surface {
         dividers = [.top]
         clear.textColor = Theme.Color.textMuted
         delete.textColor = Theme.Color.textMuted
-        for button in [copy, copyMain, discard, deleteMerged] {
+        for button in [copy, copyMain, deleteMerged] {
             button.textColor = Theme.Color.textPrimary
         }
         send.toolTip = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
         delete.toolTip = "Remove the worktree, its branch and the agent tab"
         deleteMerged.toolTip = delete.toolTip
-        discard.toolTip = "Throw away uncommitted changes in your main tab"
-        commit.toolTip = "Commit (⌘K)"
         split.more.toolTip = "Merge, push or create a PR"
         [
-            notesLabel, send, copy, clear, delete, split, mainLabel, copyMain, discard, commit, mergedDot, mergedLabel,
-            deleteMerged,
+            notesLabel, send, copy, clear, delete, split, copyMain, mergedDot, mergedLabel, deleteMerged,
         ]
         .forEach(addSubview)
     }
@@ -719,15 +714,16 @@ private final class ReviewFooter: Surface {
 
     func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, notes: [LineNote]) {
         kind = target.isMain ? .main : (store.isTargetMerged ? .merged : .workspace)
-        let workspaceViews: [NSView] = [notesLabel, delete, split]
-        let mainViews: [NSView] = [mainLabel, discard, commit]
+        let workspaceViews: [NSView] = [delete, split]
         let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
         workspaceViews.forEach { $0.isHidden = kind != .workspace }
-        mainViews.forEach { $0.isHidden = kind != .main }
         mergedViews.forEach { $0.isHidden = kind != .merged }
         // Note actions show only with notes; Send only when a running claude can take them.
+        // Your branch has a footer only with notes, so its label never says "No notes yet".
         let hasNotes = !notes.isEmpty
-        [copy, clear].forEach { $0.isHidden = kind != .workspace || !hasNotes }
+        notesLabel.isHidden = kind == .merged || (kind == .main && !hasNotes)
+        copy.isHidden = kind != .workspace || !hasNotes
+        clear.isHidden = kind == .merged || !hasNotes
         copyMain.isHidden = kind != .main || !hasNotes
         send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
         let files = Set(notes.map(\.note.path)).count
@@ -749,7 +745,6 @@ private final class ReviewFooter: Surface {
         split.main.isEnabled = !store.isRunning
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(store.mainBranch) · nothing left to merge"
-        commit.isEnabled = !store.isRunning
         needsLayout = true
     }
 
@@ -785,11 +780,10 @@ private final class ReviewFooter: Surface {
             trailing(split)
             trailing(delete)
         case .main:
-            left(mainLabel)
+            left(notesLabel)
             left(send)
             left(copyMain)
-            trailing(commit)
-            trailing(discard)
+            left(clear)
         case .merged:
             left(mergedDot, width: Metrics.dotMedium)
             x -= gap - DesignTokens.Space.s6

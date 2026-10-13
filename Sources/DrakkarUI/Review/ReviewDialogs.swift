@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Delete, Discard.
+/// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Delete, Rollback.
 @MainActor
 enum ReviewDialogs {
     /// What the conflict dialog may open.
@@ -25,9 +25,11 @@ enum ReviewDialogs {
         case .delete(let facts):
             let owner = DeleteDialog(facts, store: store)
             return (owner.view, owner)
-        case .discard(let facts):
-            let owner = DiscardDialog(facts, store: store)
+        case .rollback(let facts):
+            let owner = RollbackDialog(facts, store: store)
             return (owner.view, owner)
+        case .trash(let facts):
+            return (TrashFilesDialog.make(facts, store: store), nil)
         case .pullRequest(let facts):
             let owner = PullRequestDialog(facts, store: store)
             return (owner.view, owner)
@@ -543,176 +545,5 @@ private final class DeleteDialog {
         run.isEnabled = false
         let keep = keepBranch
         Task { await store.runDelete(keepBranch: keep) }
-    }
-}
-
-// MARK: - Discard
-
-/// Discard: the uncommitted changes of your own branch, file by file.
-///
-/// Cannot be undone.
-@MainActor
-private final class DiscardDialog {
-    let view: DialogView
-    private let facts: DiscardFacts
-    private weak var store: ReviewStore?
-    private var picked: Set<String>
-    private let box = DialogBox(padding: ReviewMetrics.discardBoxInsets)
-    private let run = FilledButton("", fill: Theme.Color.statusError)
-
-    init(_ facts: DiscardFacts, store: ReviewStore) {
-        self.facts = facts
-        self.store = store
-        picked = Set(facts.files.map(\.path))
-        let head = facts.head.map { " " + $0 } ?? ""
-        let warning = RichText()
-            .add("Cannot be undone.", ReviewType.strong12, Theme.Color.textPrimary)
-            .add(" Edited files go back to the last commit", DesignTokens.Text.small.nsFont, Theme.Color.textMuted)
-            .add(head, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
-            .add("; new, untracked files are deleted from disk.", DesignTokens.Text.small.nsFont, Theme.Color.textMuted)
-            .label()
-            .wraps()
-        let body = StackBody([
-            .init(view: box, gapBefore: 0),
-            .init(view: warning, gapBefore: DesignTokens.Space.s12),
-        ])
-        let accessory = InlineRow([
-            (DialogParts.branch(facts.branch), 0),
-            (
-                TextLabel("uncommitted · your tab", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted),
-                DesignTokens.Space.s10
-            ),
-        ])
-        view = DialogView(
-            title: "Discard changes in",
-            accessory: accessory,
-            width: ReviewMetrics.dialogWidth,
-            body: body,
-            hint: "⌘↵ discard · Esc cancel",
-            buttons: [DialogParts.cancel { store.closeDialog() }, run]
-        )
-        run.onPress = { [weak self] in self?.discard() }
-        view.onDefault = { [weak self] in self?.discard() }
-        view.onCancel = { store.closeDialog() }
-        view.requiresCommandForDefault = true
-        update()
-    }
-
-    private func update() {
-        let all = TickBox()
-        all.state = picked.count == facts.files.count ? .on : (picked.isEmpty ? .off : .mixed)
-        let header = ClickRow(
-            BoxRow([
-                .init(view: all, width: Metrics.checkboxSize),
-                .init(view: DialogParts.caps("CHANGES")),
-                .init(
-                    view: TextLabel(
-                        "\(facts.files.count)",
-                        style: DesignTokens.Text.monoSmall,
-                        color: Theme.Color.textMuted
-                    )
-                ),
-                .init(view: NSView(), stretches: true),
-            ])
-        ) { [weak self] in self?.toggleAll() }
-        var rows: [(NSView, CGFloat)] = [(header, ReviewMetrics.boxRow)]
-        for file in facts.files {
-            rows.append((fileRow(file), ReviewMetrics.boxRow))
-        }
-        box.set(rows)
-        run.title = picked.isEmpty ? "Discard" : "Discard " + ReviewNaming.plural(picked.count, "file", "files")
-        run.isEnabled = !picked.isEmpty
-        view.bodyDidResize()
-    }
-
-    private func fileRow(_ file: ReviewFile) -> NSView {
-        let on = picked.contains(file.path)
-        let tick = TickBox()
-        tick.state = on ? .on : .off
-        let name = RichText()
-            .add(file.name, Typography.row, on ? Theme.Color.textPrimary : Theme.Color.textMuted)
-            .add(
-                file.folder.isEmpty ? "" : "  " + file.folder,
-                DesignTokens.Text.monoSmall.nsFont,
-                Theme.Color.textMuted
-            )
-        let small = DesignTokens.Text.monoSmall.nsFont
-        let counts = RichText()
-        if file.additions > 0 {
-            counts.add("+\(file.additions)", small, on ? Theme.Color.statusDone : Theme.Color.textMuted)
-        }
-        if file.deletions > 0 {
-            counts.add(
-                (file.additions > 0 ? " " : "") + "−\(file.deletions)",
-                small,
-                on ? Theme.Color.statusError : Theme.Color.textMuted
-            )
-        }
-        let isNew = file.kind == .added || file.kind == .untracked
-        let fate = TextLabel(
-            on ? (isNew ? "deleted" : "reverted") : "kept",
-            style: DesignTokens.Text.small,
-            color: on && isNew ? Theme.Color.statusError : Theme.Color.textMuted
-        )
-        fate.alignment = .right
-        let row = BoxRow([
-            .init(view: tick, width: Metrics.checkboxSize),
-            .init(view: name.label(), stretches: true),
-            .init(view: counts.label()),
-            .init(view: fate, width: ReviewMetrics.fateWidth),
-        ])
-        let click = ClickRow(row) { [weak self] in self?.toggle(file.path) }
-        click.setAccessibilityLabel("Discard \(file.path)")
-        return click
-    }
-
-    private func toggle(_ path: String) {
-        if picked.contains(path) { picked.remove(path) } else { picked.insert(path) }
-        update()
-    }
-
-    private func toggleAll() {
-        picked = picked.count == facts.files.count ? [] : Set(facts.files.map(\.path))
-        update()
-    }
-
-    private func discard() {
-        guard let store, !picked.isEmpty, !store.isRunning else { return }
-        run.isEnabled = false
-        let paths = facts.files.map(\.path).filter(picked.contains)
-        Task { await store.runDiscard(paths) }
-    }
-}
-
-/// A row that toggles on click: the rows of the Discard list.
-private final class ClickRow: FlippedView {
-    private let content: NSView
-    private let action: () -> Void
-
-    init(_ content: NSView, action: @escaping () -> Void) {
-        self.content = content
-        self.action = action
-        super.init(frame: .zero)
-        addSubview(content)
-        setAccessibilityRole(.checkBox)
-        showsPointingHand = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        content.frame = bounds.insetBy(dx: DesignTokens.Space.s8, dy: 0)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        action()
     }
 }
