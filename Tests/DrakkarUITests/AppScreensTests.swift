@@ -46,11 +46,11 @@ struct AppScreensTests {
         #expect(Shortcut("⇧F6")?.text == "⇧F6")
         #expect(Keymap.treeCommand(pressedBy: try press(f6, .shift, keyCode: 97), in: [:]) == .rename)
         #expect(Keymap.treeCommand(pressedBy: try press(f6, [], keyCode: 97), in: [:]) == nil)
-        #expect(Keymap.treeCommand(pressedBy: try press("C", [.shift, .command], keyCode: 8), in: [:]) == .copyPath)
+        #expect(Keymap.treeCommand(pressedBy: try press("C", .command, keyCode: 8), in: [:]) == .copyPath)
         let delete = try press("\u{7F}", .command, keyCode: 51)
         #expect(Keymap.treeCommand(pressedBy: delete, in: [:]) == .delete)
         #expect(Keymap.treeCommand(pressedBy: delete, in: ["treeDelete": "⌥⌘⌫"]) == nil)
-        #expect(Keymap.keys(of: .copyReference, in: [:]) == "⌥⇧⌘C")
+        #expect(Keymap.keys(of: .copyReference, in: [:]) == "⇧⌘C")
         #expect(Keymap.commands.filter { $0.group == "TREES" }.count == TreeCommand.allCases.count)
         #expect(TreeCommand.copyReference.command.name == "Copy @path for agent")
     }
