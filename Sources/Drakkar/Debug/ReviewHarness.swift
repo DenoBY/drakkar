@@ -10,8 +10,9 @@ import os
 /// The project window on a real throwaway repository shaped like the Git board, with Review open.
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
-/// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
-/// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
+/// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
+/// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, squash,
+/// conflict, delete, discard, pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
 /// with an added, an untracked, a deleted and a renamed file),
 /// resized (CHANGED FILES dragged to 360); the ReviewNavigation board: linetree (keyboard in CHANGED
@@ -91,7 +92,7 @@ final class ReviewHarness {
         let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory))
         await settle()
         if let shell = project.tabs.first { project.split(.sideBySide, kind: .shell, in: shell) }
-        project.newTab(.claude)
+        if state != "mainnoclaude" { project.newTab(.claude) }
         for name in ["fix-reattach", "ring-buffer", "docs-update"] {
             guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
             project.open(workspace)
@@ -109,7 +110,10 @@ final class ReviewHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         let reviewStore = center.store(for: project)
         let target =
-            ["main", "discard", "mergeddeleted", "tree", "treekeys", "treefolder", "statuses"].contains(state)
+            [
+                "main", "mainnotes", "mainnoclaude", "discard", "mergeddeleted", "tree", "treekeys", "treefolder",
+                "statuses",
+            ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
         guard let fix = workspace("fix-reattach", in: project), let shown = workspace(reviewed, in: project) else {
@@ -117,7 +121,7 @@ final class ReviewHarness {
         }
         reviewStore.review(shown)
         await settle()
-        if reviewed == "fix-reattach" { addBoardNotes(reviewStore) }
+        addNotes(for: state, reviewed: reviewed, store: reviewStore)
         await settle(0.6)
         if await runFinish(state, store: reviewStore, fix: fix, project: project) { return }
         switch state {
@@ -258,6 +262,23 @@ final class ReviewHarness {
             onRemovedLine: false,
             code: "",
             text: "Also test a second attach after the reconnect."
+        )
+    }
+
+    /// The board's notes on fix-reattach, unless the state has none, and a note on main for its states.
+    private func addNotes(for state: String, reviewed: String, store reviewStore: ReviewStore) {
+        if reviewed == "fix-reattach", state != "nonotes" { addBoardNotes(reviewStore) }
+        if ["mainnotes", "mainnoclaude"].contains(state) { addMainNote(reviewStore) }
+    }
+
+    /// A note on your branch's uncommitted change in daemon/__init__.py.
+    private func addMainNote(_ reviewStore: ReviewStore) {
+        reviewStore.addNote(
+            path: "daemon/__init__.py",
+            line: 1,
+            onRemovedLine: false,
+            code: "VERSION = 1",
+            text: "Read the version from the package metadata instead."
         )
     }
 

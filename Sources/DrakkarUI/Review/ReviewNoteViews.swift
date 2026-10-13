@@ -98,7 +98,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///
     /// - Parameters:
     ///   - text: Text of the note being edited, empty for a new one.
-    ///   - agent: Who reads it, such as `claude`; `nil` for your own branch.
+    ///   - agent: Who reads it, such as `claude`; `nil` for your own branch without a claude.
     ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
     ///   - inset: Where the box starts.
     init(text: String, agent: String?, lines: String, inset: CGFloat) {

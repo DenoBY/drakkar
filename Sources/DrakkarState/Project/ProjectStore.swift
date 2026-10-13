@@ -47,6 +47,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package internal(set) weak var app: AppStore?
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored var lastMainTabID: UUID?
+    /// Focus changes so far; stamps ``PaneModel/focusOrder``.
+    @ObservationIgnored var focusCount = 0
     @ObservationIgnored var watchTask: Task<Void, Never>?
     @ObservationIgnored var sessionsTask: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?

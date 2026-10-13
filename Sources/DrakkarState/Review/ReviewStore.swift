@@ -97,10 +97,11 @@ package final class ReviewStore {
         target.map { !$0.isMain && $0.isMerged } ?? false
     }
 
-    /// The agent pane of the target's tab, which notes are sent to.
+    /// The running claude the target's notes are sent to, `nil` when there is none.
+    ///
+    /// A workspace's is the agent of its tab; your branch's is the claude of its tabs that had focus last.
     package var targetAgent: PaneModel? {
-        guard let target, !target.isMain, let tab = project?.tab(for: target) else { return nil }
-        return tab.agentPane
+        target.flatMap(runningAgent(of:))
     }
 
     static func key(_ workspace: WorkspaceModel) -> String {
@@ -136,9 +137,16 @@ package final class ReviewStore {
     }
 
     /// Switches to the tab of the target's agent (the status link in the header).
+    ///
+    /// For your branch it is the tab of the claude notes go to, or the last main tab without one.
     package func openAgentTab() {
         guard let project, let target else { return }
-        project.open(target)
+        guard target.isMain, let pane = targetAgent, let tab = project.tab(of: pane) else {
+            project.open(target)
+            return
+        }
+        tab.focusedPaneID = pane.id
+        project.activate(tab)
     }
 
     private func openTab(for workspace: WorkspaceModel, in project: ProjectStore) {
@@ -355,22 +363,23 @@ package final class ReviewStore {
         notesByCopy[Self.key(target)] = nil
     }
 
-    /// Types all notes as one message into the agent's prompt and switches to its tab.
+    /// Types all notes as one message into the prompt of ``targetAgent`` and switches to its pane.
     ///
     /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
     package func sendNotes() {
         guard let project, let target, let markdown = notesMarkdown else { return }
-        guard let pane = runningAgent(of: target) else {
+        let name = name(of: target)
+        guard let pane = runningAgent(of: target), let tab = project.tab(of: pane) else {
             notice = .failure(
                 title: "claude is not running",
-                detail: "Nothing was sent; the notes stay. Start claude in \(target.name), then send again."
+                detail: "Nothing was sent; the notes stay. Start claude in \(name), then send again."
             )
             return
         }
-        guard let tab = project.tab(for: target) else { return }
+        tab.focusedPaneID = pane.id
         project.activate(tab)
         guard center?.sendToAgent?(project, pane, markdown) == true else {
-            notice = .failure(title: "Notes not sent", detail: "The terminal of \(target.name) is not ready yet.")
+            notice = .failure(title: "Notes not sent", detail: "The terminal of \(name) is not ready yet.")
             return
         }
         clearNotes()
@@ -383,14 +392,20 @@ package final class ReviewStore {
         notice = nil
     }
 
-    /// The agent of a workspace's tab when it runs: started, not exited, `claude` found.
+    /// The claude of a copy when it runs: started, not exited, `claude` found.
     ///
-    /// Return typed into an exited pane restarts claude, so text is only sent to a running one.
+    /// A workspace has the agent of its tab. Your branch may run claude in several panes and tabs;
+    /// it has the running one that had focus last. Return typed into an exited pane restarts claude,
+    /// so text is only sent to a running one.
     func runningAgent(of workspace: WorkspaceModel) -> PaneModel? {
-        guard let pane = project?.tab(for: workspace)?.agentPane, pane.command != nil, pane.exit == nil,
-            pane.claudeMissing == nil
-        else { return nil }
-        return pane
+        guard let project else { return nil }
+        let agents =
+            workspace.isMain
+            ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind == .claude }
+            : [project.tab(for: workspace)?.agentPane].compactMap(\.self)
+        // `max` keeps the first of equals: before any focus, the first claude in tab order.
+        return agents.filter { $0.command != nil && $0.exit == nil && $0.claudeMissing == nil }
+            .max { $0.focusOrder < $1.focusOrder }
     }
 
     /// Closes the dialog shown as `generation`; a dialog opened since stays.
