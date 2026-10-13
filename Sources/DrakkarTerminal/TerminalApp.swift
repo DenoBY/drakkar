@@ -18,7 +18,7 @@ package enum TerminalError: Error, Equatable {
 /// It must outlive its views: each view keeps a strong reference.
 package final class TerminalApp {
     let handle: ghostty_app_t
-    private let router: CallbackRouter
+    private let token = AppToken()
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
     /// Starts libghostty with a configuration built by Drakkar.
@@ -36,10 +36,9 @@ package final class TerminalApp {
         let config = try Self.makeConfig(configuration)
         // The app clones the config it is given, so ours is freed in every case.
         defer { ghostty_config_free(config) }
-        router = CallbackRouter()
 
         var runtime = ghostty_runtime_config_s()
-        runtime.userdata = Unmanaged.passUnretained(router).toOpaque()
+        runtime.userdata = Unmanaged.passUnretained(token).toOpaque()
         runtime.supports_selection_clipboard = false
         runtime.wakeup_cb = { userdata in GhosttyCallbacks.wakeup(userdata) }
         runtime.action_cb = { app, target, action in GhosttyCallbacks.action(app, target: target, action: action) }
@@ -59,7 +58,7 @@ package final class TerminalApp {
 
         guard let handle = ghostty_app_new(&runtime, config) else { throw .appCreationFailed }
         self.handle = handle
-        router.app = self
+        token.app = self
         ghostty_app_set_focus(handle, NSApp.isActive)
         ghostty_app_set_color_scheme(handle, GHOSTTY_COLOR_SCHEME_DARK)
         observeSystem()
@@ -81,14 +80,6 @@ package final class TerminalApp {
 
     func tick() {
         ghostty_app_tick(handle)
-    }
-
-    func register(_ view: TerminalView, surface: ghostty_surface_t) {
-        router.register(view, surface: surface)
-    }
-
-    func unregister(surface: ghostty_surface_t) {
-        router.unregister(surface: surface)
     }
 
     // MARK: - Configuration
@@ -163,29 +154,14 @@ package final class TerminalApp {
     }
 }
 
-/// Finds the main-actor objects that libghostty callbacks are about.
+/// The app's userdata for libghostty: a stable object that outlives the app.
 ///
-/// libghostty gets an unretained pointer to it as app userdata. It outlives the
-/// `ghostty_app_t` (released after `ghostty_app_free`), so a callback can always
-/// dereference it; the app and views it points to are weak and may be gone by the
-/// time the hop to main runs.
-final class CallbackRouter {
+/// The app owns it, and it is released only after `ghostty_app_free` returns, so a
+/// wakeup in flight can always dereference it; `app` is `nil` once the app is gone.
+final class AppToken {
     weak var app: TerminalApp?
-    private var views: [UInt: WeakView] = [:]
 
-    private struct WeakView {
-        weak var view: TerminalView?
-    }
-
-    func register(_ view: TerminalView, surface: ghostty_surface_t) {
-        views[UInt(bitPattern: surface)] = WeakView(view: view)
-    }
-
-    func unregister(surface: ghostty_surface_t) {
-        views[UInt(bitPattern: surface)] = nil
-    }
-
-    func view(for surface: UInt) -> TerminalView? {
-        views[surface]?.view
+    nonisolated static func from(_ userdata: UnsafeMutableRawPointer?) -> AppToken? {
+        userdata.map { Unmanaged<AppToken>.fromOpaque($0).takeUnretainedValue() }
     }
 }

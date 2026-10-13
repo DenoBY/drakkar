@@ -20,28 +20,26 @@ struct ClipboardContent: Sendable {
 /// The C callbacks libghostty calls, possibly from its own threads.
 ///
 /// Each one copies what it needs from the C arguments, then hops to the main actor
-/// (TERM-1, TERM-2). Pointers travel as bit patterns: the objects behind them are
-/// looked up again on main and may be gone by then.
+/// (TERM-1, TERM-2). Callbacks reach their target through the app's ``AppToken`` or
+/// the surface's ``SurfaceToken``, whose weak references may be `nil` by the time the
+/// hop runs; other pointers travel as bit patterns.
 enum GhosttyCallbacks {
     nonisolated static func wakeup(_ userdata: UnsafeMutableRawPointer?) {
-        guard let userdata else { return }
-        let router = Unmanaged<CallbackRouter>.fromOpaque(userdata).takeUnretainedValue()
-        Task { @MainActor in router.app?.tick() }
+        guard let token = AppToken.from(userdata) else { return }
+        Task { @MainActor in token.app?.tick() }
     }
 
-    nonisolated static func action(_ app: ghostty_app_t?, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
+    nonisolated static func action(_: ghostty_app_t?, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
         guard target.tag == GHOSTTY_TARGET_SURFACE,
             let surface = target.target.surface,
             let (copied, performed) = copy(action),
-            let app,
-            // The action callback carries no userdata, so the router comes from the app.
-            // This getter only reads a field set at creation (`return v.opts.userdata` in
-            // apprt/embedded.zig) and is the one libghostty call made off main.
-            let userdata = ghostty_app_userdata(app)
+            // The action callback carries no userdata, so the token comes from the surface.
+            // This getter may run off main (at this pin action_cb runs inside
+            // ghostty_app_tick on main); it only reads a field set at creation
+            // (`return surface.userdata` in apprt/embedded.zig).
+            let token = SurfaceToken.from(ghostty_surface_userdata(surface))
         else { return false }
-        let router = Unmanaged<CallbackRouter>.fromOpaque(userdata).takeUnretainedValue()
-        let key = UInt(bitPattern: surface)
-        Task { @MainActor in router.view(for: key)?.handle(copied) }
+        Task { @MainActor in token.view?.handle(copied) }
         return performed
     }
 

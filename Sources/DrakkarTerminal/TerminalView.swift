@@ -61,7 +61,6 @@ package final class TerminalView: NSView {
     isolated deinit {
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
         if let surface {
-            app.unregister(surface: surface)
             ghostty_surface_free(surface)
         }
     }
@@ -186,7 +185,6 @@ package final class TerminalView: NSView {
         }
         self.surface = surface
         launchStrings = strings
-        app.register(self, surface: surface)
 
         updateContentScale()
         updateDisplay()

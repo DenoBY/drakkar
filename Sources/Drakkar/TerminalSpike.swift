@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarTerminal
+import DrakkarUI
 import os
 
 /// A window with split terminals, used to check libghostty end to end by hand.
@@ -60,7 +61,9 @@ final class TerminalSpike: NSObject {
         case .bell:
             NSSound.beep()
         default:
-            log.debug("Terminal event: \(String(describing: event), privacy: .public)")
+            // Payloads (paths, notification text) are user data; only the kind is public.
+            let kind = String(describing: event).prefix { $0 != "(" }
+            log.debug("Terminal event: \(kind, privacy: .public)")
         }
     }
 

@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 
 /// Where a new pane goes relative to the pane being split.
 package enum SplitDirection: Sendable {
@@ -135,7 +134,7 @@ package final class SplitView: NSView {
 /// One node of the split tree: two panes or nested splits with a thin divider.
 private final class PaneSplit: NSSplitView, NSSplitViewDelegate {
     /// Keeps a pane header and a few terminal rows visible when dragging a divider.
-    private let minimumPaneLength = CGFloat(DesignTokens.Size.row)
+    private let minimumPaneLength = CGFloat(Theme.Size.row)
 
     init(direction: SplitDirection) {
         super.init(frame: .zero)
@@ -150,8 +149,7 @@ private final class PaneSplit: NSSplitView, NSSplitViewDelegate {
     }
 
     override var dividerColor: NSColor {
-        let color = DesignTokens.Color.borderDivider
-        return NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: color.alpha)
+        Theme.Color.borderDivider.nsColor
     }
 
     func splitView(
