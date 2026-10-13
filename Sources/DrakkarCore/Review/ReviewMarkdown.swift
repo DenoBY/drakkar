@@ -15,6 +15,8 @@ package enum ReviewMarkdown {
     ///   Why not a constant?
     /// ```
     ///
+    /// A note on a range starts `- **L47-49**` and quotes its rows in a fenced block before the text.
+    ///
     /// - Parameters:
     ///   - notes: Notes to render; the order does not matter.
     ///   - title: First line, which tells what was reviewed.
@@ -32,13 +34,24 @@ package enum ReviewMarkdown {
                 ($0.element.line, $0.offset) < ($1.element.line, $1.offset)
             }
             for note in sorted.map(\.element) {
-                let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
-                lines.append(code.isEmpty ? "- **L\(note.line)**" : "- **L\(note.line)** \(inlineCode(code))")
-                lines += note.text.components(separatedBy: "\n").map { $0.isEmpty ? "" : "  \($0)" }
+                if let endLine = note.endLine {
+                    lines.append("- **\(DiffExcerpt.label(note.line...max(note.line, endLine)))**")
+                    lines += indented(note.block ?? "")
+                } else {
+                    let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
+                    lines.append(code.isEmpty ? "- **L\(note.line)**" : "- **L\(note.line)** \(inlineCode(code))")
+                }
+                lines += indented(note.text)
             }
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The lines of `text` as the body of a list item; empty lines stay empty.
+    private static func indented(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        return text.components(separatedBy: "\n").map { $0.isEmpty ? "" : "  \($0)" }
     }
 
     /// `code` in backticks; a fence longer than any run of backticks inside keeps it intact.

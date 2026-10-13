@@ -70,3 +70,52 @@ struct ReviewMarkdownTests {
         #expect(ReviewMarkdown.render([]) == nil)
     }
 }
+
+@Suite("Range notes in markdown")
+struct RangeNoteMarkdownTests {
+    @Test("A range note shows its lines and quotes its rows before the text; one-line notes stay as they were")
+    func rangeNote() {
+        let block = "```diff\n-        self._proc = None\n+        self._daemon = None\n```"
+        let notes = [
+            ReviewNote(path: "daemon/conn.py", line: 53, code: "return x", text: "Reconnect once."),
+            ReviewNote(
+                path: "daemon/conn.py",
+                line: 47,
+                code: "",
+                text: "Spawn through the helper.",
+                endLine: 49,
+                block: block
+            ),
+        ]
+        let expected = """
+            # Review comments
+
+            ## daemon/conn.py
+            - **L47-49**
+              ```diff
+              -        self._proc = None
+              +        self._daemon = None
+              ```
+              Spawn through the helper.
+            - **L53** `return x`
+              Reconnect once.
+
+            """
+        #expect(ReviewMarkdown.render(notes) == expected)
+    }
+
+    @Test("A range whose rows stand for one line is labelled with that line")
+    func singleLineRange() {
+        let note = ReviewNote(path: "a.py", line: 5, code: "", text: "Why?", endLine: 5, block: "```diff\n-x\n```")
+        #expect(ReviewMarkdown.render([note])?.contains("- **L5**\n  ```diff") == true)
+    }
+
+    @Test("A note saved before range notes existed still decodes")
+    func decodesOldNote() throws {
+        let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","path":"a.py","line":3,"code":"x","text":"t"}"#
+        let note = try JSONDecoder().decode(ReviewNote.self, from: Data(json.utf8))
+        #expect(note.endLine == nil)
+        #expect(note.block == nil)
+        #expect(!note.isRange)
+    }
+}
