@@ -25,7 +25,8 @@ struct FileTreeTests {
                 "scratch.py",
             ]
         )
-        #expect(rows.first { $0.name == "daemon" }?.mark == .modified)
+        // A folder never takes its files' colour.
+        #expect(rows.first { $0.name == "daemon" }?.mark == nil)
         #expect(rows.first { $0.name == "Sources/Drakkar" }?.isExpanded == false)
         #expect(rows.first { $0.name == "Sources/Drakkar" }?.id == "Sources/Drakkar/")
         #expect(rows.first { $0.name == "build.log" }?.mark == .ignored)

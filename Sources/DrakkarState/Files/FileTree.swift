@@ -54,7 +54,7 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var depth: Int
     package var isFolder: Bool
     package var isExpanded: Bool
-    /// The file's own mark; for a folder `.modified` when something inside changed.
+    /// The entry's own mark; a folder only ever carries `.ignored`, never its files' changes.
     package var mark: GitMark?
 
     /// The path without the folder's trailing `/`.
@@ -170,13 +170,6 @@ private final class Node {
         return node
     }
 
-    /// True when a file below is changed.
-    var holdsChange: Bool {
-        children.values.contains { child in
-            child.isFolder ? child.holdsChange : child.mark?.isChange == true
-        }
-    }
-
     func flatten(into rows: inout [FileTreeRow], depth: Int, expanded: Set<String>?) {
         let sorted = children.values.sorted { lhs, rhs in
             if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
@@ -206,7 +199,6 @@ private final class Node {
                 name += "/" + only.name
             }
             let open = expanded?.contains(shown.path) ?? true
-            let mark: GitMark? = shown.isIgnored ? .ignored : (shown.holdsChange ? .modified : nil)
             rows.append(
                 FileTreeRow(
                     id: shown.path + "/",
@@ -214,7 +206,7 @@ private final class Node {
                     depth: depth,
                     isFolder: true,
                     isExpanded: open,
-                    mark: mark
+                    mark: shown.isIgnored ? .ignored : nil
                 )
             )
             if open { shown.flatten(into: &rows, depth: depth + 1, expanded: expanded) }
