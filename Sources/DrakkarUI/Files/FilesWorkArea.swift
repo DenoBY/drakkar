@@ -203,7 +203,7 @@ final class FilesWorkArea: FlippedView {
             Task { await self.store.answerDelete(confirmed) }
         }
         let path = store.absolutePath(request.path, in: request.copy)
-        let dialog = DeleteDialog.make(request, absolutePath: path, answer: answer)
+        let dialog = TrashDialog.make(request, absolutePath: path, answer: answer)
         deleteDialog = dialog
         dialog.show(in: window)
     }

@@ -13,8 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
     private var filesProvider: FilesWorkAreaProvider?
+    private var review: ReviewCoordinator?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
+    /// Commit, branch actions, the Git log and commit diffs.
+    private let git = GitFeature(
+        services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let resources = Self.ghosttyResources() else {
@@ -41,10 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
+        git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         installFiles()
+        let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
+        review.install(in: hooks)
+        self.review = review
         hooks.openSettings = { _ in
             // Settings is a later task; the file is the place to change them until then.
             NSWorkspace.shared.open(folder.file("settings.json"))
@@ -140,6 +149,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
         )
+    }
+
+    private static func makeReviewServices() -> ReviewServices {
+        ReviewServices(github: CLIGitHubClient(runner: SystemProcessRunner()), readFile: readFile)
+    }
+
+    /// Contents of a file in a working copy, `nil` when there is none; read off the main actor.
+    @concurrent nonisolated static func readFile(_ url: URL) async throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
+        return try Data(contentsOf: url)
     }
 
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not

@@ -1,0 +1,852 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of the Git log panel, from the Git panel of `Main.dc.html` and `CommitDiff.dc.html`.
+private enum LogPanelMetrics {
+    /// Branches 200 wide, details 260; the log takes the rest.
+    static let treeWidth: CGFloat = 200
+    static let detailsWidth: CGFloat = 260
+    static let treePadding: CGFloat = 6
+    static let treeRow: CGFloat = 24
+    static let treeIndent: CGFloat = 16
+    static let treeIcon: CGFloat = 13
+    static let treeChevron: CGFloat = 10
+    /// The filter bar: 34 tall, `padding: 0 8px`, chips 4 apart, text field 110 to 220 wide.
+    static let filterBar: CGFloat = 34
+    static let filterGap: CGFloat = 4
+    static let searchMinimum: CGFloat = 110
+    static let searchMaximum: CGFloat = 220
+    static let searchHeight: CGFloat = 26
+    static let searchIcon: CGFloat = 12
+    static let chipHeight: CGFloat = 26
+    static let tableTop: CGFloat = 2
+    /// The "No commits match" row: 40 tall, `padding: 0 16px`.
+    static let emptyRow: CGFloat = 40
+    /// Details: `padding: 12px 14px`, 10 between parts, file rows at least 26, letters 12 wide.
+    static let detailsPadding = NSSize(width: 14, height: 12)
+    static let detailsGap: CGFloat = 10
+    static let subjectLine: CGFloat = 18
+    static let metaLine: CGFloat = 16
+    static let filesLabelTop: CGFloat = 4
+    static let fileRow: CGFloat = 26
+    static let letterWidth: CGFloat = 12
+    /// Paths rows shown at once; typing finds the others.
+    static let pathRowsLimit = 400
+}
+
+/// The Git log panel ⌘9: branches, the log with its graph and filters, and the selected commit.
+final class GitLogPanel: FlippedView {
+    private let store: GitLogStore
+    private let diff: CommitDiffStore
+    private weak var feature: GitFeature?
+    private let tree = BranchTree()
+    private let treeScroll = NSScrollView()
+    private let bar = Surface()
+    private let search = SearchBox(
+        placeholder: "Text or hash",
+        font: DesignTokens.Text.small.nsFont,
+        iconSize: LogPanelMetrics.searchIcon,
+        padding: DesignTokens.Space.s8
+    )
+    private let branchChip = FilterChip(name: "Branch", hint: "Commits of one branch")
+    private let userChip = FilterChip(name: "User", hint: "Commits of one author")
+    private let dateChip = FilterChip(name: "Date", hint: "Commits made in a period")
+    private let pathsChip = FilterChip(name: "Paths", hint: "Commits that touch these files or folders")
+    private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let table = GitLogTable()
+    private let tableScroll = NSScrollView()
+    private let noMatch = FlippedView()
+    private let noMatchText = TextLabel(
+        "No commits match these filters",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private let clearFilters = ChromeButton("Clear filters", style: .link)
+    private let details = CommitDetails()
+    private let detailsScroll = NSScrollView()
+    private let empty: EmptyStateView
+    private var openChip: FilterChip?
+    private var popover: FilterPopover?
+    private var rangeOpen = false
+    private var openDirs: Set<String> = []
+    private var collapsed: Set<String> = []
+    private var loop: ObservationLoop?
+    private var gitSignature: String?
+
+    init(store: GitLogStore, diff: CommitDiffStore, feature: GitFeature) {
+        self.store = store
+        self.diff = diff
+        self.feature = feature
+        let commit = ChromeButton("Commit…", style: .link)
+        commit.textFont = Typography.row
+        empty = EmptyStateView(
+            title: "No commits yet",
+            message: "The log starts with your first commit.",
+            actions: [commit]
+        )
+        super.init(frame: .zero)
+        commit.onPress = { [weak self] in self?.commitFirst() }
+        setUp()
+        loop = ObservationLoop { [weak self] in self?.render() }
+        Task { await store.reload() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func setUp() {
+        for scroll in [treeScroll, tableScroll, detailsScroll] {
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.scrollerStyle = .overlay
+        }
+        tableScroll.hasHorizontalScroller = true
+        treeScroll.documentView = tree
+        tableScroll.documentView = table
+        detailsScroll.documentView = details
+        tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
+        tree.onToggleGroup = { [weak self] group in
+            guard let self else { return }
+            if self.collapsed.contains(group) { self.collapsed.remove(group) } else { self.collapsed.insert(group) }
+            self.render()
+        }
+        table.onSelect = { [weak self] hash in self?.store.select(hash) }
+        details.onOpen = { [weak self] path in self?.openFile(path) }
+        bar.dividers = [.bottom]
+        search.field.delegate = self
+        for chip in [branchChip, userChip, dateChip, pathsChip] {
+            chip.onClick = { [weak self, weak chip] in
+                guard let self, let chip else { return }
+                self.toggle(chip)
+            }
+            bar.addSubview(chip)
+        }
+        branchChip.onClear = { [weak self] in self?.store.filters.branch = nil }
+        userChip.onClear = { [weak self] in self?.store.filters.author = nil }
+        dateChip.onClear = { [weak self] in self?.store.filters.date = nil }
+        pathsChip.onClear = { [weak self] in self?.store.filters.paths = [] }
+        bar.addSubview(search)
+        bar.addSubview(count)
+        clearFilters.textFont = DesignTokens.Text.small.nsFont
+        clearFilters.onPress = { [weak self] in self?.store.clearFilters() }
+        noMatch.addSubview(noMatchText)
+        noMatch.addSubview(clearFilters)
+        [treeScroll, bar, tableScroll, noMatch, detailsScroll, empty].forEach(addSubview)
+        let treeEdge = Surface()
+        treeEdge.dividers = [.right]
+        treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
+        let detailsEdge = Surface()
+        detailsEdge.dividers = [.left]
+        detailsEdge.identifier = NSUserInterfaceItemIdentifier("detailsEdge")
+        addSubview(treeEdge, positioned: .below, relativeTo: nil)
+        addSubview(detailsEdge, positioned: .below, relativeTo: nil)
+    }
+
+    // MARK: - Render
+
+    private func render() {
+        reloadWhenGitMoved()
+        let hasCommits = store.hasCommits
+        empty.isHidden = hasCommits
+        [treeScroll, bar, tableScroll, detailsScroll].forEach { $0.isHidden = !hasCommits }
+        subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
+        let filters = store.filters
+        tree.show(rows: treeRows(), selected: filters.branch)
+        branchChip.show(value: filters.branch, isOpen: openChip === branchChip)
+        userChip.show(value: filters.author, isOpen: openChip === userChip)
+        dateChip.show(value: filters.date.map(Self.dateName), isOpen: openChip === dateChip)
+        let paths = filters.paths
+        pathsChip.show(
+            value: paths.isEmpty ? nil : (paths.count == 1 ? paths[0] : "\(paths[0]) +\(paths.count - 1)"),
+            isOpen: openChip === pathsChip
+        )
+        if search.field.stringValue != filters.text { search.field.stringValue = filters.text }
+        let total = store.totalCount.map { store.isTruncated ? "\($0)+" : "\($0)" } ?? "?"
+        count.stringValue = filters.isActive ? "\(store.commits.count) of \(total) commits" : ""
+        table.show(commits: store.commits, graph: store.graph, remotes: store.remotes, selected: store.selectedHash)
+        noMatch.isHidden = !hasCommits || !store.commits.isEmpty || store.isLoading
+        noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
+        clearFilters.isHidden = !filters.isActive
+        let current = diff.commit?.hash == store.selectedHash ? diff.path : nil
+        details.show(commit: store.selected, files: store.selectedFiles, current: current)
+        // Read here so the files arriving after the Paths popover opened redraw it.
+        _ = store.trackedFiles
+        popover?.rebuild()
+        needsLayout = true
+    }
+
+    /// Reads the log again when the branch, its counts or the changes move, as after a commit or a fetch.
+    private func reloadWhenGitMoved() {
+        guard let project = store.project else { return }
+        let signature =
+            "\(project.main.branch ?? "")|\(project.ahead)|\(project.behind)|\(project.uncommittedCount)|\(project.repository)"
+        if let gitSignature, gitSignature != signature {
+            Task { await store.reload() }
+        }
+        gitSignature = signature
+    }
+
+    private static func dateName(_ filter: LogDateFilter) -> String {
+        switch filter {
+        case .last24Hours: "Last 24 hours"
+        case .last7Days: "Last 7 days"
+        case .last30Days: "Last 30 days"
+        case .range(let from, let to):
+            "\(GitFormat.day(from, withYear: false)) – \(GitFormat.day(to, withYear: false))"
+        }
+    }
+
+    // MARK: - Branch tree
+
+    private func treeRows() -> [BranchTree.Row] {
+        let refs = store.refs
+        var rows = [BranchTree.Row(title: "HEAD (current branch)", depth: 0, icon: nil, ref: nil)]
+        let locals = refs.filter { $0.kind == .local }
+        if !locals.isEmpty {
+            rows.append(
+                BranchTree.Row(
+                    title: "Local",
+                    depth: 0,
+                    icon: nil,
+                    ref: nil,
+                    group: "Local",
+                    isOpen: !collapsed.contains("Local")
+                )
+            )
+            if !collapsed.contains("Local") { rows += folderRows(locals.map(\.name), depth: 1) }
+        }
+        let remotes = refs.filter { $0.kind == .remote }
+        if !remotes.isEmpty {
+            rows.append(
+                BranchTree.Row(
+                    title: "Remote",
+                    depth: 0,
+                    icon: nil,
+                    ref: nil,
+                    group: "Remote",
+                    isOpen: !collapsed.contains("Remote")
+                )
+            )
+            if !collapsed.contains("Remote") {
+                let known = store.remotes
+                let byRemote = Dictionary(grouping: remotes) { GitText.remoteBranch($0.name, remotes: known).remote }
+                for remote in byRemote.keys.sorted() {
+                    rows.append(BranchTree.Row(title: remote, depth: 1, icon: .folder, ref: nil))
+                    for ref in byRemote[remote] ?? [] {
+                        rows.append(
+                            BranchTree.Row(
+                                title: GitText.remoteBranch(ref.name, remotes: known).branch,
+                                depth: 2,
+                                icon: .branch,
+                                ref: ref.name
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return rows
+    }
+
+    /// Local branches grouped by the folder before their first slash: `feature/x` under `feature`.
+    private func folderRows(_ names: [String], depth: Int) -> [BranchTree.Row] {
+        var rows: [BranchTree.Row] = []
+        var folders: [String: [String]] = [:]
+        var order: [String] = []
+        for name in names {
+            if let slash = name.firstIndex(of: "/") {
+                let folder = String(name[..<slash])
+                if folders[folder] == nil { order.append(folder) }
+                folders[folder, default: []].append(name)
+            } else {
+                order.append(name)
+            }
+        }
+        for item in order {
+            if let inside = folders[item] {
+                rows.append(BranchTree.Row(title: item, depth: depth, icon: .folder, ref: nil))
+                for name in inside {
+                    rows.append(
+                        BranchTree.Row(
+                            title: String(name.dropFirst(item.count + 1)),
+                            depth: depth + 1,
+                            icon: .branch,
+                            ref: name
+                        )
+                    )
+                }
+            } else {
+                let favourite = ["main", "master"].contains(item)
+                rows.append(BranchTree.Row(title: item, depth: depth, icon: favourite ? .star : .branch, ref: item))
+            }
+        }
+        return rows
+    }
+
+    private func toggleBranch(_ ref: String) {
+        store.filters.branch = store.filters.branch == ref ? nil : ref
+    }
+
+    // MARK: - Filters
+
+    private func toggle(_ chip: FilterChip) {
+        let reopen = openChip !== chip
+        popover?.close()
+        guard reopen else { return }
+        if chip === pathsChip { Task { await store.loadTrackedFiles() } }
+        let made = FilterPopover(width: FilterPopover.width(paths: chip === pathsChip)) { [weak self] query in
+            self?.rows(for: chip, query: query) ?? []
+        }
+        popover = made
+        openChip = chip
+        made.show(under: chip) { [weak self, weak made] in
+            guard let self, self.popover === made else { return }
+            self.popover = nil
+            self.openChip = nil
+            self.rangeOpen = false
+            self.render()
+        }
+        render()
+    }
+
+    private func rows(for chip: FilterChip, query: String) -> [PopoverRow] {
+        switch chip {
+        case branchChip: branchRows(query)
+        case userChip: userRows(query)
+        case dateChip: dateRows()
+        default: pathRows(query)
+        }
+    }
+
+    private func matches(_ text: String, _ query: String) -> Bool {
+        query.isEmpty || text.localizedCaseInsensitiveContains(query)
+    }
+
+    private func branchRows(_ query: String) -> [PopoverRow] {
+        let current = store.filters.branch
+        var rows: [PopoverRow] = [
+            .search("Search branches"),
+            .option(
+                title: "All branches",
+                icon: .list,
+                iconColor: Theme.Color.textMuted,
+                note: nil,
+                isOn: current == nil
+            ) { [weak self] in
+                self?.store.filters.branch = nil
+            },
+            .divider,
+        ]
+        let groups: [(String, Ref.Kind)] = [("LOCAL", .local), ("REMOTE", .remote), ("TAGS", .tag)]
+        for (title, kind) in groups {
+            let refs = store.refs.filter { $0.kind == kind && matches($0.name, query) }
+            guard !refs.isEmpty else { continue }
+            rows.append(.label(title))
+            for ref in refs {
+                let favourite = kind == .local && ["main", "master"].contains(ref.name)
+                rows.append(
+                    .option(
+                        title: ref.name,
+                        icon: kind == .tag ? .tag : (favourite ? .star : .branch),
+                        iconColor: favourite ? Theme.Color.statusWaiting : Theme.Color.statusRemote,
+                        note: ref.isCurrent ? "HEAD" : nil,
+                        isOn: current == ref.name
+                    ) { [weak self] in self?.store.filters.branch = ref.name }
+                )
+            }
+        }
+        return rows
+    }
+
+    private func userRows(_ query: String) -> [PopoverRow] {
+        let current = store.filters.author
+        var rows: [PopoverRow] = [.search("Search authors")]
+        if let me = store.userName, matches("me \(me)", query) {
+            let pickMe: () -> Void = { [weak self] in self?.store.filters.author = me }
+            rows.append(
+                .option(
+                    title: "me",
+                    icon: .user,
+                    iconColor: Theme.Color.textMuted,
+                    note: me,
+                    isOn: current == me,
+                    action: pickMe
+                )
+            )
+            rows.append(.divider)
+        }
+        for author in store.authors where matches(author.name, query) {
+            rows.append(
+                .option(
+                    title: author.name,
+                    icon: .user,
+                    iconColor: Theme.Color.textMuted,
+                    note: GitText.count(author.commits, "commit"),
+                    isOn: current == author.name
+                ) { [weak self] in self?.store.filters.author = author.name }
+            )
+        }
+        return rows
+    }
+
+    private func dateRows() -> [PopoverRow] {
+        let current = store.filters.date
+        let presets: [(String, LogDateFilter)] = [
+            ("Last 24 hours", .last24Hours), ("Last 7 days", .last7Days), ("Last 30 days", .last30Days),
+        ]
+        var rows: [PopoverRow] = presets.map { title, filter in
+            let pick: () -> Void = { [weak self] in self?.store.filters.date = filter }
+            return .option(
+                title: title,
+                icon: .clock,
+                iconColor: Theme.Color.textMuted,
+                note: nil,
+                isOn: current == filter,
+                action: pick
+            )
+        }
+        var isRange = false
+        var from = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        var to = Date()
+        if case .range(let start, let end) = current {
+            isRange = true
+            from = start
+            to = end
+        }
+        rows.append(.divider)
+        rows.append(selectRangeRow(isOn: isRange))
+        if rangeOpen || isRange {
+            rows.append(
+                .range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] fromText, toText in
+                    guard let start = Self.parseDay(fromText), let end = Self.parseDay(toText) else { return }
+                    self?.store.filters.date = .range(from: min(start, end), to: max(start, end))
+                }
+            )
+        }
+        return rows
+    }
+
+    /// `Select…`: shows the From and To fields without closing the popover.
+    private func selectRangeRow(isOn: Bool) -> PopoverRow {
+        .expander(
+            title: "Select…",
+            icon: .calendar,
+            note: rangeOpen || isOn ? nil : "a range of days",
+            isOn: isOn
+        ) { [weak self] in self?.rangeOpen.toggle() }
+    }
+
+    /// `11.10.26` as a day.
+    private static func parseDay(_ text: String) -> Date? {
+        let parts = text.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        let year = parts[2] < 100 ? 2000 + parts[2] : parts[2]
+        return Calendar.current.date(from: DateComponents(year: year, month: parts[1], day: parts[0]))
+    }
+
+    private func pathRows(_ query: String) -> [PopoverRow] {
+        guard let files = store.trackedFiles else {
+            return [.search("Find a file or folder"), .hint("Reading files…")]
+        }
+        let chosen = store.filters.paths
+        func folder(of path: String) -> String {
+            path.lastIndex(of: "/").map { String(path[...$0]) } ?? ""
+        }
+        var byFolder: [String: [String]] = [:]
+        for file in files { byFolder[folder(of: file), default: []].append(file) }
+        var rows: [PopoverRow] = [.search("Find a file or folder")]
+        var budget = LogPanelMetrics.pathRowsLimit
+        for dir in byFolder.keys.sorted() where !dir.isEmpty && budget > 0 {
+            let inside = byFolder[dir] ?? []
+            let shown = query.isEmpty || matches(dir, query) ? inside : inside.filter { matches($0, query) }
+            guard query.isEmpty || matches(dir, query) || !shown.isEmpty else { continue }
+            let on = chosen.contains(dir)
+            let some = !on && inside.contains { chosen.contains($0) }
+            let open = openDirs.contains(dir) || !query.isEmpty
+            rows.append(
+                .check(
+                    title: dir,
+                    icon: .folder,
+                    indent: 0,
+                    state: on ? .all : (some ? .some : .none),
+                    isOpen: open,
+                    toggle: { [weak self] in self?.togglePath(dir, folder: dir, siblings: inside) },
+                    expand: { [weak self] in
+                        guard let self else { return }
+                        if self.openDirs.contains(dir) { self.openDirs.remove(dir) } else { self.openDirs.insert(dir) }
+                    }
+                )
+            )
+            budget -= 1
+            guard open else { continue }
+            for file in shown.prefix(budget) {
+                rows.append(
+                    fileRow(
+                        file,
+                        folder: dir,
+                        siblings: inside,
+                        folderOn: on,
+                        indent: LogPanelMetrics.treeIndent + DesignTokens.Space.s4
+                    )
+                )
+                budget -= 1
+            }
+        }
+        for file in (byFolder[""] ?? []) where matches(file, query) && budget > 0 {
+            rows.append(fileRow(file, folder: nil, siblings: [], folderOn: false, indent: 0))
+            budget -= 1
+        }
+        rows.append(.hint("Shows commits that touch any checked path"))
+        return rows
+    }
+
+    private func fileRow(_ file: String, folder: String?, siblings: [String], folderOn: Bool, indent: CGFloat)
+        -> PopoverRow
+    {
+        let name = folder.map { String(file.dropFirst($0.count)) } ?? file
+        let on = folderOn || store.filters.paths.contains(file)
+        return .check(
+            title: name,
+            icon: .file,
+            indent: indent,
+            state: on ? .all : .none,
+            isOpen: nil,
+            toggle: { [weak self] in self?.togglePath(file, folder: folder, siblings: siblings) },
+            expand: {}
+        )
+    }
+
+    /// Checks or unchecks a path; a file of a checked folder unchecks the folder and keeps its other files.
+    private func togglePath(_ path: String, folder: String?, siblings: [String]) {
+        var paths = store.filters.paths
+        if path == folder {
+            if paths.contains(path) {
+                paths.removeAll { $0 == path }
+            } else {
+                paths.removeAll { siblings.contains($0) }
+                paths.append(path)
+            }
+        } else if let folder, paths.contains(folder) {
+            paths.removeAll { $0 == folder }
+            paths += siblings.filter { $0 != path }
+        } else if paths.contains(path) {
+            paths.removeAll { $0 == path }
+        } else {
+            paths.append(path)
+        }
+        store.filters.paths = paths
+    }
+
+    // MARK: - Actions
+
+    private func openFile(_ path: String) {
+        guard let commit = store.selected, let project = store.project else { return }
+        feature?.openDiff(project, commit: commit, path: path)
+    }
+
+    private func commitFirst() {
+        guard let project = store.project else { return }
+        Task {
+            await feature?.showCommit(
+                project,
+                request: CommitRequest(allFiles: true, message: "Initial commit") { _ in }
+            )
+        }
+    }
+
+    // MARK: - Layout
+
+    override func layout() {
+        super.layout()
+        typealias Dims = LogPanelMetrics
+        let height = bounds.height
+        empty.frame = bounds
+        let treeWidth = Dims.treeWidth
+        let detailsWidth = Dims.detailsWidth
+        let logX = treeWidth
+        let logWidth = max(0, bounds.width - treeWidth - detailsWidth)
+        for edge in subviews where edge.identifier != nil {
+            edge.frame =
+                edge.identifier?.rawValue == "treeEdge"
+                ? NSRect(x: 0, y: 0, width: treeWidth, height: height)
+                : NSRect(x: bounds.width - detailsWidth, y: 0, width: detailsWidth, height: height)
+        }
+        treeScroll.frame = NSRect(
+            x: 0,
+            y: Dims.treePadding,
+            width: treeWidth - 1,
+            height: height - Dims.treePadding * 2
+        )
+        tree.resize(width: treeWidth - 1)
+        bar.frame = NSRect(x: logX, y: 0, width: logWidth, height: Dims.filterBar)
+        layoutBar(width: logWidth)
+        let tableY = Dims.filterBar + Dims.tableTop
+        tableScroll.frame = NSRect(x: logX, y: tableY, width: logWidth, height: max(0, height - tableY))
+        table.resize()
+        noMatch.frame = NSRect(x: logX, y: tableY, width: logWidth, height: Dims.emptyRow)
+        noMatch.place(noMatchText, x: DesignTokens.Space.s16, height: Dims.emptyRow, width: noMatchText.fittingWidth)
+        clearFilters.frame = NSRect(
+            x: DesignTokens.Space.s16 + noMatchText.fittingWidth + DesignTokens.Space.s6,
+            y: 0,
+            width: clearFilters.intrinsicContentSize.width,
+            height: Dims.emptyRow
+        )
+        detailsScroll.frame = NSRect(x: bounds.width - detailsWidth + 1, y: 0, width: detailsWidth - 1, height: height)
+        details.resize(width: detailsWidth - 1)
+    }
+
+    private func layoutBar(width: CGFloat) {
+        typealias Dims = LogPanelMetrics
+        let chips = [branchChip, userChip, dateChip, pathsChip]
+        let chipsWidth = chips.reduce(0) { $0 + $1.fittingWidth + Dims.filterGap }
+        let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth + DesignTokens.Space.s8
+        let pad = DesignTokens.Space.s8
+        let searchWidth = max(Dims.searchMinimum, min(Dims.searchMaximum, width - pad * 2 - chipsWidth - countWidth))
+        let top = (Dims.filterBar - Dims.searchHeight) / 2
+        search.frame = NSRect(x: pad, y: top, width: searchWidth, height: Dims.searchHeight)
+        var x = pad + searchWidth + Dims.filterGap
+        for chip in chips {
+            chip.frame = NSRect(x: x, y: top, width: chip.fittingWidth, height: Dims.chipHeight)
+            x += chip.fittingWidth + Dims.filterGap
+        }
+        if countWidth > 0 {
+            bar.place(count, x: width - pad - count.fittingWidth, height: Dims.filterBar - 1, width: count.fittingWidth)
+        }
+    }
+}
+
+extension GitLogPanel: NSTextFieldDelegate {
+    func controlTextDidChange(_ notification: Notification) {
+        store.filters.text = search.field.stringValue
+    }
+}
+
+/// The branches column: Local and Remote, folders, branches; a click filters the log.
+final class BranchTree: FlippedView {
+    struct Row {
+        var title: String
+        var depth: Int
+        var icon: GitIcon?
+        /// The ref a click filters by.
+        var ref: String?
+        /// Local or Remote: a click folds it.
+        var group: String?
+        var isOpen = true
+    }
+
+    var onPick: ((String) -> Void)?
+    var onToggleGroup: ((String) -> Void)?
+    private var views: [TreeRowView] = []
+    private var width: CGFloat = 0
+
+    func show(rows: [Row], selected: String?) {
+        views.forEach { $0.removeFromSuperview() }
+        views = rows.map { row in
+            let view = TreeRowView(row: row, isSelected: row.ref != nil && row.ref == selected)
+            view.onClick = { [weak self] in
+                if let group = row.group { self?.onToggleGroup?(group) }
+                if let ref = row.ref { self?.onPick?(ref) }
+            }
+            addSubview(view)
+            return view
+        }
+        resize(width: width)
+    }
+
+    func resize(width: CGFloat) {
+        self.width = width
+        for (index, view) in views.enumerated() {
+            view.frame = NSRect(
+                x: 0,
+                y: CGFloat(index) * LogPanelMetrics.treeRow,
+                width: width,
+                height: LogPanelMetrics.treeRow
+            )
+        }
+        setFrameSize(NSSize(width: width, height: CGFloat(views.count) * LogPanelMetrics.treeRow))
+    }
+}
+
+/// A row of the branches column: `☆ main`, `▾ Local`, `📁 origin`.
+private final class TreeRowView: ClickableSurface {
+    private let icon: NSView?
+    private let title: TextLabel
+    private let depth: Int
+
+    init(row: BranchTree.Row, isSelected: Bool) {
+        depth = row.depth
+        if row.group != nil {
+            icon = IconView(
+                row.isOpen ? .chevronDown : .chevronRight,
+                size: LogPanelMetrics.treeChevron,
+                color: Theme.Color.textMuted
+            )
+        } else if let symbol = row.icon {
+            icon = GitIconView(symbol, color: symbol == .star ? Theme.Color.statusWaiting : Theme.Color.textMuted)
+        } else {
+            icon = nil
+        }
+        let color =
+            isSelected || (row.ref == nil && row.group == nil && row.icon == nil)
+            ? Theme.Color.textPrimary : Theme.Color.textBody
+        title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
+        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil)
+        if let ref = row.ref { toolTip = "Show commits of \(ref)" }
+        if let icon { addSubview(icon) }
+        addSubview(title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = LogPanelMetrics
+        var x = DesignTokens.Space.s8 + CGFloat(depth) * Dims.treeIndent
+        let size = Dims.treeIcon
+        if let icon {
+            let side = icon is IconView ? Dims.treeChevron : size
+            icon.frame = NSRect(x: x + (size - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            x += size + DesignTokens.Space.s6
+        }
+        place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
+    }
+}
+
+/// The selected commit: subject, hash, author, date and its files.
+private final class CommitDetails: FlippedView {
+    var onOpen: ((String) -> Void)?
+    private let subject = TextLabel(
+        "",
+        font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size),
+        color: Theme.Color.textPrimary
+    )
+    .wraps()
+    private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
+    private let filesLabel = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private var rows: [DetailFileRow] = []
+    private let hint = TextLabel(
+        "Click a file to open its diff in a tab",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private var width: CGFloat = 0
+    private var shown: Shown?
+
+    private struct Shown: Equatable {
+        var hash: String?
+        var files: [GitFileEntry]
+        var current: String?
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        [subject, meta, filesLabel, hint].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(commit: Commit?, files: [GitFileEntry], current: String?) {
+        let next = Shown(hash: commit?.hash, files: files, current: current)
+        guard shown != next else { return }
+        shown = next
+        isHidden = commit == nil
+        guard let commit else { return }
+        subject.stringValue = commit.subject
+        let font = DesignTokens.Text.monoSmall.nsFont
+        let text = NSMutableAttributedString(
+            attributedString: GitFormat.text(GitText.short(commit.hash), font, Theme.Color.statusWaiting)
+        )
+        text.append(GitFormat.text("  \(commit.author)  \(GitFormat.date(commit.date))", font, Theme.Color.textMuted))
+        meta.attributedStringValue = text
+        filesLabel.attributedStringValue = GitFormat.caps(files.count == 1 ? "1 FILE" : "\(files.count) FILES")
+        rows.forEach { $0.removeFromSuperview() }
+        rows = files.map { file in
+            let row = DetailFileRow(file: file, isCurrent: file.path == current)
+            row.onClick = { [weak self] in self?.onOpen?(file.path) }
+            addSubview(row)
+            return row
+        }
+        resize(width: width)
+    }
+
+    func resize(width: CGFloat) {
+        self.width = width
+        typealias Dims = LogPanelMetrics
+        let x = Dims.detailsPadding.width
+        let inner = max(0, width - x * 2)
+        var y = Dims.detailsPadding.height
+        let subjectHeight = max(Dims.subjectLine, subject.fittingHeight(width: inner))
+        subject.frame = NSRect(x: x, y: y, width: inner, height: subjectHeight)
+        y += subjectHeight + Dims.detailsGap
+        let metaHeight = max(Dims.metaLine, meta.fittingHeight(width: inner))
+        meta.frame = NSRect(x: x, y: y, width: inner, height: metaHeight)
+        y += metaHeight + Dims.detailsGap + Dims.filesLabelTop
+        place(filesLabel, x: x, top: y, height: Dims.metaLine, width: inner)
+        y += Dims.metaLine + Dims.detailsGap
+        for row in rows {
+            row.frame = NSRect(x: x, y: y, width: inner, height: Dims.fileRow)
+            y += Dims.fileRow
+        }
+        y += Dims.detailsGap
+        place(hint, x: x, top: y, height: Dims.subjectLine, width: inner)
+        y += Dims.subjectLine + Dims.detailsPadding.height
+        setFrameSize(NSSize(width: width, height: y))
+    }
+}
+
+/// `A  daemon/ring_buffer.py  +62`: a file of the selected commit; a click opens its diff.
+private final class DetailFileRow: ClickableSurface {
+    private let letter: TextLabel
+    private let name: TextLabel
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    init(file: GitFileEntry, isCurrent: Bool) {
+        let bold = NSFontManager.shared.convert(DesignTokens.Text.monoSmall.nsFont, toHaveTrait: .boldFontMask)
+        letter = TextLabel(GitColors.letter(file.kind), font: bold, color: GitColors.kind(file.kind))
+        name = TextLabel(
+            file.path,
+            style: DesignTokens.Text.small,
+            color: isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
+        )
+        super.init(background: isCurrent ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        name.lineBreakMode = .byTruncatingHead
+        counts.attributedStringValue = GitFormat.counts(
+            additions: file.additions,
+            deletions: file.deletions,
+            muted: isCurrent,
+            font: DesignTokens.Text.monoSmall.nsFont
+        )
+        toolTip = "Open the diff of \(file.name) in a tab"
+        [letter, name, counts].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let padding = DesignTokens.Space.s6
+        place(letter, x: padding, height: bounds.height, width: LogPanelMetrics.letterWidth)
+        let countsWidth = counts.fittingWidth
+        place(counts, x: bounds.width - padding - countsWidth, height: bounds.height, width: countsWidth)
+        let x = padding + LogPanelMetrics.letterWidth + DesignTokens.Space.s8
+        place(
+            name,
+            x: x,
+            height: bounds.height,
+            width: max(0, bounds.width - padding - countsWidth - DesignTokens.Space.s8 - x)
+        )
+    }
+}

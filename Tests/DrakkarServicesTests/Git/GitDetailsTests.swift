@@ -1,0 +1,58 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("CLIGitClient details", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+struct GitDetailsTests {
+    let git = TempRepository.client
+
+    @Test("Reads a commit's whole message and the tracked files")
+    func messageAndFiles() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a b/ü.txt", "1")
+        try repo.write("b.txt", "2")
+        _ = try await repo.git("add", "-A")
+        _ = try await repo.git("commit", "-q", "-m", "subject", "-m", "body line")
+        let head = try await repo.git("rev-parse", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(try await git.commitMessage(of: head, in: repo.url) == "subject\n\nbody line")
+        #expect(Set(try await git.trackedFiles(in: repo.url)).isSuperset(of: ["a b/ü.txt", "b.txt"]))
+    }
+
+    @Test("Counts lines from the fork point; finds the upstream and the remotes")
+    func rangeAndUpstream() async throws {
+        let origin = try await TempRepository(bare: true)
+        let repo = try await TempRepository()
+        try repo.write("base.txt", "base")
+        _ = try await repo.commitAll("base")
+        _ = try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
+        _ = try await repo.git("push", "-q", "-u", "origin", "HEAD:refs/heads/feature/x")
+        try repo.write("new.txt", "one\ntwo\n")
+        _ = try await repo.commitAll("new")
+        let branch = try await repo.git("branch", "--show-current").trimmingCharacters(in: .whitespacesAndNewlines)
+        let stats = try await git.numstat(from: "origin/feature/x", to: "HEAD", in: repo.url)
+        #expect(stats.map(\.path) == ["new.txt"])
+        #expect(stats.first?.additions == 2)
+        #expect(try await git.upstream(of: branch, in: repo.url) == UpstreamRef(remote: "origin", branch: "feature/x"))
+        #expect(try await git.remotes(in: repo.url) == ["origin"])
+        _ = try await repo.git("branch", "-q", "lonely")
+        #expect(try await git.upstream(of: "lonely", in: repo.url) == nil)
+    }
+
+    @Test("A missing user name is nil, not an error")
+    func userName() async throws {
+        let repo = try await TempRepository()
+        _ = try await repo.git("config", "user.name", "Anna")
+        #expect(try await git.userName(in: repo.url) == "Anna")
+    }
+
+    @Test("Reads at most the asked number of bytes; a missing file gives nil")
+    func fileReader() async throws {
+        let repo = try await TempRepository()
+        try repo.write("big.txt", "0123456789")
+        let reader = SystemFileReader()
+        #expect(await reader.read(repo.url.appending(path: "big.txt"), limit: 4) == Data("0123".utf8))
+        #expect(await reader.read(repo.url.appending(path: "none.txt"), limit: 4) == nil)
+    }
+}

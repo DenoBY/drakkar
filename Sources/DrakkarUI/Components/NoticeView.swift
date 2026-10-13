@@ -80,14 +80,23 @@ package final class NoticeView: Surface {
     }
 
     /// Shows the notice in `window`, above the status bar, and fades it after a while.
-    package func show(in window: NSWindow, bottomInset: CGFloat = Metrics.statusBarHeight + DesignTokens.Space.s16) {
+    ///
+    /// - Parameters:
+    ///   - window: The window to show it in.
+    ///   - bottomInset: Distance from the window's bottom edge.
+    ///   - width: Width of the notice; Review's push and pull request notices are wider.
+    package func show(
+        in window: NSWindow,
+        bottomInset: CGFloat = Metrics.statusBarHeight + DesignTokens.Space.s16,
+        width: CGFloat = Metrics.noticeWidth
+    ) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         let height = detail == nil && action == nil ? NoticeMetrics.oneLineHeight : NoticeMetrics.twoLineHeight
         frame = NSRect(
-            x: host.bounds.width - Metrics.noticeWidth - DesignTokens.Space.s16,
+            x: host.bounds.width - width - DesignTokens.Space.s16,
             y: host.bounds.height - bottomInset - height,
-            width: Metrics.noticeWidth,
+            width: width,
             height: height
         )
         autoresizingMask = [.minXMargin, .minYMargin]

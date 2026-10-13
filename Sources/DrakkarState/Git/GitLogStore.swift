@@ -1,0 +1,253 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// The Date filter of the Git log.
+package enum LogDateFilter: Sendable, Hashable {
+    case last24Hours
+    case last7Days
+    case last30Days
+    /// Whole days from `from` to `to`, both included.
+    case range(from: Date, to: Date)
+
+    /// The bounds to pass to git.
+    func bounds(now: Date, calendar: Calendar) -> (since: Date?, until: Date?) {
+        switch self {
+        case .last24Hours: (now.addingTimeInterval(-24 * 3600), nil)
+        case .last7Days: (now.addingTimeInterval(-7 * 24 * 3600), nil)
+        case .last30Days: (now.addingTimeInterval(-30 * 24 * 3600), nil)
+        case .range(let from, let to):
+            (
+                calendar.startOfDay(for: from),
+                calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: to))?.addingTimeInterval(-1)
+            )
+        }
+    }
+}
+
+/// Filters of the Git log; they apply together.
+package struct LogFilters: Sendable, Hashable {
+    /// A branch, remote branch or tag; `nil` for all of them.
+    package var branch: String?
+    /// An author name.
+    package var author: String?
+    package var date: LogDateFilter?
+    /// Files and folders (ending with `/`) the commits must touch.
+    package var paths: [String] = []
+    /// Text in the subject or the start of the hash.
+    package var text = ""
+
+    package init() {}
+
+    /// True when any filter is set.
+    package var isActive: Bool {
+        branch != nil || author != nil || date != nil || !paths.isEmpty || !text.isEmpty
+    }
+
+    /// True when the filters drop commits from inside the history, so the graph has gaps.
+    package var cutsHistory: Bool {
+        author != nil || date != nil || !paths.isEmpty || !text.isEmpty
+    }
+
+    /// The filters git applies; the text is matched here.
+    var gitSide: LogFilters {
+        var copy = self
+        copy.text = ""
+        return copy
+    }
+}
+
+/// An author of the log and how many commits they made.
+package struct AuthorCount: Sendable, Hashable {
+    package var name: String
+    package var commits: Int
+}
+
+/// The Git log panel ⌘9: branches, commits with the graph, the files of the selected commit.
+@Observable
+package final class GitLogStore {
+    /// The project; weak, so a closed project is freed while its panel model is still kept.
+    package private(set) weak var project: ProjectStore?
+    package var filters = LogFilters() {
+        didSet {
+            guard filters != oldValue else { return }
+            if filters.gitSide != oldValue.gitSide {
+                Task { await reload() }
+            } else {
+                applyText()
+            }
+        }
+    }
+    package private(set) var refs: [BranchRef] = []
+    /// Names of the configured remotes, to split remote branch names.
+    package private(set) var remotes: [String] = []
+    /// Commits shown, newest first.
+    package private(set) var commits: [Commit] = []
+    /// The graph cell of each shown commit; empty when the filters cut the history.
+    package private(set) var graph: [GraphRow] = []
+    /// Commits in the whole log, for `3 of 9 commits`; `nil` until known.
+    package private(set) var totalCount: Int?
+    /// True when the log has more commits than were read.
+    package private(set) var isTruncated = false
+    package private(set) var selectedHash: String?
+    /// Files of the selected commit.
+    package private(set) var selectedFiles: [GitFileEntry] = []
+    /// Authors of the log, most commits first.
+    package private(set) var authors: [AuthorCount] = []
+    /// `user.name` of the repository, for the `me` choice.
+    package private(set) var userName: String?
+    /// Files git tracks, for the Paths filter; `nil` until asked for.
+    package private(set) var trackedFiles: [String]?
+    package private(set) var isLoading = true
+    /// False before the repository's first commit.
+    package private(set) var hasCommits = true
+    package private(set) var error: String?
+
+    @ObservationIgnored private let services: GitScreenServices
+    @ObservationIgnored private var loaded: [Commit] = []
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var filesGeneration = 0
+
+    /// Commits read per query; the log says when there are more.
+    package static let limit = 1000
+
+    /// Creates the panel's model; ``reload()`` fills it.
+    package init(project: ProjectStore, services: GitScreenServices) {
+        self.project = project
+        self.services = services
+    }
+
+    /// The selected commit.
+    package var selected: Commit? {
+        commits.first { $0.hash == selectedHash }
+    }
+
+    /// Reads refs and the commits that pass the filters again.
+    package func reload() async {
+        generation += 1
+        let current = generation
+        guard let project else { return }
+        let root = project.project.root
+        let git = project.services.git
+        do {
+            let hasCommits = try await git.hasCommits(in: root)
+            guard current == generation else { return }
+            self.hasCommits = hasCommits
+            guard hasCommits else {
+                refs = []
+                loaded = []
+                applyText()
+                isLoading = false
+                return
+            }
+            let refs = try await git.refs(in: root)
+            let wanted = filters.gitSide
+            let log = try await git.log(Self.query(for: wanted, now: Date()), in: root)
+            let remotes = try await services.details.remotes(in: root)
+            if userName == nil { userName = try await services.details.userName(in: root) }
+            // Re-check after await: a newer reload may have started meanwhile.
+            guard current == generation else { return }
+            self.refs = refs
+            self.remotes = remotes
+            loaded = log
+            isTruncated = log.count >= Self.limit
+            if wanted == LogFilters() {
+                totalCount = log.count
+                authors = Self.authors(of: log)
+            }
+            error = nil
+        } catch {
+            guard current == generation else { return }
+            self.error = ProjectStore.message(of: error)
+        }
+        isLoading = false
+        applyText()
+    }
+
+    /// The `git log` query for the filters git applies.
+    package static func query(for filters: LogFilters, now: Date, calendar: Calendar = .current) -> LogQuery {
+        let bounds = filters.date?.bounds(now: now, calendar: calendar)
+        return LogQuery(
+            scope: filters.branch.map { .revisions([$0]) } ?? .all,
+            author: filters.author,
+            since: bounds?.since,
+            until: bounds?.until,
+            paths: filters.paths,
+            limit: limit
+        )
+    }
+
+    /// Authors by number of commits, then by name.
+    package static func authors(of commits: [Commit]) -> [AuthorCount] {
+        Dictionary(grouping: commits, by: \.author)
+            .map { AuthorCount(name: $0.key, commits: $0.value.count) }
+            .sorted { $0.commits != $1.commits ? $0.commits > $1.commits : $0.name < $1.name }
+    }
+
+    /// Commits whose subject, author or hash start matches `text`.
+    package static func matching(_ commits: [Commit], text: String) -> [Commit] {
+        let needle = text.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return commits }
+        return commits.filter {
+            $0.hash.hasPrefix(needle) || $0.subject.lowercased().contains(needle)
+                || $0.author.lowercased().contains(needle)
+        }
+    }
+
+    private func applyText() {
+        commits = Self.matching(loaded, text: filters.text)
+        graph = filters.cutsHistory ? [] : CommitGraph.layout(commits)
+        if selected == nil {
+            select(commits.first?.hash)
+        }
+    }
+
+    /// Selects a commit and reads its files.
+    package func select(_ hash: String?) {
+        guard hash != selectedHash || (hash != nil && selectedFiles.isEmpty) else { return }
+        selectedHash = hash
+        selectedFiles = []
+        filesGeneration += 1
+        guard let hash else { return }
+        let current = filesGeneration
+        Task {
+            let files = await loadFiles(of: hash)
+            // Re-check after await: another commit may have been selected meanwhile.
+            guard current == filesGeneration else { return }
+            selectedFiles = files
+        }
+    }
+
+    private func loadFiles(of hash: String) async -> [GitFileEntry] {
+        guard let project else { return [] }
+        do {
+            return try await project.services.git.diff(
+                .commit(hash),
+                paths: [],
+                contextLines: 0,
+                in: project.project.root
+            )
+            .map(GitFileEntry.init(diff:))
+        } catch {
+            gitLog.error("Files of a commit unreadable: \(String(describing: error), privacy: .private)")
+            return []
+        }
+    }
+
+    /// Reads the tracked files once, for the Paths filter.
+    package func loadTrackedFiles() async {
+        guard trackedFiles == nil, let project else { return }
+        do {
+            trackedFiles = try await services.details.trackedFiles(in: project.project.root).sorted()
+        } catch {
+            gitLog.error("Tracked files unreadable: \(String(describing: error), privacy: .private)")
+            trackedFiles = []
+        }
+    }
+
+    /// Clears every filter.
+    package func clearFilters() {
+        filters = LogFilters()
+    }
+}

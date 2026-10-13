@@ -1,0 +1,273 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// How Update project brings the upstream in; the last choice is offered again.
+package enum UpdateMode: Sendable, Hashable, CaseIterable {
+    case merge
+    case rebase
+
+    var pullMode: PullMode {
+        self == .merge ? .merge : .rebase
+    }
+}
+
+/// What a finished git action reports in the notice at the bottom right.
+package struct GitActionReport: Sendable, Hashable {
+    package var title: String
+    package var detail: String
+    /// True when the Git log has the commits that came in: the notice offers View commits.
+    package var showsCommits = false
+
+    package init(title: String, detail: String, showsCommits: Bool = false) {
+        self.title = title
+        self.detail = detail
+        self.showsCommits = showsCommits
+    }
+}
+
+/// Push… ⇧⌘K: the commits that leave the branch, and what to do when the remote turns them down.
+@Observable
+package final class PushStore {
+    /// Where the window is in its work.
+    package enum Phase: Sendable, Hashable {
+        case loading
+        /// The outgoing commits are listed.
+        case ready
+        case pushing
+        /// The remote has commits the branch lacks; they are listed in ``incoming``.
+        case rejected
+        case updating
+    }
+
+    package let project: ProjectStore
+    package private(set) var phase = Phase.loading
+    /// The local branch, `nil` when HEAD is detached.
+    package private(set) var branch: String?
+    /// The remote branch: the upstream, or the same name on `origin` (else the first remote).
+    package private(set) var target: String?
+    /// Commits the remote does not have yet, newest first.
+    package private(set) var outgoing: [Commit] = []
+    /// Files of the outgoing commits shown so far, by hash; read when a commit is selected.
+    package private(set) var files: [String: [GitFileEntry]] = [:]
+    /// Line counts of everything that leaves, one entry per file.
+    package private(set) var totals: [DiffStat] = []
+    package private(set) var selectedHash: String?
+    /// Commits the remote got meanwhile, after a rejected push.
+    package private(set) var incoming: [Commit] = []
+    package var updateMode: UpdateMode
+    /// Overwrites the remote branch, after an amend of a pushed commit.
+    package let force: Bool
+    /// Why the window cannot push, or why the last try failed.
+    package private(set) var error: String?
+
+    @ObservationIgnored private var hasUpstream = false
+    @ObservationIgnored private var remote = ""
+    @ObservationIgnored private var remoteBranch = ""
+    @ObservationIgnored private let details: any GitDetails
+
+    private static let outgoingLimit = 500
+
+    /// Creates the window's model; ``load()`` fills it.
+    package init(project: ProjectStore, details: any GitDetails, force: Bool = false, updateMode: UpdateMode = .merge) {
+        self.project = project
+        self.details = details
+        self.force = force
+        self.updateMode = updateMode
+    }
+
+    /// Lines added by everything that leaves.
+    package var totalAdditions: Int { totals.additionsTotal }
+    /// Lines removed by everything that leaves.
+    package var totalDeletions: Int { totals.deletionsTotal }
+
+    /// True when Push can run.
+    package var canPush: Bool {
+        phase == .ready && branch != nil && target != nil && (!outgoing.isEmpty || force)
+    }
+
+    /// Reads the branch, its target on the remote and the commits that would go there.
+    package func load() async {
+        let root = project.project.root
+        let git = project.services.git
+        do {
+            let status = try await git.status(in: root)
+            guard let branch = status.branch else {
+                error = "HEAD is detached: check out a branch to push."
+                phase = .ready
+                return
+            }
+            self.branch = branch
+            if let upstream = try await details.upstream(of: branch, in: root), let short = status.upstream {
+                hasUpstream = true
+                remote = upstream.remote
+                remoteBranch = upstream.branch
+                target = short
+            } else if let chosen = GitParser.defaultRemote(try await details.remotes(in: root)) {
+                remote = chosen
+                remoteBranch = branch
+                target = "\(chosen)/\(branch)"
+            } else {
+                error = "There is no remote to push to. Add one with git remote add."
+                phase = .ready
+                return
+            }
+            let range: [String] = hasUpstream ? ["\(target ?? "")..HEAD"] : ["HEAD", "--not", "--remotes"]
+            outgoing = try await git.log(LogQuery(scope: .revisions(range), limit: Self.outgoingLimit), in: root)
+            totals = try await outgoingTotals(root: root)
+            if outgoing.isEmpty, !force { error = "Nothing to push: \(target ?? "the remote") has every commit." }
+        } catch {
+            self.error = ProjectStore.message(of: error)
+        }
+        phase = .ready
+        if let first = outgoing.first { select(first.hash) }
+    }
+
+    /// Counts from the fork point when there is an upstream; a new branch adds up its commits.
+    private func outgoingTotals(root: URL) async throws -> [DiffStat] {
+        if hasUpstream, let target {
+            return try await details.numstat(from: target, to: "HEAD", in: root)
+        }
+        var byPath: [String: DiffStat] = [:]
+        for commit in outgoing {
+            for stat in try await project.services.git.numstat(.commit(commit.hash), paths: [], in: root) {
+                var sum = byPath[stat.path] ?? DiffStat(path: stat.path, additions: 0, deletions: 0)
+                sum.additions = stat.additions.map { ($0) + (sum.additions ?? 0) }
+                sum.deletions = stat.deletions.map { ($0) + (sum.deletions ?? 0) }
+                byPath[stat.path] = sum
+            }
+        }
+        return Array(byPath.values)
+    }
+
+    /// Shows the files of an outgoing commit, reading them the first time.
+    package func select(_ hash: String) {
+        selectedHash = hash
+        guard files[hash] == nil else { return }
+        Task {
+            do {
+                let diffs = try await project.services.git.diff(
+                    .commit(hash),
+                    paths: [],
+                    contextLines: 0,
+                    in: project.project.root
+                )
+                files[hash] = diffs.map(GitFileEntry.init(diff:))
+            } catch {
+                gitLog.error("Files of an outgoing commit unreadable: \(String(describing: error), privacy: .private)")
+                files[hash] = []
+            }
+        }
+    }
+
+    /// Pushes; a rejection lists the incoming commits instead of finishing.
+    ///
+    /// - Returns: The notice to show when the push went through, `nil` otherwise.
+    package func push() async -> GitActionReport? {
+        guard canPush, let branch else { return nil }
+        phase = .pushing
+        error = nil
+        do {
+            try await sendBranch(branch)
+        } catch GitError.pushRejected(.needsUpdate) {
+            await loadIncoming()
+            return nil
+        } catch {
+            self.error = Self.pushMessage(error)
+            phase = .ready
+            return nil
+        }
+        await project.refreshGit()
+        return GitActionReport(
+            title: "Pushed \(branch) to \(target ?? remote)",
+            detail: force
+                ? "Forced · \(GitText.count(outgoing.count, "commit"))" : GitText.count(outgoing.count, "commit")
+        )
+    }
+
+    /// Brings the upstream in the way Update project does, then pushes when `andPush` is set.
+    ///
+    /// - Returns: The notice to show, `nil` when it failed and ``error`` says why.
+    package func update(andPush: Bool) async -> GitActionReport? {
+        guard phase == .rejected, let branch else { return nil }
+        phase = .updating
+        error = nil
+        let root = project.project.root
+        do {
+            try await project.services.git.pull(updateMode.pullMode, in: root)
+        } catch {
+            self.error = ProjectStore.message(of: error)
+            phase = .rejected
+            return nil
+        }
+        let how = updateMode == .merge ? "Merged" : "Rebased"
+        guard andPush else {
+            await project.refreshGit()
+            return GitActionReport(
+                title: "Updated \(branch): \(GitText.count(incoming.count, "commit"))",
+                detail: updateMode == .merge ? "Merged \(target ?? "")" : "Rebased onto \(target ?? "")",
+                showsCommits: true
+            )
+        }
+        do {
+            let sent = try await project.services.git.log(
+                LogQuery(scope: .revisions(["\(target ?? "")..HEAD"]), limit: Self.outgoingLimit),
+                in: root
+            )
+            try await sendBranch(branch)
+            await project.refreshGit()
+            return GitActionReport(
+                title: "Updated and pushed \(branch)",
+                detail: "\(how) · pushed \(GitText.count(sent.count, "commit"))",
+                showsCommits: true
+            )
+        } catch {
+            self.error = Self.pushMessage(error)
+            phase = .rejected
+            await project.refreshGit()
+            return nil
+        }
+    }
+
+    private func sendBranch(_ branch: String) async throws {
+        try await project.services.git.push(
+            PushRequest(
+                remote: remote,
+                branch: branch,
+                remoteBranch: remoteBranch,
+                setUpstream: !hasUpstream,
+                forceWithLease: force
+            ),
+            in: project.project.root
+        )
+    }
+
+    private func loadIncoming() async {
+        let root = project.project.root
+        let git = project.services.git
+        do {
+            try await git.fetch(in: root)
+            incoming = try await git.log(
+                LogQuery(scope: .revisions(["HEAD..\(target ?? "")"]), limit: Self.outgoingLimit),
+                in: root
+            )
+        } catch {
+            self.error = ProjectStore.message(of: error)
+        }
+        phase = .rejected
+    }
+
+    private static func pushMessage(_ error: any Error) -> String {
+        switch error {
+        case GitError.pushRejected(.staleLease):
+            "The remote branch moved since the last fetch; nothing was pushed. Update first."
+        case GitError.pushRejected(.remote(let reason)):
+            "The remote refused the push: \(reason)"
+        case GitError.pushRejected(.needsUpdate):
+            "The remote has commits this branch doesn’t have; nothing was pushed."
+        default:
+            ProjectStore.message(of: error)
+        }
+    }
+}

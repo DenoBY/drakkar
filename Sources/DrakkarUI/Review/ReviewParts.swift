@@ -1,0 +1,396 @@
+import AppKit
+import DrakkarCore
+
+/// Text made of runs in different fonts and colours: `+56 −8 · 3 files`.
+struct RichText {
+    private(set) var value = NSMutableAttributedString()
+
+    /// Appends a run.
+    @discardableResult
+    func add(_ text: String, _ font: NSFont, _ color: RGBA) -> RichText {
+        value.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color.nsColor]))
+        return self
+    }
+
+    /// A label showing the text.
+    func label() -> TextLabel {
+        let label = TextLabel("", font: DesignTokens.Text.body.nsFont, color: Theme.Color.textBody)
+        label.attributedStringValue = value
+        return label
+    }
+
+    /// `+56 −8` in the diff colours; `±0` when nothing changed.
+    static func counts(_ additions: Int, _ deletions: Int, font: NSFont) -> RichText {
+        let text = RichText()
+        if additions == 0 && deletions == 0 {
+            return text.add("±0", font, Theme.Color.statusDone)
+        }
+        if additions > 0 { text.add("+\(additions)", font, Theme.Color.statusDone) }
+        if deletions > 0 { text.add((additions > 0 ? " " : "") + "−\(deletions)", font, Theme.Color.statusError) }
+        return text
+    }
+}
+
+/// Whole file / Changes / Final in the review header, with their keys.
+package final class ReviewModeSwitch: Surface {
+    struct Choice {
+        var title: String
+        var key: String
+        var hint: String
+    }
+
+    var selectedIndex = 0 {
+        didSet { update() }
+    }
+    var onChange: ((Int) -> Void)?
+    private var buttons: [Segment] = []
+
+    init(_ choices: [Choice]) {
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderDivider,
+            cornerRadius: DesignTokens.Radius.md
+        )
+        for (index, choice) in choices.enumerated() {
+            let button = Segment(choice)
+            button.onPress = { [weak self] in
+                guard let self, self.selectedIndex != index else { return }
+                self.selectedIndex = index
+                self.onChange?(index)
+            }
+            buttons.append(button)
+            addSubview(button)
+        }
+        update()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var fittingSize: NSSize {
+        let inset = ReviewMetrics.modePadding + 1
+        let widths = buttons.map(\.fittingWidth).reduce(0, +)
+        let gaps = CGFloat(max(0, buttons.count - 1)) * DesignTokens.Space.s2
+        return NSSize(width: widths + gaps + inset * 2, height: ReviewMetrics.modeHeight + inset * 2)
+    }
+
+    override package func layout() {
+        super.layout()
+        let inset = ReviewMetrics.modePadding + 1
+        var x = inset
+        for button in buttons {
+            button.frame = NSRect(x: x, y: inset, width: button.fittingWidth, height: ReviewMetrics.modeHeight)
+            x += button.fittingWidth + DesignTokens.Space.s2
+        }
+    }
+
+    private func update() {
+        for (index, button) in buttons.enumerated() { button.isSelected = index == selectedIndex }
+    }
+
+    private final class Segment: Surface {
+        var onPress: (() -> Void)?
+        var isSelected = false {
+            didSet {
+                background = isSelected ? Theme.Color.surfacePressed : nil
+                title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+                key.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+            }
+        }
+        private let title: TextLabel
+        private let key: TextLabel
+
+        init(_ choice: Choice) {
+            title = TextLabel(choice.title, style: DesignTokens.Text.small, color: Theme.Color.textBody)
+            key = TextLabel(choice.key, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+            super.init(cornerRadius: DesignTokens.Radius.sm)
+            toolTip = choice.hint
+            addSubview(title)
+            addSubview(key)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is not supported")
+        }
+
+        var fittingWidth: CGFloat {
+            ReviewMetrics.modeSegmentPadding * 2 + title.fittingWidth + DesignTokens.Space.s6 + key.fittingWidth
+        }
+
+        override func layout() {
+            super.layout()
+            let x = ReviewMetrics.modeSegmentPadding
+            place(title, x: x, height: bounds.height, width: title.fittingWidth)
+            place(
+                key,
+                x: x + title.fittingWidth + DesignTokens.Space.s6,
+                height: bounds.height,
+                width: key.fittingWidth
+            )
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            onPress?()
+        }
+    }
+}
+
+/// `Merge into main… | ▾`: one bordered control, the main action on the left, a menu on the right.
+package final class FooterSplitButton: Surface {
+    /// The main action: Merge into main….
+    package let main: ChromeButton
+    /// The `▾` that opens the other choices.
+    package let more: ChromeButton
+    private let divider = Surface(background: Theme.Color.borderControl)
+
+    init(_ title: String, onMain: @escaping () -> Void, onMore: @escaping (ChromeButton) -> Void) {
+        main = ChromeButton(title, style: .plain, onPress: onMain)
+        main.textColor = Theme.Color.textPrimary
+        more = ChromeButton(icon: .chevronDown, style: .plain)
+        more.iconSize = ReviewMetrics.splitChevronIcon
+        more.textColor = Theme.Color.textMuted
+        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
+        more.onPress = { [weak more] in
+            guard let more else { return }
+            onMore(more)
+        }
+        addSubview(main)
+        addSubview(more)
+        addSubview(divider)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var fittingSize: NSSize {
+        NSSize(
+            width: main.intrinsicContentSize.width + ReviewMetrics.splitChevronWidth,
+            height: ReviewMetrics.footerButtonHeight
+        )
+    }
+
+    override package func layout() {
+        super.layout()
+        let chevron = ReviewMetrics.splitChevronWidth
+        main.frame = NSRect(x: 0, y: 0, width: bounds.width - chevron, height: bounds.height)
+        divider.frame = NSRect(x: bounds.width - chevron, y: 0, width: 1, height: bounds.height)
+        more.frame = NSRect(x: bounds.width - chevron + 1, y: 0, width: chevron - 1, height: bounds.height)
+    }
+}
+
+/// A text link with a dotted underline: the agent status in the review header.
+final class DottedLink: NSView {
+    var onPress: (() -> Void)?
+    let label: TextLabel
+
+    init(_ text: String = "", font: NSFont, color: RGBA) {
+        label = TextLabel(text, font: font, color: color)
+        super.init(frame: .zero)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override var fittingSize: NSSize {
+        NSSize(width: label.fittingWidth, height: label.fittingSize.height + DesignTokens.Space.s2)
+    }
+
+    override func layout() {
+        super.layout()
+        label.frame = NSRect(x: 0, y: 0, width: bounds.width, height: label.fittingSize.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let line = NSBezierPath()
+        let y = bounds.height - 0.5
+        line.move(to: NSPoint(x: 0, y: y))
+        line.line(to: NSPoint(x: label.fittingWidth - DesignTokens.Space.s4, y: y))
+        line.setLineDash(ReviewMetrics.linkDash, count: ReviewMetrics.linkDash.count, phase: 0)
+        line.lineWidth = 1
+        label.color.nsColor.setStroke()
+        line.stroke()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+}
+
+/// A dialog body of views stacked top to bottom with their own gaps before each.
+final class StackBody: FlippedView, DialogBody {
+    /// A view of the stack and the gap above it.
+    struct Item {
+        var view: NSView
+        var gapBefore: CGFloat
+        /// Left inset inside the body, for hints under a checkbox.
+        var indent: CGFloat = 0
+        /// Fixed height; `nil` measures the view.
+        var height: CGFloat?
+    }
+
+    private var items: [Item] = []
+    private let insets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
+
+    init(_ items: [Item] = []) {
+        super.init(frame: .zero)
+        set(items)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Replaces the stacked views.
+    func set(_ items: [Item]) {
+        self.items.forEach { $0.view.removeFromSuperview() }
+        self.items = items
+        items.forEach { addSubview($0.view) }
+        needsLayout = true
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let inner = width - insets.left - insets.right
+        var y = insets.top
+        for (index, item) in items.enumerated() {
+            if index > 0 { y += item.gapBefore }
+            y += itemHeight(item, width: inner - item.indent)
+        }
+        return y + insets.bottom
+    }
+
+    override func layout() {
+        super.layout()
+        let inner = bounds.width - insets.left - insets.right
+        var y = insets.top
+        for (index, item) in items.enumerated() {
+            if index > 0 { y += item.gapBefore }
+            let height = itemHeight(item, width: inner - item.indent)
+            item.view.frame = NSRect(x: insets.left + item.indent, y: y, width: inner - item.indent, height: height)
+            y += height
+        }
+    }
+
+    private func itemHeight(_ item: Item, width: CGFloat) -> CGFloat {
+        if let height = item.height { return height }
+        if let label = item.view as? TextLabel { return label.fittingHeight(width: width) }
+        if let body = item.view as? any DialogBody { return body.height(forWidth: width) }
+        return item.view.fittingSize.height
+    }
+}
+
+/// A grey box of rows inside a dialog: `background: surface-terminal; border; radius 8`.
+package final class DialogBox: Surface, DialogBody {
+    private var rows: [(NSView, CGFloat)] = []
+    private let padding: NSEdgeInsets
+
+    init(padding: NSEdgeInsets) {
+        self.padding = padding
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderDivider,
+            cornerRadius: DesignTokens.Radius.md
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Replaces the rows; each has its own height.
+    func set(_ rows: [(NSView, CGFloat)]) {
+        self.rows.forEach { $0.0.removeFromSuperview() }
+        self.rows = rows
+        rows.forEach { addSubview($0.0) }
+        needsLayout = true
+    }
+
+    package func height(forWidth width: CGFloat) -> CGFloat {
+        padding.top + rows.map(\.1).reduce(0, +) + padding.bottom
+    }
+
+    override package func layout() {
+        super.layout()
+        var y = padding.top
+        for (view, height) in rows {
+            view.frame = NSRect(
+                x: padding.left,
+                y: y,
+                width: bounds.width - padding.left - padding.right,
+                height: height
+            )
+            y += height
+        }
+    }
+}
+
+/// A row of a dialog box: views placed left to right, one of them stretching.
+final class BoxRow: FlippedView {
+    struct Part {
+        var view: NSView
+        /// Fixed width; `nil` uses the view's fitting width.
+        var width: CGFloat?
+        /// Takes the space left.
+        var stretches = false
+        var gapBefore: CGFloat = DesignTokens.Space.s8
+    }
+
+    private let parts: [Part]
+
+    init(_ parts: [Part]) {
+        self.parts = parts
+        super.init(frame: .zero)
+        parts.forEach { addSubview($0.view) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let fixed = parts.enumerated().reduce(CGFloat(0)) { sum, element in
+            let (index, part) = element
+            let gap = index == 0 ? 0 : part.gapBefore
+            return sum + gap + (part.stretches ? 0 : width(of: part))
+        }
+        let stretch = max(0, bounds.width - fixed)
+        var x: CGFloat = 0
+        for (index, part) in parts.enumerated() {
+            if index > 0 { x += part.gapBefore }
+            let width = part.stretches ? stretch : width(of: part)
+            if let button = part.view as? ChromeButton {
+                let height = min(bounds.height, button.frame.height > 0 ? button.frame.height : bounds.height)
+                button.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
+            } else {
+                place(part.view, x: x, height: bounds.height, width: width)
+            }
+            x += width
+        }
+    }
+
+    private func width(of part: Part) -> CGFloat {
+        if let width = part.width { return width }
+        if let label = part.view as? TextLabel { return label.fittingWidth }
+        if let button = part.view as? ChromeButton { return button.intrinsicContentSize.width }
+        return part.view.fittingSize.width
+    }
+}

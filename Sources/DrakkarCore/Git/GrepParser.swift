@@ -39,9 +39,4 @@ extension GitParser {
         }
         return lines
     }
-
-    /// Parses NUL-separated paths, as `git ls-files -z` prints them.
-    package static func paths(_ output: String) -> [String] {
-        nulFields(output).filter { !$0.isEmpty }
-    }
 }

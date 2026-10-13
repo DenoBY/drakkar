@@ -1,0 +1,241 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Plugs Review into the project window: ⌘R, the workspace row's Merge, Push, PR and Delete, the
+/// Review tab, and the dialogs and notices of each project's ``ReviewStore``.
+@MainActor
+package final class ReviewCoordinator {
+    private let center: ReviewCenter
+    private let pool: TerminalPool
+    private weak var hooks: WindowHooks?
+    private var presenters: [ObjectIdentifier: Presenter] = [:]
+
+    /// Creates the coordinator; ``install(in:)`` connects it to the window hooks.
+    package init(center: ReviewCenter, pool: TerminalPool) {
+        self.center = center
+        self.pool = pool
+    }
+
+    /// Fills the Review hooks and registers the Review tab.
+    package func install(in hooks: WindowHooks) {
+        self.hooks = hooks
+        center.sendToAgent = { [weak self] project, pane, text in
+            guard let terminal = self?.pool.terminal(for: pane, in: project) else { return false }
+            terminal.sendText(text, submit: true)
+            return true
+        }
+        hooks.review = { [weak self] project, workspace in
+            self?.store(for: project).review(workspace)
+        }
+        hooks.merge = { [weak self] project, workspace in
+            guard let store = self?.store(for: project) else { return }
+            Task { await store.beginMerge(workspace) }
+        }
+        hooks.pushWorkspace = { [weak self] project, workspace in
+            guard let store = self?.store(for: project) else { return }
+            Task { await store.push(workspace) }
+        }
+        hooks.pullRequest = { [weak self] project, workspace in
+            self?.pullRequest(project, workspace)
+        }
+        hooks.deleteWorkspace = { [weak self] project, workspace in
+            guard let store = self?.store(for: project) else { return }
+            Task { await store.beginDelete(workspace) }
+        }
+        hooks.tabContent[ReviewStore.tabKind] = { [weak self] project, _ in
+            guard let self else { return EmptyStateView(title: "Review") }
+            return ReviewView(store: self.store(for: project), project: project, actions: self.actions(for: project))
+        }
+    }
+
+    private func store(for project: ProjectStore) -> ReviewStore {
+        let store = center.store(for: project)
+        presenters = presenters.filter { $0.value.project != nil }
+        if presenters[ObjectIdentifier(store)] == nil {
+            presenters[ObjectIdentifier(store)] = Presenter(store: store, project: project, coordinator: self)
+        }
+        return store
+    }
+
+    private func pullRequest(_ project: ProjectStore, _ workspace: WorkspaceModel) {
+        let store = store(for: project)
+        if let open = store.openPullRequest(of: workspace) {
+            NSWorkspace.shared.open(open.url)
+            return
+        }
+        Task { await store.beginPullRequest(workspace) }
+    }
+
+    fileprivate func actions(for project: ProjectStore) -> ReviewActions {
+        ReviewActions(
+            showEndMenu: { [weak self] store, workspace, anchor in
+                self?.showEndMenu(store: store, workspace: workspace, anchor: anchor)
+            },
+            openFile: { [weak self, weak project] url in
+                guard let project else { return }
+                self?.hooks?.openFileInEditor?(project, url)
+            },
+            commit: { [weak self, weak project] in
+                guard let project else { return }
+                self?.commit(project)
+            },
+            openURL: { url in NSWorkspace.shared.open(url) }
+        )
+    }
+
+    fileprivate func commit(_ project: ProjectStore) {
+        let store = store(for: project)
+        hooks?.commit?(project, CommitRequest(allFiles: false, message: nil) { [weak store] _ in store?.reload() })
+    }
+
+    fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
+        hooks?.openFileInEditor?(project, url)
+    }
+
+    /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
+    private func showEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView) {
+        guard let window = anchor.window else { return }
+        let main = store.mainBranch
+        var merge = MenuItem("Merge into \(main)…", icon: .merge) {
+            Task { await store.beginMerge(workspace) }
+        }
+        merge.note = "local"
+        merge.hint = "Merge into \(main) on this Mac; checks for conflicts first"
+        let facts = store.targetFacts
+        let upToDate = facts?.status.upstream != nil && facts?.status.ahead == 0
+        var push = MenuItem("Push branch", icon: .push) {
+            Task { await store.push(workspace) }
+        }
+        push.note = upToDate ? "up to date" : "origin"
+        let remote = store.plannedRemoteBranch(of: workspace)
+        push.hint = "git push -u origin \(workspace.branch ?? workspace.name):\(remote)"
+        let existing = store.openPullRequest(of: workspace)
+        var pullRequest = MenuItem(
+            existing.map { "PR #\($0.number) is open" } ?? "Push and create PR…",
+            icon: .pullRequest
+        ) {
+            if let existing {
+                NSWorkspace.shared.open(existing.url)
+            } else {
+                Task { await store.beginPullRequest(workspace) }
+            }
+        }
+        pullRequest.note = "GitHub"
+        pullRequest.hint =
+            existing.map { "This branch already has PR #\($0.number); Push branch updates it" }
+            ?? "Push as \(remote) and open a pull request into \(main)"
+        let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
+        let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
+        let rect = anchor.convert(anchor.bounds, to: nil)
+        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 3 + ReviewMetrics.menuDivider
+        let top = NSPoint(x: rect.maxX - ReviewMetrics.endMenuWidth, y: rect.maxY + ReviewMetrics.endMenuGap + height)
+        if let split = anchor as? FooterSplitButton { split.more.isOn = true }
+        menu.show(in: window, anchor: nil, placement: .at(top)) {
+            (anchor as? FooterSplitButton)?.more.isOn = false
+        }
+    }
+
+    /// The window that shows `project`.
+    fileprivate static func window(of project: ProjectStore) -> NSWindow? {
+        let controllers = NSApp.windows.compactMap { $0.windowController as? ProjectWindowController }
+        let holding = controllers.filter { controller in controller.model.projects.contains { $0 === project } }
+        return (holding.first { $0.project === project } ?? holding.first)?.window
+    }
+}
+
+/// Shows the dialogs and notices of one project's review in its window.
+@MainActor
+private final class Presenter {
+    private(set) weak var project: ProjectStore?
+    private weak var store: ReviewStore?
+    private weak var coordinator: ReviewCoordinator?
+    private var shownGeneration = 0
+    private var shown: (view: DialogView, owner: AnyObject?)?
+    private var loop: ObservationLoop?
+
+    init(store: ReviewStore, project: ProjectStore, coordinator: ReviewCoordinator) {
+        self.store = store
+        self.project = project
+        self.coordinator = coordinator
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    private func render() {
+        guard let store, let project else { return }
+        let generation = store.dialogGeneration
+        let dialog = store.dialog
+        let notice = store.notice
+        if generation != shownGeneration {
+            shownGeneration = generation
+            shown?.view.close()
+            shown = nil
+            if let dialog, let window = ReviewCoordinator.window(of: project) {
+                let made = ReviewDialogs.make(dialog, store: store, links: links(project))
+                made.view.show(in: window, focus: (made.owner as? PullRequestDialog)?.firstField)
+                shown = made
+            }
+        }
+        if let notice {
+            store.noticeShown()
+            show(notice, project: project, store: store)
+        }
+    }
+
+    private func links(_ project: ProjectStore) -> ReviewDialogs.Links {
+        ReviewDialogs.Links(
+            openFile: { [weak coordinator, weak project] url in
+                guard let project else { return }
+                coordinator?.openFile(project, url)
+            },
+            commit: { [weak coordinator, weak project] in
+                guard let project else { return }
+                coordinator?.commit(project)
+            }
+        )
+    }
+
+    private func show(_ notice: ReviewNotice, project: ProjectStore, store: ReviewStore) {
+        guard let window = ReviewCoordinator.window(of: project) else { return }
+        let view: NoticeView
+        var width = Metrics.noticeWidth
+        switch notice {
+        case .pushed(let remote, let local, let path):
+            width = ReviewMetrics.wideNotice
+            view = NoticeView(
+                dot: .done,
+                title: "Pushed \(remote) to origin",
+                detail: "from \(local) · upstream set",
+                actionTitle: "Create PR…"
+            ) { [weak store, weak project] in
+                guard let store, let workspace = project?.workspace(at: path) else { return }
+                Task { await store.beginPullRequest(workspace) }
+            }
+        case .pullRequestOpened(let number, let url, let remote, let base, let isDraft):
+            width = ReviewMetrics.wideNotice
+            view = NoticeView(
+                dot: .done,
+                title: "Opened PR #\(number) on GitHub",
+                detail: (isDraft ? "Draft · " : "") + "\(remote) → \(base)",
+                actionTitle: "Open in browser"
+            ) { NSWorkspace.shared.open(url) }
+        case .merged(let name, let commits, let files, let deleted, let stash):
+            width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
+            var detail =
+                ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
+            if deleted { detail += " · workspace deleted" }
+            if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
+            view = NoticeView(
+                dot: .done,
+                title: "Merged \(name) into \(store.mainBranch)",
+                detail: detail,
+                actionTitle: "View in Git log"
+            ) { [weak project] in
+                project?.isGitLogOpen = true
+            }
+        case .failure(let title, let detail):
+            view = NoticeView(dot: .error, title: title, detail: detail)
+        }
+        view.show(in: window, bottomInset: ReviewMetrics.noticeBottom, width: width)
+    }
+}

@@ -583,7 +583,7 @@ private final class MergeChip: Surface {
 // MARK: - Delete
 
 /// Delete… from the tree: a small confirmation; the file goes to the macOS Trash.
-enum DeleteDialog {
+enum TrashDialog {
     static func make(_ request: DeleteRequest, absolutePath: String, answer: @escaping (Bool) -> Void) -> DialogView {
         let name = (request.path as NSString).lastPathComponent
         let first = TextLabel(
