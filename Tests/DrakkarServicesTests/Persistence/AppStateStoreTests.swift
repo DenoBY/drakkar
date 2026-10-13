@@ -76,7 +76,40 @@ struct AppStateStoreTests {
         #expect(panes.map(\.sessionID) == ["s-1", nil, "s-2"])
 
         let text = try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
-        #expect(text.contains(#""version" : 1"#))
+        #expect(text.contains(#""version" : 2"#))
+    }
+
+    @Test("Setup scripts and workspace names survive a save and load")
+    func preferences() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.projectPreferences = [
+            ProjectPreferences(
+                root: Self.root,
+                setupCommand: "uv sync",
+                workspaceNames: ["/Users/dev/Projects/sundial/.worktrees/ws-1": "fix noon"]
+            )
+        ]
+        try await FileAppStateStore(folder: app).save(state)
+        #expect(try await FileAppStateStore(folder: app).load() == state)
+    }
+
+    @Test("A version 1 file, without project preferences, still loads")
+    func versionOne() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 1, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
+             "windows": [{"projects": [{"root": "file:///Users/dev/notes/", "workspaces": []}]}]}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        #expect(loaded.version == AppState.currentVersion)
+        #expect(loaded.projects.map(\.name) == ["notes"])
+        #expect(loaded.windows.count == 1)
+        #expect(loaded.projectPreferences.isEmpty)
     }
 
     @Test("A file from a newer Drakkar is refused, not overwritten by defaults")

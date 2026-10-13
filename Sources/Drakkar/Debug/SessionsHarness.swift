@@ -386,9 +386,9 @@ private struct BoardSessions: SessionStore {
         }
     }
 
-    func sessions(in directories: [URL]) async -> [SessionSummary] { summaries }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries }
 
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         let list = summaries
         return AsyncStream { $0.yield(list) }
     }

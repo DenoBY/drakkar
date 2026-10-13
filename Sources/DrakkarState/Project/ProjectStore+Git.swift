@@ -76,7 +76,7 @@ extension ProjectStore {
         return PathKey.normalized(workspace.path).hasPrefix(parent + "/")
     }
 
-    /// Updates the workspace list from git's worktrees, keeping known models and their names.
+    /// Updates the workspace list from git's worktrees, keeping known models; new ones get their saved names.
     func adopt(_ found: [Workspace]) {
         var result: [WorkspaceModel] = []
         let paths = Set(found.map { PathKey.normalized($0.path) })
@@ -87,15 +87,16 @@ extension ProjectStore {
             result.append(workspace)
         }
         let known = Set(result.map { PathKey.normalized($0.path) })
+        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
         for workspace in found where !known.contains(PathKey.normalized(workspace.path)) {
-            result.append(
-                WorkspaceModel(
-                    path: workspace.path,
-                    isMain: false,
-                    branch: workspace.branch,
-                    folderName: workspace.path.lastPathComponent
-                )
+            let model = WorkspaceModel(
+                path: workspace.path,
+                isMain: false,
+                branch: workspace.branch,
+                folderName: workspace.path.lastPathComponent
             )
+            model.rename(savedNames[PathKey.normalized(workspace.path)])
+            result.append(model)
         }
         if result.map(\.path) != workspaces.map(\.path) {
             // A workspace removed elsewhere loses its tab too.
@@ -106,6 +107,8 @@ extension ProjectStore {
             workspaces = result
             restartSessionCount()
         }
+        // A name saved for a folder that is gone would pass to the next workspace made there.
+        if !Set(savedNames.keys).isSubset(of: paths) { app?.remember(preferences) }
     }
 
     /// Refreshes git soon; bursts of calls collapse into one refresh.
@@ -139,15 +142,16 @@ extension ProjectStore {
         restartSessionCount()
     }
 
-    /// Counts the sessions of the root and every workspace, again after each change on disk.
+    /// Counts the interactive sessions of the root and every workspace, removed ones too, again after
+    /// each change on disk; sdk sessions are hidden in the list by default, so they do not count.
     func restartSessionCount() {
         sessionsTask?.cancel()
-        let folders = [main.path] + workspaces.map(\.path)
-        let updates = services.sessions.sessionUpdates(in: folders)
+        let updates = services.sessions.sessionUpdates(in: sessionScope)
         sessionsTask = Task { [weak self] in
             for await sessions in updates {
                 guard let self else { return }
-                if self.sessionCount != sessions.count { self.sessionCount = sessions.count }
+                let count = sessions.count { !$0.isSDK }
+                if self.sessionCount != count { self.sessionCount = count }
             }
         }
     }

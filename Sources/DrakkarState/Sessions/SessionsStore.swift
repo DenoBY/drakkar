@@ -31,7 +31,7 @@ package final class SessionsStore {
     @ObservationIgnored private var services: StoreServices { project.services }
     @ObservationIgnored private var summariesTask: Task<Void, Never>?
     @ObservationIgnored private var liveTask: Task<Void, Never>?
-    @ObservationIgnored private var followedFolders: [URL] = []
+    @ObservationIgnored private var followedScope: SessionScope?
     @ObservationIgnored private var isFollowing = false
     /// Changes on every resume and pause, so observations of an earlier round stop.
     @ObservationIgnored private var followGeneration = 0
@@ -74,7 +74,7 @@ package final class SessionsStore {
         liveTask?.cancel()
         summariesTask = nil
         liveTask = nil
-        followedFolders = []
+        followedScope = nil
         viewer?.pause()
     }
 
@@ -85,15 +85,15 @@ package final class SessionsStore {
     private func followSummaries(generation: Int) {
         guard isFollowing, generation == followGeneration else { return }
         // Workspaces come and go; the list follows their folders.
-        let folders = withObservationTracking {
-            project.sessionFolders
+        let scope = withObservationTracking {
+            project.sessionScope
         } onChange: { [weak self] in
             Task { @MainActor in self?.followSummaries(generation: generation) }
         }
-        guard folders != followedFolders || summariesTask == nil else { return }
-        followedFolders = folders
+        guard scope != followedScope || summariesTask == nil else { return }
+        followedScope = scope
         summariesTask?.cancel()
-        let updates = services.sessions.sessionUpdates(in: folders)
+        let updates = services.sessions.sessionUpdates(in: scope)
         summariesTask = Task { [weak self] in
             for await summaries in updates {
                 guard let self else { return }

@@ -1,9 +1,6 @@
 import AppKit
 import DrakkarCore
 
-// Workaround: an internal (not package or private) subclass fails to build with "function call
-// causes an infinite recursion" in Swift 6.2 (Xcode 26); subclasses are package or private.
-// Remove when an internal subclass builds.
 /// A flipped, layer-backed view with a token background, border and corner radius.
 ///
 /// The base of most chrome: bars, cards, rows, menu panels. Subclasses lay out their subviews
@@ -34,8 +31,14 @@ package class Surface: NSView {
         didSet { needsDisplay = true }
     }
 
+    // Workaround: a `package` designated init makes Swift 6.3 synthesize, in every internal
+    // subclass with its own init, an unimplemented-init stub plus a vtable thunk that calls itself
+    // ("function call causes an infinite recursion"). Internal keeps subclasses of any access
+    // level building; nothing outside DrakkarUI creates a Surface. Remove when
+    // `package class B { package init(x: Int) {} }; final class S: B { init() { super.init(x: 1) } }`
+    // compiles without that warning.
     /// Creates a surface with an optional fill.
-    package init(background: RGBA? = nil, border: RGBA? = nil, cornerRadius: CGFloat = 0) {
+    init(background: RGBA? = nil, border: RGBA? = nil, cornerRadius: CGFloat = 0) {
         self.background = background
         self.border = border
         self.cornerRadius = cornerRadius

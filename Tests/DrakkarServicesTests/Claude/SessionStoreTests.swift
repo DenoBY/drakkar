@@ -91,6 +91,42 @@ struct SessionStoreTests {
         #expect(sessions[0].cwd.path(percentEncoded: false).hasPrefix(fixture.worktreePath))
     }
 
+    @Test("Sessions of removed workspaces are listed through the workspaces folder; other projects are not")
+    func removedWorkspaces() async throws {
+        let fixture = try Fixture()
+        let removedPath = fixture.rootPath + "/.worktrees/ws-9"
+        try fixture.transcript("gone", in: removedPath, lines: [Lines.user("u1", "Old work", cwd: removedPath)])
+        try fixture.transcript(
+            "live",
+            in: fixture.worktreePath,
+            lines: [Lines.user("u1", "Current", cwd: fixture.worktreePath, at: "2026-10-01T10:00:00.000Z")]
+        )
+        let siblingPath = fixture.rootPath + "-old/.worktrees/ws-1"
+        try fixture.transcript("sibling", in: siblingPath, lines: [Lines.user("u1", "Not ours", cwd: siblingPath)])
+        let workspaces = fixture.root.appending(path: ".worktrees", directoryHint: .isDirectory)
+        #expect(
+            fixture.home.projectFolderPrefixes(inside: workspaces) == [
+                fixture.folderName(fixture.rootPath) + "--worktrees-"
+            ]
+        )
+
+        let store = fixture.store()
+        let scope = SessionScope(directories: [fixture.root, fixture.worktree], workspacesFolder: workspaces)
+        #expect(Set(await store.sessions(in: scope).map(\.id)) == ["gone", "live"])
+        #expect(await store.sessions(in: [fixture.root, fixture.worktree]).map(\.id) == ["live"])
+    }
+
+    @Test("Prefixes of a workspaces folder that is gone still use the real path of its parent")
+    func prefixesOfMissingFolder() throws {
+        let fixture = try Fixture()
+        let missing = fixture.root.appending(path: "gone-folder", directoryHint: .isDirectory)
+        #expect(
+            fixture.home.projectFolderPrefixes(inside: missing) == [
+                fixture.folderName(fixture.rootPath) + "-gone-folder-"
+            ]
+        )
+    }
+
     @Test("A grown transcript is updated without losing the count of its earlier part")
     func incrementalUpdate() async throws {
         let fixture = try Fixture()
@@ -204,7 +240,7 @@ struct SessionStoreTests {
             lines: [Lines.user("u1", "Start", cwd: fixture.rootPath)]
         )
         let store = fixture.store()
-        var updates = store.sessionUpdates(in: [fixture.root]).makeAsyncIterator()
+        var updates = store.sessionUpdates(in: SessionScope(directories: [fixture.root])).makeAsyncIterator()
         #expect(try #require(await updates.next()).first?.messageCount == 1)
         #expect(await eventually { fixture.watcher.changeStreamCount == 1 })
         #expect(fixture.watcher.watchedRoots.withLock { $0 } == [fixture.home.projects])

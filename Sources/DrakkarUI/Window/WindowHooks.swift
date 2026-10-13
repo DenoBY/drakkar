@@ -80,6 +80,8 @@ package final class WindowHooks {
     package var files: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
+    /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
+    package var tabIcons: [String: Icon] = [:]
     /// Open file ⌘P.
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in an editor tab of the Files mode.

@@ -43,6 +43,7 @@ package final class ReviewCoordinator {
             guard let store = self?.store(for: project) else { return }
             Task { await store.beginDelete(workspace) }
         }
+        hooks.tabIcons[ReviewStore.tabKind] = .review
         hooks.tabContent[ReviewStore.tabKind] = { [weak self] project, _ in
             guard let self else { return EmptyStateView(title: "Review") }
             return ReviewView(store: self.store(for: project), project: project, actions: self.actions(for: project))

@@ -19,6 +19,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
+# Fonts from Resources/Fonts (OFL texts included); third-party licences next to them.
+if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$APP/Contents/Resources/"; fi
+cp -R Licenses "$APP/Contents/Resources/Licenses"
 
 ICONSET=build/Drakkar.iconset
 rm -rf "$ICONSET"

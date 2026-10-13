@@ -17,6 +17,17 @@ package struct PaneCommand: Sendable, Hashable {
     }
 }
 
+/// The size of a terminal in character cells, as the status bar shows it (`120×38`).
+package struct TerminalGrid: Sendable, Hashable {
+    package var columns: Int
+    package var rows: Int
+
+    package init(columns: Int, rows: Int) {
+        self.columns = columns
+        self.rows = rows
+    }
+}
+
 /// How the program of a pane ended.
 package struct PaneExit: Sendable, Hashable {
     package var code: Int32
@@ -47,6 +58,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var sessionTitle: String?
     /// Title the program set in the terminal.
     package var terminalTitle = ""
+    /// Columns and rows of the pane's terminal, once it is on screen.
+    package var terminalGrid: TerminalGrid?
     /// What to run; `nil` while it is being prepared or when it cannot start.
     package internal(set) var command: PaneCommand?
     /// Changes every time a new process must start in the pane, such as after Restart.

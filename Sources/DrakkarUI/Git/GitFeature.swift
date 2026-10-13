@@ -41,6 +41,7 @@ package final class GitFeature {
             let state = self.state(of: project)
             return GitLogPanel(store: state.log, diff: state.diff, feature: self)
         }
+        hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
             guard let self else { return NSView() }
             return CommitDiffTab(store: self.state(of: project).diff)
