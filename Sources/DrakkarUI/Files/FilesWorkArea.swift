@@ -115,7 +115,11 @@ final class FilesWorkArea: FlippedView {
         editorBar.isHidden = !hasTabs
         noFile.isHidden = hasTabs
         if let active {
-            editorBar.show(active, projectName: store.project?.project.name ?? "", copyName: store.name(of: active.copy))
+            editorBar.show(
+                active,
+                projectName: store.project?.project.name ?? "",
+                copyName: store.name(of: active.copy)
+            )
             editorBar.reviewEnabled = store.isRepository
         }
         let merge = active?.merge
@@ -192,13 +196,14 @@ final class FilesWorkArea: FlippedView {
             return
         }
         guard deleteDialog == nil, let window else { return }
-        let dialog = DeleteDialog.make(request, absolutePath: store.absolutePath(request.path, in: request.copy)) {
-            [weak self] confirmed in
+        let answer: (Bool) -> Void = { [weak self] confirmed in
             guard let self else { return }
             self.deleteDialog?.close()
             self.deleteDialog = nil
             Task { await self.store.answerDelete(confirmed) }
         }
+        let path = store.absolutePath(request.path, in: request.copy)
+        let dialog = DeleteDialog.make(request, absolutePath: path, answer: answer)
         deleteDialog = dialog
         dialog.show(in: window)
     }
@@ -339,7 +344,9 @@ final class FilesWorkArea: FlippedView {
             storage.replaceCharacters(in: current, with: replacement)
             pane.codeView.didChangeText()
         }
-        pane.codeView.setSelectedRange(NSRange(location: current.location + (replacement as NSString).length, length: 0))
+        pane.codeView.setSelectedRange(
+            NSRange(location: current.location + (replacement as NSString).length, length: 0)
+        )
         pane.codeView.currentMatch = nil
         updateMatches(moveToNearest: true)
     }
@@ -397,7 +404,11 @@ private final class NoFileView: FlippedView {
     private let openKey = TextLabel("⌘P", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let findLink = ChromeButton("Find in files…", style: .link)
     private let findKey = TextLabel("⇧⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let hint = TextLabel("or pick one in the tree", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let hint = TextLabel(
+        "or pick one in the tree",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -421,7 +432,8 @@ private final class NoFileView: FlippedView {
         let rowWidth = Dims.emptyLinkWidth + Dims.emptyColumnGap + Dims.emptyKeyWidth
         let row = Dims.emptyRow
         let gap = DesignTokens.Space.s4
-        let total = Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap + (row + gap) * 2 + DesignTokens.Space.s8
+        let total =
+            Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap + (row + gap) * 2 + DesignTokens.Space.s8
             + Dims.emptyHintHeight
         var y = (bounds.height - total) / 2
         let titleWidth = title.fittingWidth

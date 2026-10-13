@@ -265,6 +265,7 @@ package final class FilesStore {
     ///   - copy: Root of the copy.
     ///   - place: Where to put the caret, such as a search hit.
     ///   - mode: Whether to reuse a tab.
+    /// - Returns: The document of the tab.
     @discardableResult
     package func open(
         _ path: String,

@@ -169,9 +169,9 @@ package final class FilesSidebarView: FlippedView {
         }
         let menu = PopupMenu(entries, width: FilesMetrics.pickerMenuWidth)
         copyButton.isOn = true
-        menu.show(in: window, anchor: copyButton.convert(copyButton.bounds, to: nil), placement: .belowLeading) {
-            [weak self] in self?.copyButton.isOn = false
-        }
+        let closed: () -> Void = { [weak self] in self?.copyButton.isOn = false }
+        let anchor = copyButton.convert(copyButton.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading, onClose: closed)
     }
 
     fileprivate func showMenu(for row: FileTreeRow, at point: NSPoint?, anchor: NSView) {
@@ -196,36 +196,29 @@ package final class FilesSidebarView: FlippedView {
     private func fileMenu(_ row: FileTreeRow) -> [MenuEntry] {
         let copy = store.copyPath
         let absolute = store.absolutePath(row.path)
-        var entries: [MenuEntry] = [
-            .item(MenuItem("Open", icon: .file) { [weak store] in store?.open(row.path, in: copy) })
-        ]
+        let open: () -> Void = { [weak store] in store?.open(row.path, in: copy) }
+        let rename: () -> Void = { [weak store] in store?.beginRename(row.path) }
+        let remove: () -> Void = { [weak store] in store?.requestDelete(row) }
+        var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isRepository, let project = store.project {
-            entries.append(
-                .item(
-                    MenuItem("Open in Review", icon: .review, hint: "Its changes in the Review tab of \(store.name(of: copy))") {
-                        [weak self] in self?.actions.review(project, copy)
-                    }
-                )
-            )
+            let review: () -> Void = { [weak self] in self?.actions.review(project, copy) }
+            let hint = "Its changes in the Review tab of \(store.name(of: copy))"
+            entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
         }
+        let atHint = "Copies @\(row.path) to paste into a claude prompt"
         entries += [
             .item(MenuItem("Copy path", icon: .copy, hint: absolute) { Self.copy(absolute) }),
-            .item(
-                MenuItem(
-                    "Copy @path for claude",
-                    glyph: "@",
-                    hint: "Copies @\(row.path) to paste into a claude prompt"
-                ) { Self.copy("@" + row.path) }
-            ),
+            .item(MenuItem("Copy @path for claude", glyph: "@", hint: atHint) { Self.copy("@" + row.path) }),
             .item(MenuItem("Reveal in Finder", icon: .reveal) { Self.reveal(absolute) }),
             .divider,
-            .item(MenuItem("Rename…", icon: .pencil, hint: "The name turns into a field in the tree") { [weak store] in
-                store?.beginRename(row.path)
-            }),
+            .item(MenuItem("Rename…", icon: .pencil, hint: "The name turns into a field in the tree", action: rename)),
         ]
-        var delete = MenuItem("Delete…", icon: .trash, hint: "Moves it to the Trash after a confirmation") {
-            [weak store] in store?.requestDelete(row)
-        }
+        var delete = MenuItem(
+            "Delete…",
+            icon: .trash,
+            hint: "Moves it to the Trash after a confirmation",
+            action: remove
+        )
         delete.isDestructive = true
         entries.append(.item(delete))
         return entries
@@ -233,16 +226,21 @@ package final class FilesSidebarView: FlippedView {
 
     private func folderMenu(_ row: FileTreeRow) -> [MenuEntry] {
         let absolute = store.absolutePath(row.path)
+        let newFile: () -> Void = { [weak store] in store?.beginNewFile(in: row.path) }
+        let find: () -> Void = { [weak self] in
+            guard let self, let project = self.store.project else { return }
+            self.actions.findInFiles(project, folder: row.path)
+        }
         return [
-            .item(MenuItem("New file…", icon: .file, hint: "A name field appears in \(row.path)/") { [weak store] in
-                store?.beginNewFile(in: row.path)
-            }),
+            .item(MenuItem("New file…", icon: .file, hint: "A name field appears in \(row.path)/", action: newFile)),
             .item(
-                MenuItem("Find in folder", icon: .search, key: "⇧⌘F", hint: "Search with the scope set to \(row.path)/") {
-                    [weak self] in
-                    guard let self, let project = self.store.project else { return }
-                    self.actions.findInFiles(project, folder: row.path)
-                }
+                MenuItem(
+                    "Find in folder",
+                    icon: .search,
+                    key: "⇧⌘F",
+                    hint: "Search with the scope set to \(row.path)/",
+                    action: find
+                )
             ),
             .item(MenuItem("Copy path", icon: .copy, hint: absolute) { Self.copy(absolute) }),
             .item(MenuItem("Reveal in Finder", icon: .reveal) { Self.reveal(absolute) }),
@@ -408,7 +406,12 @@ private final class TreeCell: Surface {
             field.frame = NSRect(x: x, y: 0, width: bounds.width - x - Dims.treeLeftPadding, height: bounds.height)
             return
         }
-        chevron.frame = NSRect(x: x, y: (height - Dims.treeChevron) / 2, width: Dims.treeChevron, height: Dims.treeChevron)
+        chevron.frame = NSRect(
+            x: x,
+            y: (height - Dims.treeChevron) / 2,
+            width: Dims.treeChevron,
+            height: Dims.treeChevron
+        )
         x += Dims.treeChevron + Dims.treeGap
         icon.frame = NSRect(x: x, y: (height - Dims.treeIcon) / 2, width: Dims.treeIcon, height: Dims.treeIcon)
         x += Dims.treeIcon + Dims.treeGap

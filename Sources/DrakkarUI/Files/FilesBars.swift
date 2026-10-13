@@ -143,7 +143,12 @@ private final class FileTabView: Surface {
         let copyWidth = min(copy.fittingWidth, max(0, closeX - x - DesignTokens.Space.s6))
         place(copy, x: x, height: height, width: copyWidth)
         let dotSize = Metrics.dotSmall
-        dirty.frame = NSRect(x: closeX - dotSize - DesignTokens.Space.s2, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        dirty.frame = NSRect(
+            x: closeX - dotSize - DesignTokens.Space.s2,
+            y: (height - dotSize) / 2,
+            width: dotSize,
+            height: dotSize
+        )
     }
 
     override package func mouseDown(with event: NSEvent) {
@@ -205,7 +210,8 @@ package final class EditorBar: Surface {
         path.attributedStringValue = text
         path.toolTip = document.url.path(percentEncoded: false)
         review.toolTip = "Review \(copyName): switches to Workspaces (⌘R)"
-        if let changes = document.changes, changes.additions + changes.deletions > 0 || changes.against == "not in git" {
+        if let changes = document.changes, changes.additions + changes.deletions > 0 || changes.against == "not in git"
+        {
             let mono = FilesFonts.monoSmall
             let line = NSMutableAttributedString(
                 string: "+\(changes.additions)",
@@ -450,13 +456,13 @@ package final class MergeToolbar: Surface {
         chips.forEach { $0.removeFromSuperview() }
         chips = []
         let theirsName = session.agent.map { "\($0)'s" } ?? "disk"
-        let groups: [(String, [Int], Bool)] = [
-            ("mine", session.choices.indices.filter { session.choices[$0] == .mine }, false),
-            (theirsName, session.choices.indices.filter { session.choices[$0] == .theirs }, false),
-            ("not chosen", session.choices.indices.filter { session.choices[$0] == nil }, true),
+        let groups: [(word: String, side: ThreeWayMerge.Side?)] = [
+            ("mine", .mine), (theirsName, .theirs), ("not chosen", nil),
         ]
-        for (word, indices, open) in groups where !indices.isEmpty {
-            let chip = MergeChip(count: indices.count, word: word, open: open)
+        for (word, side) in groups {
+            let indices = session.choices.indices.filter { session.choices[$0] == side }
+            guard !indices.isEmpty else { continue }
+            let chip = MergeChip(count: indices.count, word: word, open: side == nil)
             chip.isCurrent = indices.contains(session.current)
             chip.toolTip = "Differences " + indices.map { "\($0 + 1)" }.joined(separator: ", ")
             let first = indices.first { $0 != session.current } ?? indices[0]
@@ -483,7 +489,12 @@ package final class MergeToolbar: Surface {
             button.frame = NSRect(x: right - width, y: (height - control) / 2, width: width, height: control)
             right -= width + Dims.barGap
         }
-        separator.frame = NSRect(x: right - 1, y: (height - Dims.separatorHeight) / 2, width: 1, height: Dims.separatorHeight)
+        separator.frame = NSRect(
+            x: right - 1,
+            y: (height - Dims.separatorHeight) / 2,
+            width: 1,
+            height: Dims.separatorHeight
+        )
         right -= 1 + Dims.barGap
         for button in [down, up] {
             button.frame = NSRect(x: right - control, y: (height - control) / 2, width: control, height: control)
@@ -492,7 +503,12 @@ package final class MergeToolbar: Surface {
         right -= Dims.barGap - DesignTokens.Space.s2
         for chip in chips.reversed() {
             let width = chip.fittingWidth
-            chip.frame = NSRect(x: right - width, y: (height - Dims.mergeChipHeight) / 2, width: width, height: Dims.mergeChipHeight)
+            chip.frame = NSRect(
+                x: right - width,
+                y: (height - Dims.mergeChipHeight) / 2,
+                width: width,
+                height: Dims.mergeChipHeight
+            )
             right -= width + Dims.barGap
         }
         let countWidth = count.fittingWidth
@@ -514,7 +530,8 @@ private final class MergeChip: Surface {
     var isCurrent = false {
         didSet {
             background = isCurrent ? Theme.Color.surfaceSelected : nil
-            label.color = isCurrent ? Theme.Color.textPrimary : (open ? Theme.Color.statusWaiting : Theme.Color.textBody)
+            label.color =
+                isCurrent ? Theme.Color.textPrimary : (open ? Theme.Color.statusWaiting : Theme.Color.textBody)
         }
     }
     private let open: Bool
@@ -526,7 +543,11 @@ private final class MergeChip: Surface {
         self.open = open
         dot = StatusDotView(open ? .waiting : .done, diameter: Metrics.dotMedium)
         number = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        label = TextLabel(word, style: DesignTokens.Text.small, color: open ? Theme.Color.statusWaiting : Theme.Color.textBody)
+        label = TextLabel(
+            word,
+            style: DesignTokens.Text.small,
+            color: open ? Theme.Color.statusWaiting : Theme.Color.textBody
+        )
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         [dot, number, label].forEach(addSubview)
     }

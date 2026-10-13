@@ -93,6 +93,7 @@ package protocol ProjectFiles: Sendable {
     ///   - isRepository: False for a plain folder, searched without git's index.
     ///   - limit: Lines to return at most.
     /// - Returns: Matching lines, grouped by file in git's order.
+    /// - Throws: ``ProjectFilesError/searchFailed(_:)`` when git stops with an error.
     func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws -> [GrepLine]
 }
 
@@ -182,7 +183,9 @@ package struct SystemProjectFiles: ProjectFiles {
     package func move(_ source: URL, to destination: URL) async throws {
         let manager = FileManager.default
         // A case-only rename on a case-insensitive disk finds the source at the destination.
-        let caseOnly = source.path(percentEncoded: false).lowercased() == destination.path(percentEncoded: false)
+        let caseOnly =
+            source.path(percentEncoded: false).lowercased()
+            == destination.path(percentEncoded: false)
             .lowercased()
         guard caseOnly || !manager.fileExists(atPath: destination.path(percentEncoded: false)) else {
             throw ProjectFilesError.alreadyExists(destination.lastPathComponent)

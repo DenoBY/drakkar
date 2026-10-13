@@ -51,9 +51,11 @@ package struct TextFormat: Sendable, Hashable {
         guard let decoded = String(data: hasBOM ? data.dropFirst(3) : data, encoding: .utf8) else {
             throw .notUTF8
         }
-        let crlf = decoded.utf8.count > 0 && decoded.contains("\r\n")
+        let crlf = decoded.contains("\r\n")
         let text = crlf ? decoded.replacingOccurrences(of: "\r\n", with: "\n") : decoded
-        return (text, TextFormat(lineEnding: crlf ? .crlf : .lf, hasByteOrderMark: hasBOM, indentUnit: indentUnit(of: text)))
+        return (
+            text, TextFormat(lineEnding: crlf ? .crlf : .lf, hasByteOrderMark: hasBOM, indentUnit: indentUnit(of: text))
+        )
     }
 
     /// Encodes editor text back to the file's bytes.

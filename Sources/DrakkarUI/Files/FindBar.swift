@@ -31,8 +31,16 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     private let field = NSTextField()
     private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findBarOptionFont)
     private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findBarOptionFont)
-    private let regex = OptionToggle(".*", hint: "Regex: the query is a regular expression", fontSize: FilesMetrics.findBarOptionFont)
-    private let count = TextLabel("", font: DesignTokens.Text.monoSmall.resized(to: FilesMetrics.findBarOptionFont), color: Theme.Color.textBody)
+    private let regex = OptionToggle(
+        ".*",
+        hint: "Regex: the query is a regular expression",
+        fontSize: FilesMetrics.findBarOptionFont
+    )
+    private let count = TextLabel(
+        "",
+        font: DesignTokens.Text.monoSmall.resized(to: FilesMetrics.findBarOptionFont),
+        color: Theme.Color.textBody
+    )
     private let previous = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
     private let next = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.tabIcon)
     private let inProject = ChromeButton("In project", style: .secondary)
@@ -206,7 +214,12 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         right -= control + gap
         let inWidth = inProject.intrinsicContentSize.width
         inProject.frame = NSRect(x: right - inWidth, y: (row - control) / 2, width: inWidth, height: control)
-        replaceRow.frame = NSRect(x: 0, y: row - DesignTokens.Space.s2, width: bounds.width, height: Dims.findReplaceRow)
+        replaceRow.frame = NSRect(
+            x: 0,
+            y: row - DesignTokens.Space.s2,
+            width: bounds.width,
+            height: Dims.findReplaceRow
+        )
         let replaceX = Dims.findReplaceIndent
         replaceBox.frame = NSRect(x: replaceX, y: 0, width: fieldWidth, height: fieldHeight)
         layoutField(in: replaceBox, icon: replaceIcon, field: replaceField, toggles: [])
@@ -235,6 +248,11 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         }
         let x = DesignTokens.Space.s8 + iconSize + DesignTokens.Space.s8
         let fieldHeight = field.fittingSize.height
-        field.frame = NSRect(x: x, y: (height - fieldHeight) / 2, width: max(0, right - x - DesignTokens.Space.s4), height: fieldHeight)
+        field.frame = NSRect(
+            x: x,
+            y: (height - fieldHeight) / 2,
+            width: max(0, right - x - DesignTokens.Space.s4),
+            height: fieldHeight
+        )
     }
 }

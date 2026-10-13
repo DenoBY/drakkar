@@ -59,6 +59,11 @@ package enum LineDiff {
             if found { break }
         }
         guard found else { return [] }
+        return backtrack(trace, offset: offset, n: n, m: m)
+    }
+
+    /// Walks Myers' trace back from the end and collects the diagonal moves: the equal lines.
+    private static func backtrack(_ trace: [[Int]], offset: Int, n: Int, m: Int) -> [(a: Int, b: Int)] {
         var pairs: [(a: Int, b: Int)] = []
         var x = n
         var y = m

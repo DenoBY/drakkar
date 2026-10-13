@@ -50,7 +50,8 @@ package final class FilesStatusBar: Surface {
             let position = "Ln \(document.caret.line + 1), Col \(document.caret.column + 1)"
             caret.stringValue =
                 document.selectionLength > 0 ? position + " (\(document.selectionLength) chars)" : position
-            language.stringValue = document.language?.displayName ?? (document.path.hasSuffix(".md") ? "Markdown" : "Plain text")
+            language.stringValue =
+                document.language?.displayName ?? (document.path.hasSuffix(".md") ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
             server.show(document.languageStatus)
         } else {
@@ -65,7 +66,12 @@ package final class FilesStatusBar: Surface {
         switch document.languageStatus {
         case .notInstalled(let name, let message):
             let command = message.components(separatedBy: "run: ").last ?? message
-            view = NoticeView(dot: .waiting, title: "\(name) is not installed", detail: message, actionTitle: "Copy command") {
+            view = NoticeView(
+                dot: .waiting,
+                title: "\(name) is not installed",
+                detail: message,
+                actionTitle: "Copy command"
+            ) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
             }

@@ -92,6 +92,7 @@ package struct FileTree: Sendable {
     ///   - filter: All files, or changes only.
     ///   - expanded: Folder paths (no trailing `/`) that are open; ignored in Changes.
     ///   - hideNoise: Leaves out tool folders such as `.venv` and `node_modules`.
+    /// - Returns: The rows top to bottom.
     package func rows(filter: TreeFilter, expanded: Set<String>, hideNoise: Bool) -> [FileTreeRow] {
         let root = Node(name: "", path: "")
         for file in files where filter == .all || marks[file]?.isChange == true {

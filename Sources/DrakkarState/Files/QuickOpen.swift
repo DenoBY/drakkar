@@ -38,6 +38,13 @@ package struct QuickOpenMatch: Sendable, Hashable {
 
 /// Ranks files for Open file: fuzzy on the file name.
 package enum QuickOpen {
+    /// A match with the quality it is ordered by.
+    private struct Scored {
+        var match: QuickOpenMatch
+        var tier: FuzzyMatch.Tier
+        var score: Int
+    }
+
     /// Candidates of the active copy, then the files that differ in the other copies.
     ///
     /// An unchanged file is the same in every copy, so it is listed once, in the active copy;
@@ -69,24 +76,44 @@ package enum QuickOpen {
     {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
-            let changedFirst = candidates.sorted { ($0.mark?.isChange == true ? 0 : 1, $0.path) < ($1.mark?.isChange == true ? 0 : 1, $1.path) }
+            let changedFirst = candidates.sorted {
+                ($0.mark?.isChange == true ? 0 : 1, $0.path) < ($1.mark?.isChange == true ? 0 : 1, $1.path)
+            }
             return changedFirst.prefix(limit).map { QuickOpenMatch(candidate: $0, nameMatches: []) }
         }
         let byPath = trimmed.contains("/")
-        var scored: [(match: QuickOpenMatch, tier: FuzzyMatch.Tier, score: Int)] = []
+        var scored: [Scored] = []
         for candidate in candidates {
             if byPath {
                 guard let fuzzy = FuzzyMatcher.match(trimmed, candidate.path) else { continue }
                 let nameStart = candidate.folder.utf16.count
                 let inName = fuzzy.positions.filter { $0 >= nameStart }.map { $0 - nameStart }
-                scored.append((QuickOpenMatch(candidate: candidate, nameMatches: inName), fuzzy.tier, fuzzy.score))
+                scored.append(
+                    Scored(
+                        match: QuickOpenMatch(candidate: candidate, nameMatches: inName),
+                        tier: fuzzy.tier,
+                        score: fuzzy.score
+                    )
+                )
             } else if let fuzzy = FuzzyMatcher.match(trimmed, candidate.name) {
-                scored.append((QuickOpenMatch(candidate: candidate, nameMatches: fuzzy.positions), fuzzy.tier, fuzzy.score))
+                scored.append(
+                    Scored(
+                        match: QuickOpenMatch(candidate: candidate, nameMatches: fuzzy.positions),
+                        tier: fuzzy.tier,
+                        score: fuzzy.score
+                    )
+                )
             } else if let found = candidate.name.range(of: trimmed, options: .caseInsensitive) {
                 // Inside a word (`conn` in `test_reconnect.py`): below every word-start match.
                 let start = candidate.name.utf16.distance(from: candidate.name.startIndex, to: found.lowerBound)
                 let positions = Array(start..<(start + trimmed.utf16.count))
-                scored.append((QuickOpenMatch(candidate: candidate, nameMatches: positions), .fuzzy, Int.min / 2))
+                scored.append(
+                    Scored(
+                        match: QuickOpenMatch(candidate: candidate, nameMatches: positions),
+                        tier: .fuzzy,
+                        score: Int.min / 2
+                    )
+                )
             }
         }
         scored.sort { lhs, rhs in

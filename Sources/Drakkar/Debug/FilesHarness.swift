@@ -127,7 +127,10 @@ final class FilesHarness {
         files.edited(document, text: mine)
         let theirs = document.buffer
             .replacingOccurrences(of: "'drakkar-daemon']", with: "*settings.daemon_argv]")
-            .replacingOccurrences(of: "            self.reconnect()  # mine\n", with: "            self.reconnect(replay=True)\n")
+            .replacingOccurrences(
+                of: "            self.reconnect()  # mine\n",
+                with: "            self.reconnect(replay=True)\n"
+            )
         try? Data(theirs.utf8).write(to: document.url)
         await settle(1.5)
     }
@@ -137,7 +140,10 @@ final class FilesHarness {
     }
 
     private func type(_ text: String, in window: NSWindow) {
-        (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        (window.firstResponder as? NSTextView)?.insertText(
+            text,
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
     }
 
     private func button(titled title: String, in view: NSView?) -> ChromeButton? {

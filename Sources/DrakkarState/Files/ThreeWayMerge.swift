@@ -48,8 +48,8 @@ package struct ThreeWayMerge: Sendable, Hashable {
         let toMine = Self.map(LineDiff.matches(base, mine), count: base.count)
         let toTheirs = Self.map(LineDiff.matches(base, theirs), count: base.count)
         var segments: [Segment] = []
-        var previous = (base: -1, mine: -1, theirs: -1)
-        func flush(upTo next: (base: Int, mine: Int, theirs: Int)) {
+        var previous = Anchor(base: -1, mine: -1, theirs: -1)
+        func flush(upTo next: Anchor) {
             let baseLines = Array(base[(previous.base + 1)..<next.base])
             let mineLines = Array(mine[(previous.mine + 1)..<next.mine])
             let theirLines = Array(theirs[(previous.theirs + 1)..<next.theirs])
@@ -75,12 +75,12 @@ package struct ThreeWayMerge: Sendable, Hashable {
             guard let inMine = toMine[index], let inTheirs = toTheirs[index],
                 inMine > previous.mine, inTheirs > previous.theirs
             else { continue }
-            let anchor = (base: index, mine: inMine, theirs: inTheirs)
+            let anchor = Anchor(base: index, mine: inMine, theirs: inTheirs)
             flush(upTo: anchor)
             Self.append(.same([base[index]]), to: &segments)
             previous = anchor
         }
-        flush(upTo: (base: base.count, mine: mine.count, theirs: theirs.count))
+        flush(upTo: Anchor(base: base.count, mine: mine.count, theirs: theirs.count))
         self.segments = segments
     }
 
@@ -122,6 +122,13 @@ package struct ThreeWayMerge: Sendable, Hashable {
             }
         }
         return lines
+    }
+
+    /// A line equal in all three texts, by its index in each.
+    private struct Anchor {
+        var base: Int
+        var mine: Int
+        var theirs: Int
     }
 
     private static func map(_ matches: [(a: Int, b: Int)], count: Int) -> [Int?] {

@@ -93,12 +93,10 @@ final class CodeGutter: NSRulerView {
         let visible = codeView.visibleRect
         let caret = codeView.selectedRange()
         let caretLine = lines.line(of: caret.location)
-        let font = FilesFonts.code
-        let numberRight = FilesMetrics.numberColumn - FilesMetrics.numberPadding
-        let natural = font.ascender - font.descender
         let changed = changedLines()
         let origin = codeView.textContainerOrigin
-        let start = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, visible.minY - origin.y)))?.rangeInElement
+        let start =
+            layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, visible.minY - origin.y)))?.rangeInElement
             .location ?? content.documentRange.location
         var lastLine = -1
         var lastBottom: CGFloat = 0
@@ -113,10 +111,7 @@ final class CodeGutter: NSRulerView {
                 line: line,
                 y: y,
                 isCaretLine: line == caretLine && caret.length == 0,
-                change: changed[line + 1],
-                font: font,
-                right: numberRight,
-                natural: natural
+                change: changed[line + 1]
             )
             lastLine = line
             lastBottom = y + frame.height
@@ -128,10 +123,7 @@ final class CodeGutter: NSRulerView {
                 line: lastLine + 1,
                 y: lastBottom,
                 isCaretLine: lastLine + 1 == caretLine && caret.length == 0,
-                change: nil,
-                font: font,
-                right: numberRight,
-                natural: natural
+                change: nil
             )
         }
     }
@@ -140,11 +132,11 @@ final class CodeGutter: NSRulerView {
         line: Int,
         y: CGFloat,
         isCaretLine: Bool,
-        change: LineChange.Kind?,
-        font: NSFont,
-        right: CGFloat,
-        natural: CGFloat
+        change: LineChange.Kind?
     ) {
+        let font = FilesFonts.code
+        let right = FilesMetrics.numberColumn - FilesMetrics.numberPadding
+        let natural = font.ascender - font.descender
         let height = FilesMetrics.codeLineHeight
         if isCaretLine {
             Theme.Color.surfaceChrome.nsColor.setFill()

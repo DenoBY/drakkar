@@ -102,7 +102,9 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
                 codeView.didChangeText()
             }
         } else if !loaded {
-            storage.setAttributedString(NSAttributedString(string: replacement.text, attributes: CodeTextView.baseAttributes))
+            storage.setAttributedString(
+                NSAttributedString(string: replacement.text, attributes: CodeTextView.baseAttributes)
+            )
             codeView.undoManager?.removeAllActions(withTarget: storage)
             codeView.setSelectedRange(NSRange(location: 0, length: 0))
         }
@@ -199,7 +201,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.minSize = NSSize(width: content.width, height: content.height)
         if codeView.frame.width < content.width || codeView.frame.height < content.height {
             codeView.setFrameSize(
-                NSSize(width: max(codeView.frame.width, content.width), height: max(codeView.frame.height, content.height))
+                NSSize(
+                    width: max(codeView.frame.width, content.width),
+                    height: max(codeView.frame.height, content.height)
+                )
             )
         }
     }
@@ -239,7 +244,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         guard document.merge == nil else { return false }
         // The text storage's delegate is TextKit 2's content storage, so edits are noted here:
         // the range in the new text is where the replacement lands.
-        let inserted = NSRange(location: affectedCharRange.location, length: (replacementString as NSString?)?.length ?? 0)
+        let inserted = NSRange(
+            location: affectedCharRange.location,
+            length: (replacementString as NSString?)?.length ?? 0
+        )
         editedRange = editedRange.map { NSUnionRange($0, inserted) } ?? inserted
         return true
     }
@@ -334,7 +342,12 @@ private final class ScopeRow: Surface {
         let text = NSMutableAttributedString()
         for (index, definition) in chain.enumerated() {
             if index > 0 {
-                text.append(NSAttributedString(string: " › ", attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]))
+                text.append(
+                    NSAttributedString(
+                        string: " › ",
+                        attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                    )
+                )
             }
             text.append(Self.colored(Self.signature(definition), language: language, font: font))
         }

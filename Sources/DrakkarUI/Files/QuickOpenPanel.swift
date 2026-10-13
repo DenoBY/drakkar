@@ -12,7 +12,10 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     private let searchIcon = IconView(.search, size: 15, color: Theme.Color.textMuted)
     private let field = PlainField(font: DesignTokens.Text.body.resized(to: 14), placeholder: "File name or path")
     private let scope = SegmentedControl(
-        [Segment("This tab's copy"), Segment("All copies", hint: "Also your branch and the other workspaces, where a file differs")],
+        [
+            Segment("This tab's copy"),
+            Segment("All copies", hint: "Also your branch and the other workspaces, where a file differs"),
+        ],
         selectedIndex: 1,
         compact: true
     )
@@ -28,7 +31,11 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
     init(store: FilesStore, actions: any FilesActions) {
         self.store = store
         self.actions = actions
-        super.init(background: Theme.Color.surfaceChrome, border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.lg)
+        super.init(
+            background: Theme.Color.surfaceChrome,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.lg
+        )
         field.delegate = self
         scope.onChange = { [weak self] _ in self?.refilter() }
         listScroll.drawsBackground = false
@@ -107,7 +114,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         let count = matches.count == 1 ? "1 file" : "\(matches.count) files"
         footer.show(
             hints: hints,
-            trailing: scope.selectedIndex == 0 ? "\(count) in \(store.name(of: active))" : "\(count) in \(copies == 1 ? "1 copy" : "\(copies) copies")"
+            trailing: scope.selectedIndex == 0
+                ? "\(count) in \(store.name(of: active))" : "\(count) in \(copies == 1 ? "1 copy" : "\(copies) copies")"
         )
         if let host { frame = frameIn(host) }
         needsLayout = true
@@ -183,12 +191,27 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         )
         let fieldX = searchIcon.frame.maxX + DesignTokens.Space.s10
         let fieldHeight = field.fittingSize.height
-        field.frame = NSRect(x: fieldX, y: (header - fieldHeight) / 2, width: scope.frame.minX - fieldX - DesignTokens.Space.s10, height: fieldHeight)
+        field.frame = NSRect(
+            x: fieldX,
+            y: (header - fieldHeight) / 2,
+            width: scope.frame.minX - fieldX - DesignTokens.Space.s10,
+            height: fieldHeight
+        )
         headerLine.frame = NSRect(x: 0, y: header - 1, width: bounds.width, height: 1)
         let listTop = header + DesignTokens.Space.s6
         let listHeight = bounds.height - listTop - DesignTokens.Space.s6 - Dims.panelFooter
-        listScroll.frame = NSRect(x: DesignTokens.Space.s6, y: listTop, width: bounds.width - DesignTokens.Space.s6 * 2, height: listHeight)
-        list.frame = NSRect(x: 0, y: 0, width: listScroll.contentSize.width, height: max(list.contentHeight, listHeight))
+        listScroll.frame = NSRect(
+            x: DesignTokens.Space.s6,
+            y: listTop,
+            width: bounds.width - DesignTokens.Space.s6 * 2,
+            height: listHeight
+        )
+        list.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: listScroll.contentSize.width,
+            height: max(list.contentHeight, listHeight)
+        )
         footer.frame = NSRect(x: 0, y: bounds.height - Dims.panelFooter, width: bounds.width, height: Dims.panelFooter)
     }
 }
@@ -226,7 +249,10 @@ private final class QuickList: FlippedView {
             }
             var x = DesignTokens.Space.s8
             let iconSize = FilesMetrics.treeIcon
-            Icon.file.draw(in: NSRect(x: x, y: rect.minY + (row - iconSize) / 2, width: iconSize, height: iconSize), color: Theme.Color.textMuted)
+            Icon.file.draw(
+                in: NSRect(x: x, y: rect.minY + (row - iconSize) / 2, width: iconSize, height: iconSize),
+                color: Theme.Color.textMuted
+            )
             x += iconSize + DesignTokens.Space.s8
             let candidate = match.candidate
             let name = Self.name(candidate, matches: match.nameMatches, isSelected: isSelected)
@@ -246,7 +272,10 @@ private final class QuickList: FlippedView {
                 copy.draw(at: NSPoint(x: right - size.width, y: rect.minY + (row - size.height) / 2))
                 right -= size.width + DesignTokens.Space.s4 + 1
                 let branch = FilesMetrics.pickerIcon - 1
-                Icon.branch.draw(in: NSRect(x: right - branch, y: rect.minY + (row - branch) / 2, width: branch, height: branch), color: Theme.Color.statusRemote)
+                Icon.branch.draw(
+                    in: NSRect(x: right - branch, y: rect.minY + (row - branch) / 2, width: branch, height: branch),
+                    color: Theme.Color.statusRemote
+                )
                 right -= branch + DesignTokens.Space.s8
             }
             let folder = NSAttributedString(
@@ -258,7 +287,12 @@ private final class QuickList: FlippedView {
             )
             let folderSize = folder.size()
             folder.draw(
-                with: NSRect(x: x, y: rect.minY + (row - folderSize.height) / 2, width: max(0, right - x), height: folderSize.height),
+                with: NSRect(
+                    x: x,
+                    y: rect.minY + (row - folderSize.height) / 2,
+                    width: max(0, right - x),
+                    height: folderSize.height
+                ),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
             )
         }
@@ -319,9 +353,17 @@ package final class PanelFooter: Surface {
         let text = NSMutableAttributedString()
         for (index, pair) in pairs.enumerated() {
             if index > 0 { text.append(NSAttributedString(string: "   ", attributes: [.font: font])) }
-            text.append(NSAttributedString(string: pair.0, attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]))
             text.append(
-                NSAttributedString(string: " " + pair.1, attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor])
+                NSAttributedString(
+                    string: pair.0,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
+                )
+            )
+            text.append(
+                NSAttributedString(
+                    string: " " + pair.1,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
             )
         }
         hints.attributedStringValue = text
@@ -342,7 +384,9 @@ package final class PanelFooter: Surface {
         let point = convert(event.locationInWindow, from: nil)
         if point.x < hints.frame.maxX, (hints.stringValue as NSString).range(of: "Esc").location != NSNotFound {
             let escStart = (hints.attributedStringValue.string as NSString).range(of: "Esc")
-            let before = hints.attributedStringValue.attributedSubstring(from: NSRange(location: 0, length: escStart.location)).size().width
+            let before = hints.attributedStringValue.attributedSubstring(
+                from: NSRange(location: 0, length: escStart.location)
+            ).size().width
             if point.x >= hints.frame.minX + before { onClose?() }
         }
     }

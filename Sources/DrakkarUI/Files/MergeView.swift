@@ -161,7 +161,7 @@ private final class MergeCanvas: FlippedView {
     var onFocus: ((Int) -> Void)?
     private(set) var contentHeight: CGFloat = 0
     /// Top, height and state colour of each difference, for the map.
-    private(set) var marks: [(top: CGFloat, height: CGFloat, color: RGBA)] = []
+    private(set) var marks: [MapMark] = []
 
     private enum Row {
         case line(mine: (number: Int, text: String)?, theirs: (number: Int, text: String)?, block: Int?)
@@ -232,7 +232,8 @@ private final class MergeCanvas: FlippedView {
                 y += FilesMetrics.mergeStrip
                 for index in 0..<max(difference.mine.count, difference.theirs.count) {
                     let mine = index < difference.mine.count ? (mineNumber + index, difference.mine[index]) : nil
-                    let theirs = index < difference.theirs.count ? (theirsNumber + index, difference.theirs[index]) : nil
+                    let theirs =
+                        index < difference.theirs.count ? (theirsNumber + index, difference.theirs[index]) : nil
                     rows.append((.line(mine: mine, theirs: theirs, block: block), y))
                     y += lineHeight
                 }
@@ -276,7 +277,8 @@ private final class MergeCanvas: FlippedView {
             )
             let rowCount = max(differences[index].mine.count, differences[index].theirs.count)
             let height = FilesMetrics.mergeStrip + CGFloat(rowCount) * DesignTokens.Text.code.lineHeight
-            marks.append((top, height, session.choices[index] == nil ? Theme.Color.statusWaiting : Theme.Color.statusDone))
+            let color = session.choices[index] == nil ? Theme.Color.statusWaiting : Theme.Color.statusDone
+            marks.append(MapMark(top: top, height: height, color: color))
         }
     }
 
@@ -325,8 +327,28 @@ private final class MergeCanvas: FlippedView {
                 let ranges = WordDiff.changedRanges(old: mine.text, new: theirs.text)
                 words = (ranges.old, ranges.new)
             }
-            drawSide(mine, mode: mineMode, words: words.mine, x: 0, width: half, top: top, baseline: baseline, mine: true, context: context)
-            drawSide(theirs, mode: theirsMode, words: words.theirs, x: half, width: bounds.width - half, top: top, baseline: baseline, mine: false, context: context)
+            drawSide(
+                mine,
+                mode: mineMode,
+                words: words.mine,
+                x: 0,
+                width: half,
+                top: top,
+                baseline: baseline,
+                mine: true,
+                context: context
+            )
+            drawSide(
+                theirs,
+                mode: theirsMode,
+                words: words.theirs,
+                x: half,
+                width: bounds.width - half,
+                top: top,
+                baseline: baseline,
+                mine: false,
+                context: context
+            )
         }
         Theme.Color.borderDivider.nsColor.setFill()
         NSRect(x: half, y: dirtyRect.minY, width: 1, height: dirtyRect.height).fill()
@@ -396,7 +418,12 @@ private final class MergeCanvas: FlippedView {
         )
         let tokens = (mine ? colors.mine : colors.theirs)[line.number] ?? []
         let highlights = mode?.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
-        let prepared = renderer.line(line.text, color: Theme.Color.textTerminal.nsColor, tokens: tokens, highlights: highlights)
+        let prepared = renderer.line(
+            line.text,
+            color: Theme.Color.textTerminal.nsColor,
+            tokens: tokens,
+            highlights: highlights
+        )
         let textX = x + Dims.mergeNumberColumn + Dims.changeBarWidth + Dims.mergeBarGap
         context.saveGState()
         context.clip(to: CGRect(x: textX, y: top, width: x + width - textX, height: lineHeight))
@@ -496,14 +523,29 @@ private final class StripControls: Surface {
             x += width + gap - DesignTokens.Space.s4
         }
         let mineWidth = mine.fittingWidth
-        mine.frame = NSRect(x: half - gap - mineWidth, y: (height - Dims.mergeStripButton) / 2, width: mineWidth, height: Dims.mergeStripButton)
+        mine.frame = NSRect(
+            x: half - gap - mineWidth,
+            y: (height - Dims.mergeStripButton) / 2,
+            width: mineWidth,
+            height: Dims.mergeStripButton
+        )
         place(who, x: x, height: height, width: max(0, mine.frame.minX - x - gap))
         let theirsWidth = theirs.fittingWidth
-        theirs.frame = NSRect(x: half + gap, y: (height - Dims.mergeStripButton) / 2, width: theirsWidth, height: Dims.mergeStripButton)
+        theirs.frame = NSRect(
+            x: half + gap,
+            y: (height - Dims.mergeStripButton) / 2,
+            width: theirsWidth,
+            height: Dims.mergeStripButton
+        )
         let statusWidth = status.fittingWidth
         place(status, x: bounds.width - DesignTokens.Space.s16 - statusWidth, height: height, width: statusWidth)
         let dot = Metrics.dotMedium
-        statusDot.frame = NSRect(x: status.frame.minX - DesignTokens.Space.s6 - dot, y: (height - dot) / 2, width: dot, height: dot)
+        statusDot.frame = NSRect(
+            x: status.frame.minX - DesignTokens.Space.s6 - dot,
+            y: (height - dot) / 2,
+            width: dot,
+            height: dot
+        )
     }
 }
 
@@ -536,7 +578,8 @@ private final class StripButton: Surface {
     }
 
     var fittingWidth: CGFloat {
-        DesignTokens.Space.s10 * 2 + label.fittingWidth - DesignTokens.Space.s4 + (chosen ? 11 + DesignTokens.Space.s6 : 0)
+        DesignTokens.Space.s10 * 2 + label.fittingWidth - DesignTokens.Space.s4
+            + (chosen ? 11 + DesignTokens.Space.s6 : 0)
     }
 
     override func layout() {
@@ -568,10 +611,10 @@ private final class MergeMap: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private var marks: [(top: CGFloat, height: CGFloat, color: RGBA)] = []
+    private var marks: [MapMark] = []
     private var total: CGFloat = 1
 
-    func show(_ marks: [(top: CGFloat, height: CGFloat, color: RGBA)], total: CGFloat) {
+    func show(_ marks: [MapMark], total: CGFloat) {
         self.marks = marks
         self.total = max(total, 1)
         needsLayout = true
@@ -595,4 +638,11 @@ private final class MergeMap: Surface {
             return view
         }
     }
+}
+
+/// A difference on the map: where it is in the comparison and the colour of its state.
+private struct MapMark {
+    var top: CGFloat
+    var height: CGFloat
+    var color: RGBA
 }
