@@ -13,8 +13,6 @@ package final class ReviewFileList: Surface {
     var onEnterDiff: (() -> Void)?
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let hintBox = Surface(background: Theme.Color.surfaceTerminal, cornerRadius: DesignTokens.Radius.sm)
-    private let hint = TextLabel("", font: ReviewType.hint, color: Theme.Color.textMuted).wraps()
     private let scrollView = NSScrollView()
     private let list = FlippedView()
     private var collapsed: Set<String> = []
@@ -52,9 +50,6 @@ package final class ReviewFileList: Surface {
         addSubview(header)
         addSubview(count)
         addSubview(scrollView)
-        hintBox.addSubview(hint)
-        addSubview(hintBox)
-        showFocus()
     }
 
     @available(*, unavailable)
@@ -147,10 +142,8 @@ package final class ReviewFileList: Surface {
         return accepted
     }
 
-    /// The current row and the key hint follow where the keyboard is.
+    /// The current row follows where the keyboard is.
     private func showFocus() {
-        hint.stringValue = hasKeyboard ? "↑↓ files · ←→ folders · → ↩ Tab to the diff" : "Tab, ← or Esc comes back here"
-        needsLayout = true
         rebuild()
     }
 
@@ -248,21 +241,7 @@ package final class ReviewFileList: Surface {
         let countWidth = count.fittingWidth
         place(count, x: bounds.width - padding * 2 - countWidth, top: padding, height: rowHeight, width: countWidth)
         let top = padding + rowHeight + ReviewMetrics.filesHeaderBottom
-        let hintPadding = ReviewMetrics.treeHintPadding
-        let hintHeight = hint.fittingHeight(width: max(0, inner - hintPadding * 2)) + hintPadding * 2
-        hintBox.frame = NSRect(x: padding, y: bounds.height - padding - hintHeight, width: inner, height: hintHeight)
-        hint.frame = NSRect(
-            x: hintPadding,
-            y: hintPadding,
-            width: max(0, inner - hintPadding * 2),
-            height: hintHeight - hintPadding * 2
-        )
-        scrollView.frame = NSRect(
-            x: padding,
-            y: top,
-            width: inner,
-            height: max(0, hintBox.frame.minY - padding - top)
-        )
+        scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))
         if list.frame.width != inner { resizeRows(to: inner) }
     }
 

@@ -93,11 +93,6 @@ enum ReviewMetrics {
     /// "Copied @path#L47-49": `width: 380px` on `ReviewNavigation.dc.html`.
     static let copyNotice: CGFloat = 380
 
-    // MARK: - Navigation (ReviewNavigation.dc.html)
-
-    /// The key hint under CHANGED FILES: `padding: 8px`, 6-point corners.
-    static let treeHintPadding: CGFloat = 8
-
     // MARK: - Dialogs
 
     static let dialogWidth: CGFloat = 540
@@ -159,6 +154,4 @@ enum ReviewType {
     static var folder: NSFont { DesignTokens.Text.heading.resized(to: 12.5) }
     /// Mono 11.5 of the lines before a range note: `L47–49`.
     static var noteLines: NSFont { DesignTokens.Text.monoSmall.resized(to: 11.5) }
-    /// The key hint under CHANGED FILES: 11.5 on 16.
-    static var hint: NSFont { DesignTokens.Text.small.resized(to: 11.5) }
 }
