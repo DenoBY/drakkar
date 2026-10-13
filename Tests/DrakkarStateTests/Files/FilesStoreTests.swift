@@ -91,8 +91,13 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         contents.withLock { _ = $0.removeValue(forKey: path) }
     }
 
+    /// What a search finds and how long it takes, by the folder it is narrowed to; "" is the whole copy.
+    let searches = Mutex<[String: (delay: Duration, lines: [GrepLine])]>([:])
+
     func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws -> [GrepLine] {
-        []
+        guard let answer = searches.withLock({ $0[request.folder ?? ""] }) else { return [] }
+        if answer.delay > .zero { try await Task.sleep(for: answer.delay) }
+        return answer.lines
     }
 }
 
@@ -353,6 +358,27 @@ struct FilesStoreTests {
         await store.checkDisk(document)
         await store.keepMyVersion(document)
         #expect(files.text(url(project, "a.py")) == "one\r\nmine\r\n")
+    }
+
+    @Test("A slow search that started first does not replace the hits of a later one in another scope")
+    func newestSearchWins() async {
+        let (store, _) = await makeStore()
+        files.searches.withLock {
+            $0["slow"] = (.milliseconds(300), [GrepLine(path: "slow/a.py", line: 1, text: "order")])
+            $0[""] = (.zero, [GrepLine(path: "b.py", line: 2, text: "order")])
+        }
+        let search = store.search
+        search.query = TextQuery("order")
+        search.scope = .folder("slow")
+        let slow = Task { await search.run() }
+        try? await Task.sleep(for: .milliseconds(50))
+        search.scope = .project
+        await search.run()
+        #expect(search.hits.map(\.path) == ["b.py"])
+        #expect(!search.isSearching)
+        await slow.value
+        #expect(search.hits.map(\.path) == ["b.py"])
+        #expect(!search.isSearching)
     }
 
     @Test("Shutdown stops watching without writing: a Don't save answer is kept")

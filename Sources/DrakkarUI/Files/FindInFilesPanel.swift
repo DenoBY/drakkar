@@ -46,6 +46,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var previewTask: Task<Void, Never>?
+    /// The hit the preview shows or is reading; typing that leaves it selected reads nothing.
+    private var previewedHit: SearchHit?
 
     init(store: FilesStore) {
         self.store = store
@@ -263,6 +265,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
     private func updatePreview() {
         guard search.hits.indices.contains(selected) else { return }
         let hit = search.hits[selected]
+        guard hit != previewedHit else { return }
+        previewedHit = hit
         previewTask?.cancel()
         let query = search.query
         previewTask = Task { [weak self] in
@@ -441,9 +445,9 @@ private final class HitList: FlippedView {
     func show(_ hits: [SearchHit], selected: Int, query: TextQuery) {
         if hits != self.hits {
             self.hits = hits
-            // Colour every row once per result list; drawing only paints them.
-            lines = hits.map { Self.line($0, current: false) }
-            files = hits.map { Self.file($0, isSelected: false) }
+            // Rows are coloured when first drawn and kept until the hits change: a broad search
+            // finds thousands, and colouring them all at once held up typing.
+            rendered = [:]
             selectedRow = nil
         }
         if selectedRow?.index != selected, hits.indices.contains(selected) {
@@ -461,8 +465,7 @@ private final class HitList: FlippedView {
         window?.invalidateCursorRects(for: self)
     }
 
-    private var lines: [NSAttributedString] = []
-    private var files: [NSAttributedString] = []
+    private var rendered: [Int: (line: NSAttributedString, file: NSAttributedString)] = [:]
     private var selectedRow: SelectedRow?
 
     /// The selected hit drawn with its match lit as the current one.
@@ -496,22 +499,33 @@ private final class HitList: FlippedView {
         NSRect(x: 0, y: CGFloat(index) * FilesMetrics.panelRow, width: bounds.width, height: FilesMetrics.panelRow)
     }
 
+    private func row(_ index: Int) -> (line: NSAttributedString, file: NSAttributedString) {
+        if let row = rendered[index] { return row }
+        let row = (line: Self.line(hits[index], current: false), file: Self.file(hits[index], isSelected: false))
+        rendered[index] = row
+        return row
+    }
+
     override package func draw(_ dirtyRect: NSRect) {
         let row = FilesMetrics.panelRow
-        for index in hits.indices {
+        guard !hits.isEmpty else { return }
+        let first = max(0, Int(dirtyRect.minY / row))
+        let last = min(hits.count - 1, Int(dirtyRect.maxY / row))
+        guard first <= last else { return }
+        for index in first...last {
             let rect = rowRect(index)
-            guard rect.intersects(dirtyRect) else { continue }
             let isSelected = index == selected
             if isSelected {
                 Theme.Color.surfaceSelected.nsColor.setFill()
                 NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
             }
             let chosen = isSelected && selectedRow?.index == index ? selectedRow : nil
-            let file = chosen?.file ?? files[index]
+            let plain = chosen == nil ? self.row(index) : nil
+            let file = chosen?.file ?? plain?.file ?? NSAttributedString()
             let fileSize = file.size()
             let fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
             file.draw(at: NSPoint(x: fileX, y: rect.minY + (row - fileSize.height) / 2))
-            let line = chosen?.line ?? lines[index]
+            let line = chosen?.line ?? plain?.line ?? NSAttributedString()
             let size = line.size()
             line.draw(
                 with: NSRect(

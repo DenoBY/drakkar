@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 /// One match of Find in files.
-package struct SearchHit: Sendable, Hashable, Identifiable {
+package nonisolated struct SearchHit: Sendable, Hashable, Identifiable {
     package var id: String { "\(path):\(line):\(range.location)" }
     /// Path relative to the searched copy.
     package var path: String
@@ -45,6 +45,8 @@ package final class FileSearch {
     @ObservationIgnored weak var store: FilesStore?
     @ObservationIgnored private let files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Counts searches started, so a slower earlier one never shows its hits over a later one.
+    @ObservationIgnored private var runs = 0
 
     /// Lines git returns at most; a search past it is too broad to read anyway.
     static let lineLimit = 2000
@@ -70,6 +72,8 @@ package final class FileSearch {
 
     /// Searches now.
     package func run() async {
+        runs += 1
+        let current = runs
         guard let store, let copy = searchedCopy else { return }
         let query = query
         guard !query.text.isEmpty else {
@@ -91,20 +95,22 @@ package final class FileSearch {
             mask: mask
         )
         isSearching = true
-        defer { isSearching = false }
+        // Only the newest search says when searching is over.
+        defer { if current == runs { isSearching = false } }
         let lines: [GrepLine]
         do {
             lines = try await files.search(request, in: copy, isRepository: store.isRepository, limit: Self.lineLimit)
         } catch is CancellationError {
             return
         } catch {
+            guard current == runs else { return }
             clear(copy)
             self.error = FilesStore.describe(error)
             return
         }
         let found = await Self.hits(in: lines, query: query)
-        // Re-check after await: a newer query may have started.
-        guard !Task.isCancelled, query == self.query else { return }
+        // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
+        guard !Task.isCancelled, current == runs else { return }
         self.copy = copy
         guard let found else {
             clear(copy)
@@ -150,16 +156,34 @@ package final class FileSearch {
     /// - Returns: The first line's number and the lines.
     package func preview(of hit: SearchHit, around count: Int) async -> (first: Int, lines: [String]) {
         guard let copy, let store else { return (hit.line, [hit.text]) }
-        let text: String
         if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
-            text = open.buffer
-        } else if let data = try? await files.read(copy.appending(path: hit.path)),
-            let decoded = try? TextFormat.decode(data)
-        {
-            text = decoded.text
-        } else {
-            return (hit.line, [hit.text])
+            return await Self.lines(around: hit, count: count, in: open.buffer)
         }
+        guard let data = try? await files.read(copy.appending(path: hit.path)) else { return (hit.line, [hit.text]) }
+        return await Self.lines(around: hit, count: count, in: data)
+    }
+
+    /// Decodes a file and takes the lines around a hit, off the main actor: a long file would
+    /// hold up typing.
+    @concurrent
+    nonisolated static func lines(around hit: SearchHit, count: Int, in data: Data) async -> (
+        first: Int, lines: [String]
+    ) {
+        guard let decoded = try? TextFormat.decode(data) else { return (hit.line, [hit.text]) }
+        return window(around: hit, count: count, in: decoded.text)
+    }
+
+    /// Takes the lines around a hit in an open tab's text, off the main actor.
+    @concurrent
+    nonisolated static func lines(around hit: SearchHit, count: Int, in text: String) async -> (
+        first: Int, lines: [String]
+    ) {
+        window(around: hit, count: count, in: text)
+    }
+
+    private nonisolated static func window(around hit: SearchHit, count: Int, in text: String) -> (
+        first: Int, lines: [String]
+    ) {
         let all = FilesStore.lines(text)
         let start = max(1, min(hit.line - 3, all.count - count + 1))
         let end = min(all.count, start + count - 1)

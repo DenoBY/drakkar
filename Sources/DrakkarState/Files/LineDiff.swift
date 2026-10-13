@@ -1,7 +1,7 @@
 import Foundation
 
 /// Line-level matching of two texts (Myers' O(ND) algorithm).
-package enum LineDiff {
+package nonisolated enum LineDiff {
     /// Edit distance above which the middle of two texts counts as one big change: the trace
     /// of Myers' search grows with its square.
     static let maximumDistance = 4000
