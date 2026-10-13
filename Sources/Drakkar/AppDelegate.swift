@@ -23,6 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             log.fault("Terminal failed to start: \(String(describing: error), privacy: .public)")
             return
         }
+        if let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"],
+            Harnesses.show(harness, terminalApp: terminalApp)
+        {
+            NSApp.activate()
+            return
+        }
         let spike = TerminalSpike(app: terminalApp)
         spike.show()
         self.spike = spike
