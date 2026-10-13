@@ -12,6 +12,8 @@ package struct Settings: Sendable, Hashable, Codable {
     package var askBeforeQuitWhileWorking = true
     package var askBeforeClosingRunningPane = true
     package var checkForUpdates = true
+    /// Pauses idle system sleep while an agent is working; the display can still turn off.
+    package var keepAwakeWhileWorking = true
 
     // Appearance
     package var interfaceFontSize: Double = 13

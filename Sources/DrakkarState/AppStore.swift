@@ -91,6 +91,7 @@ package final class AppStore {
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
+    @ObservationIgnored let sleepKeeper: SleepKeeper
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -98,6 +99,7 @@ package final class AppStore {
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     package init(services: StoreServices) {
         self.services = services
+        sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
     }
 
     /// All open projects, window by window.
@@ -122,6 +124,7 @@ package final class AppStore {
             await openFirstRepository(at: launchDirectory)
         }
         restartFetch()
+        watchAgentsForSleep()
         isReady = true
     }
 
@@ -130,6 +133,7 @@ package final class AppStore {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
+        sleepKeeper.stop()
         await save()
     }
 

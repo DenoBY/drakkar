@@ -2,7 +2,7 @@ import Foundation
 
 extension Settings {
     enum CodingKeys: String, CodingKey {
-        case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, checkForUpdates
+        case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
@@ -24,6 +24,7 @@ extension Settings {
         values.update(&askBeforeQuitWhileWorking, .askBeforeQuitWhileWorking)
         values.update(&askBeforeClosingRunningPane, .askBeforeClosingRunningPane)
         values.update(&checkForUpdates, .checkForUpdates)
+        values.update(&keepAwakeWhileWorking, .keepAwakeWhileWorking)
         values.update(&interfaceFontSize, .interfaceFontSize)
         values.update(&terminalFont, .terminalFont)
         values.update(&terminalFontSize, .terminalFontSize)

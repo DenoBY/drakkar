@@ -60,6 +60,11 @@ enum SettingsCatalog {
             ),
             SettingsEntry(
                 page: .general,
+                id: "sleep",
+                words: ["Sleep", "Keep Mac awake while agents work", "awake", "caffeinate", "power"]
+            ),
+            SettingsEntry(
+                page: .general,
                 id: "updates",
                 words: ["Updates", "Check for updates automatically", "version"]
             ),

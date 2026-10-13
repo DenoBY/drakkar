@@ -247,6 +247,17 @@ struct SettingsPageView: View {
                     value: settings.askBeforeClosingRunningPane
                 ) { $0.askBeforeClosingRunningPane = $1 }
             }
+            SettingsGroup(title: "SLEEP") {
+                switchRow(
+                    "sleep",
+                    label: "Sleep",
+                    text: "Keep Mac awake while agents work",
+                    hint:
+                        "System sleep is paused while an agent is working; the display can still turn off. "
+                        + "Closing the lid still sleeps.",
+                    value: settings.keepAwakeWhileWorking
+                ) { $0.keepAwakeWhileWorking = $1 }
+            }
             SettingsGroup(title: "UPDATES") {
                 SettingsRow(label: "Updates", highlighted: lit("updates")) {
                     SettingsSwitch(text: "Check for updates automatically", isOn: settings.checkForUpdates) {

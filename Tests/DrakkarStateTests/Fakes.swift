@@ -210,6 +210,23 @@ final class FakeNotifier: Notifier, Sendable {
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
 }
 
+/// Counts holds and releases instead of touching the Mac's power state.
+final class FakeSleepGuard: SleepGuard, Sendable {
+    private let state = Mutex((held: false, holds: 0))
+
+    var isHeld: Bool { state.withLock { $0.held } }
+    var holds: Int { state.withLock { $0.holds } }
+
+    func hold() {
+        state.withLock {
+            $0.held = true
+            $0.holds += 1
+        }
+    }
+
+    func release() { state.withLock { $0.held = false } }
+}
+
 /// Files and folders that exist, by normalized path.
 final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
@@ -242,6 +259,7 @@ struct Harness {
     let appState = FakeAppState()
     let settings = FakeSettings()
     let files = FakeFiles()
+    let sleepGuard = FakeSleepGuard()
     let root: URL
 
     init(repository: FakeRepository = FakeRepository()) {
@@ -263,7 +281,8 @@ struct Harness {
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
                 environment: [:],
-                shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/")))
+                shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
+                sleepGuard: sleepGuard
             )
         )
     }
