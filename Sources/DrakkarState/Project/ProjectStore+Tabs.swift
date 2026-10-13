@@ -325,6 +325,7 @@ extension ProjectStore {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !workspace.isMain else { return }
         workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
+        app?.remember(preferences)
     }
 
     /// Remembers where the user dragged a tab's dividers, so the splits keep their sizes after a restart.

@@ -62,6 +62,7 @@ package final class ProjectStore: Identifiable {
         self.services = services
         self.app = app
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+        setupCommand = app?.preferences(for: project.root).setupCommand
     }
 
     isolated deinit {

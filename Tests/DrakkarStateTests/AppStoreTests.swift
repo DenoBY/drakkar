@@ -220,6 +220,40 @@ struct ProjectStoreTests {
         #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
     }
 
+    @Test("A workspace's name and the project's setup script survive a restart; a gone folder's name is dropped")
+    func preferences() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        project.rename(project.workspaces[0], to: "reattach")
+        project.rename(project.workspaces[1], to: "docs")
+        project.rememberSetupCommand("uv sync")
+        let state = harness.store.snapshot()
+        #expect(state.projectPreferences.first?.workspaceNames.count == 2)
+
+        let again = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let old = PathKey.normalized(harness.root)
+        let new = PathKey.normalized(again.root)
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows = []
+            moved.projectPreferences = state.projectPreferences.map { entry in
+                var entry = entry
+                entry.root = again.root
+                entry.workspaceNames = Dictionary(
+                    uniqueKeysWithValues: entry.workspaceNames.map {
+                        ($0.key.replacingOccurrences(of: old, with: new), $0.value)
+                    }
+                )
+                return entry
+            }
+            value = moved
+        }
+        let reopened = await again.open()
+        #expect(reopened.workspaces.first?.name == "reattach")
+        #expect(reopened.setupCommand == "uv sync")
+        #expect(again.store.snapshot().projectPreferences.first?.workspaceNames.values.sorted() == ["reattach"])
+    }
+
     @Test("Saved layout restores tabs, splits with their sizes and the agent's session")
     func restore() async throws {
         let harness = Harness()

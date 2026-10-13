@@ -4,7 +4,9 @@ import Foundation
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
 package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout; a file from a newer Drakkar is not read.
-    package static let currentVersion = 1
+    ///
+    /// Version 2 added `projectPreferences`; older files load without it.
+    package static let currentVersion = 2
 
     package var version = Self.currentVersion
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
@@ -13,11 +15,63 @@ package struct AppState: Sendable, Hashable, Codable {
     package var groups: [ProjectGroup]
     /// Open windows, front to back.
     package var windows: [WindowLayout]
+    /// What Drakkar keeps about each project, open or not.
+    package var projectPreferences: [ProjectPreferences]
 
-    package init(projects: [Project] = [], groups: [ProjectGroup] = [], windows: [WindowLayout] = []) {
+    private enum CodingKeys: String, CodingKey {
+        case version, projects, groups, windows, projectPreferences
+    }
+
+    package init(
+        projects: [Project] = [],
+        groups: [ProjectGroup] = [],
+        windows: [WindowLayout] = [],
+        projectPreferences: [ProjectPreferences] = []
+    ) {
         self.projects = projects
         self.groups = groups
         self.windows = windows
+        self.projectPreferences = projectPreferences
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        projects = try container.decode([Project].self, forKey: .projects)
+        groups = try container.decode([ProjectGroup].self, forKey: .groups)
+        windows = try container.decode([WindowLayout].self, forKey: .windows)
+        projectPreferences = try container.decodeIfPresent([ProjectPreferences].self, forKey: .projectPreferences) ?? []
+    }
+}
+
+/// What Drakkar keeps about a project between launches, even while the project is closed.
+package struct ProjectPreferences: Sendable, Hashable, Codable {
+    package var root: URL
+    /// Setup script of the last workspace made with options, offered in the next New workspace form.
+    package var setupCommand: String?
+    /// Names the user gave workspaces with Rename, by the workspace's folder path.
+    package var workspaceNames: [String: String]
+
+    private enum CodingKeys: String, CodingKey {
+        case root, setupCommand, workspaceNames
+    }
+
+    package init(root: URL, setupCommand: String? = nil, workspaceNames: [String: String] = [:]) {
+        self.root = root
+        self.setupCommand = setupCommand
+        self.workspaceNames = workspaceNames
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        root = try container.decode(URL.self, forKey: .root)
+        setupCommand = try container.decodeIfPresent(String.self, forKey: .setupCommand)
+        workspaceNames = try container.decodeIfPresent([String: String].self, forKey: .workspaceNames) ?? [:]
+    }
+
+    /// True when there is nothing to keep.
+    package var isEmpty: Bool {
+        setupCommand == nil && workspaceNames.isEmpty
     }
 }
 
