@@ -21,8 +21,11 @@ package struct DiffMetrics {
 
     package let rowHeight: CGFloat
     package let foldHeight: CGFloat = 24
-    /// Space above the first row and below the last.
-    package let verticalPadding: CGFloat = Theme.Space.s8
+    /// Space above the first row: none, so the first row starts right under the divider of the
+    /// file header above the diff (the board's `padding: 8px 0` left an empty band there).
+    package let topPadding: CGFloat = 0
+    /// Space below the last row.
+    package let bottomPadding: CGFloat = Theme.Space.s8
 
     /// Column for note dots; clicking a line number adds a note there.
     package let noteColumn: CGFloat = Theme.Space.s16

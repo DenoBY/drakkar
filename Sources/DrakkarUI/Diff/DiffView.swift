@@ -470,7 +470,8 @@ package final class DiffView: NSView {
             rows: rows,
             rowHeight: rowHeight,
             foldHeight: metrics.foldHeight,
-            padding: metrics.verticalPadding
+            topPadding: metrics.topPadding,
+            bottomPadding: metrics.bottomPadding
         ) { heights[$0] ?? 0 }
         content.layout = layout
         changeMap.spans = DiffChangeSpan.spans(rows: rows, layout: layout)
@@ -513,7 +514,7 @@ package final class DiffView: NSView {
         guard options.showsStickyHeader else { return }
         let visible = scrollView.contentView.bounds
         sticky.scrollX = visible.minX
-        guard visible.minY > metrics.verticalPadding,
+        guard visible.minY > metrics.topPadding,
             let index = content.layout.row(at: visible.minY + metrics.rowHeight),
             let anchor = anchors[index],
             let definition = scopes.enclosing(line: anchor.number, text: anchor.text)
