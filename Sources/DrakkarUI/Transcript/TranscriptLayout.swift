@@ -21,6 +21,8 @@ nonisolated struct TranscriptGeometry: Equatable {
     var cardMarkerWidth: CGFloat
     /// The time at the right edge of a card and the space before it.
     var cardTimeWidth: CGFloat
+    /// Space under a strip that scrolls sideways, with its scroll bar in the middle.
+    var stripBarSpace: CGFloat
 
     var contentWidth: CGFloat { max(0, width - paddingLeft - paddingRight) }
 
@@ -49,14 +51,53 @@ nonisolated struct TranscriptGeometry: Equatable {
 
 /// One visual row: a slice of a logical line that fits the width.
 nonisolated struct TranscriptRow: Equatable {
+    /// What a row shows of its line.
+    enum Kind: Equatable {
+        /// The slice of the line's text in ``TranscriptRow/range``.
+        case text
+        /// A rule of a table with columns of `widths`.
+        case tableRule(TranscriptTableRule, widths: [Int])
+        /// A row of a table: one slice of the line's text per column, empty below a cell's last row.
+        case tableCells([Range<Int>], widths: [Int])
+    }
+
     /// Index in ``TranscriptBlockContent/lines``.
     var line: Int
-    /// UTF-16 offsets of the slice in the line's text.
+    /// UTF-16 offsets of the slice in the line's text; for table rows, from the first slice to the last.
     var range: Range<Int>
     /// Top of the row from the top of its block.
     var y: CGFloat
     /// The first row of its line; it carries the gutter glyph.
     var isFirst: Bool
+    var kind: Kind = .text
+
+    /// True when the row shows some of `range` of its line's text.
+    func overlaps(_ other: Range<Int>) -> Bool {
+        switch kind {
+        case .text: range.overlaps(other)
+        case .tableRule: false
+        case .tableCells(let cells, _): cells.contains { $0.overlaps(other) }
+        }
+    }
+}
+
+/// Rows of a block that are wider than the view and scroll sideways together: a table or a code block.
+nonisolated struct TranscriptStrip: Equatable {
+    /// Index of the first line; keeps the scroll offset of the strip across layouts.
+    var line: Int
+    /// Indices in ``TranscriptBlockLayout/rows``.
+    var rows: Range<Int>
+    /// Left edge of the visible part, from the left edge of the view.
+    var x: CGFloat
+    var visibleWidth: CGFloat
+    /// Width of the widest row.
+    var contentWidth: CGFloat
+    /// Top of the space under the rows that holds the scroll bar, from the top of the block.
+    var barY: CGFloat
+    /// The background of the rows, continued under the scroll bar.
+    var fill: TranscriptFill?
+
+    var maxOffset: CGFloat { max(0, contentWidth - visibleWidth) }
 }
 
 /// A block laid out for one width and fold state.
@@ -65,6 +106,8 @@ nonisolated struct TranscriptBlockLayout: Equatable {
     var height: CGFloat
     /// The prompt card, from the top of the block; `nil` for other blocks.
     var card: ClosedRange<CGFloat>?
+    /// Tables and code blocks wider than the view, in order.
+    var strips: [TranscriptStrip] = []
 
     static let empty = TranscriptBlockLayout(rows: [], height: 0, card: nil)
 
@@ -79,9 +122,9 @@ nonisolated struct TranscriptBlockLayout: Equatable {
         afterPrompt: Bool,
         geometry: TranscriptGeometry
     ) -> TranscriptBlockLayout {
-        var rows: [TranscriptRow] = []
         switch content.kind {
         case .prompt:
+            var rows: [TranscriptRow] = []
             let top = isFirst ? 0 : geometry.promptGap
             var y = top + geometry.cardPadding.height
             let columns = geometry.cardColumns
@@ -94,26 +137,163 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             let bottom = y + geometry.cardPadding.height
             return TranscriptBlockLayout(rows: rows, height: bottom, card: top...bottom)
         case .plain:
-            var y: CGFloat = 0
-            var isFirstShown = true
+            var builder = PlainBuilder(geometry: geometry)
             for (index, line) in content.lines.enumerated() where line.visibility.isShown(expanded: expanded) {
-                if isFirstShown, afterPrompt {
-                    y += max(geometry.gap(line.gap), geometry.cardMarginBottom)
-                } else if !(isFirst && isFirstShown) {
-                    y += geometry.gap(line.gap)
-                }
-                isFirstShown = false
-                let columns = geometry.columns(level: line.level)
-                let ranges =
-                    line.wraps
-                    ? TranscriptWrap.rows(line.text, first: columns, rest: columns - line.hanging)
-                    : [0..<line.text.utf16.count]
+                builder.add(line, index: index, isFirstInTranscript: isFirst, afterPrompt: afterPrompt)
+            }
+            builder.closeStrip()
+            return TranscriptBlockLayout(rows: builder.rows, height: builder.y, card: nil, strips: builder.strips)
+        }
+    }
+
+    /// Lays out the lines of a plain block one by one.
+    private struct PlainBuilder {
+        let geometry: TranscriptGeometry
+        var rows: [TranscriptRow] = []
+        var strips: [TranscriptStrip] = []
+        var y: CGFloat = 0
+        private var isFirstShown = true
+        /// The code lines laid out so far that may scroll together.
+        private var open: OpenCode?
+
+        private struct OpenCode {
+            var line: Int
+            var row: Int
+            var level: Int
+            /// Columns of the widest line.
+            var columns: Int
+            var fill: TranscriptFill?
+        }
+
+        init(geometry: TranscriptGeometry) {
+            self.geometry = geometry
+        }
+
+        mutating func add(_ line: TranscriptLine, index: Int, isFirstInTranscript: Bool, afterPrompt: Bool) {
+            // A code block ends at a line that wraps, at a table and at the gap of the next block.
+            if line.wraps || line.table != nil || line.gap != .none || open?.level != line.level {
+                closeStrip()
+            }
+            if isFirstShown, afterPrompt {
+                y += max(geometry.gap(line.gap), geometry.cardMarginBottom)
+            } else if !(isFirstInTranscript && isFirstShown) {
+                y += geometry.gap(line.gap)
+            }
+            isFirstShown = false
+            let columns = geometry.columns(level: line.level)
+            if let table = line.table {
+                addTable(table, of: line, index: index, columns: columns)
+            } else if line.wraps {
+                let ranges = TranscriptWrap.rows(line.text, first: columns, rest: columns - line.hanging)
                 for (number, range) in ranges.enumerated() {
                     rows.append(TranscriptRow(line: index, range: range, y: y, isFirst: number == 0))
                     y += geometry.lineHeight
                 }
+            } else {
+                // Every column takes at least one UTF-8 byte, so a short line needs no scan.
+                let width = line.text.utf8.count <= columns ? 0 : TranscriptWrap.width(line.text)
+                var code =
+                    open ?? OpenCode(line: index, row: rows.count, level: line.level, columns: 0, fill: line.fill)
+                code.columns = max(code.columns, width)
+                open = code
+                rows.append(TranscriptRow(line: index, range: 0..<line.text.utf16.count, y: y, isFirst: true))
+                y += geometry.lineHeight
             }
-            return TranscriptBlockLayout(rows: rows, height: y, card: nil)
+        }
+
+        /// Ends the open code block; one wider than the view becomes a strip with a scroll bar under it.
+        mutating func closeStrip() {
+            guard let open else { return }
+            self.open = nil
+            addStrip(
+                line: open.line,
+                rows: open.row..<rows.count,
+                level: open.level,
+                columns: open.columns,
+                fill: open.fill
+            )
+        }
+
+        private mutating func addStrip(
+            line: Int,
+            rows range: Range<Int>,
+            level: Int,
+            columns: Int,
+            fill: TranscriptFill?
+        ) {
+            guard columns > geometry.columns(level: level) else { return }
+            let x = geometry.textX(level: level)
+            strips.append(
+                TranscriptStrip(
+                    line: line,
+                    rows: range,
+                    x: x,
+                    visibleWidth: geometry.paddingLeft + geometry.contentWidth - x,
+                    contentWidth: CGFloat(columns) * geometry.charWidth,
+                    barY: y,
+                    fill: fill
+                )
+            )
+            y += geometry.stripBarSpace
+        }
+
+        /// Rules and rows of cells, with columns fitted to `columns` of text and cells wrapped by words.
+        private mutating func addTable(_ table: TranscriptTable, of line: TranscriptLine, index: Int, columns: Int) {
+            let widths = TranscriptTable.columnWidths(
+                natural: table.natural,
+                minimum: table.longestWord.map { max(1, min($0, TranscriptTable.wordLimit)) },
+                available: columns - table.chrome
+            )
+            let first = rows.count
+            func rule(_ kind: TranscriptTableRule) {
+                var row = TranscriptRow(line: index, range: 0..<0, y: y, isFirst: rows.count == first)
+                row.kind = .tableRule(kind, widths: widths)
+                rows.append(row)
+                y += geometry.lineHeight
+            }
+            rule(.top)
+            for (number, cells) in table.cells.enumerated() {
+                if number > 0 { rule(.middle) }
+                let wrapped = zip(cells, widths).map { cell, width in
+                    Self.wrap(String(line.text.slice(utf16: cell)), width: width).map {
+                        ($0.lowerBound + cell.lowerBound)..<($0.upperBound + cell.lowerBound)
+                    }
+                }
+                let height = wrapped.map(\.count).max() ?? 1
+                for rowNumber in 0..<height {
+                    let slices = zip(cells, wrapped).map { cell, slices in
+                        rowNumber < slices.count ? slices[rowNumber] : cell.upperBound..<cell.upperBound
+                    }
+                    let hull = (slices.first?.lowerBound ?? 0)..<(slices.last?.upperBound ?? 0)
+                    var row = TranscriptRow(line: index, range: hull, y: y, isFirst: false)
+                    row.kind = .tableCells(slices, widths: widths)
+                    rows.append(row)
+                    y += geometry.lineHeight
+                }
+            }
+            rule(.bottom)
+            addStrip(
+                line: index,
+                rows: first..<rows.count,
+                level: line.level,
+                columns: widths.reduce(table.chrome, +),
+                fill: nil
+            )
+        }
+
+        /// Rows of a cell's text; a row that starts at a space starts after it, so the text stays
+        /// aligned to the left border.
+        private static func wrap(_ text: String, width: Int) -> [Range<Int>] {
+            let rows = TranscriptWrap.rows(text, first: width, rest: width)
+            guard rows.count > 1 else { return rows }
+            let units = Array(text.utf16)
+            return rows.enumerated().map { number, row in
+                var start = row.lowerBound
+                while number > 0, start < row.upperBound, units[start] == UInt16(UInt8(ascii: " ")) {
+                    start += 1
+                }
+                return start..<row.upperBound
+            }
         }
     }
 
@@ -130,6 +310,27 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             }
         }
         return low
+    }
+
+    /// Index of the row that shows UTF-16 offset `offset` of line `line`.
+    func rowIndex(line: Int, offset: Int) -> Int? {
+        var found: Int?
+        for (index, row) in rows.enumerated() where row.line == line {
+            switch row.kind {
+            case .text:
+                if row.range.lowerBound <= offset { found = index }
+            case .tableRule:
+                continue
+            case .tableCells(let cells, _):
+                if cells.contains(where: { $0.contains(offset) }) { return index }
+            }
+        }
+        return found
+    }
+
+    /// The strip that holds row `index`.
+    func strip(holding index: Int) -> TranscriptStrip? {
+        strips.first { $0.rows.contains(index) }
     }
 }
 
@@ -178,6 +379,11 @@ nonisolated enum TranscriptWrap {
         return ranges
     }
 
+    /// Columns `text` takes on one row.
+    static func width(_ text: some StringProtocol) -> Int {
+        text.unicodeScalars.reduce(0) { $0 + columns(of: $1) }
+    }
+
     /// Cells a scalar takes in a terminal: two for wide East Asian characters and emoji, none for marks.
     static func columns(of scalar: Unicode.Scalar) -> Int {
         let value = scalar.value
@@ -191,5 +397,14 @@ nonisolated enum TranscriptWrap {
         default:
             return 1
         }
+    }
+}
+
+nonisolated extension String {
+    /// The part of the string between UTF-16 offsets `range`.
+    func slice(utf16 range: Range<Int>) -> Substring {
+        let start = utf16.index(startIndex, offsetBy: range.lowerBound)
+        let end = utf16.index(start, offsetBy: range.count)
+        return self[start..<end]
     }
 }

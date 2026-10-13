@@ -21,9 +21,16 @@ final class TranscriptCanvas: NSView {
     var onToggle: ((Int) -> Void)?
 
     private var lineCache: [RowKey: CTLine] = [:]
+    /// Table borders and rules, which repeat across rows.
+    private var borderCache: [String: CTLine] = [:]
+    /// The strip whose scroll bar is being dragged.
+    private var barDrag: BarDrag?
+    /// What the scroll gesture under way scrolls.
+    private var wheelTarget: WheelTarget?
     /// The cache is dropped whole past this size; only a screenful of rows is ever needed at once.
     private static let lineCacheLimit = 4000
 
+    /// A slice of a line: a row of text or a cell's part of a table row.
     private struct RowKey: Hashable {
         var block: Int
         var line: Int
@@ -47,11 +54,13 @@ final class TranscriptCanvas: NSView {
     /// Forgets drawn rows of blocks from `first` on, after their content changed.
     func invalidateRows(from first: Int) {
         lineCache = lineCache.filter { $0.key.block < first }
+        barDrag = nil
         needsDisplay = true
     }
 
     func invalidateAllRows() {
         lineCache = [:]
+        barDrag = nil
         needsDisplay = true
     }
 
@@ -65,6 +74,9 @@ final class TranscriptCanvas: NSView {
         else { return }
         if lineCache.count > Self.lineCacheLimit {
             lineCache = [:]
+        }
+        if borderCache.count > Self.lineCacheLimit {
+            borderCache = [:]
         }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         let hits = visibleHits(from: first, to: dirtyRect.maxY, geometry: geometry)
@@ -135,8 +147,19 @@ final class TranscriptCanvas: NSView {
             if layout.card != nil, row.isFirst, row.line == 0 {
                 drawPromptMarker(content: block.content, rowTop: rowTop, geometry: geometry, in: context)
             }
-            let rowHits = hits.filter { $0.1.line == row.line && $0.1.range.overlaps(row.range) }
-            drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), hits: rowHits, in: context)
+            let rowHits = hits.filter { $0.1.line == row.line && row.overlaps($0.1.range) }
+            guard let strip = layout.strip(holding: rowIndex) else {
+                drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), hits: rowHits, pass: pass)
+                continue
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSRect(x: strip.x, y: rowTop, width: strip.visibleWidth, height: geometry.lineHeight).clip()
+            let offset = document.offset(of: strip, block: index)
+            drawRow(row, block: index, at: NSPoint(x: x - offset, y: rowTop), hits: rowHits, pass: pass)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        for strip in layout.strips where top + strip.barY <= dirtyRect.maxY {
+            drawBar(of: strip, block: index, top: top, geometry: geometry)
         }
     }
 
@@ -205,62 +228,98 @@ final class TranscriptCanvas: NSView {
         block: Int,
         at origin: NSPoint,
         hits: [(Int, TranscriptDocument.Match)],
-        in context: CGContext
+        pass: DrawPass
     ) {
-        let line = document.blocks[block].content.lines[row.line]
-        let currentRange = hits.first { $0.0 == currentMatch }.map { clip($0.1.range, to: row.range) }
-        let ctLine: CTLine
-        if let currentRange {
-            // The current hit changes the text colour, so this row is not cached.
-            ctLine = CTLineCreateWithAttributedString(attributedRow(row, of: line, current: currentRange))
-        } else {
-            let key = RowKey(block: block, line: row.line, range: row.range)
-            if let cached = lineCache[key] {
-                ctLine = cached
-            } else {
-                ctLine = CTLineCreateWithAttributedString(attributedRow(row, of: line, current: nil))
-                lineCache[key] = ctLine
+        switch row.kind {
+        case .text:
+            let slice = RowKey(block: block, line: row.line, range: row.range)
+            drawSlice(slice, at: origin, hits: hits, in: pass.context)
+        case .tableRule(let rule, let widths):
+            drawBorder(TranscriptTable.rule(rule, widths: widths), at: origin, in: pass.context)
+        case .tableCells(let cells, let widths):
+            drawBorder(TranscriptTable.borders(widths: widths), at: origin, in: pass.context)
+            for (cell, column) in zip(cells, TranscriptTable.cellColumns(widths: widths)) where !cell.isEmpty {
+                let cellOrigin = NSPoint(x: origin.x + CGFloat(column) * pass.geometry.charWidth, y: origin.y)
+                let cellHits = hits.filter { $0.1.range.overlaps(cell) }
+                let slice = RowKey(block: block, line: row.line, range: cell)
+                drawSlice(slice, at: cellOrigin, hits: cellHits, in: pass.context)
             }
         }
-        drawMarks(of: line, row: row, line: ctLine, origin: origin)
-        for (index, match) in hits {
-            let color = index == currentMatch ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
-            fillRange(clip(match.range, to: row.range), of: row, in: ctLine, origin: origin, color: color.nsColor)
+    }
+
+    /// Draws a slice of a line's text at `origin`, with its marks and search hits.
+    private func drawSlice(
+        _ slice: RowKey,
+        at origin: NSPoint,
+        hits: [(Int, TranscriptDocument.Match)],
+        in context: CGContext
+    ) {
+        let range = slice.range
+        let line = document.blocks[slice.block].content.lines[slice.line]
+        let currentRange = hits.first { $0.0 == currentMatch }.map { $0.1.range.clamped(to: range) }
+        let ctLine: CTLine
+        if let currentRange {
+            // The current hit changes the text colour, so this slice is not cached.
+            ctLine = CTLineCreateWithAttributedString(attributedSlice(range, of: line, current: currentRange))
+        } else {
+            if let cached = lineCache[slice] {
+                ctLine = cached
+            } else {
+                ctLine = CTLineCreateWithAttributedString(attributedSlice(range, of: line, current: nil))
+                lineCache[slice] = ctLine
+            }
+        }
+        drawMarks(of: line, slice: range, line: ctLine, origin: origin)
+        for (hitIndex, match) in hits {
+            let color = hitIndex == currentMatch ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
+            fillRange(match.range.clamped(to: range), of: range, in: ctLine, origin: origin, color: color.nsColor)
+        }
+        draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
+    }
+
+    /// Table box lines in the faint colour.
+    private func drawBorder(_ text: String, at origin: NSPoint, in context: CGContext) {
+        let ctLine: CTLine
+        if let cached = borderCache[text] {
+            ctLine = cached
+        } else {
+            let string = NSAttributedString(
+                string: text,
+                attributes: [.font: style.font, .foregroundColor: style.color(.faint)]
+            )
+            ctLine = CTLineCreateWithAttributedString(string)
+            borderCache[text] = ctLine
         }
         draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
     }
 
     /// Inline code and changed-word backgrounds.
-    private func drawMarks(of line: TranscriptLine, row: TranscriptRow, line ctLine: CTLine, origin: NSPoint) {
+    private func drawMarks(of line: TranscriptLine, slice: Range<Int>, line ctLine: CTLine, origin: NSPoint) {
         var offset = 0
         for run in line.runs {
             let length = run.text.utf16.count
             defer { offset += length }
             guard let mark = run.mark else { continue }
             let range = offset..<(offset + length)
-            guard range.overlaps(row.range) else { continue }
-            fillRange(clip(range, to: row.range), of: row, in: ctLine, origin: origin, color: style.color(mark))
+            guard range.overlaps(slice) else { continue }
+            fillRange(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(mark))
         }
     }
 
-    /// Fills the background of `range` (offsets in the line) of `row`, drawn at `origin`.
+    /// Fills the background of `range` (offsets in the line) of `slice`, drawn at `origin`.
     private func fillRange(
         _ range: Range<Int>,
-        of row: TranscriptRow,
+        of slice: Range<Int>,
         in ctLine: CTLine,
         origin: NSPoint,
         color: NSColor
     ) {
         guard !range.isEmpty else { return }
-        let start = CTLineGetOffsetForStringIndex(ctLine, range.lowerBound - row.range.lowerBound, nil)
-        let end = CTLineGetOffsetForStringIndex(ctLine, range.upperBound - row.range.lowerBound, nil)
+        let start = CTLineGetOffsetForStringIndex(ctLine, range.lowerBound - slice.lowerBound, nil)
+        let end = CTLineGetOffsetForStringIndex(ctLine, range.upperBound - slice.lowerBound, nil)
         color.setFill()
         let rect = NSRect(x: origin.x + start, y: origin.y, width: end - start, height: style.lineHeight)
         NSBezierPath(roundedRect: rect, xRadius: Theme.Radius.xs, yRadius: Theme.Radius.xs).fill()
-    }
-
-    private func clip(_ range: Range<Int>, to bounds: Range<Int>) -> Range<Int> {
-        range.clamped(to: bounds)
     }
 
     private func draw(_ line: CTLine, x: CGFloat, rowTop: CGFloat, in context: CGContext) {
@@ -268,8 +327,8 @@ final class TranscriptCanvas: NSView {
         CTLineDraw(line, context)
     }
 
-    /// The slice of a line's runs in `row`, with the current search hit in backdrop colour.
-    private func attributedRow(_ row: TranscriptRow, of line: TranscriptLine, current: Range<Int>?)
+    /// The `slice` of a line's runs, with the current search hit in backdrop colour.
+    private func attributedSlice(_ slice: Range<Int>, of line: TranscriptLine, current: Range<Int>?)
         -> NSAttributedString
     {
         let result = NSMutableAttributedString()
@@ -278,11 +337,11 @@ final class TranscriptCanvas: NSView {
             let length = run.text.utf16.count
             let range = offset..<(offset + length)
             offset += length
-            guard range.overlaps(row.range) || (range.isEmpty && row.range.isEmpty) else { continue }
-            let slice = range.clamped(to: row.range)
+            guard range.overlaps(slice) || (range.isEmpty && slice.isEmpty) else { continue }
+            let part = range.clamped(to: slice)
             let utf16 = run.text.utf16
-            let start = utf16.index(utf16.startIndex, offsetBy: slice.lowerBound - range.lowerBound)
-            let end = utf16.index(start, offsetBy: slice.count)
+            let start = utf16.index(utf16.startIndex, offsetBy: part.lowerBound - range.lowerBound)
+            let end = utf16.index(start, offsetBy: part.count)
             let text = String(run.text[start..<end])
             result.append(
                 NSAttributedString(
@@ -292,7 +351,7 @@ final class TranscriptCanvas: NSView {
             )
         }
         if let current, !current.isEmpty {
-            let local = NSRange(location: current.lowerBound - row.range.lowerBound, length: current.count)
+            let local = NSRange(location: current.lowerBound - slice.lowerBound, length: current.count)
             result.addAttribute(.foregroundColor, value: Theme.Color.backdrop.nsColor, range: local)
         }
         return result
@@ -302,6 +361,7 @@ final class TranscriptCanvas: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if beginBarDrag(at: point) { return }
         guard let block = toggleBlock(at: point) else {
             super.mouseDown(with: event)
             return
@@ -337,5 +397,165 @@ final class TranscriptCanvas: NSView {
             point.x >= geometry.paddingLeft, point.x <= geometry.paddingLeft + geometry.contentWidth
         else { return nil }
         return index
+    }
+
+    // MARK: - Sideways scrolling
+
+    /// A strip of a block, found again by its first line after a layout.
+    private struct StripTarget: Equatable {
+        var block: Int
+        var line: Int
+    }
+
+    private enum WheelTarget {
+        case transcript
+        case strip(StripTarget)
+    }
+
+    private struct BarDrag {
+        var target: StripTarget
+        var startX: CGFloat
+        var startOffset: CGFloat
+    }
+
+    private func strip(_ target: StripTarget) -> TranscriptStrip? {
+        guard document.blocks.indices.contains(target.block) else { return nil }
+        return document.blocks[target.block].layout.strips.first { $0.line == target.line }
+    }
+
+    /// A strip under the pointer.
+    private struct StripHit {
+        var target: StripTarget
+        var strip: TranscriptStrip
+        /// Top of the strip's block in the view.
+        var top: CGFloat
+    }
+
+    /// The strip under `point` with its scroll bar.
+    private func strip(at point: NSPoint) -> StripHit? {
+        guard let geometry = document.geometry,
+            let index = document.block(at: point.y - geometry.paddingTop)
+        else { return nil }
+        let layout = document.blocks[index].layout
+        let top = geometry.paddingTop + document.tops[index]
+        let y = point.y - top
+        for strip in layout.strips {
+            let rows = layout.rows[strip.rows.lowerBound].y...(strip.barY + geometry.stripBarSpace)
+            if rows.contains(y), point.x >= strip.x, point.x <= strip.x + strip.visibleWidth {
+                return StripHit(target: StripTarget(block: index, line: strip.line), strip: strip, top: top)
+            }
+        }
+        return nil
+    }
+
+    /// The track and thumb of the scroll bar of `strip`, in the block at `top`.
+    private func barRects(of strip: TranscriptStrip, block: Int, top: CGFloat, geometry: TranscriptGeometry)
+        -> (track: NSRect, thumb: NSRect)
+    {
+        let height = TranscriptStyle.stripBarHeight
+        let track = NSRect(
+            x: strip.x,
+            y: top + strip.barY + (geometry.stripBarSpace - height) / 2,
+            width: strip.visibleWidth,
+            height: height
+        )
+        let width = max(TranscriptStyle.stripThumbMinWidth, track.width * strip.visibleWidth / strip.contentWidth)
+        let progress = strip.maxOffset > 0 ? document.offset(of: strip, block: block) / strip.maxOffset : 0
+        let thumb = NSRect(
+            x: track.minX + progress * (track.width - width),
+            y: track.minY,
+            width: width,
+            height: height
+        )
+        return (track, thumb)
+    }
+
+    private func drawBar(of strip: TranscriptStrip, block: Int, top: CGFloat, geometry: TranscriptGeometry) {
+        if let fill = strip.fill {
+            style.color(fill).setFill()
+            NSRect(
+                x: geometry.paddingLeft,
+                y: top + strip.barY,
+                width: geometry.contentWidth,
+                height: geometry.stripBarSpace
+            )
+            .fill()
+        }
+        let (track, thumb) = barRects(of: strip, block: block, top: top, geometry: geometry)
+        let radius = TranscriptStyle.stripBarHeight / 2
+        // On a code block the track would vanish into the fill, so it takes the divider colour there.
+        (strip.fill == nil ? Theme.Color.surfaceChrome : Theme.Color.borderDivider).nsColor.setFill()
+        NSBezierPath(roundedRect: track, xRadius: radius, yRadius: radius).fill()
+        Theme.Color.borderControl.nsColor.setFill()
+        NSBezierPath(roundedRect: thumb, xRadius: radius, yRadius: radius).fill()
+    }
+
+    /// Scrolls `target` sideways to `offset` and redraws it.
+    private func scroll(_ target: StripTarget, to offset: CGFloat) {
+        guard let strip = strip(target), let geometry = document.geometry else { return }
+        document.setOffset(offset, of: strip, block: target.block)
+        let layout = document.blocks[target.block].layout
+        let top = geometry.paddingTop + document.tops[target.block]
+        let minY = top + layout.rows[strip.rows.lowerBound].y
+        setNeedsDisplay(
+            NSRect(x: 0, y: minY, width: bounds.width, height: top + strip.barY + geometry.stripBarSpace - minY)
+        )
+    }
+
+    // A gesture that goes mostly sideways over a wide strip scrolls the strip, any other one the
+    // transcript; it keeps the direction it started with, momentum included.
+    override func scrollWheel(with event: NSEvent) {
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin)
+            || (event.phase.isEmpty && event.momentumPhase.isEmpty)
+        {
+            wheelTarget = nil
+        }
+        let deltaX = event.scrollingDeltaX
+        let deltaY = event.scrollingDeltaY
+        if wheelTarget == nil, deltaX != 0 || deltaY != 0 {
+            let point = convert(event.locationInWindow, from: nil)
+            let target = abs(deltaX) > abs(deltaY) ? strip(at: point)?.target : nil
+            wheelTarget = target.map(WheelTarget.strip) ?? .transcript
+        }
+        guard case .strip(let target) = wheelTarget, let strip = strip(target) else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let step = event.hasPreciseScrollingDeltas ? deltaX : deltaX * style.lineHeight
+        scroll(target, to: document.offset(of: strip, block: target.block) - step)
+    }
+
+    /// Starts dragging the scroll bar under `point`; a click beside the thumb first moves it there.
+    private func beginBarDrag(at point: NSPoint) -> Bool {
+        guard let geometry = document.geometry, let hit = strip(at: point), point.y >= hit.top + hit.strip.barY
+        else { return false }
+        let (target, strip, top) = (hit.target, hit.strip, hit.top)
+        let (track, thumb) = barRects(of: strip, block: target.block, top: top, geometry: geometry)
+        if point.x < thumb.minX || point.x > thumb.maxX {
+            let progress = (point.x - track.minX - thumb.width / 2) / max(1, track.width - thumb.width)
+            scroll(target, to: progress * strip.maxOffset)
+        }
+        barDrag = BarDrag(target: target, startX: point.x, startOffset: document.offset(of: strip, block: target.block))
+        return true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag = barDrag, let strip = strip(drag.target), let geometry = document.geometry else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        let top = geometry.paddingTop + document.tops[drag.target.block]
+        let (track, thumb) = barRects(of: strip, block: drag.target.block, top: top, geometry: geometry)
+        let travel = max(1, track.width - thumb.width)
+        scroll(drag.target, to: drag.startOffset + (point.x - drag.startX) * strip.maxOffset / travel)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard barDrag != nil else {
+            super.mouseUp(with: event)
+            return
+        }
+        barDrag = nil
     }
 }

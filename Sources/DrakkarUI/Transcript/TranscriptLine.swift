@@ -84,8 +84,10 @@ nonisolated struct TranscriptLine: Hashable {
     var visibility: TranscriptVisibility = .always
     /// Clicking the line folds or unfolds its block.
     var isToggle = false
-    /// False for tables and code blocks: they are cut at the right edge instead of wrapped.
+    /// False for code blocks: a line wider than the view scrolls sideways instead of wrapping.
     var wraps = true
+    /// The cells of a markdown table held in the text; the layout fits its columns to the view.
+    var table: TranscriptTable?
     /// The text of all runs; search and wrapping work on it.
     let text: String
 
@@ -98,7 +100,8 @@ nonisolated struct TranscriptLine: Hashable {
         gap: TranscriptGap = .none,
         visibility: TranscriptVisibility = .always,
         isToggle: Bool = false,
-        wraps: Bool = true
+        wraps: Bool = true,
+        table: TranscriptTable? = nil
     ) {
         // Wrapping counts columns; a tab drawn at the font's tab stops would break that count.
         self.runs = runs.map { run in
@@ -115,6 +118,7 @@ nonisolated struct TranscriptLine: Hashable {
         self.visibility = visibility
         self.isToggle = isToggle
         self.wraps = wraps
+        self.table = table
         text = self.runs.map(\.text).joined()
     }
 

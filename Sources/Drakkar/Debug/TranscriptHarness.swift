@@ -9,7 +9,9 @@ import os
 /// most recent one of a middling size. `DRAKKAR_TRANSCRIPT=board` shows the conversation of the
 /// Session board instead, to compare with its render (`DRAKKAR_TRANSCRIPT_FIND=<text>` and
 /// `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states, `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the
-/// prompt it opens at). `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
+/// prompt it opens at). `DRAKKAR_TRANSCRIPT=wide` shows tables and code wider than a narrow window; with
+/// `DRAKKAR_TRANSCRIPT_FIND=<text>` it also shows the first match, scrolling a table sideways to it.
+/// `DRAKKAR_TRANSCRIPT_WIDTH=<points>` sets the width of the window. `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
 /// small chunks, as a live session grows; `DRAKKAR_TRANSCRIPT_REPEAT=<n>` shows its items `n` times
 /// over, for a stress run. Keys: `/` find, `n` `N` matches, `[` `]` prompts,
 /// `g` `G` start and end, `⌃O` unfold all.
@@ -21,6 +23,8 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     private let searchField = NSSearchField()
     private var keyMonitor: Any?
     private var feed: Task<Void, Never>?
+    /// Shows the first match once the search finds it.
+    private var showsFirstMatch = false
 
     /// Sessions smaller than this are too short to scroll; larger ones are kept for stress runs by path.
     nonisolated private static let sizeRange = 300_000...3_000_000
@@ -37,12 +41,14 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         let environment = ProcessInfo.processInfo.environment
         let source = environment["DRAKKAR_TRANSCRIPT"]
         let isBoard = source == "board"
+        let isWide = source == "wide"
+        let width = environment["DRAKKAR_TRANSCRIPT_WIDTH"].flatMap { Double($0) } ?? 885
         let transcript = TranscriptView(projectRoot: isBoard ? TranscriptBoardSample.root : nil)
         transcript.delegate = self
         self.transcript = transcript
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 885, height: 820),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 820),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -55,7 +61,18 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         self.window = window
         installKeys()
 
-        if isBoard {
+        if isWide {
+            window.title = "Transcript · wide"
+            transcript.setItems(TranscriptWideSample.items)
+            if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
+                transcript.scrollToPrompt(prompt)
+            }
+            if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
+                searchField.stringValue = query
+                showsFirstMatch = true
+                transcript.search(query)
+            }
+        } else if isBoard {
             transcript.setItems(TranscriptBoardSample.items)
             if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {
                 transcript.setAllExpanded(true)
@@ -81,6 +98,9 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         searchField.sendsSearchStringImmediately = true
         status.textColor = Theme.Color.textMuted.nsColor
         status.font = Theme.Text.monoSmall.nsFont
+        // A narrow window cuts the status instead of growing to fit it.
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let bar = NSStackView(views: [searchField, status])
         bar.edgeInsets = NSEdgeInsets(
             top: Theme.Space.s6,
@@ -271,6 +291,10 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     }
 
     func transcriptViewDidUpdateMatches(_ view: TranscriptView) {
+        if showsFirstMatch, view.matchCount > 0 {
+            showsFirstMatch = false
+            view.showMatch(0)
+        }
         refreshStatus()
     }
 

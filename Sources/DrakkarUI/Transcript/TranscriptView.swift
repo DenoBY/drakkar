@@ -215,6 +215,7 @@ package final class TranscriptView: NSView {
             delegate?.transcriptViewDidChangeFolding(self)
         }
         canvas.currentMatch = index
+        revealSideways(match)
         guard let y = document.y(of: match) else { return }
         let visible = scrollView.contentView.bounds
         let geometry = document.geometry
@@ -226,6 +227,16 @@ package final class TranscriptView: NSView {
             pinnedPrompt = nil
             updateCurrentPrompt()
         }
+    }
+
+    /// Scrolls the table or code block that holds `match` sideways when the match is out of its view.
+    private func revealSideways(_ match: TranscriptDocument.Match) {
+        guard let (strip, span) = document.span(of: match) else { return }
+        let offset = document.offset(of: strip, block: match.block)
+        guard span.lowerBound < offset || span.upperBound > offset + strip.visibleWidth else { return }
+        // A third from the left leaves the text before the match in view, as scrolling down does.
+        document.setOffset(span.lowerBound - strip.visibleWidth / 3, of: strip, block: match.block)
+        canvas.needsDisplay = true
     }
 
     /// Moves to the next match, wrapping to the first (`n`).
