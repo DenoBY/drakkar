@@ -366,9 +366,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, event.charactersIgnoringModifiers == "i" {
             openSelectedFile()
-        } else {
-            super.keyDown(with: event)
+            return
         }
+        // The diff's own keys pressed in CHANGED FILES come here: they work from the tree too.
+        if !diffView.performCommandKey(event) { super.keyDown(with: event) }
     }
 }
 

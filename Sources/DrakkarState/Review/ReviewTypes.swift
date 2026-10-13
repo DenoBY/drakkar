@@ -84,6 +84,24 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     /// of folders that each hold only the next folder is one row, `app/Domains`.
     case folder(path: String, name: String, depth: Int, fileCount: Int)
     case file(ReviewFile, depth: Int)
+
+    /// The full path of the folder or file: what the cursor of the tree keeps.
+    package var path: String {
+        switch self {
+        case .folder(let path, _, _, _): path
+        case .file(let file, _): file.path
+        }
+    }
+
+    /// The row for keyboard moves; a folder is open unless it is in `collapsed`.
+    package func node(collapsed: Set<String>) -> TreeNode {
+        switch self {
+        case .folder(let path, _, let depth, _):
+            TreeNode(depth: depth, isFolder: true, isExpanded: !collapsed.contains(path))
+        case .file(_, let depth):
+            TreeNode(depth: depth, isFolder: false, isExpanded: false)
+        }
+    }
 }
 
 /// The tree of changed files, nested by folder and compacted as in the compact view.
