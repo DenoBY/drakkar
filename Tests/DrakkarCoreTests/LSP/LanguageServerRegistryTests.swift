@@ -1,0 +1,83 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+struct LanguageServerRegistryTests {
+    private let placeholders = PlaceholderValues(
+        root: "/repo",
+        cache: "/cache/php/repo-1234",
+        home: "/Users/me",
+        environment: ["TOKEN": "secret"]
+    )
+
+    @Test("Files map to languages by extension, compound extensions first")
+    func extensions() {
+        let registry = LanguageServerRegistry.builtIn
+        #expect(registry.language(forPath: "src/app.py") == "python")
+        #expect(registry.language(forPath: "views/index.blade.php") == "php")
+        #expect(registry.language(forPath: "Main.TSX") == "typescript")
+        #expect(registry.language(forPath: "Dockerfile") == "dockerfile")
+        #expect(registry.language(forPath: "notes.txt") == nil)
+    }
+
+    @Test("Files without an extension are recognised by their shebang")
+    func shebang() {
+        let registry = LanguageServerRegistry.builtIn
+        #expect(registry.language(forPath: "bin/tool", firstLine: "#!/usr/bin/env python3") == "python")
+        #expect(registry.language(forPath: "hooks/pre-commit", firstLine: "#!/bin/bash -e") == "bash")
+        #expect(registry.language(forPath: "bin/tool", firstLine: "print('hi')") == nil)
+    }
+
+    @Test("Disabled entries are left out")
+    func disabled() {
+        #expect(LanguageServerRegistry.builtIn.config(for: "php-phpactor") == nil)
+    }
+
+    @Test("A nearer level overrides single fields and can add a server")
+    func overrides() throws {
+        let user = try LanguageServerConfigFile(
+            data: Data(
+                #"""
+                {"servers": {
+                  "python": {"command": ["basedpyright-langserver", "--stdio"], "timeout": 8},
+                  "nim": {"extensions": [".nim"], "command": ["nimlangserver"], "install": "brew nimlangserver"},
+                  "go": {"disabled": true}
+                }}
+                """#.utf8
+            )
+        )
+        let registry = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, user])
+        let python = try #require(registry.spec(for: "python", placeholders: placeholders))
+        #expect(python.command == ["basedpyright-langserver", "--stdio"])
+        #expect(python.timeout == .seconds(8))
+        #expect(python.roots.contains("pyproject.toml"))
+        #expect(registry.language(forPath: "a.nim") == "nim")
+        #expect(registry.spec(for: "nim", placeholders: placeholders)?.install == .brew("nimlangserver"))
+        #expect(registry.language(forPath: "main.go") == nil)
+    }
+
+    @Test("Placeholders expand and an unset env variable drops its key")
+    func placeholderExpansion() throws {
+        let spec = try #require(LanguageServerRegistry.builtIn.spec(for: "php", placeholders: placeholders))
+        #expect(spec.initializationOptions == ["storagePath": "/cache/php/repo-1234"])
+        #expect(spec.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue?.count == 8)
+        #expect(placeholders.expand("${HOME}/x:${env:TOKEN}:${ROOT}") == "/Users/me/x:secret:/repo")
+    }
+
+    @Test("A missing server explains how to install it")
+    func installHints() throws {
+        let registry = LanguageServerRegistry.builtIn
+        let python = try #require(registry.spec(for: "python", placeholders: placeholders))
+        #expect(python.notInstalledMessage == "pyright-langserver not installed — run: brew install pyright")
+        let php = try #require(registry.spec(for: "php", placeholders: placeholders))
+        #expect(php.notInstalledMessage == "intelephense not installed — run: npm install -g intelephense")
+        let swift = try #require(registry.spec(for: "swift", placeholders: placeholders))
+        #expect(swift.notInstalledMessage.contains("Xcode"))
+    }
+
+    @Test("An unknown install recipe makes the file invalid")
+    func badRecipe() {
+        let data = Data(#"{"servers": {"x": {"install": "pip x"}}}"#.utf8)
+        #expect(throws: DecodingError.self) { try LanguageServerConfigFile(data: data) }
+    }
+}
