@@ -46,11 +46,14 @@ package final class OverlayHost: FlippedView {
     ///   - scrim: Dims the window, as under a dialog.
     ///   - dismissOnOutsideClick: Called when the user clicks outside `view`; `nil` keeps it open.
     ///   - focus: Becomes first responder; the previous one gets focus back on dismissal.
+    ///   - isPanel: A panel with menus of its own, such as Find in files; those menus open over it
+    ///     without closing it (``dismissMenus(keepingPanels:)``).
     package func present(
         _ view: NSView,
         scrim: Bool,
         dismissOnOutsideClick: (() -> Void)?,
-        focus: NSView? = nil
+        focus: NSView? = nil,
+        isPanel: Bool = false
     ) {
         if let window, OverlayHost.of(window) !== self { return }
         let catcher = ClickCatcher(frame: bounds, scrim: scrim)
@@ -60,7 +63,13 @@ package final class OverlayHost: FlippedView {
         addSubview(view)
         let previous = window?.firstResponder
         stack.append(
-            Presented(view: view, catcher: catcher, previousResponder: previous, kind: scrim ? .dialog : .menu)
+            Presented(
+                view: view,
+                catcher: catcher,
+                previousResponder: previous,
+                kind: scrim ? .dialog : .menu,
+                isPanel: isPanel
+            )
         )
         updateScrims()
         if let focus { window?.makeFirstResponder(focus) }
@@ -80,7 +89,7 @@ package final class OverlayHost: FlippedView {
     /// Shows a non-modal view, such as a notice; clicks around it go through.
     package func presentNotice(_ view: NSView) {
         addSubview(view)
-        stack.append(Presented(view: view, catcher: nil, previousResponder: nil, kind: .notice))
+        stack.append(Presented(view: view, catcher: nil, previousResponder: nil, kind: .notice, isPanel: false))
     }
 
     /// Removes an overlay and gives focus back to what had it before.
@@ -97,9 +106,10 @@ package final class OverlayHost: FlippedView {
         }
     }
 
-    /// Removes every menu, keeping dialogs and notices.
-    package func dismissMenus() {
+    /// Removes every menu, keeping dialogs and notices, and panels when `keepingPanels`.
+    package func dismissMenus(keepingPanels: Bool = false) {
         for presented in stack.reversed() where presented.kind == .menu {
+            if keepingPanels && presented.isPanel { continue }
             (presented.view as? any OverlayMenu)?.close() ?? dismiss(presented.view)
         }
     }
@@ -110,6 +120,7 @@ package final class OverlayHost: FlippedView {
         let catcher: ClickCatcher?
         let previousResponder: NSResponder?
         let kind: Kind
+        let isPanel: Bool
     }
 }
 
