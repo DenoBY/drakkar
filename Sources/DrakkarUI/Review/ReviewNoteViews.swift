@@ -73,10 +73,10 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     var onCancel: (() -> Void)?
     /// Runs when the text needs another number of lines.
     var onResize: (() -> Void)?
+    /// Where the box starts: the code column of the diff.
     var inset: CGFloat {
         didSet { needsLayout = true }
     }
-    private let dot = TextLabel("●", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let box = Surface(
         background: Theme.Color.surfaceChrome,
         border: Theme.Color.borderControl,
@@ -94,7 +94,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///   - text: Text of the note being edited, empty for a new one.
     ///   - agent: Who reads it, such as `claude`; `nil` for your own branch.
     ///   - line: The line number shown in the caption.
-    ///   - inset: Where the dot sits.
+    ///   - inset: Where the box starts.
     init(text: String, agent: String?, line: Int, inset: CGFloat) {
         self.inset = inset
         let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
@@ -138,7 +138,6 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         box.addSubview(caption)
         box.addSubview(cancel)
         box.addSubview(save)
-        addSubview(dot)
         addSubview(box)
     }
 
@@ -154,7 +153,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     }
 
     private func boxWidth(_ width: CGFloat) -> CGFloat {
-        let available = width - inset - dot.fittingWidth - DesignTokens.Space.s8 - ReviewMetrics.noteRight
+        let available = width - inset - ReviewMetrics.noteRight
         return max(ReviewMetrics.noteTextWidth / 2, min(ReviewMetrics.noteTextWidth, available))
     }
 
@@ -186,11 +185,9 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     override package func layout() {
         super.layout()
         let top = ReviewMetrics.noteTop
-        place(dot, x: inset, top: top, height: ReviewMetrics.editorDotLineHeight, width: dot.fittingWidth)
         let width = boxWidth(bounds.width)
-        let boxX = inset + dot.fittingWidth + DesignTokens.Space.s8
         box.frame = NSRect(
-            x: boxX,
+            x: inset,
             y: top,
             width: width,
             height: bounds.height - top - ReviewMetrics.noteBottom
