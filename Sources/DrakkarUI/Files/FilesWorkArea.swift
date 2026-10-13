@@ -98,11 +98,6 @@ final class FilesWorkArea: FlippedView {
         findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
         findBar.onClose = { [weak self] in self?.closeFindBar() }
         findBar.onReplace = { [weak self] all in self?.replace(all: all) }
-        findBar.onInProject = { [weak self] in
-            guard let self, let project = self.store.project else { return }
-            self.store.search.query = self.findBar.query
-            self.actions?.findInFiles(project)
-        }
     }
 
     // MARK: - Render
@@ -405,10 +400,10 @@ extension FilesWorkArea: EditorPaneOwner {
             if !selected.contains("\n") { findBar.setText(selected) }
         }
         findBar.isOpen = true
-        if replace { findBar.showsReplace = true }
+        findBar.showsReplace = replace
         render()
         layoutSubtreeIfNeeded()
-        findBar.focus()
+        findBar.focus(replace: replace)
         updateMatches(moveToNearest: true)
     }
 
