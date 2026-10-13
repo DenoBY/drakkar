@@ -27,9 +27,11 @@ package class ChromeButton: NSControl {
         case row
     }
 
+    /// Text of the button; empty for an icon-only button.
     package var title: String {
         didSet { contentChanged() }
     }
+    /// Icon before the title.
     package var icon: Icon? {
         didSet { contentChanged() }
     }

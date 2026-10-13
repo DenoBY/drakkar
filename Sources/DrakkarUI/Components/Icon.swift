@@ -68,9 +68,11 @@ package enum Icon: Sendable, CaseIterable {
 
 /// Draws an ``Icon`` at a given size and colour.
 package final class IconView: NSView {
+    /// The icon drawn.
     package var icon: Icon {
         didSet { needsDisplay = true }
     }
+    /// Stroke colour.
     package var color: RGBA {
         didSet { needsDisplay = true }
     }

@@ -185,6 +185,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: - Commands from the app menu
 
+    /// Opens the "+" menu of the tab strip (⌘T).
     @objc package func newTab(_ sender: Any?) {
         guard project?.mode == .workspaces else {
             project?.show(.workspaces)
@@ -193,107 +194,131 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.tabStrip.showNewTabMenu()
     }
 
+    /// Opens a shell tab in the main checkout.
     @objc package func newShellTab(_ sender: Any?) {
         project?.newTab(.shell)
     }
 
+    /// Opens a claude tab in the main checkout.
     @objc package func newClaudeTab(_ sender: Any?) {
         project?.newTab(.claude)
     }
 
+    /// Creates a workspace with claude (⌘N).
     @objc package func newWorkspace(_ sender: Any?) {
         guard let project else { return }
         Task { await project.newWorkspace(agent: .claude) }
     }
 
+    /// Opens the New workspace form (⇧⌘N).
     @objc package func newWorkspaceWithOptions(_ sender: Any?) {
         guard let project else { return }
         showNewWorkspaceDialog(for: project)
     }
 
+    /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
         project?.requestCloseFocusedPane()
     }
 
+    /// Opens the last closed tab again (⇧⌘T).
     @objc package func reopenClosedTab(_ sender: Any?) {
         project?.reopenClosedTab()
     }
 
+    /// Shows or hides the sidebar (⌘B).
     @objc package func toggleProjectSidebar(_ sender: Any?) {
         project?.toggleSidebar()
     }
 
+    /// Switches to the Workspaces mode (⌘1).
     @objc package func showWorkspaces(_ sender: Any?) {
         project?.show(.workspaces)
     }
 
+    /// Switches to the Sessions mode (⌘2).
     @objc package func showSessions(_ sender: Any?) {
         project?.show(.sessions)
     }
 
+    /// Switches to the Files mode (⌘3).
     @objc package func showFiles(_ sender: Any?) {
         project?.show(.files)
     }
 
+    /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
         project?.toggleGitLog()
     }
 
+    /// Opens the Split right menu (⌘D).
     @objc package func splitRight(_ sender: Any?) {
         projectView?.workspacesArea.tabStrip.showSplitMenu(.sideBySide)
     }
 
+    /// Opens the Split down menu (⇧⌘D).
     @objc package func splitDown(_ sender: Any?) {
         projectView?.workspacesArea.tabStrip.showSplitMenu(.stacked)
     }
 
+    /// Focuses the next pane (⌘]).
     @objc package func nextPane(_ sender: Any?) {
         projectView?.workspacesArea.moveFocus(by: 1)
     }
 
+    /// Focuses the previous pane (⌘[).
     @objc package func previousPane(_ sender: Any?) {
         projectView?.workspacesArea.moveFocus(by: -1)
     }
 
+    /// Shows the next tab (⇧⌘]).
     @objc package func nextTab(_ sender: Any?) {
         selectTab(by: 1)
     }
 
+    /// Shows the previous tab (⇧⌘[).
     @objc package func previousTab(_ sender: Any?) {
         selectTab(by: -1)
     }
 
+    /// Reviews the changes of the active tab’s copy (⌘R).
     @objc package func reviewChanges(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         let workspace = project.activeTab.map(project.workspace(of:)) ?? project.main
         hooks.review?(project, workspace)
     }
 
+    /// Opens Commit for the main checkout (⌘K).
     @objc package func commitChanges(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         commit(project, allFiles: false)
     }
 
+    /// Opens Push (⇧⌘K).
     @objc package func pushBranch(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         hooks.push?(project)
     }
 
+    /// Runs Update project (⌥⌘T).
     @objc package func updateProject(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         hooks.updateProject?(project)
     }
 
+    /// Opens New branch (⌥⌘N).
     @objc package func newBranch(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         hooks.newBranch?(project)
     }
 
+    /// Opens a file by name (⌘P).
     @objc package func openFileQuickly(_ sender: Any?) {
         guard let project else { return }
         hooks.openFile?(project)
     }
 
+    /// Searches all files (⇧⌘F).
     @objc package func findInFiles(_ sender: Any?) {
         guard let project else { return }
         hooks.findInFiles?(project)

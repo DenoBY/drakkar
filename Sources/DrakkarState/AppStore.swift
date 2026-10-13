@@ -40,6 +40,7 @@ package final class WindowModel: Identifiable {
         self.frame = frame
     }
 
+    /// The project shown in the window: the selected one, or the first.
     package var selectedProject: ProjectStore? {
         projects.first { $0.id == selectedProjectID } ?? projects.first
     }
@@ -78,6 +79,7 @@ package final class AppStore {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
 
+    /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     package init(services: StoreServices) {
         self.services = services
     }

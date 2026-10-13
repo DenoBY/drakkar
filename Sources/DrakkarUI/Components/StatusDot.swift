@@ -40,6 +40,7 @@ extension AgentStatus {
 
 /// A status dot: filled circle, or a 1.5-point ring for idle.
 package final class StatusDotView: NSView {
+    /// The dot drawn.
     package var style: DotStyle {
         didSet { needsDisplay = true }
     }

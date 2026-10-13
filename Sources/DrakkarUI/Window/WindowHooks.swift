@@ -81,5 +81,6 @@ package final class WindowHooks {
     /// Settings ⌘,; the argument names a page such as `agents`, `nil` for the last one.
     package var openSettings: ((String?) -> Void)?
 
+    /// Creates hooks that do nothing until they are set.
     package init() {}
 }

@@ -314,6 +314,7 @@ extension ProjectStore {
         renaming = target
     }
 
+    /// Closes the rename field without changing the name.
     package func cancelRename() {
         renaming = nil
     }

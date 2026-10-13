@@ -74,6 +74,7 @@ extension ProjectStore {
         await newWorkspace(agent: error.agent, request: request)
     }
 
+    /// Removes the error card of a workspace that was not created.
     package func dismissWorkspaceError() {
         workspaceError = nil
     }

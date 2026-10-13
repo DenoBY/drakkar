@@ -83,6 +83,7 @@ package final class ProjectStore: Identifiable {
         orderedTabs.filter(\.isOpen)
     }
 
+    /// The tab shown in the work area.
     package var activeTab: TabModel? {
         activeTabID.flatMap(tab(id:))
     }
@@ -92,6 +93,7 @@ package final class ProjectStore: Identifiable {
         tabs.filter { $0.workspacePath == main.path }
     }
 
+    /// The tab with `id`, open or in the background.
     package func tab(id: UUID) -> TabModel? {
         tabs.first { $0.id == id }
     }
@@ -106,6 +108,7 @@ package final class ProjectStore: Identifiable {
         workspaces.first { $0.path == tab.workspacePath } ?? main
     }
 
+    /// The working copy at `path`: the main checkout or a workspace.
     package func workspace(at path: URL) -> WorkspaceModel? {
         path == main.path ? main : workspaces.first { $0.path == path }
     }
@@ -188,6 +191,7 @@ package final class ProjectStore: Identifiable {
         app?.visibilityChanged()
     }
 
+    /// Shows or hides the sidebar (⌘B).
     package func toggleSidebar() {
         isSidebarHidden.toggle()
     }

@@ -17,9 +17,11 @@ package class Surface: NSView {
     package var border: RGBA? {
         didSet { needsDisplay = true }
     }
+    /// Width of the border in points.
     package var borderWidth: CGFloat = 1 {
         didSet { needsDisplay = true }
     }
+    /// Corner radius in points.
     package var cornerRadius: CGFloat = 0 {
         didSet { needsDisplay = true }
     }

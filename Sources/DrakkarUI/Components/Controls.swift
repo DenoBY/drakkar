@@ -79,6 +79,7 @@ package final class FieldBox: Surface {
 
 /// A 14-point checkbox with a label: accent fill and a dark tick when on.
 package final class Checkbox: FlippedView {
+    /// Whether the box is checked.
     package var isOn: Bool {
         didSet { box.needsDisplay = true }
     }
@@ -186,6 +187,7 @@ package struct Segment: Sendable {
 
 /// A segmented control: a sunken track with the chosen segment raised.
 package final class SegmentedControl: Surface {
+    /// The chosen segment.
     package var selectedIndex: Int {
         didSet { updateSegments() }
     }
