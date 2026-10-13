@@ -400,24 +400,31 @@ private final class BranchButton: ChromeButton {
 enum BranchMenu {
     static func entries(for project: ProjectStore, refs: [BranchRef], hooks: WindowHooks) -> [MenuEntry] {
         var entries: [MenuEntry] = []
-        func action(_ title: String, _ icon: Icon, _ key: String?, _ run: ((ProjectStore) -> Void)?) {
+        // The handler gets the hooks as an argument instead of capturing a hook closure: a
+        // captured non-Sendable closure fails region checking in release builds.
+        func action(
+            _ title: String,
+            _ icon: Icon,
+            _ key: String?,
+            _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
+        ) {
             entries.append(
                 .item(
-                    MenuItem(title, icon: icon, key: key) { [weak project] in
-                        guard let project else { return }
-                        run?(project)
+                    MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
+                        guard let project, let hooks else { return }
+                        run(hooks, project)
                     }
                 )
             )
         }
-        action("Update project", .update, "⌥⌘T", hooks.updateProject)
-        action("Commit…", .commit, "⌘K") { project in
+        action("Update project", .update, "⌥⌘T") { $0.updateProject?($1) }
+        action("Commit…", .commit, "⌘K") { hooks, project in
             hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
         }
-        action(project.ahead > 0 ? "Push… ↑\(project.ahead)" : "Push…", .push, "⇧⌘K", hooks.push)
+        action(project.ahead > 0 ? "Push… ↑\(project.ahead)" : "Push…", .push, "⇧⌘K") { $0.push?($1) }
         entries.append(.divider)
-        action("New branch…", .plus, "⌥⌘N", hooks.newBranch)
-        action("Checkout tag or revision…", .tag, nil, hooks.checkoutRevision)
+        action("New branch…", .plus, "⌥⌘N") { $0.newBranch?($1) }
+        action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
         entries.append(.divider)
 
         let inWorkspace: [String: String] = Dictionary(
