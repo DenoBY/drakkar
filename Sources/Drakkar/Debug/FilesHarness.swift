@@ -109,6 +109,12 @@ final class FilesHarness {
             type("reconnect", in: window)
             await settle(0.2)
             button(titled: "Find", in: window.contentView)?.onPress?()
+        case "lsp":
+            guard let document = files.active else { return }
+            await settle(4)
+            files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
+            await settle(0.3)
+            type("\n            self.reco", in: window)
         case "conflict", "diff":
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }

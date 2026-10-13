@@ -154,14 +154,14 @@ private final class ServerStatus: FlippedView {
     }
 
     var fittingWidth: CGFloat {
-        dot.fittingWidth + label.fittingWidth - DesignTokens.Space.s2
+        dot.fittingWidth + label.fittingWidth
     }
 
     override package func layout() {
         super.layout()
         let width = dot.fittingWidth
         place(dot, x: 0, height: bounds.height, width: width)
-        place(label, x: width - DesignTokens.Space.s2, height: bounds.height, width: label.fittingWidth)
+        place(label, x: width, height: bounds.height, width: label.fittingWidth)
     }
 
     override package func mouseDown(with event: NSEvent) {

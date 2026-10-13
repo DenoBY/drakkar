@@ -45,7 +45,7 @@ struct LineIndex {
         guard !starts.isEmpty else { return 0 }
         let line = min(max(0, line), starts.count - 1)
         let end = line + 1 < starts.count ? starts[line + 1] - 1 : length
-        return min(starts[line] + max(0, column), end)
+        return starts[line] + min(max(0, column), end - starts[line])
     }
 
     /// Buffer position of a UTF-16 offset.

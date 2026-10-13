@@ -61,6 +61,10 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored var saveTask: Task<Void, Never>?
     @ObservationIgnored var replacementCount = 0
     @ObservationIgnored var revealCount = 0
+    /// The language server serving the file, once it started.
+    @ObservationIgnored var server: DocumentServer?
+    /// The pending `didChange`, sent after a short pause in typing.
+    @ObservationIgnored var syncTask: Task<Void, Never>?
 
     init(copy: URL, path: String) {
         self.copy = copy

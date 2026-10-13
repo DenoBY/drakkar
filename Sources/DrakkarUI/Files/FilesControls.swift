@@ -91,6 +91,30 @@ final class PathButton: NSControl {
     }
 }
 
+/// A transparent view that draws with a closure; clicks go to the view under it.
+///
+/// ``Surface`` draws its fill through its layer and never calls `draw(_:)`, so a surface that
+/// draws content of its own puts one of these on top.
+final class DrawingView: FlippedView {
+    private let drawing: (NSRect) -> Void
+
+    init(_ drawing: @escaping (NSRect) -> Void) {
+        self.drawing = drawing
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawing(dirtyRect)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// A mono toggle of the find options: `Aa`, `W`, `.*`.
 final class OptionToggle: NSControl {
     var onToggle: ((Bool) -> Void)?

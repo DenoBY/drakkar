@@ -2,12 +2,317 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
+/// The language server of one open file.
+struct DocumentServer {
+    var session: any LanguageServerSession
+    var key: LanguageServerKey
+    /// Short name for the status bar: `pyright`.
+    var name: String
+    var capabilities: ServerCapabilities
+}
+
+/// What a language server offers an editor, for the completion and signature popups.
+package struct LanguageFeatures: Sendable, Hashable {
+    package var encoding: PositionEncoding
+    package var completionTriggers: [String]
+    package var signatureTriggers: [String]
+    package var signatureRetriggers: [String]
+    package var resolvesCompletion: Bool
+    package var hasCompletion: Bool
+    package var hasSignatureHelp: Bool
+    package var hasDefinition: Bool
+    /// Short name of the server: `pyright`.
+    package var name: String
+}
+
 extension FilesStore {
-    func openLanguageServer(for document: EditorDocument) async {}
+    /// Pause in typing before the server hears about the new text.
+    static let syncDelay = Duration.milliseconds(150)
 
-    func textChanged(_ document: EditorDocument) {}
+    private var servers: any LanguageServerProvider {
+        if let languageServers { return languageServers }
+        let root = project?.project.root ?? copyPath
+        let provider = filesServices.languageServers(root)
+        languageServers = provider
+        languageEventsTask = Task { [weak self] in
+            for await event in provider.events {
+                guard let self else { return }
+                self.handle(event)
+            }
+        }
+        return provider
+    }
 
-    func languageServerSaved(_ document: EditorDocument) async {}
+    // MARK: - Lifecycle of a file on the server
 
-    func closeLanguageServer(of document: EditorDocument) async {}
+    func openLanguageServer(for document: EditorDocument) async {
+        let path = Self.serverPath(of: document)
+        let firstLine = String(document.buffer.prefix { $0 != "\n" })
+        let servers = servers
+        switch await servers.availability(forFile: path, firstLine: firstLine) {
+        case .unsupported:
+            document.languageStatus = .none
+            return
+        case .notInstalled(let language, let message):
+            document.languageStatus = .notInstalled(
+                Self.serverName(message: message, language: language),
+                message: message
+            )
+            return
+        case .available(_, let executable):
+            let name = Self.shortName(executable)
+            document.languageStatus = .starting(name)
+            do {
+                let session = try await servers.session(forFile: path, firstLine: firstLine)
+                // Re-check after await: the tab may have closed while the server started.
+                guard tabs.contains(where: { $0 === document }) else { return }
+                let capabilities = await session.capabilities()
+                document.server = DocumentServer(
+                    session: session,
+                    key: session.key,
+                    name: name,
+                    capabilities: capabilities
+                )
+                try await session.synchronize(path: path, text: document.buffer)
+                document.languageStatus = Self.status(await session.state(), name: name)
+            } catch is CancellationError {
+                return
+            } catch {
+                document.languageStatus = .failed(name, reason: Self.describe(error))
+            }
+        }
+    }
+
+    func textChanged(_ document: EditorDocument) {
+        guard let server = document.server else { return }
+        document.syncTask?.cancel()
+        document.syncTask = Task { [weak document] in
+            try? await Task.sleep(for: Self.syncDelay)
+            guard !Task.isCancelled, let document else { return }
+            try? await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
+        }
+    }
+
+    func languageServerSaved(_ document: EditorDocument) async {
+        guard let server = document.server else { return }
+        try? await server.session.save(path: Self.serverPath(of: document))
+    }
+
+    func closeLanguageServer(of document: EditorDocument) async {
+        document.syncTask?.cancel()
+        guard let server = document.server else { return }
+        document.server = nil
+        // Another tab may show the same file; the server keeps it then.
+        guard !tabs.contains(where: { $0.url == document.url && $0 !== document }) else { return }
+        try? await server.session.close(path: Self.serverPath(of: document))
+    }
+
+    /// Stops the project's language servers, as the project closes.
+    package func stopLanguageServers() async {
+        languageEventsTask?.cancel()
+        await languageServers?.stopAll()
+    }
+
+    // MARK: - Features
+
+    /// What the file's server can do; `nil` while none serves it.
+    package func languageFeatures(of document: EditorDocument) -> LanguageFeatures? {
+        guard let server = document.server else { return nil }
+        let capabilities = server.capabilities
+        return LanguageFeatures(
+            encoding: capabilities.positionEncoding,
+            completionTriggers: capabilities.completionTriggerCharacters,
+            signatureTriggers: capabilities.signatureTriggerCharacters,
+            signatureRetriggers: capabilities.signatureRetriggerCharacters,
+            resolvesCompletion: capabilities.completionResolve,
+            hasCompletion: capabilities.hasCompletion,
+            hasSignatureHelp: capabilities.hasSignatureHelp,
+            hasDefinition: capabilities.hasDefinition,
+            name: server.name
+        )
+    }
+
+    /// Asks the server for completions at a position of the text the editor shows now.
+    package func completions(
+        for document: EditorDocument,
+        at position: BufferPosition,
+        trigger: CompletionTriggerKind,
+        character: String?
+    ) async -> CompletionList? {
+        guard let server = document.server, server.capabilities.hasCompletion else { return nil }
+        let path = Self.serverPath(of: document)
+        do {
+            document.syncTask?.cancel()
+            try await server.session.synchronize(path: path, text: document.buffer)
+            return try await server.session.completion(path: path, at: position, trigger: trigger, character: character)
+        } catch {
+            Self.log.debug("Completion failed: \(String(describing: error))")
+            return nil
+        }
+    }
+
+    /// Fills an item with its documentation and auto-import edits.
+    package func resolve(_ item: CompletionItem, for document: EditorDocument) async -> CompletionItem {
+        guard let server = document.server, server.capabilities.completionResolve else { return item }
+        return (try? await server.session.resolve(item)) ?? item
+    }
+
+    /// Asks for the signature of the call around a position.
+    package func signature(
+        for document: EditorDocument,
+        at position: BufferPosition,
+        trigger: CompletionTriggerKind,
+        character: String?,
+        isRetrigger: Bool
+    ) async -> SignatureHint? {
+        guard let server = document.server, server.capabilities.hasSignatureHelp else { return nil }
+        let path = Self.serverPath(of: document)
+        do {
+            document.syncTask?.cancel()
+            try await server.session.synchronize(path: path, text: document.buffer)
+            return try await server.session.signatureHelp(
+                path: path,
+                at: position,
+                trigger: trigger,
+                character: character,
+                isRetrigger: isRetrigger
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    /// Opens the definition of the symbol at a position (⌘B, ⌥-click); ⌘[ comes back.
+    package func goToDefinition(in document: EditorDocument, at position: BufferPosition) async {
+        guard let server = document.server, server.capabilities.hasDefinition else {
+            fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
+            return
+        }
+        let path = Self.serverPath(of: document)
+        let locations: [LSPLocation]
+        do {
+            document.syncTask?.cancel()
+            try await server.session.synchronize(path: path, text: document.buffer)
+            locations = try await server.session.definition(path: path, at: position)
+        } catch {
+            fail("Go to definition failed", error)
+            return
+        }
+        // Re-check after await: the tab may be gone.
+        guard tabs.contains(where: { $0 === document }), let location = locations.first,
+            let url = URL(string: location.uri.rawValue), url.isFileURL
+        else {
+            if locations.isEmpty {
+                project?.notice = .done(
+                    title: "No definition found",
+                    detail: "The server knows nothing under the caret"
+                )
+            }
+            return
+        }
+        let origin = EditorLocation(copy: document.copy, path: document.path, position: position)
+        guard let target = locate(url) else {
+            project?.notice = .done(title: "Defined outside the project", detail: url.path(percentEncoded: false))
+            return
+        }
+        // The target's text is needed to convert the server's position; it is opened first.
+        let opened = open(target.path, in: target.copy)
+        history.removeSubrange(min(historyIndex, history.count)...)
+        history.append(origin)
+        historyIndex = history.count
+        let start = location.range.start
+        Task { [weak self] in
+            await self?.reveal(start, in: opened, encoding: server.capabilities.positionEncoding)
+        }
+    }
+
+    /// The copy and relative path of an absolute file URL inside the project.
+    func locate(_ url: URL) -> (copy: URL, path: String)? {
+        let path = Self.normalized(url.path(percentEncoded: false))
+        let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
+        for copy in copies {
+            let root = Self.normalized(copy.path(percentEncoded: false))
+            if path.hasPrefix(root + "/") { return (copy, String(path.dropFirst(root.count + 1))) }
+        }
+        return nil
+    }
+
+    private func reveal(_ position: LSPPosition, in document: EditorDocument, encoding: PositionEncoding) async {
+        for _ in 0..<50 where document.content == .loading {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let lines = Self.lines(document.buffer)
+        guard let place = encoding.bufferPosition(of: position, in: lines) else { return }
+        document.show(.line(place.line + 1, column: place.column, length: 0))
+    }
+
+    // MARK: - Events
+
+    private func handle(_ event: LanguageServerEvent) {
+        switch event {
+        case .state(let key, let state):
+            for document in tabs where document.server?.key == key {
+                guard let name = document.server?.name else { continue }
+                let status = Self.status(state, name: name)
+                if document.languageStatus != status { document.languageStatus = status }
+            }
+        case .diagnostics(let key, let params):
+            for document in tabs where document.server?.key == key {
+                guard DocumentURI(path: Self.serverPath(of: document)) == params.uri,
+                    let encoding = document.server?.capabilities.positionEncoding
+                else { continue }
+                document.diagnostics = Self.diagnostics(params.diagnostics, in: document.buffer, encoding: encoding)
+            }
+        }
+    }
+
+    static func diagnostics(_ items: [LSPDiagnostic], in text: String, encoding: PositionEncoding) -> [EditorDiagnostic]
+    {
+        let lines = lines(text)
+        return items.compactMap { item in
+            guard let start = encoding.bufferPosition(of: item.range.start, in: lines),
+                let end = encoding.bufferPosition(of: item.range.end, in: lines)
+            else { return nil }
+            let severity: EditorDiagnostic.Severity =
+                switch item.severity {
+                case .error, nil: .error
+                case .warning: .warning
+                case .information, .hint: .information
+                }
+            // Hints (unused names and the like) are not worth a squiggle.
+            if item.severity == .hint { return nil }
+            return EditorDiagnostic(start: start, end: end, severity: severity, message: item.message)
+        }
+    }
+
+    // MARK: - Helpers
+
+    static func serverPath(of document: EditorDocument) -> String {
+        document.url.path(percentEncoded: false)
+    }
+
+    static func status(_ state: LanguageServerState, name: String) -> LanguageStatus {
+        switch state {
+        case .starting: .starting(name)
+        case .indexing: .indexing(name)
+        case .ready: .ready(name)
+        case .failed(let reason): .failed(name, reason: reason)
+        case .notInstalled(let message): .notInstalled(name, message: message)
+        }
+    }
+
+    /// `pyright` for `pyright-langserver`, `typescript` for `typescript-language-server`.
+    static func shortName(_ executable: String) -> String {
+        var name = (executable as NSString).lastPathComponent
+        for suffix in ["-langserver", "-language-server", "-lsp-server"] where name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+        }
+        return name
+    }
+
+    /// The server's name from its not-installed message: `pyright-langserver not installed — …`.
+    static func serverName(message: String, language: String) -> String {
+        guard let first = message.split(separator: " ").first else { return language }
+        return shortName(String(first))
+    }
 }
