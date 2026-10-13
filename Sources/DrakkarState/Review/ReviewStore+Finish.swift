@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// Git facts of a working copy that Review shows and its dialogs need.
-package struct CopyFacts: Sendable {
+package nonisolated struct CopyFacts: Sendable {
     package var status: StatusSnapshot
     /// Commits of the copy's branch that the main branch does not have, newest first; empty for main.
     package var commits: [Commit]

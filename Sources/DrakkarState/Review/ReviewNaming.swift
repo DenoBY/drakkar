@@ -2,7 +2,7 @@ import DrakkarCore
 import Foundation
 
 /// Names Review shows or sends: the branch name on origin, the repository, messages for claude.
-package enum ReviewNaming {
+package nonisolated enum ReviewNaming {
     /// Longest branch name made from a session title; GitHub shows about this much in lists.
     private static let maximumSlug = 60
 

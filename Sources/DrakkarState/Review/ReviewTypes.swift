@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// Services Review needs beyond the project's: GitHub and reading files of a working copy.
-package struct ReviewServices: Sendable {
+package nonisolated struct ReviewServices: Sendable {
     package var github: any GitHubClient
     /// Reads a file of a working copy, `nil` when there is none.
     package var readFile: @Sendable (URL) async throws -> Data?
@@ -15,7 +15,7 @@ package struct ReviewServices: Sendable {
 }
 
 /// A changed file in the CHANGED FILES list.
-package struct ReviewFile: Sendable, Hashable, Identifiable {
+package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     package var id: String { path }
     /// Path relative to the working copy's root.
     package var path: String
@@ -79,14 +79,14 @@ package struct ReviewFile: Sendable, Hashable, Identifiable {
 }
 
 /// A row of the CHANGED FILES tree: a folder with its changed files under it, or a file.
-package enum ReviewTreeRow: Sendable, Hashable {
+package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     case folder(path: String, fileCount: Int)
     /// A file; `indented` when it sits under a folder row.
     case file(ReviewFile, indented: Bool)
 }
 
 /// The tree of changed files: one row per folder (its full path), its files under it, root files last.
-package enum ReviewTree {
+package nonisolated enum ReviewTree {
     /// Builds the rows, leaving out the files of folders in `collapsed`.
     package static func rows(_ files: [ReviewFile], collapsed: Set<String> = []) -> [ReviewTreeRow] {
         let byFolder = Dictionary(grouping: files, by: \.folder)
@@ -112,7 +112,7 @@ package enum ReviewTree {
 }
 
 /// A note on a line, with the side of the diff it belongs to.
-package struct LineNote: Sendable, Hashable, Identifiable {
+package nonisolated struct LineNote: Sendable, Hashable, Identifiable {
     package var note: ReviewNote
     /// True on a removed line: `note.line` is then its number in the old file.
     package var onRemovedLine: Bool
@@ -126,7 +126,7 @@ package struct LineNote: Sendable, Hashable, Identifiable {
 }
 
 /// The file shown in the diff, with what Whole file and Final are made of.
-package struct ReviewSelection: Sendable, Hashable {
+package nonisolated struct ReviewSelection: Sendable, Hashable {
     package var file: ReviewFile
     package var diff: FileDiff
     /// Lines of the file in the working copy; `nil` when unknown (binary, unreadable).
@@ -134,7 +134,7 @@ package struct ReviewSelection: Sendable, Hashable {
 }
 
 /// A pull request of a workspace branch.
-package struct ReviewPullRequest: Sendable, Hashable {
+package nonisolated struct ReviewPullRequest: Sendable, Hashable {
     package enum State: Sendable, Hashable {
         case open
         case draft
@@ -164,7 +164,7 @@ package struct ReviewPullRequest: Sendable, Hashable {
 }
 
 /// Whether pull requests can be made, as far as Review knows.
-package enum GitHubState: Sendable, Hashable {
+package nonisolated enum GitHubState: Sendable, Hashable {
     case checking
     case notInstalled
     case signedOut
@@ -172,7 +172,7 @@ package enum GitHubState: Sendable, Hashable {
 }
 
 /// How Merge into main puts the branch in.
-package enum MergeWay: Sendable, Hashable, CaseIterable {
+package nonisolated enum MergeWay: Sendable, Hashable, CaseIterable {
     case mergeCommit
     case squash
     case rebase
@@ -197,7 +197,7 @@ package struct MergeFacts {
 }
 
 /// A file the merge stops on.
-package struct ConflictFile: Sendable, Hashable {
+package nonisolated struct ConflictFile: Sendable, Hashable {
     package var path: String
     /// Conflicting places in the file, `nil` when unknown.
     package var conflicts: Int?
@@ -240,7 +240,7 @@ package struct DiscardFacts {
 }
 
 /// A branch a pull request can go into.
-package struct BaseBranch: Sendable, Hashable {
+package nonisolated struct BaseBranch: Sendable, Hashable {
     package var name: String
     package var isRemote: Bool
     /// The main checkout's branch: the default base.
@@ -272,7 +272,7 @@ package enum ReviewDialog {
 }
 
 /// A notice Review shows at the bottom right of the window.
-package enum ReviewNotice: Sendable, Hashable {
+package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
     case pushed(remoteBranch: String, localBranch: String, workspace: URL)
     case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
