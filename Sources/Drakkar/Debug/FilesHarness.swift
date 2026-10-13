@@ -11,7 +11,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, replace,
-/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
+/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
 /// window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -121,7 +121,7 @@ final class FilesHarness {
             await openFindBar(replace: state == "replace", in: window)
         case "savefailed":
             await failSave(files: files)
-        case "scrolled", "lsp":
+        case "scrolled", "lsp", "endline":
             await moveCaret(files: files, window: window)
         case "deleted":
             await deleteUnderEdits(files: files)
@@ -135,6 +135,10 @@ final class FilesHarness {
 
     /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`).
     private func moveCaret(files: FilesStore, window: NSWindow) async {
+        if state == "endline" {
+            await moveCaretToEnd(in: window)
+            return
+        }
         guard let document = files.active else { return }
         guard state == "lsp" else {
             files.open(document.path, in: document.copy, at: .line(60, column: 8, length: 0))
@@ -144,6 +148,16 @@ final class FilesHarness {
         files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
         await settle(0.3)
         type("\n            self.reco", in: window)
+    }
+
+    /// Puts the caret on the empty last line after the final newline.
+    private func moveCaretToEnd(in window: NSWindow) async {
+        guard let code = codeView(in: window.contentView) as? NSTextView else { return }
+        window.makeFirstResponder(code)
+        let end = (code.string as NSString).length
+        code.setSelectedRange(NSRange(location: end, length: 0))
+        code.scrollRangeToVisible(NSRange(location: end, length: 0))
+        await settle(0.4)
     }
 
     /// Types into the buffer, then deletes the file on disk, as an agent's `rm` would.
