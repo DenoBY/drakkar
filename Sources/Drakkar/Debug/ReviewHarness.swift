@@ -7,25 +7,26 @@ import DrakkarUI
 import Foundation
 import os
 
-/// The project window on a real throwaway repository shaped like the Git board, with Review open.
+/// The project window on a real throwaway repository shaped like the Git board, in the Review mode.
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
 /// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, squash,
 /// conflict, delete, discard, pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
-/// with an added, an untracked, a deleted and a renamed file),
-/// resized (CHANGED FILES dragged to 360); the ReviewNavigation board: linetree (keyboard in CHANGED
-/// FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49 picked), linemenu, copied,
-/// rangenote (its editor open), rangenoted (saved). Git runs for real (a bare `origin` sits next
-/// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
-/// missing) sets up.
+/// with an added, an untracked, a deleted and a renamed file); the ReviewNavigation board: linetree
+/// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
+/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the ReviewMode board:
+/// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
+/// with the Git log open). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
     private let store: AppStore
     private let coordinator: WindowCoordinator
     private let center: ReviewCenter
     private let review: ReviewCoordinator
+    private let gitFeature: GitFeature
     private let state: String
     private let root: URL
     private let runner = SystemProcessRunner()
@@ -53,6 +54,9 @@ final class ReviewHarness {
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)
         let hooks = WindowHooks()
+        // The Git log of the gitlog state, and Commit for your branch.
+        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let gh = HarnessGitHub(
             mode: environment["DRAKKAR_GH"]
@@ -112,7 +116,7 @@ final class ReviewHarness {
         let target =
             [
                 "main", "mainnotes", "mainnoclaude", "discard", "mergeddeleted", "tree", "treekeys", "treefolder",
-                "statuses",
+                "statuses", "empty",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
@@ -137,9 +141,10 @@ final class ReviewHarness {
             await reviewStore.beginDelete(fix)
         case "discard":
             await reviewStore.beginDiscard()
-        case "resized":
-            // Where a drag of the CHANGED FILES edge leaves it.
-            store.resizeReviewFiles(to: 360)
+        case "picker":
+            pressTargetChip()
+        case "gitlog":
+            project.isGitLogOpen = true
         default:
             break
         }
@@ -382,6 +387,14 @@ final class ReviewHarness {
         }
     }
 
+    private func pressTargetChip() {
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
+            return
+        }
+        let chip = views(of: ReviewTargetChip.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
+        chip?.onPress?()
+    }
+
     private func pressSplitMore() {
         guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
             return
@@ -495,9 +508,11 @@ final class ReviewHarness {
         cd ../..
         sed -i '' 's/        self._proc = None/        self._proc: subprocess.Popen | None = None/' daemon/conn.py
         git commit -qam 'conn: type the helper process'
-        printf 'class Session:\n    pass\n' > daemon/session.py
-        printf 'def helper():\n    return 2\n' > daemon/helper.py
-        echo 'VERSION = 1' > daemon/__init__.py
+        if [ "$STATE" != empty ]; then
+          printf 'class Session:\n    pass\n' > daemon/session.py
+          printf 'def helper():\n    return 2\n' > daemon/helper.py
+          echo 'VERSION = 1' > daemon/__init__.py
+        fi
         if [ "$STATE" = tree ]; then
           for f in AiTaskService Billing/Invoice Billing/Plan Providers/Claude; do
             printf '    public function run(): void\n    {\n    }\n' >> "app/Domains/Ai/$f.php"

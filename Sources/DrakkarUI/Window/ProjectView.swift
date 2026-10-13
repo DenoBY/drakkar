@@ -118,10 +118,10 @@ package final class ProjectView: FlippedView {
         sidebarEdge.isHidden = project.isSidebarHidden
         workspaces.isHidden = mode != .workspaces
         if mode != .workspaces, provided[mode] == nil {
-            let provider = mode == .sessions ? hooks.sessions : hooks.files
+            let provider = hooks.provider(for: mode)
             let view =
                 provider?.makeWorkArea(for: project)
-                ?? EmptyStateView(title: mode == .sessions ? "Sessions" : "Files", message: "Not available yet.")
+                ?? EmptyStateView(title: Self.title(of: mode), message: "Not available yet.")
             addSubview(view, positioned: .below, relativeTo: sidebar)
             provided[mode] = view
             if let bar = provider?.makeStatusBar(for: project) {
@@ -134,6 +134,15 @@ package final class ProjectView: FlippedView {
         statusBar.isHidden = providedBars[mode] != nil
         if mode == .workspaces { workspaces.focusActiveTab() }
         needsLayout = true
+    }
+
+    private static func title(of mode: WorkMode) -> String {
+        switch mode {
+        case .workspaces: "Workspaces"
+        case .sessions: "Sessions"
+        case .files: "Files"
+        case .review: "Review"
+        }
     }
 
     private func updateGitLog() {

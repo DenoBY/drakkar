@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// What the Review tab asks of the rest of the window.
+/// What the Review mode asks of the rest of the window.
 @MainActor
 struct ReviewActions {
     /// Shows Merge, Push and PR choices above the split button.
@@ -15,26 +15,22 @@ struct ReviewActions {
     var openURL: (URL) -> Void
 }
 
-/// The Review tab: header, CHANGED FILES, the diff with notes, and the footer actions.
+/// The work area of the Review mode: header, the diff with notes, and the footer actions.
+///
+/// CHANGED FILES lives in the sidebar; this view fills it and takes the keyboard from it.
 final class ReviewView: FlippedView, DiffViewDelegate {
     private let store: ReviewStore
     private weak var project: ProjectStore?
     private let actions: ReviewActions
     private let header = ReviewHeader()
-    private let fileList = ReviewFileList()
+    private let fileList: ReviewFileList
     private let fileHeader = FileHeader()
     private let diffView = DiffView(options: DiffView.Options(lines: .review))
     private let footer = ReviewFooter()
-    private let filesEdge = DividerHandle(.horizontal)
-    /// Width of CHANGED FILES when the current drag of its edge began.
-    private var dragStartWidth: CGFloat = 0
-    /// Width the user dragged CHANGED FILES to, `nil` for the default; the layout keeps it in limits.
-    ///
-    /// Comes from the app state, and from the edge itself while it is dragged.
-    private var wantedFilesWidth: Double?
     private var empty: EmptyStateView?
+    /// Title and message of `empty`.
+    private var emptyWords: [String]?
     private var loop: ObservationLoop?
-    private var sizeLoop: ObservationLoop?
     private var shownSelection: ReviewSelection?
     private var notes: [DiffLineID: LineNote] = [:]
     private var noteViews: [DiffLineID: NSView] = [:]
@@ -50,9 +46,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
     private var reloadSignature: [Int] = []
 
-    init(store: ReviewStore, project: ProjectStore, actions: ReviewActions) {
+    /// Creates the work area; `fileList` is CHANGED FILES in the sidebar, which it fills and leads.
+    init(store: ReviewStore, project: ProjectStore, fileList: ReviewFileList, actions: ReviewActions) {
         self.store = store
         self.project = project
+        self.fileList = fileList
         self.actions = actions
         super.init(frame: .zero)
         wantsLayer = true
@@ -60,23 +58,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.delegate = self
         diffView.copyNoticePlacement = (ReviewMetrics.noticeBottom, ReviewMetrics.copyNotice)
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
-        [header, fileList, fileHeader, diffView, footer, filesEdge].forEach(addSubview)
-        filesEdge.onBegin = { [weak self] in
-            guard let self else { return }
-            dragStartWidth = fileList.frame.width
-        }
-        filesEdge.onDrag = { [weak self] offset in
-            guard let self else { return }
-            let width = PanelLimits.reviewFilesWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
-            wantedFilesWidth = Double(width)
-            needsLayout = true
-        }
-        // Other Review tabs and the saved state follow once, when the drag ends.
-        filesEdge.onEnd = { [weak self] in
-            guard let self else { return }
-            self.project?.app?.resizeReviewFiles(to: wantedFilesWidth)
-        }
-        filesEdge.onReset = { [weak project] in project?.app?.resizeReviewFiles(to: nil) }
+        [header, fileHeader, diffView, footer].forEach(addSubview)
         fileList.onSelect = { [weak self] path in
             self?.closeEditor()
             self?.store.select(path)
@@ -84,6 +66,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.onEnterDiff = { [weak self] in
             guard let self, !diffView.isHidden else { return }
             diffView.takeKeyboard()
+        }
+        fileList.onOtherKey = { [weak self] event in
+            self?.handleKey(event) ?? false
         }
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
@@ -95,12 +80,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileHeader.edit.onPress = { [weak self] in self?.openSelectedFile() }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`: the width changes alone, when a drag in any Review tab ends.
-        sizeLoop = ObservationLoop { [weak self] in
-            guard let self else { return }
-            wantedFilesWidth = self.project?.app?.reviewFilesWidth
-            needsLayout = true
-        }
     }
 
     @available(*, unavailable)
@@ -122,8 +101,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.modes.isHidden = selection == nil
         var counts: [String: Int] = [:]
         for note in notes { counts[note.note.path, default: 0] += 1 }
-        fileList.show(files, selected: selection?.file.path, notes: counts)
+        fileList.show(files, selected: selection?.file.path, notes: counts, isLoading: store.isLoading)
         footer.show(store: store, project: project, target: target, notes: notes)
+        // A clean target has nothing to act on; a merged one still offers Delete workspace.
+        footer.isHidden = isClean(files) && !store.isTargetMerged
         if let selection {
             fileHeader.show(selection.file)
         }
@@ -150,42 +131,48 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
+    /// True once the changes are read and there are none.
+    private func isClean(_ files: [ReviewFile]) -> Bool {
+        files.isEmpty && !store.isLoading && store.loadError == nil
+    }
+
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
         let hasError = store.loadError != nil
         guard isEmpty || hasError else {
             empty?.removeFromSuperview()
             empty = nil
+            emptyWords = nil
             return
         }
-        empty?.removeFromSuperview()
         let title = hasError ? "Changes not read" : "Nothing to review"
-        let message =
-            store.loadError
-            ?? (target.isMain
-                ? "\(store.mainBranch) has no uncommitted changes."
-                : (target.isMerged
-                    ? "Everything in \(target.name) is in \(store.mainBranch) now."
-                    : "\(target.name) has no changes against \(store.mainBranch)."))
+        let reason =
+            target.isMain
+            ? "\(store.mainBranch) has no uncommitted changes."
+            : (target.isMerged
+                ? "Everything in \(target.name) is in \(store.mainBranch) now."
+                : "\(target.name) has no changes against \(store.mainBranch).")
+        let message = store.loadError ?? reason + "\n" + Self.whereToGo
+        // Rebuilt only when the words change: every render would otherwise replace it.
+        if empty != nil, emptyWords == [title, message] { return }
+        empty?.removeFromSuperview()
         let view = EmptyStateView(title: title, message: message)
-        addSubview(view, positioned: .below, relativeTo: filesEdge)
+        addSubview(view, positioned: .below, relativeTo: footer)
         empty = view
+        emptyWords = [title, message]
     }
+
+    private static let whereToGo = "Pick a workspace in the list on the left, or see commits in the Git log (⌘9)."
 
     override func layout() {
         super.layout()
         let headerHeight = ReviewMetrics.headerHeight
-        let footerHeight = ReviewMetrics.footerHeight
+        let footerHeight = footer.isHidden ? 0 : ReviewMetrics.footerHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         footer.frame = NSRect(x: 0, y: bounds.height - footerHeight, width: bounds.width, height: footerHeight)
         let bodyTop = headerHeight
         let bodyHeight = max(0, bounds.height - headerHeight - footerHeight)
-        let filesWidth = PanelLimits.reviewFilesWidth(wantedFilesWidth, totalWidth: bounds.width)
-        fileList.frame = NSRect(x: 0, y: bodyTop, width: filesWidth, height: bodyHeight)
-        // Centred on the column's right divider, its last point.
-        let thickness = Metrics.resizeHandleThickness
-        filesEdge.frame = NSRect(x: filesWidth - (thickness + 1) / 2, y: bodyTop, width: thickness, height: bodyHeight)
-        let diffX = filesWidth
-        let diffWidth = max(0, bounds.width - filesWidth)
+        let diffX: CGFloat = 0
+        let diffWidth = bounds.width
         let fileHeaderHeight = ReviewMetrics.fileHeaderHeight
         fileHeader.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: fileHeaderHeight)
         diffView.frame = NSRect(
@@ -308,7 +295,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
-        window?.makeFirstResponder(fileList) ?? false
+        // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
+        guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
+        return window?.makeFirstResponder(fileList) ?? false
     }
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
@@ -422,13 +411,17 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if !handleKey(event) { super.keyDown(with: event) }
+    }
+
+    /// `i` opens the file; the diff's own keys work from CHANGED FILES too.
+    private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, event.shortcutCharacters == "i" {
             openSelectedFile()
-            return
+            return true
         }
-        // The diff's own keys pressed in CHANGED FILES come here: they work from the tree too.
-        if !diffView.performCommandKey(event) { super.keyDown(with: event) }
+        return diffView.performCommandKey(event)
     }
 }
 
@@ -482,7 +475,11 @@ private final class ReviewHeader: Surface {
             ? RichText.counts(0, 0, font: ReviewType.mono12)
             : RichText.counts(additions, deletions, font: ReviewType.mono12)
         counts.add(" · " + ReviewNaming.plural(files.count, "file", "files"), ReviewType.mono12, Theme.Color.textMuted)
-        stats.attributedStringValue = counts.value
+        let isClean = files.isEmpty && !store.isLoading && store.loadError == nil && !store.isTargetMerged
+        stats.attributedStringValue =
+            isClean ? RichText().add("no changes", ReviewType.mono12, Theme.Color.textMuted).value : counts.value
+        // Your clean branch has no "uncommitted changes" to speak of.
+        status.isHidden = isClean && target.isMain
         status.label.stringValue = target.isMain ? "uncommitted changes" : project.note(for: target)
         status.label.color =
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody

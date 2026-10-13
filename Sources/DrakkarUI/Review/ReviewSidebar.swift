@@ -1,0 +1,187 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// How a copy shows as a review target: its name, the second line of its row, status dot and counts,
+/// the same as its row in the Workspaces sidebar.
+struct ReviewTargetLook: Equatable {
+    var name: String
+    var note: String
+    var dot: DotStyle
+    var noteColor: RGBA
+    var additions: Int
+    var deletions: Int
+
+    init(_ workspace: WorkspaceModel, in project: ProjectStore) {
+        if workspace.isMain {
+            let status = project.mainStatus
+            name = project.mainName
+            note = project.mainNote
+            dot = project.mainTabs.isEmpty ? .idle : status.dotStyle
+            noteColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
+        } else {
+            let status = project.status(of: workspace)
+            name = workspace.name
+            note = project.note(for: workspace)
+            dot = project.tab(for: workspace) == nil ? .idle : status.dotStyle
+            if workspace.isMerged, status == .done { dot = .done }
+            noteColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
+        }
+        additions = workspace.isMerged ? 0 : workspace.additions
+        deletions = workspace.isMerged ? 0 : workspace.deletions
+    }
+
+    /// Takes the counts of the changes the review read, new files included, so the chip and the
+    /// header agree; the sidebar's counts stay while they are read.
+    mutating func useCounts(of store: ReviewStore) {
+        guard !store.isTargetMerged, !store.files.isEmpty || !store.isLoading else { return }
+        additions = store.files.reduce(0) { $0 + $1.additions }
+        deletions = store.files.reduce(0) { $0 + $1.deletions }
+    }
+
+    /// `+56 −8`, or `±0` without changes, in the colours of added and removed lines.
+    func counts(font: NSFont) -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        func add(_ string: String, _ color: RGBA) {
+            text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color.nsColor]))
+        }
+        guard additions > 0 || deletions > 0 else {
+            add("±0", Theme.Color.textMuted)
+            return text
+        }
+        if additions > 0 { add("+\(additions)", Theme.Color.statusDone) }
+        if additions > 0, deletions > 0 { add(" ", Theme.Color.textMuted) }
+        if deletions > 0 { add("−\(deletions)", Theme.Color.statusError) }
+        return text
+    }
+}
+
+/// The sidebar of the Review mode: the target chip with its `+N −M`, and CHANGED FILES down to the bottom.
+final class ReviewSidebarView: FlippedView {
+    private let store: ReviewStore
+    private weak var project: ProjectStore?
+    private let chip = ReviewTargetChip()
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    let fileList: ReviewFileList
+    private var loop: ObservationLoop?
+
+    init(store: ReviewStore, project: ProjectStore, fileList: ReviewFileList) {
+        self.store = store
+        self.project = project
+        self.fileList = fileList
+        super.init(frame: .zero)
+        chip.onPress = { [weak self] in self?.showTargets() }
+        counts.alignment = .right
+        [chip, counts, fileList].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        guard let project, let target = store.target else {
+            chip.isHidden = true
+            counts.isHidden = true
+            return
+        }
+        var look = ReviewTargetLook(target, in: project)
+        look.useCounts(of: store)
+        chip.isHidden = false
+        counts.isHidden = false
+        chip.show(name: look.name, dot: look.dot)
+        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
+        needsLayout = true
+    }
+
+    /// Opens the list of targets under the chip: your branch, then the workspaces.
+    func showTargets() {
+        guard let project, let window else { return }
+        let menu = ReviewTargetMenu(project: project, store: store) { [weak store] workspace in
+            store?.pick(workspace)
+        }
+        chip.isOn = true
+        let anchor = chip.convert(chip.bounds, to: nil)
+        menu.show(in: window, below: anchor) { [weak chip] in chip?.isOn = false }
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = ReviewMetrics
+        let countsWidth = counts.fittingWidth
+        let countsRight = Dims.targetChipPadding
+        place(
+            counts,
+            x: bounds.width - countsRight - countsWidth,
+            height: Dims.targetChipHeight,
+            width: countsWidth
+        )
+        let chipWidth = max(0, bounds.width - countsRight - countsWidth - DesignTokens.Space.s6)
+        chip.frame = NSRect(x: 0, y: 0, width: chipWidth, height: Dims.targetChipHeight)
+        let top = Dims.targetChipHeight + Dims.targetChipBottom
+        fileList.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
+
+    private func place(_ label: TextLabel, x: CGFloat, height: CGFloat, width: CGFloat) {
+        let labelHeight = label.fittingSize.height
+        label.frame = NSRect(x: x, y: (height - labelHeight) / 2, width: width, height: labelHeight)
+    }
+}
+
+/// `● fix-reattach ▾`: the copy under review; a click opens the list of targets.
+package final class ReviewTargetChip: Surface {
+    package var onPress: (() -> Void)?
+    /// Highlighted while its menu is open.
+    var isOn = false {
+        didSet { background = isOn ? Theme.Color.surfaceSelected : nil }
+    }
+    private let dot = StatusDotView(diameter: ReviewMetrics.targetDot)
+    private let label = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let chevron = IconView(.chevronDown, size: ReviewMetrics.targetChevron, color: Theme.Color.textMuted)
+
+    init() {
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        toolTip = "What to review: your branch or a workspace. ⌘R picks the one of the active tab"
+        showsPointingHand = true
+        setAccessibilityRole(.popUpButton)
+        [dot, label, chevron].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(name: String, dot style: DotStyle) {
+        guard label.stringValue != name || dot.style != style else { return }
+        label.stringValue = name
+        dot.style = style
+        setAccessibilityLabel("Review target: \(name)")
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = ReviewMetrics
+        let height = bounds.height
+        var x = Dims.targetChipPadding
+        dot.frame = NSRect(x: x, y: (height - Dims.targetDot) / 2, width: Dims.targetDot, height: Dims.targetDot)
+        x += Dims.targetDot + Dims.targetChipGap
+        let available = bounds.width - x - Dims.targetChevron - Dims.targetChipGap - Dims.targetChipPadding
+        let width = min(label.fittingWidth, max(0, available))
+        place(label, x: x, height: height, width: width)
+        x += width + Dims.targetChipGap
+        chevron.frame = NSRect(
+            x: x,
+            y: (height - Dims.targetChevron) / 2,
+            width: Dims.targetChevron,
+            height: Dims.targetChevron
+        )
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+}

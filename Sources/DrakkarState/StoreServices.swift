@@ -77,11 +77,15 @@ package enum RepositoryState: Sendable, Hashable {
     }
 }
 
-/// The area the window shows: each mode replaces the whole work area (⌘1 / ⌘2 / ⌘3).
-package enum WorkMode: Sendable, Hashable, CaseIterable {
+/// The area the window shows: each mode replaces the whole work area (⌘1 / ⌘2 / ⌘3 / ⌘4).
+///
+/// The raw value is saved with the project.
+package enum WorkMode: String, Sendable, Hashable, CaseIterable {
     case workspaces
     case sessions
     case files
+    /// The changes of one copy; a folder without git has none.
+    case review
 }
 
 /// A name being edited in place.

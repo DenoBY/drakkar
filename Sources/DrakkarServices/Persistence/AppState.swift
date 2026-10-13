@@ -20,7 +20,7 @@ package struct AppState: Sendable, Hashable, Codable {
     package var projectPreferences: [ProjectPreferences]
     /// Tabs of projects that are not open in a window; they come back when the project opens.
     package var closedProjects: [ProjectLayout]
-    /// Sizes the user dragged the sidebar, the Git log and Review's CHANGED FILES to, shared by every window.
+    /// Sizes the user dragged the sidebar and the Git log to, shared by every window.
     package var panels: PanelSizes
 
     private enum CodingKeys: String, CodingKey {
@@ -63,17 +63,15 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sidebarWidth: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
-    /// Width of the CHANGED FILES column of the Review tab in points.
-    package var reviewFilesWidth: Double?
 
+    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, reviewFilesWidth
+        case sidebarWidth, gitLogHeight
     }
 
-    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil, reviewFilesWidth: Double? = nil) {
+    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
-        self.reviewFilesWidth = reviewFilesWidth
     }
 
     package init(from decoder: any Decoder) throws {
@@ -81,7 +79,6 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         // A size this Drakkar cannot read is the default size, not a broken file.
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
-        reviewFilesWidth = try? container.decodeIfPresent(Double.self, forKey: .reviewFilesWidth)
     }
 }
 
@@ -157,17 +154,58 @@ package struct WindowLayout: Sendable, Hashable, Codable {
     }
 }
 
-/// An open project: its workspaces with their tabs.
+/// An open project: its workspaces with their tabs, the mode it showed and where Review stood.
 package struct ProjectLayout: Sendable, Hashable, Codable {
     package var root: URL
     package var workspaces: [WorkspaceLayout]
     /// Path of the workspace shown in the window.
     package var selectedWorkspace: URL?
+    /// The mode the window showed, such as `review`; `nil` or a name this Drakkar does not know
+    /// opens Workspaces.
+    package var mode: String?
+    /// The copy and file the Review mode showed.
+    package var review: ReviewPosition?
 
-    package init(root: URL, workspaces: [WorkspaceLayout] = [], selectedWorkspace: URL? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case root, workspaces, selectedWorkspace, mode, review
+    }
+
+    package init(
+        root: URL,
+        workspaces: [WorkspaceLayout] = [],
+        selectedWorkspace: URL? = nil,
+        mode: String? = nil,
+        review: ReviewPosition? = nil
+    ) {
         self.root = root
         self.workspaces = workspaces
         self.selectedWorkspace = selectedWorkspace
+        self.mode = mode
+        self.review = review
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        root = try container.decode(URL.self, forKey: .root)
+        workspaces = try container.decode([WorkspaceLayout].self, forKey: .workspaces)
+        selectedWorkspace = try container.decodeIfPresent(URL.self, forKey: .selectedWorkspace)
+        // Where the window stood is a convenience: a value this Drakkar cannot read opens
+        // Workspaces rather than losing the project's tabs.
+        mode = try? container.decodeIfPresent(String.self, forKey: .mode)
+        review = try? container.decodeIfPresent(ReviewPosition.self, forKey: .review)
+    }
+}
+
+/// What the Review mode of a project shows: a working copy and its selected file.
+package struct ReviewPosition: Sendable, Hashable, Codable {
+    /// Root of the copy: the project's own checkout or a workspace.
+    package var target: URL
+    /// The selected file relative to the copy's root.
+    package var file: String?
+
+    package init(target: URL, file: String? = nil) {
+        self.target = target
+        self.file = file
     }
 }
 

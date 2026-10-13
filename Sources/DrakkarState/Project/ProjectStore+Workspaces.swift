@@ -251,12 +251,26 @@ extension ProjectStore {
         return ProjectLayout(
             root: project.root,
             workspaces: workspaceLayouts,
-            selectedWorkspace: activeTab.map(\.workspacePath)
+            selectedWorkspace: activeTab.map(\.workspacePath),
+            mode: mode.rawValue,
+            review: reviewPosition
         )
     }
 
-    /// Opens the saved tabs again; agents resume their sessions.
+    /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
+    /// left without tabs gets a shell.
+    ///
+    /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
+    /// Review is a mode now, restored from `mode` and `review`.
     func restore(_ layout: ProjectLayout) {
+        restoreTabs(layout)
+        if tabs.isEmpty { newTab(.shell) }
+        reviewPosition = layout.review
+        // After the tabs: activating one switches to Workspaces.
+        if let mode = layout.mode.flatMap(WorkMode.init(rawValue:)) { show(mode) }
+    }
+
+    private func restoreTabs(_ layout: ProjectLayout) {
         var activeCandidate: TabModel?
         for workspaceLayout in layout.workspaces {
             let path = workspace(at: workspaceLayout.path)?.path

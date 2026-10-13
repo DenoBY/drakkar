@@ -12,8 +12,6 @@ private enum StripMetrics {
     static let newHeight: CGFloat = 26
     static let newGap: CGFloat = 4
     static let icon: CGFloat = 13
-    /// Review sits 6 points left of the split buttons.
-    static let reviewGap: CGFloat = 6
     /// Room kept for "+" and the narrowest a tab gets when squeezed.
     static let newButtonRoom: CGFloat = 40
     static let squeezedTabWidth: CGFloat = 80
@@ -33,13 +31,12 @@ private enum StripMetrics {
     static let closeRightPadding: CGFloat = 8
 }
 
-/// The tabs of a project above its panes: tab buttons, "+" for a new tab, Review and split buttons.
+/// The tabs of a project above its panes: tab buttons, "+" for a new tab and split buttons.
 package final class TabStripView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
     private var tabButtons: [TabButton] = []
     private let newButton = ChromeButton(icon: .plus, style: .toolbar)
-    private let reviewButton = ChromeButton("Review", icon: .review, style: .outline)
     private let splitRightButton = ChromeButton(icon: .splitRight, style: .toolbar)
     private let splitDownButton = ChromeButton(icon: .splitDown, style: .toolbar)
     private var loop: ObservationLoop?
@@ -52,14 +49,11 @@ package final class TabStripView: Surface {
         newButton.iconSize = StripMetrics.icon
         newButton.toolTip = "New tab (⌘T)"
         newButton.onPress = { [weak self] in self?.showNewTabMenu() }
-        reviewButton.keyHint = "⌘R"
-        reviewButton.iconSize = StripMetrics.icon
-        reviewButton.onPress = { [weak self] in self?.review() }
         splitRightButton.toolTip = "Split right: a shell or claude in this tab's folder"
         splitDownButton.toolTip = "Split down: a shell or claude in this tab's folder"
         splitRightButton.onPress = { [weak self] in self?.showSplitMenu(.sideBySide) }
         splitDownButton.onPress = { [weak self] in self?.showSplitMenu(.stacked) }
-        [newButton, reviewButton, splitRightButton, splitDownButton].forEach(addSubview)
+        [newButton, splitRightButton, splitDownButton].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -80,10 +74,6 @@ package final class TabStripView: Surface {
             addSubview(button)
             return button
         }
-        reviewButton.isHidden = !project.repository.isGit
-        if let tab = project.activeTab {
-            reviewButton.toolTip = "Review changes of \(project.workspace(of: tab).name)"
-        }
         let hasPanes = project.activeTab?.content == .panes
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
@@ -100,16 +90,6 @@ package final class TabStripView: Surface {
         for button in [splitDownButton, splitRightButton] {
             button.frame = NSRect(x: right - Dims.splitWidth, y: buttonTop, width: Dims.splitWidth, height: Dims.button)
             right -= Dims.splitWidth + DesignTokens.Space.s2
-        }
-        if !reviewButton.isHidden {
-            let width = reviewButton.intrinsicContentSize.width
-            reviewButton.frame = NSRect(
-                x: right - Dims.reviewGap - width,
-                y: buttonTop,
-                width: width,
-                height: Dims.button
-            )
-            right -= width + Dims.reviewGap + DesignTokens.Space.s2
         }
         var x: CGFloat = 0
         let available = right - Dims.newButtonRoom
@@ -227,11 +207,6 @@ package final class TabStripView: Surface {
         ]
         let menu = PopupMenu(entries, width: Metrics.tabMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
-    }
-
-    private func review() {
-        guard let project, let tab = project.activeTab else { return }
-        hooks.review?(project, project.workspace(of: tab))
     }
 }
 

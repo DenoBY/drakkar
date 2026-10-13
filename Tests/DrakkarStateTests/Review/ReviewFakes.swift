@@ -168,11 +168,15 @@ struct ReviewHarness {
     let git: ReviewGit
     let center: ReviewCenter
     let root: URL
+    let appState: FakeAppState
     /// Text sent to agents, in order.
     let sent = SentText()
 
-    init(_ repository: ReviewRepository = ReviewRepository()) {
-        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+    /// Creates the fakes; the same `root` and `appState` let a second harness open what the first saved.
+    init(_ repository: ReviewRepository = ReviewRepository(), root: URL? = nil, appState: FakeAppState? = nil) {
+        self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        self.appState = appState ?? FakeAppState()
+        let root = self.root
         let files = FakeFiles()
         files.add(root, .folder)
         git = ReviewGit(root: root, state: repository)
@@ -184,7 +188,7 @@ struct ReviewHarness {
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
                 settings: FakeSettings(),
-                appState: FakeAppState(),
+                appState: self.appState,
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: files,

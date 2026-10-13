@@ -4,14 +4,12 @@ import Foundation
 import Observation
 import os
 
-/// The Review tab of a project: the changes of one working copy, notes on its lines, and the ways a
+/// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
 /// workspace ends (merge, push, pull request, delete) or the main checkout's changes are thrown away.
 ///
-/// One review tab per project; ⌘R on another copy points it there.
+/// One review per project; the target picker in its sidebar and ⌘R point it at another copy.
 @Observable
 package final class ReviewStore {
-    /// ``CustomTabContent/kind`` of the Review tab.
-    package static let tabKind = "review"
     /// Lines of context around changes, as `git diff` gives by default.
     static let contextLines = 3
     /// Untracked files larger than this are listed without their lines.
@@ -45,6 +43,8 @@ package final class ReviewStore {
     @ObservationIgnored private var fileLines: [String: [String]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var selectTask: Task<Void, Never>?
+    /// The file last selected in each copy the review left, by ``key(_:)``.
+    @ObservationIgnored private var lastFiles: [String: String] = [:]
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
 
@@ -110,11 +110,20 @@ package final class ReviewStore {
 
     // MARK: - Target
 
-    /// Shows the changes of `workspace` in the Review tab, opening the tab or pointing it there.
+    /// Shows the changes of `workspace` in the Review mode, switching the window to it.
     package func review(_ workspace: WorkspaceModel) {
         guard let project, project.repository.isGit else { return }
-        openTab(for: workspace, in: project)
+        pick(workspace)
+        project.show(.review)
+    }
+
+    /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
+    ///
+    /// Each copy keeps its notes and the file selected in it, so coming back to a copy shows that file.
+    package func pick(_ workspace: WorkspaceModel) {
+        guard let project, project.repository.isGit else { return }
         if target !== workspace {
+            if let target, let path = selection?.file.path { lastFiles[Self.key(target)] = path }
             target = workspace
             files = []
             selection = nil
@@ -123,7 +132,40 @@ package final class ReviewStore {
             diffs = [:]
             fileLines = [:]
         }
+        rememberPosition(file: selection?.file.path ?? lastFiles[Self.key(workspace)])
         reload()
+    }
+
+    /// Review ⌘R: the copy of the active tab, your branch when one of its tabs or no tab is active.
+    ///
+    /// In the Review mode it changes nothing: the review stays on its file and line.
+    package func reviewActiveCopy() {
+        guard let project else { return }
+        if project.mode == .review, target != nil { return }
+        review(project.activeTab.map(project.workspace(of:)) ?? project.main)
+    }
+
+    /// Shows what the review showed before: the copy and file saved with the project, or your branch.
+    ///
+    /// Does nothing once a target is set.
+    package func resume() {
+        guard let project, target == nil, project.repository.isGit else { return }
+        let saved = project.reviewPosition
+        guard let saved, let workspace = project.workspace(at: saved.target) else {
+            pick(project.main)
+            return
+        }
+        if let file = saved.file { lastFiles[Self.key(workspace)] = file }
+        pick(workspace)
+    }
+
+    /// Saves the target and its file with the project, for the next launch.
+    private func rememberPosition(file: String?) {
+        guard let project, let target else { return }
+        let position = ReviewPosition(target: target.path, file: file)
+        guard project.reviewPosition != position else { return }
+        project.reviewPosition = position
+        project.app?.scheduleSave()
     }
 
     /// Reads the target's changes again, keeping the selected file when it is still changed.
@@ -149,25 +191,6 @@ package final class ReviewStore {
         project.activate(tab)
     }
 
-    private func openTab(for workspace: WorkspaceModel, in project: ProjectStore) {
-        let key = Self.key(workspace)
-        let existing = project.tabs.filter {
-            if case .custom(let content) = $0.content { return content.kind == Self.tabKind }
-            return false
-        }
-        for tab in existing {
-            if case .custom(let content) = tab.content, content.key == key {
-                project.activate(tab)
-                return
-            }
-        }
-        // The tab's title names its copy; another copy gets a fresh tab in its place.
-        existing.forEach(project.removeTab)
-        project.openCustomTab(
-            CustomTabContent(kind: Self.tabKind, key: key, title: "Review · \(name(of: workspace))", glyph: "±")
-        )
-    }
-
     private func load(_ workspace: WorkspaceModel) async {
         guard let project else { return }
         let git = project.services.git
@@ -183,7 +206,7 @@ package final class ReviewStore {
                 found.append(untracked.diff)
                 lines[change.path] = untracked.lines
             }
-            // Re-check after await: ⌘R may have pointed the review elsewhere.
+            // Re-check after await: the target picker or ⌘R may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             apply(found, lines: lines, facts: facts)
             loadPullRequest(of: workspace, facts: facts)
@@ -202,7 +225,8 @@ package final class ReviewStore {
         targetFacts = facts
         loadError = nil
         isLoading = false
-        let keep = selection.flatMap { current in files.first { $0.path == current.file.path } }
+        let wanted = selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
+        let keep = wanted.flatMap { path in files.first { $0.path == path } }
         if let file = keep ?? files.first {
             select(file.path)
         } else {
@@ -244,6 +268,7 @@ package final class ReviewStore {
     package func select(_ path: String) {
         guard let file = files.first(where: { $0.path == path }), let diff = diffs[path], let target else { return }
         selectTask?.cancel()
+        rememberPosition(file: path)
         if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
             selection = ReviewSelection(file: file, diff: diff, newFileLines: cached)
             return

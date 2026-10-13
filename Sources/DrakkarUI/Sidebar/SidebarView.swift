@@ -20,7 +20,9 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3) and the mode's content.
+/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3, Review ⌘4) and the mode's content.
+///
+/// A folder without git has no Review item.
 package final class SidebarView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
@@ -39,6 +41,7 @@ package final class SidebarView: Surface {
             ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, key: "⌘1"),
             ModeItem(.sessions, title: "Sessions", icon: .sessions, key: "⌘2"),
             ModeItem(.files, title: "Files", icon: .folder, key: "⌘3"),
+            ModeItem(.review, title: "Review", icon: .review, key: "⌘4"),
         ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)
@@ -77,10 +80,11 @@ package final class SidebarView: Surface {
                 )
             case .sessions:
                 item.show(dot: .hidden, count: countText(project.sessionCount))
-            case .files:
+            case .files, .review:
                 item.show(dot: .hidden, count: "")
             }
         }
+        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.isGit
         let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
@@ -95,10 +99,9 @@ package final class SidebarView: Surface {
         switch mode {
         case .workspaces:
             return workspaces
-        case .sessions, .files:
+        case .sessions, .files, .review:
             if let view = providedSidebars[mode] { return view }
-            let provider = mode == .sessions ? hooks.sessions : hooks.files
-            let view = provider?.makeSidebar(for: project)
+            let view = hooks.provider(for: mode)?.makeSidebar(for: project)
             providedSidebars[mode] = view
             return view
         }
@@ -109,7 +112,7 @@ package final class SidebarView: Surface {
         let padding = Metrics.sidebarPadding
         let width = bounds.width - padding * 2
         var y = padding
-        for item in modeItems {
+        for item in modeItems where !item.isHidden {
             item.frame = NSRect(x: padding, y: y, width: width, height: Metrics.modeRowHeight)
             y += Metrics.modeRowHeight + DesignTokens.Space.s2
         }
@@ -220,7 +223,10 @@ package final class StatusBarView: Surface {
     private func render() {
         guard let project else { return }
         let tab = project.activeTab
-        let workspace = tab.map(project.workspace(of:)) ?? project.main
+        // In Review the bar tells the copy under review, as the tab's copy elsewhere.
+        let reviewed =
+            project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
+        let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
         let root = project.project.root.standardizedFileURL.pathComponents
         let path = workspace.path.standardizedFileURL.pathComponents
         let relative = path.starts(with: root) ? path.dropFirst(root.count) : []
@@ -230,7 +236,9 @@ package final class StatusBarView: Surface {
         let panes = tab?.orderedPanes.count ?? 0
         var paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
         if let grid = tab?.focusedPane?.terminalGrid { paneText += " · \(grid.columns)×\(grid.rows)" }
-        right.stringValue = paneText + "      " + PaneView.shellName(project.app?.settings.shell)
+        // Panes and the shell belong to terminal tabs, which Review does not show.
+        right.stringValue =
+            project.mode == .review ? "" : paneText + "      " + PaneView.shellName(project.app?.settings.shell)
         needsLayout = true
     }
 

@@ -270,6 +270,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.show(.files)
     }
 
+    /// Switches to the Review mode (⌘4) on the copy it showed last.
+    @objc package func showReview(_ sender: Any?) {
+        project?.show(.review)
+    }
+
     /// Shows or hides the Git log (⌘9).
     @objc package func toggleGitLog(_ sender: Any?) {
         project?.toggleGitLog()
@@ -305,11 +310,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         selectTab(by: -1)
     }
 
-    /// Reviews the changes of the active tab’s copy (⌘R).
+    /// Opens the Review mode on the active tab’s copy (⌘R).
     @objc package func reviewChanges(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
-        let workspace = project.activeTab.map(project.workspace(of:)) ?? project.main
-        hooks.review?(project, workspace)
+        hooks.reviewActiveCopy?(project)
     }
 
     /// Opens Commit for the main checkout (⌘K).
@@ -361,7 +365,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let git = project.repository.isGit
         switch menuItem.action {
         case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)), #selector(toggleGitLog(_:)),
-            #selector(reviewChanges(_:)), #selector(commitChanges(_:)), #selector(pushBranch(_:)),
+            #selector(reviewChanges(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)),
+            #selector(pushBranch(_:)),
             #selector(updateProject(_:)), #selector(newBranch(_:)):
             return git
         case #selector(closePane(_:)):
