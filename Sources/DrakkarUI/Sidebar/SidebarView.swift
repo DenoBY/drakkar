@@ -165,6 +165,7 @@ private final class ModeItem: Surface {
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = "\(title) (\(key))"
+        showsPointingHand = true
         count.alignment = .right
         [self.icon, self.title, dot, count].forEach(addSubview)
     }

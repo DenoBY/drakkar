@@ -471,6 +471,7 @@ private final class BaseSelect: Surface {
             cornerRadius: DesignTokens.Radius.sm
         )
         [icon, name, extra, chevron].forEach(addSubview)
+        showsPointingHand = true
     }
 
     @available(*, unavailable)

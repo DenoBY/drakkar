@@ -129,6 +129,7 @@ package final class Checkbox: FlippedView {
         self.note = note.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         super.init(frame: .zero)
         box.owner = self
+        showsPointingHand = true
         addSubview(box)
         addSubview(label)
         if let note = self.note { addSubview(note) }
@@ -306,6 +307,7 @@ package final class SegmentedControl: Surface {
             title = TextLabel(segment.title, font: font, color: Theme.Color.textBody)
             glyph = segment.glyph.map { TextLabel($0, font: font, color: segment.glyphColor) }
             super.init(cornerRadius: compact ? ControlMetrics.compactRadius : DesignTokens.Radius.sm)
+            showsPointingHand = true
             addSubview(title)
             if let glyph { addSubview(glyph) }
         }
@@ -397,6 +399,7 @@ package final class DiffStatChip: Surface {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         addSubview(label)
         toolTip = "Review changes (⌘R)"
+        showsPointingHand = true
     }
 
     @available(*, unavailable)

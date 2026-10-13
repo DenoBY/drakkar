@@ -104,6 +104,7 @@ final class GitLogTable: NSView {
         }
         resize()
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
     }
 
     /// Fits the table to the scroll view's width and the number of rows.
@@ -269,6 +270,12 @@ final class GitLogTable: NSView {
     }
 
     // MARK: - Mouse and keys
+
+    override func resetCursorRects() {
+        addPointingHand(
+            over: NSRect(x: 0, y: 0, width: bounds.width, height: CGFloat(commits.count) * LogTableMetrics.row)
+        )
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)

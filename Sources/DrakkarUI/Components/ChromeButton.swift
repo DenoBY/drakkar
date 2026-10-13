@@ -95,7 +95,10 @@ package class ChromeButton: NSControl {
     override package var isFlipped: Bool { true }
 
     override package var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     private func contentChanged() {
@@ -259,6 +262,10 @@ package class ChromeButton: NSControl {
     }
 
     // MARK: - Mouse
+
+    override package func resetCursorRects() {
+        if isEnabled { addPointingHand() }
+    }
 
     override package func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)

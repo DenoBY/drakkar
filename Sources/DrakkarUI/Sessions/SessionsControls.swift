@@ -98,7 +98,10 @@ final class SessionButton: NSControl {
     override var isFlipped: Bool { true }
 
     override var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     private func changed() {
@@ -207,6 +210,10 @@ final class SessionButton: NSControl {
     override func mouseExited(with event: NSEvent) {
         hovering = false
         needsDisplay = true
+    }
+
+    override func resetCursorRects() {
+        if isEnabled { addPointingHand() }
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -284,6 +284,7 @@ private final class TabButton: Surface {
             color: Theme.Color.textMuted
         )
         super.init(background: isSelected ? Theme.Color.surfaceTerminal : nil)
+        showsPointingHand = true
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
         dot.toolTip = tab.agentPane?.statusWord

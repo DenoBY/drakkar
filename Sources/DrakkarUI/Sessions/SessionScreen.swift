@@ -510,6 +510,10 @@ private final class BackLink: NSControl {
         needsDisplay = true
     }
 
+    override func resetCursorRects() {
+        addPointingHand()
+    }
+
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
     }

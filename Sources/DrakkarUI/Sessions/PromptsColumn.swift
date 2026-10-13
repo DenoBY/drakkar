@@ -227,6 +227,7 @@ private final class PromptRows: NSView {
             y += height + Dims.promptGap
             return frame
         }
+        window?.invalidateCursorRects(for: self)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -321,6 +322,10 @@ private final class PromptRows: NSView {
             )
         }
         return text
+    }
+
+    override func resetCursorRects() {
+        for frame in frames { addPointingHand(over: frame) }
     }
 
     override func mouseDown(with event: NSEvent) {

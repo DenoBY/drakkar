@@ -117,7 +117,7 @@ struct KeymapPage: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
     }
 }
 

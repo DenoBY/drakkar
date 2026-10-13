@@ -440,6 +440,7 @@ private final class MenuRowView: Surface {
         toolTip = item.hint
         [iconView, title, note, more].compactMap(\.self).forEach(addSubview)
         background = item.isSelected ? Theme.Color.surfaceSelected : nil
+        showsPointingHand = item.isEnabled
     }
 
     @available(*, unavailable)

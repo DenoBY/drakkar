@@ -76,6 +76,10 @@ final class WelcomeOpenButton: NSControl {
         }
     }
 
+    override package func resetCursorRects() {
+        addPointingHand()
+    }
+
     override package func mouseDown(with event: NSEvent) {
         pressing = true
         needsDisplay = true
@@ -105,7 +109,9 @@ package class WelcomeHoverRow: Surface {
         didSet { if oldValue != isHovered { hoverChanged() } }
     }
     /// Runs on a click on the row itself (not on its buttons).
-    var onClick: ((NSEvent) -> Void)?
+    var onClick: ((NSEvent) -> Void)? {
+        didSet { showsPointingHand = onClick != nil }
+    }
     /// Runs on a right click, with the point in window coordinates.
     var onContextMenu: ((NSPoint) -> Void)?
 

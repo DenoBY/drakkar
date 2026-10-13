@@ -485,6 +485,7 @@ private final class PullRequestChip: Surface {
 
     init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
+        showsPointingHand = true
         addSubview(icon)
         addSubview(label)
     }
@@ -509,10 +510,6 @@ private final class PullRequestChip: Surface {
             height: bounds.height,
             width: label.fittingWidth
         )
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
     }
 
     override func mouseDown(with event: NSEvent) {

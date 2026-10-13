@@ -30,6 +30,10 @@ package class Surface: NSView {
     package var dividerColor: RGBA = Theme.Color.borderDivider {
         didSet { needsDisplay = true }
     }
+    /// Shows the pointing hand over the whole surface, for rows and chips that act on a click.
+    package var showsPointingHand = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
 
     // Workaround: a `package` designated init makes Swift 6.3 synthesize, in every internal
     // subclass with its own init, an unimplemented-init stub plus a vtable thunk that calls itself
@@ -55,6 +59,10 @@ package class Surface: NSView {
     override package var isFlipped: Bool { true }
 
     override package var wantsUpdateLayer: Bool { true }
+
+    override package func resetCursorRects() {
+        if showsPointingHand { addPointingHand() }
+    }
 
     override package func updateLayer() {
         guard let layer else { return }
@@ -133,7 +141,16 @@ extension NSRectEdge {
 
 /// A plain flipped container without drawing.
 package class FlippedView: NSView {
+    /// Shows the pointing hand over the whole view, for rows that act on a click.
+    package var showsPointingHand = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+
     override package var isFlipped: Bool { true }
+
+    override package func resetCursorRects() {
+        if showsPointingHand { addPointingHand() }
+    }
 }
 
 /// One line of text in a token style.
@@ -202,6 +219,14 @@ package final class TextLabel: NSTextField {
 }
 
 extension NSView {
+    /// Shows the pointing hand, the cursor of everything clickable, over `rect` or the whole view.
+    ///
+    /// Cursor rects ignore the clipping of scroll views, so the rect is cut to the visible part.
+    package func addPointingHand(over rect: NSRect? = nil) {
+        let visible = (rect ?? bounds).intersection(visibleRect)
+        if !visible.isEmpty { addCursorRect(visible, cursor: .pointingHand) }
+    }
+
     /// Centres `child` vertically in a band of `height` starting at `top`, at horizontal `x`.
     package func place(_ child: NSView, x: CGFloat, top: CGFloat = 0, height: CGFloat, width: CGFloat? = nil) {
         let size = child.fittingSize

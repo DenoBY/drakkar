@@ -104,6 +104,7 @@ private final class FileTabView: Surface {
         super.init()
         dividers = [.right]
         close.iconSize = FilesMetrics.tabCloseIcon
+        showsPointingHand = true
         close.toolTip = "Close (⌘W)"
         close.onPress = { [weak self] in self?.onClose?() }
         [icon, name, copy, dirty, close, accentLine].forEach(addSubview)
@@ -575,6 +576,7 @@ private final class MergeChip: Surface {
         )
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         [dot, number, label].forEach(addSubview)
+        showsPointingHand = true
     }
 
     @available(*, unavailable)

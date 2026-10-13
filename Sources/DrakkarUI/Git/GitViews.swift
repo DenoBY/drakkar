@@ -258,7 +258,13 @@ final class GitTickBox: NSView {
 /// A clickable row or panel; the base of the Git screens' list rows.
 package class ClickableSurface: Surface {
     /// Runs on a click that ends inside.
-    var onClick: (() -> Void)?
+    var onClick: (() -> Void)? {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+
+    override package func resetCursorRects() {
+        if onClick != nil { addPointingHand() }
+    }
 
     override package func mouseDown(with event: NSEvent) {}
 
@@ -281,6 +287,7 @@ package final class TextIconButton: ClickableSurface {
         didSet {
             label.color = isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted
             icon.color = label.color
+            window?.invalidateCursorRects(for: self)
         }
     }
 
@@ -323,6 +330,10 @@ package final class TextIconButton: ClickableSurface {
                 height: size
             )
         }
+    }
+
+    override package func resetCursorRects() {
+        if isEnabled { super.resetCursorRects() }
     }
 
     override package func mouseUp(with event: NSEvent) {

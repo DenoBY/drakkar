@@ -117,6 +117,7 @@ private final class ServerStatus: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         [dot, label].forEach(addSubview)
+        showsPointingHand = true
     }
 
     @available(*, unavailable)

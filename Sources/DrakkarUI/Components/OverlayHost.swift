@@ -131,6 +131,11 @@ private final class ClickCatcher: NSView {
         layer?.backgroundColor = showsScrim ? Theme.Color.scrim.nsColor.cgColor : NSColor.clear.cgColor
     }
 
+    // Hides the hand and I-beam of the covered window; the menu or dialog on top sets its own.
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .arrow)
+    }
+
     override func mouseDown(with event: NSEvent) {
         onClick?()
     }

@@ -72,6 +72,10 @@ final class DiffStickyHeaderView: NSView {
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 
+    override func resetCursorRects() {
+        addPointingHand()
+    }
+
     override func mouseDown(with event: NSEvent) {
         if let definition {
             onClick?(definition)

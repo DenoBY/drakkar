@@ -79,6 +79,14 @@ final class PathButton: NSControl {
         needsDisplay = true
     }
 
+    override var isEnabled: Bool {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+
+    override func resetCursorRects() {
+        if isEnabled { addPointingHand() }
+    }
+
     override func mouseDown(with event: NSEvent) {
         pressing = true
         needsDisplay = true
@@ -153,6 +161,10 @@ final class OptionToggle: NSControl {
             at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
             withAttributes: attributes
         )
+    }
+
+    override func resetCursorRects() {
+        addPointingHand()
     }
 
     override func mouseDown(with event: NSEvent) {
