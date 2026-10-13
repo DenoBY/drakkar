@@ -1,0 +1,114 @@
+import Foundation
+
+/// A tiny language server in Python for round-trip tests: it frames messages like a real one,
+/// keeps documents in sync from incremental edits and echoes what it knows in its answers.
+enum FakeLanguageServer {
+    static let script = #"""
+        import json
+        import sys
+
+        docs = {}
+        config = None
+
+
+        def read():
+            headers = {}
+            while True:
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    return None
+                line = line.strip()
+                if not line:
+                    break
+                name, _, value = line.partition(b':')
+                headers[name.strip().lower()] = value.strip()
+            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
+
+
+        def send(message):
+            message['jsonrpc'] = '2.0'
+            body = json.dumps(message).encode('utf-8')
+            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
+            sys.stdout.buffer.flush()
+
+
+        def offset(text, position):
+            lines = text.split('\n')
+            return sum(len(line) + 1 for line in lines[:position['line']]) + position['character']
+
+
+        def apply(text, change):
+            if 'range' not in change:
+                return change['text']
+            start = offset(text, change['range']['start'])
+            end = offset(text, change['range']['end'])
+            return text[:start] + change['text'] + text[end:]
+
+
+        def span(line, start, end):
+            return {'start': {'line': line, 'character': start}, 'end': {'line': line, 'character': end}}
+
+
+        while True:
+            message = read()
+            if message is None:
+                break
+            method = message.get('method')
+            ident = message.get('id')
+            params = message.get('params') or {}
+            if method == 'initialize':
+                sys.stderr.write('fake server starting\n')
+                sys.stderr.flush()
+                send({'id': ident, 'result': {'capabilities': {
+                    'textDocumentSync': {'openClose': True, 'change': 2, 'save': True},
+                    'completionProvider': {'triggerCharacters': ['.'], 'resolveProvider': True},
+                    'signatureHelpProvider': {'triggerCharacters': ['(']},
+                    'definitionProvider': True,
+                }}})
+            elif method == 'initialized':
+                send({'id': 'cfg', 'method': 'workspace/configuration',
+                      'params': {'items': [{'section': 'fake.option'}]}})
+                send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'begin', 'title': 'Indexing'}}})
+                send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'end'}}})
+            elif ident == 'cfg' and method is None:
+                config = message.get('result')
+            elif method == 'textDocument/didOpen':
+                document = params['textDocument']
+                docs[document['uri']] = document['text']
+                send({'method': 'textDocument/publishDiagnostics', 'params': {
+                    'uri': document['uri'], 'version': document['version'],
+                    'diagnostics': [{'range': span(0, 0, 3), 'severity': 2, 'message': 'opened'}]}})
+            elif method == 'textDocument/didChange':
+                uri = params['textDocument']['uri']
+                for change in params['contentChanges']:
+                    docs[uri] = apply(docs[uri], change)
+            elif method == 'textDocument/didSave':
+                send({'method': 'textDocument/publishDiagnostics', 'params': {
+                    'uri': params['textDocument']['uri'], 'diagnostics': []}})
+            elif method == 'textDocument/completion':
+                uri = params['textDocument']['uri']
+                position = params['position']
+                send({'id': ident, 'result': {'isIncomplete': False, 'items': [
+                    {'label': 'text:' + docs.get(uri, '').replace('\n', '|')},
+                    {'label': 'at:%d:%d' % (position['line'], position['character'])},
+                    {'label': 'config:' + json.dumps(config)},
+                    {'label': 'alpha', 'data': {'id': 1}},
+                ]}})
+            elif method == 'completionItem/resolve':
+                item = dict(params)
+                item['detail'] = 'resolved %s' % json.dumps(params.get('data'))
+                item['additionalTextEdits'] = [{'range': span(0, 0, 0), 'newText': 'import alpha\n'}]
+                send({'id': ident, 'result': item})
+            elif method == 'textDocument/definition':
+                send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': span(1, 4, 9)}]})
+            elif method == 'textDocument/signatureHelp':
+                send({'id': ident, 'result': {'signatures': [
+                    {'label': 'f(a, b)', 'parameters': [{'label': 'a'}, {'label': 'b'}]}], 'activeParameter': 1}})
+            elif method == 'shutdown':
+                send({'id': ident, 'result': None})
+            elif method == 'exit':
+                break
+            elif ident is not None and method is not None:
+                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        """#
+}

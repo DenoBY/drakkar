@@ -1,0 +1,429 @@
+import DrakkarCore
+import Foundation
+import os
+
+/// One running language server as the editor sees it.
+///
+/// Paths are absolute; positions are buffer coordinates in the text last passed to `synchronize`.
+package protocol LanguageServerSession: Sendable {
+    /// Which language and root the server handles.
+    var key: LanguageServerKey { get }
+    /// What the server can do; valid after start.
+    func capabilities() async -> ServerCapabilities
+    /// Where the server is in its life.
+    func state() async -> LanguageServerState
+    /// Whether the process is still running.
+    func isAlive() async -> Bool
+
+    /// Sends the current text of a document: `didOpen` the first time, `didChange` after.
+    ///
+    /// The client is the source of truth for open documents, so the server sees what the editor shows.
+    func synchronize(path: String, text: String) async throws
+    /// Sends `didSave` if the server asked for it.
+    func save(path: String) async throws
+    /// Sends `didClose` and forgets the document.
+    func close(path: String) async throws
+
+    /// Asks for completion at a position of a synchronized document.
+    func completion(path: String, at position: BufferPosition, trigger: CompletionTriggerKind, character: String?)
+        async throws -> CompletionList
+    /// Fills an item with documentation and auto-import edits.
+    func resolve(_ item: CompletionItem) async throws -> CompletionItem
+    /// Finds where the symbol at a position is defined.
+    func definition(path: String, at position: BufferPosition) async throws -> [LSPLocation]
+    /// Asks for the signature of the call around a position.
+    func signatureHelp(
+        path: String,
+        at position: BufferPosition,
+        trigger: CompletionTriggerKind,
+        character: String?,
+        isRetrigger: Bool
+    ) async throws -> SignatureHint?
+
+    /// Shuts the server down without waiting for it to exit.
+    func stop() async
+}
+
+/// A language server process and the conversation with it.
+///
+/// Readiness comes from the server's own `$/progress`, or a probe request when it stays silent.
+/// A promise alone is not trusted: intelephense can fail to ever send the end of indexing
+/// (bmewburn/vscode-intelephense#1678), and waiting for it would hang forever.
+package actor LanguageServer: LanguageServerSession {
+    static let initializeTimeout = Duration.seconds(20)
+    static let probeInterval = Duration.seconds(1)
+    /// The probe checks liveness, not work: waiting for it as long as for a real answer would
+    /// freeze progress reporting for seconds.
+    static let probeTimeout = Duration.seconds(1)
+    /// After this long in "indexing" without an end the probe is believed instead of the promise.
+    static let stuckGrace = Duration.seconds(300)
+    static let probeQuery = "drakkarProbe"
+
+    package nonisolated let key: LanguageServerKey
+    private let spec: LanguageServerSpec
+    private let report: @Sendable (LanguageServerEvent) -> Void
+    private var process: LanguageServerProcess?
+    private var connection: RPCConnection?
+    private var serverCapabilities = ServerCapabilities()
+    private var currentState = LanguageServerState.starting
+    private var documents: [DocumentURI: (version: Int, text: String)] = [:]
+    private var openProgress: Set<JSONValue> = []
+    private var serverSaysIndexing = false
+    private var startedAt = ContinuousClock.now
+    private var tasks: [Task<Void, Never>] = []
+    private var stopped = false
+    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+
+    /// Makes a server; nothing runs until `start`.
+    ///
+    /// - Parameters:
+    ///   - spec: The registry entry with placeholders expanded.
+    ///   - root: The project root.
+    ///   - report: Receives state changes and diagnostics; called on the actor, must be quick.
+    package init(spec: LanguageServerSpec, root: String, report: @escaping @Sendable (LanguageServerEvent) -> Void) {
+        self.spec = spec
+        self.key = LanguageServerKey(language: spec.language, root: root)
+        self.report = report
+    }
+
+    /// Launches the process and runs the `initialize` handshake.
+    ///
+    /// - Parameters:
+    ///   - executable: Absolute path of the server binary.
+    ///   - environment: The process environment.
+    /// - Throws: `LSPError` when the process cannot start or does not initialize.
+    package func start(executable: String, environment: [String: String]) async throws {
+        startedAt = .now
+        // Reported even though it is the initial state: the editor shows "starting" from this event.
+        currentState = .starting
+        report(.state(key, .starting))
+        let process: LanguageServerProcess
+        do {
+            process = try LanguageServerProcess(
+                executable: executable,
+                arguments: Array(spec.command.dropFirst()),
+                directory: key.root,
+                environment: environment
+            )
+        } catch {
+            setState(.failed(reason: String(describing: error)))
+            throw error
+        }
+        let settings = spec.settings
+        let root = key.root
+        let connection = RPCConnection(transport: process) { method, params in
+            Self.answer(method, params: params, settings: settings, root: root)
+        }
+        self.process = process
+        self.connection = connection
+        await connection.start()
+        let notifications = connection.notifications
+        tasks.append(
+            Task { [weak self] in
+                for await notification in notifications {
+                    await self?.handle(notification)
+                }
+                await self?.connectionEnded()
+            }
+        )
+
+        do {
+            let params = InitializeParams(
+                processId: Int(ProcessInfo.processInfo.processIdentifier),
+                root: key.root,
+                initializationOptions: spec.initializationOptions
+            )
+            let result = try await connection.request(
+                "initialize",
+                params: try JSONValue(encoding: params),
+                timeout: Self.initializeTimeout
+            )
+            serverCapabilities = ServerCapabilities(json: result["capabilities"] ?? [:])
+            try await connection.notify("initialized", params: [:])
+            if let settings = spec.settings {
+                try await connection.notify("workspace/didChangeConfiguration", params: ["settings": settings])
+            }
+        } catch {
+            let reason = await failureReason(error)
+            // Marked stopped first, so the closing connection does not report the failure twice.
+            stopped = true
+            setState(.failed(reason: reason))
+            await shutDownProcess()
+            throw LSPError.serverExited(reason)
+        }
+        // Re-check after await: stop() may have run while the handshake was in flight, and
+        // progress notifications may already have moved the state on.
+        guard !stopped else { throw LSPError.notRunning }
+        if currentState == .starting {
+            setState(.indexing(percent: nil, message: ""))
+        }
+        tasks.append(
+            Task { [weak self] in
+                // Sleep before each probe, the first included: the server needs time to announce
+                // indexing, or a polite empty answer would be taken for readiness.
+                while (try? await Task.sleep(for: Self.probeInterval)) != nil {
+                    guard let self, await self.checkReadiness() == .waiting else { return }
+                }
+            }
+        )
+    }
+
+    // MARK: - LanguageServerSession
+
+    package func capabilities() -> ServerCapabilities { serverCapabilities }
+
+    package func state() -> LanguageServerState { currentState }
+
+    package func isAlive() async -> Bool {
+        guard let process, let connection, !stopped else { return false }
+        let closed = await connection.isClosed
+        return !closed ? await process.isRunning() : false
+    }
+
+    package func synchronize(path: String, text: String) async throws {
+        let uri = DocumentURI(path: path)
+        guard let known = documents[uri] else {
+            documents[uri] = (1, text)
+            let params = DidOpenTextDocumentParams(uri: uri, languageId: spec.languageId, version: 1, text: text)
+            try await notify("textDocument/didOpen", params)
+            return
+        }
+        guard known.text != text else { return }
+        let version = known.version + 1
+        // Recorded before sending: a concurrent caller must diff against this text, not the old one.
+        documents[uri] = (version, text)
+        let change = LineSplice.change(from: known.text, to: text, sync: serverCapabilities.textDocumentSync)
+        try await notify(
+            "textDocument/didChange",
+            DidChangeTextDocumentParams(uri: uri, version: version, changes: [change])
+        )
+    }
+
+    package func save(path: String) async throws {
+        let uri = DocumentURI(path: path)
+        guard serverCapabilities.wantsSave, let document = documents[uri] else { return }
+        let text = serverCapabilities.saveIncludesText ? document.text : nil
+        try await notify("textDocument/didSave", DidSaveTextDocumentParams(uri: uri, text: text))
+    }
+
+    package func close(path: String) async throws {
+        let uri = DocumentURI(path: path)
+        guard documents.removeValue(forKey: uri) != nil else { return }
+        try await notify("textDocument/didClose", TextDocumentParams(uri: uri))
+    }
+
+    package func completion(
+        path: String,
+        at position: BufferPosition,
+        trigger: CompletionTriggerKind,
+        character: String?
+    ) async throws -> CompletionList {
+        guard serverCapabilities.hasCompletion else { return CompletionList(items: [], isIncomplete: false) }
+        let uri = DocumentURI(path: path)
+        let params = CompletionParams(
+            uri: uri,
+            position: lspPosition(position, in: uri),
+            trigger: trigger,
+            character: character
+        )
+        return CompletionList(result: try await request("textDocument/completion", params))
+    }
+
+    package func resolve(_ item: CompletionItem) async throws -> CompletionItem {
+        guard serverCapabilities.completionResolve, !item.isBufferWord else { return item }
+        return item.merging(resolved: try await request("completionItem/resolve", item))
+    }
+
+    package func definition(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
+        let uri = DocumentURI(path: path)
+        let params = TextDocumentPositionParams(uri: uri, position: lspPosition(position, in: uri))
+        return DefinitionResult.locations(from: try await request("textDocument/definition", params))
+    }
+
+    package func signatureHelp(
+        path: String,
+        at position: BufferPosition,
+        trigger: CompletionTriggerKind,
+        character: String?,
+        isRetrigger: Bool
+    ) async throws -> SignatureHint? {
+        guard serverCapabilities.hasSignatureHelp else { return nil }
+        let uri = DocumentURI(path: path)
+        let params = SignatureHelpParams(
+            uri: uri,
+            position: lspPosition(position, in: uri),
+            trigger: trigger,
+            character: character,
+            isRetrigger: isRetrigger
+        )
+        return SignatureHint(result: try await request("textDocument/signatureHelp", params))
+    }
+
+    package func stop() async {
+        guard !stopped else { return }
+        stopped = true
+        for task in tasks { task.cancel() }
+        tasks.removeAll()
+        if let connection, !(await connection.isClosed) {
+            for uri in documents.keys {
+                let params = try? JSONValue(encoding: TextDocumentParams(uri: uri))
+                try? await connection.notify("textDocument/didClose", params: params)
+            }
+            // Polite shutdown per spec, but bounded: the server must exit with us anyway via processId.
+            _ = try? await connection.request("shutdown", params: nil, timeout: spec.shutdownWait)
+            try? await connection.notify("exit", params: nil)
+        }
+        documents.removeAll()
+        await shutDownProcess()
+    }
+
+    // MARK: - Requests
+
+    private func request(_ method: String, _ params: some Encodable) async throws -> JSONValue {
+        guard let connection, !stopped else { throw LSPError.notRunning }
+        return try await connection.request(method, params: try JSONValue(encoding: params), timeout: spec.timeout)
+    }
+
+    private func notify(_ method: String, _ params: some Encodable) async throws {
+        guard let connection, !stopped else { throw LSPError.notRunning }
+        try await connection.notify(method, params: try JSONValue(encoding: params))
+    }
+
+    private func lspPosition(_ position: BufferPosition, in uri: DocumentURI) -> LSPPosition {
+        // Without the text the column cannot be converted; UTF-16 servers, the usual case, need no conversion.
+        guard let text = documents[uri]?.text else {
+            return LSPPosition(line: position.line, character: position.column)
+        }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let line = lines.indices.contains(position.line) ? String(lines[position.line]) : ""
+        let character = serverCapabilities.positionEncoding.character(ofColumn: position.column, in: line)
+        return LSPPosition(line: position.line, character: character)
+    }
+
+    /// Answers server requests that need the project: configuration sections and workspace folders.
+    private static func answer(_ method: String, params: JSONValue?, settings: JSONValue?, root: String) -> JSONValue? {
+        switch method {
+        case "workspace/configuration":
+            let items = params?["items"]?.arrayValue ?? [[:]]
+            return .array(
+                items.map { item in
+                    let section = item["section"]?.stringValue ?? ""
+                    let base = settings ?? [:]
+                    return section.isEmpty ? base : base.value(atPath: section) ?? [:]
+                }
+            )
+        case "workspace/workspaceFolders":
+            let name = (root as NSString).lastPathComponent
+            return [["uri": .string(DocumentURI(path: root).rawValue), "name": .string(name)]]
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Notifications and readiness
+
+    private func handle(_ notification: RPCNotification) {
+        switch notification.method {
+        case "$/progress":
+            guard let params = notification.params, let progress = try? params.decode(ProgressParams.self) else {
+                return
+            }
+            handleProgress(progress)
+        case "textDocument/publishDiagnostics":
+            guard let params = try? notification.params?.decode(PublishDiagnosticsParams.self) else { return }
+            report(.diagnostics(key, params))
+        case let method where method == spec.busyNotification:
+            serverSaysIndexing = true
+            setState(.indexing(percent: nil, message: ""))
+        case let method where method == spec.readyNotification:
+            serverSaysIndexing = false
+            setState(.ready)
+        default:
+            break
+        }
+    }
+
+    private func handleProgress(_ progress: ProgressParams) {
+        switch progress.value.kind {
+        case .begin:
+            openProgress.insert(progress.token)
+            serverSaysIndexing = true
+        case .end:
+            // gopls runs several tasks ("Setting up workspace", "Loading packages"); ready means
+            // the last of them ended, or a definition would be asked of a still-loading server.
+            openProgress.remove(progress.token)
+            guard openProgress.isEmpty else { return }
+            serverSaysIndexing = false
+            setState(.ready)
+            return
+        case .report, nil:
+            break
+        }
+        guard currentState != .ready || serverSaysIndexing else { return }
+        let percent = progress.value.percentage.map { Int($0) }
+        setState(.indexing(percent: percent, message: progress.value.message ?? progress.value.title ?? ""))
+    }
+
+    private enum Readiness { case waiting, settled }
+
+    /// One step of readiness watching: settles on ready, on a dead process, or after stop.
+    private func checkReadiness() async -> Readiness {
+        if stopped || currentState == .ready { return .settled }
+        guard await isAlive() else {
+            let reason = await failureReason(LSPError.serverExited("language server exited"))
+            setState(.failed(reason: reason))
+            return .settled
+        }
+        guard await probe() else { return .waiting }
+        setState(.ready)
+        return .settled
+    }
+
+    /// Whether the server answers requests.
+    ///
+    /// While it says it is indexing, asking is pointless: intelephense answers long before it
+    /// finishes, and the answers are incomplete. After `stuckGrace` the probe is trusted anyway.
+    private func probe() async -> Bool {
+        if serverSaysIndexing, ContinuousClock.now - startedAt < Self.stuckGrace { return false }
+        guard serverCapabilities.hasWorkspaceSymbol, let connection else { return true }
+        do {
+            _ = try await connection.request(
+                "workspace/symbol",
+                params: ["query": .string(Self.probeQuery)],
+                timeout: Self.probeTimeout
+            )
+            return true
+        } catch LSPError.timedOut {
+            return false
+        } catch LSPError.response(_, let error) {
+            // Only this code means "not ready"; any other answer means the server is talking.
+            return error.code != RPCResponseError.serverNotInitialized
+        } catch {
+            return false
+        }
+    }
+
+    private func connectionEnded() async {
+        guard !stopped else { return }
+        let reason = await failureReason(LSPError.serverExited("language server exited"))
+        Self.log.error("\(self.key.language, privacy: .public) server exited: \(reason, privacy: .private)")
+        setState(.failed(reason: reason))
+    }
+
+    private func failureReason(_ error: any Error) async -> String {
+        let tail = await process?.stderrTail(waitingUpTo: .milliseconds(500)) ?? ""
+        let base = (error as? LSPError)?.description ?? String(describing: error)
+        return tail.isEmpty ? base : "\(base)\n\(tail)"
+    }
+
+    private func shutDownProcess() async {
+        await connection?.close(.notRunning)
+        await process?.terminate()
+    }
+
+    private func setState(_ state: LanguageServerState) {
+        guard state != currentState else { return }
+        currentState = state
+        report(.state(key, state))
+    }
+}
