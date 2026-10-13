@@ -23,6 +23,20 @@ enum TranscriptWideSample {
                     | id | 42 |
                     """
             ),
+            .prompt(text: "Why does this fail?", date: date(minute: 4)),
+            .paste(
+                text: "error: cannot find 'TranscriptText' in scope\n  435 | #expect(prompt == x)\nerror: fatalError"
+            ),
+            .paste(text: "second pasted block\nwith two lines"),
+            .toolCall(
+                ToolCall(
+                    id: "t1",
+                    name: "Bash",
+                    argument: "swift test",
+                    output: "Test run passed\n12 tests\nok\ndone\nbye",
+                    state: .succeeded
+                )
+            ),
             .prompt(text: "Покажи изменения по файлам.", date: date(minute: 5)),
             .answer(
                 markdown: """

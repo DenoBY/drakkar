@@ -177,10 +177,7 @@ private struct TranscriptBuilder {
                 break
             }
         }
-        let prompt = TranscriptText.userDisplay(promptParts.joined(separator: "\n"))
-        if !prompt.isEmpty {
-            items.append(.prompt(text: prompt, date: TranscriptDate.parse(record.timestamp)))
-        }
+        addPrompt(promptParts.joined(separator: "\n"), at: record.timestamp)
         if interrupted {
             items.append(.interruption)
         }
@@ -193,9 +190,16 @@ private struct TranscriptBuilder {
         // A message the user typed while Claude was working; peers and task reports are not prompts.
         let isHuman = attachment.originKind == "human" || (attachment.originKind == nil && attachment.isHumanTurn)
         guard attachment.commandMode == "prompt", isHuman else { return }
-        let prompt = TranscriptText.userDisplay(TranscriptText.sanitize(text))
-        if !prompt.isEmpty {
-            items.append(.prompt(text: prompt, date: TranscriptDate.parse(record.timestamp)))
+        addPrompt(TranscriptText.sanitize(text), at: record.timestamp)
+    }
+
+    /// The prompt, then each paste it carried as a block of its own.
+    private mutating func addPrompt(_ text: String, at timestamp: String?) {
+        let prompt = TranscriptText.userDisplay(text)
+        guard !prompt.isEmpty else { return }
+        items.append(.prompt(text: prompt, date: TranscriptDate.parse(timestamp)))
+        for paste in TranscriptText.splitPastes(text).pastes {
+            items.append(.paste(text: paste))
         }
     }
 

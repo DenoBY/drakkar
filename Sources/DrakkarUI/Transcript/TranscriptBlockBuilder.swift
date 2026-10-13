@@ -9,6 +9,8 @@ nonisolated struct TranscriptBlockBuilder {
     static let diffLines = 5
     /// A plan folds later still: the first lines are only its title.
     static let planLines = 10
+    /// An unfolded paste shows this many lines, then `… +N lines`.
+    static let pasteLines = 200
     /// A multi-line command shows this many lines in the call header, then `…`.
     static let argumentLines = 2
     /// What Claude Code prints for Esc during a turn.
@@ -24,6 +26,8 @@ nonisolated struct TranscriptBlockBuilder {
         switch item {
         case .prompt(let text, let date):
             return prompt(text, date: date)
+        case .paste(let text):
+            return plain(paste(text))
         case .answer(let markdown):
             return plain(answer(markdown))
         case .attachment(let label):
@@ -51,6 +55,42 @@ nonisolated struct TranscriptBlockBuilder {
             TranscriptLine([run(String($0), .primary)], level: 0)
         }
         return TranscriptBlockContent(kind: .prompt(time: date.map(time)), lines: lines)
+    }
+
+    /// A pasted block: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
+    private func paste(_ text: String) -> [TranscriptLine] {
+        let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let title = "Pasted text · \(TranscriptWords.plural(rows.count, "line"))"
+        let closed = TranscriptLine(
+            [run("▸ " + title, .muted)],
+            level: 1,
+            gap: .item,
+            visibility: .collapsed,
+            isToggle: true
+        )
+        let open = TranscriptLine(
+            [run("▾ " + title, .muted)],
+            level: 1,
+            gap: .item,
+            visibility: .expanded,
+            isToggle: true
+        )
+        var lines = [closed, open]
+        for row in rows.prefix(Self.pasteLines) {
+            lines.append(
+                TranscriptLine([run(String(row), .output)], level: 2, visibility: .expanded, wraps: false)
+            )
+        }
+        if rows.count > Self.pasteLines {
+            lines.append(
+                TranscriptLine(
+                    [run("… +\(rows.count - Self.pasteLines) lines", .muted)],
+                    level: 2,
+                    visibility: .expanded
+                )
+            )
+        }
+        return lines
     }
 
     /// `14:02` on a 24-hour clock, as on the board, whatever the locale.
@@ -160,6 +200,7 @@ nonisolated struct TranscriptBlockBuilder {
         var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)[...]
         while let first = lines.first, first.allSatisfy({ $0 == UInt8(ascii: "\r") }) { lines = lines.dropFirst() }
         while let last = lines.last, last.allSatisfy({ $0 == UInt8(ascii: "\r") }) { lines = lines.dropLast() }
+        let ink = ink == .muted ? TranscriptInk.output : ink
         return lines.map { TranscriptLine([run(String(Substring($0)), ink)], level: 2) }
     }
 

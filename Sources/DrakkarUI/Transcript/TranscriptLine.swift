@@ -7,6 +7,8 @@ nonisolated enum TranscriptInk: Hashable {
     case body
     case terminal
     case muted
+    /// Tool output: lighter than `muted` so monospaced text stays readable, still below the answer.
+    case output
     case faint
     case done
     case error
