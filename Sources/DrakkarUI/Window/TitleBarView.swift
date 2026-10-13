@@ -132,7 +132,11 @@ package final class TitleBarView: Surface {
         guard let window else { return }
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             NotificationCenter.default.addObserver(
-                self, selector: #selector(fullScreenChanged), name: name, object: window)
+                self,
+                selector: #selector(fullScreenChanged),
+                name: name,
+                object: window
+            )
         }
     }
 
