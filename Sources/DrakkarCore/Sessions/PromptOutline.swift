@@ -22,7 +22,8 @@ package struct PromptOutline: Sendable, Hashable {
         var turn = Turn()
         var current: (text: String, date: Date?)?
         for item in items {
-            if case .prompt(let text, let date) = item {
+            if case .prompt(let typed, let date, _) = item {
+                let text = typed.isEmpty ? TranscriptText.pastedTitle : typed
                 if let current { outlines.append(turn.outline(text: current.text, date: current.date)) }
                 current = (text, date)
                 turn = Turn()
@@ -60,7 +61,7 @@ package struct PromptOutline: Sendable, Hashable {
                 isInterrupted = true
             case .notice(_, let isError):
                 if isError { hasError = true }
-            case .prompt, .attachment, .paste:
+            case .prompt, .attachment:
                 break
             }
         }

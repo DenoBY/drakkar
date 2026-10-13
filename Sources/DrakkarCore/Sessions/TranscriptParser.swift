@@ -193,14 +193,12 @@ private struct TranscriptBuilder {
         addPrompt(TranscriptText.sanitize(text), at: record.timestamp)
     }
 
-    /// The prompt, then each paste it carried as a block of its own.
+    /// The prompt with the pastes it carried.
     private mutating func addPrompt(_ text: String, at timestamp: String?) {
-        let prompt = TranscriptText.userDisplay(text)
-        guard !prompt.isEmpty else { return }
-        items.append(.prompt(text: prompt, date: TranscriptDate.parse(timestamp)))
-        for paste in TranscriptText.splitPastes(text).pastes {
-            items.append(.paste(text: paste))
-        }
+        let typed = TranscriptText.typedDisplay(text)
+        let pastes = TranscriptText.splitPastes(text).pastes
+        guard !typed.isEmpty || !pastes.isEmpty else { return }
+        items.append(.prompt(text: typed, date: TranscriptDate.parse(timestamp), pastes: pastes))
     }
 
     // MARK: - Tool calls

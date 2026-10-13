@@ -176,7 +176,7 @@ struct TranscriptParserTests {
         #expect(
             items.map { item -> String in
                 switch item {
-                case .prompt(let text, _): "prompt: \(text)"
+                case .prompt(let text, _, _): "prompt: \(text)"
                 case .answer(let text): "answer: \(text)"
                 case .notice(let text, _): "notice: \(text)"
                 default: "other"
@@ -367,7 +367,7 @@ struct TranscriptParserTests {
             ),
         ])
         let prompts = items.compactMap { item -> String? in
-            if case .prompt(let text, _) = item { text } else { nil }
+            if case .prompt(let text, _, _) = item { text } else { nil }
         }
         #expect(prompts == ["Also add a test", "[Image #7] like this"])
     }
@@ -409,37 +409,36 @@ struct TranscriptParserTests {
             Fixture.user("u3", "Check it<system-reminder>Do not mention this</system-reminder>"),
         ])
         let prompts = items.compactMap { item -> String? in
-            if case .prompt(let text, _) = item { text } else { nil }
+            if case .prompt(let text, _, _) = item { text } else { nil }
         }
         #expect(prompts == ["/model opus", "Check it"])
     }
 
-    @Test("Pasted blocks become tidy paste items after the prompt; typed words stay")
+    @Test("Pasted blocks become tidy pastes of the prompt; typed words stay")
     func pastedContent() {
         let text =
             "Why \n\n<pasted_content id=\"a1\">\n\n\nfirst\n\n\n\n\nsecond\n\n</pasted_content id=\"a1\">\n\n and "
             + "<pasted_content id=\"b2\">\nthird\n</pasted_content id=\"b2\"> ?"
         let items = parse([Fixture.user("u1", text)])
-        #expect(items.count == 3)
-        guard case .prompt(let prompt, _) = items[0] else {
+        #expect(items.count == 1)
+        guard case .prompt(let prompt, _, let pastes) = items[0] else {
             Issue.record("no prompt")
             return
         }
         #expect(prompt.split(whereSeparator: \.isWhitespace).joined(separator: " ") == "Why and ?")
-        #expect(items[1] == .paste(text: "first\n\nsecond"))
-        #expect(items[2] == .paste(text: "third"))
+        #expect(pastes == ["first\n\nsecond", "third"])
     }
 
-    @Test("A paste without a closing tag runs to the end; a paste-only prompt keeps a title")
+    @Test("A paste without a closing tag runs to the end; a paste-only prompt has no typed text")
     func unterminatedPaste() {
         let items = parse([Fixture.user("u1", "<pasted_content id=\"x\">\nline 1\nline 2\n")])
-        #expect(items.count == 2)
-        guard case .prompt(let prompt, _) = items[0] else {
+        #expect(items.count == 1)
+        guard case .prompt(let prompt, _, let pastes) = items[0] else {
             Issue.record("no prompt")
             return
         }
-        #expect(prompt == "Pasted text")
-        #expect(items[1] == .paste(text: "line 1\nline 2"))
+        #expect(prompt.isEmpty)
+        #expect(pastes == ["line 1\nline 2"])
     }
 
     @Test("API errors are error notices, not answers")

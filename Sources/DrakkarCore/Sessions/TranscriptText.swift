@@ -67,13 +67,19 @@ enum TranscriptText {
     /// Slash commands become `/name args`. Returns an empty string for records that are pure noise:
     /// command caveats, local command output, system reminders and background task reports.
     static func userDisplay(_ text: String) -> String {
-        let (typed, pastes) = splitPastes(text)
-        var text = typed
+        let shown = typedDisplay(text)
+        guard shown.isEmpty else { return shown }
+        return splitPastes(text).pastes.isEmpty ? "" : pastedTitle
+    }
+
+    /// ``userDisplay(_:)`` without the pastes: empty when the user typed nothing but pasted.
+    static func typedDisplay(_ text: String) -> String {
+        var text = splitPastes(text).typed
         for tag in ["local-command-caveat", "local-command-stdout", "command-message", "task-notification"] {
             text = removingElements(tag, from: text)
         }
         text = removingElements("system-reminder", from: text).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return pastes.isEmpty ? "" : pastedTitle }
+        guard !text.isEmpty else { return "" }
         if let name = element("command-name", in: text) {
             let args = element("command-args", in: text) ?? ""
             return "\(name) \(args)".trimmingCharacters(in: .whitespacesAndNewlines)
