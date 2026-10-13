@@ -431,7 +431,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
 // MARK: - Header
 
-/// `Review ● fix-reattach → main  PR #12 · open  +56 −8 · 3 files  claude · needs you` and the view switch.
+/// `● fix-reattach → main  PR #12 · open  +56 −8 · 3 files  claude · needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
         .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
@@ -440,7 +440,6 @@ private final class ReviewHeader: Surface {
     ])
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     var onPullRequest: ((URL) -> Void)?
-    private let title = TextLabel("Review", font: ReviewType.strong, color: Theme.Color.textPrimary)
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let arrow = TextLabel("→", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
@@ -457,7 +456,7 @@ private final class ReviewHeader: Surface {
             guard let self, let url = self.pullRequestURL else { return }
             self.onPullRequest?(url)
         }
-        [title, dot, name, arrow, base, pullRequest, stats, status, modes].forEach(addSubview)
+        [dot, name, arrow, base, pullRequest, stats, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -469,6 +468,9 @@ private final class ReviewHeader: Surface {
         let agentStatus = target.isMain ? project.mainStatus : project.status(of: target)
         dot.style = target.isMain || project.tab(for: target) != nil ? agentStatus.dotStyle : .idle
         if target.isMerged, agentStatus == .done { dot.style = .done }
+        // Idle or no agent: no dot and no gap.
+        dot.isHidden = dot.style == .idle || dot.style == .hidden
+        dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
         base.label.stringValue = target.isMain ? "HEAD" : store.mainBranch
         let files = store.files
@@ -505,10 +507,10 @@ private final class ReviewHeader: Surface {
         let gap = ReviewMetrics.headerGap
         let height = bounds.height
         var x = DesignTokens.Space.s16
-        place(title, x: x, height: height, width: title.fittingWidth)
-        x += title.fittingWidth + gap + DesignTokens.Space.s2
-        place(dot, x: x, height: height)
-        x += Metrics.dotLarge + DesignTokens.Space.s8
+        if !dot.isHidden {
+            place(dot, x: x, height: height)
+            x += Metrics.dotLarge + DesignTokens.Space.s8
+        }
         place(name, x: x, height: height, width: name.fittingWidth)
         x += name.fittingWidth + gap
         place(arrow, x: x, height: height, width: arrow.fittingWidth)
