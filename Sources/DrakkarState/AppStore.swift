@@ -53,6 +53,10 @@ package final class AppStore {
     package internal(set) var windows: [WindowModel] = []
     /// Projects listed on Welcome, newest first.
     package internal(set) var knownProjects: [Project] = []
+    /// Welcome groups in display order, empty ones included.
+    package internal(set) var groups: [ProjectGroup] = []
+    /// Tabs of projects that are not open, by root: they come back when the project opens again.
+    package internal(set) var savedLayouts: [URL: ProjectLayout] = [:]
     /// True once settings and the saved state are loaded.
     package internal(set) var isReady = false
     /// Tabs with a macOS notification, for the Dock badge.
@@ -69,7 +73,6 @@ package final class AppStore {
     }
 
     @ObservationIgnored let services: StoreServices
-    @ObservationIgnored private var groups: [ProjectGroup] = []
     @ObservationIgnored private var launcher: Task<ClaudeLauncher?, Never>?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
@@ -163,6 +166,7 @@ package final class AppStore {
         target.selectedProjectID = store.id
         remember(store.project)
         await store.load()
+        if let layout = takeSavedLayout(for: root) { store.restore(layout) }
         if store.tabs.isEmpty { store.newTab(.shell) }
         scheduleSave()
         return store
@@ -215,7 +219,10 @@ package final class AppStore {
     package func closeWindow(_ window: WindowModel) {
         guard windows.contains(where: { $0 === window }) else { return }
         // The projects stay in the Welcome list; the next save leaves this window out.
-        for project in window.projects { project.close() }
+        for project in window.projects {
+            keepLayout(of: project)
+            project.close()
+        }
         windows.removeAll { $0 === window }
         scheduleSave()
     }
@@ -239,8 +246,14 @@ package final class AppStore {
     }
 
     private func remember(_ project: Project) {
-        knownProjects.removeAll { $0.root == project.root }
-        knownProjects.insert(project, at: 0)
+        var entry = project
+        // The name and group the user gave it on Welcome outlive the open.
+        if let known = knownProject(at: project.root) {
+            entry.name = known.name
+            entry.group = known.group
+        }
+        knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }
+        knownProjects.insert(entry, at: 0)
     }
 
     // MARK: - Agents
@@ -507,7 +520,10 @@ package final class AppStore {
         guard let state else { return }
         knownProjects = state.projects
         groups = state.groups
-        guard settings.onStart == .reopen else { return }
+        guard settings.onStart == .reopen else {
+            keepLayouts(of: state.windows)
+            return
+        }
         restoring = true
         defer { restoring = false }
         for windowLayout in state.windows {
