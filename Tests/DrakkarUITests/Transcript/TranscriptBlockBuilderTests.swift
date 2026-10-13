@@ -118,10 +118,23 @@ struct TranscriptBlockBuilderTests {
         #expect(content.lines[0].isToggle)
     }
 
-    @Test("An interruption is red like in Claude Code; other notices are muted")
+    @Test("A rewritten file is headed Write, not Update")
+    func writeEdit() {
+        let line = DiffLine(kind: .added, text: "x", oldNumber: nil, newNumber: 1)
+        let hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 1, header: "", lines: [line])
+        let edit = FileEdit(id: "1", tool: "Write", path: "/work/app/a.py", hunks: [hunk], additions: 1, deletions: 0)
+        let content = builder.content(of: .edit(edit))
+        #expect(shown(content)[0] == "Write(a.py)")
+        #expect(content.lines[0].hanging == "Write(".count)
+    }
+
+    @Test("An interruption is red like in Claude Code; notices are muted, whatever their text")
     func notices() {
-        let interrupted = builder.content(of: .notice(text: "Interrupted by user", isError: false))
+        let interrupted = builder.content(of: .interruption)
+        #expect(interrupted.lines[0].text == "Interrupted by user")
         #expect(interrupted.lines[0].runs[0].ink == .error)
+        let lookalike = builder.content(of: .notice(text: "Interrupted by user", isError: false))
+        #expect(lookalike.lines[0].runs[0].ink == .muted)
         let compacted = builder.content(of: .notice(text: "Conversation compacted", isError: false))
         #expect(compacted.lines[0].runs[0].ink == .muted)
     }
