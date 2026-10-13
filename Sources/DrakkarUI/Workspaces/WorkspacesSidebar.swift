@@ -247,9 +247,9 @@ package final class WorkspacesSidebar: FlippedView {
             guard let self, let project = self.project, let workspace else { return }
             self.hooks.review?(project, workspace)
         }
-        row.onMenu = { [weak self, weak row, weak workspace] point in
-            guard let self, let row, let workspace else { return }
-            self.showMenu(for: workspace, row: row, at: point)
+        row.onMenu = { [weak self, weak workspace] point in
+            guard let self, let workspace else { return }
+            self.showMenu(for: workspace, at: point)
         }
         rows[workspace.path] = row
         addSubview(row)
@@ -364,12 +364,11 @@ package final class WorkspacesSidebar: FlippedView {
             )
         }
         items += revealItems(for: project.main.path)
-        mainRow.isMenuOpen = true
         let menu = PopupMenu(items, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in self?.mainRow.isMenuOpen = false }
+        menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
-    private func showMenu(for workspace: WorkspaceModel, row: WorkspaceRowView, at point: NSPoint) {
+    private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
         guard let window, let project else { return }
         let branch = workspace.branch ?? workspace.folderName
         let hooks = self.hooks
@@ -439,9 +438,8 @@ package final class WorkspacesSidebar: FlippedView {
                     }()
                 ),
             ]
-        row.isMenuOpen = true
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
+        menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
     private func revealItems(for path: URL) -> [MenuEntry] {

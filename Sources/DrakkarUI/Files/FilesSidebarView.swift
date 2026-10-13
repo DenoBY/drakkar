@@ -315,7 +315,7 @@ package final class FilesSidebarView: FlippedView {
         menu.show(in: window, anchor: anchor, placement: .belowLeading, onClose: closed)
     }
 
-    fileprivate func showMenu(for row: FileTreeRow, at point: NSPoint?, anchor: NSView) {
+    fileprivate func showMenu(for row: FileTreeRow, at point: NSPoint) {
         guard let window else { return }
         let entries = row.isFolder ? folderMenu(row) : fileMenu(row)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
@@ -323,14 +323,7 @@ package final class FilesSidebarView: FlippedView {
         // The menu's row is the one its shortcuts act on afterwards.
         cursor = row.id
         render()
-        let placement: PopupMenu.Placement
-        if let point {
-            placement = .at(point)
-        } else {
-            let frame = anchor.convert(anchor.bounds, to: nil)
-            placement = .at(NSPoint(x: frame.minX + DesignTokens.Space.s24 - anchor.frame.minX, y: frame.minY))
-        }
-        menu.show(in: window, anchor: nil, placement: placement) { [weak self] in
+        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in
             self?.menuRow = nil
             self?.render()
         }
@@ -345,7 +338,7 @@ package final class FilesSidebarView: FlippedView {
             let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true)
         else { return }
         let frame = cell.convert(cell.bounds, to: nil)
-        showMenu(for: row, at: NSPoint(x: frame.minX + DesignTokens.Space.s24, y: frame.minY), anchor: cell)
+        showMenu(for: row, at: NSPoint(x: frame.minX + DesignTokens.Space.s24, y: frame.minY))
     }
 
     private func fileMenu(_ row: FileTreeRow) -> [MenuEntry] {
@@ -495,9 +488,9 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
                         ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome) : nil,
                     menuOpen: item.id == menuRow
                 )
-                cell.onMenu = { [weak self, weak cell] point in
-                    guard let self, let cell else { return }
-                    self.showMenu(for: item, at: point, anchor: cell)
+                cell.onMenu = { [weak self] point in
+                    guard let self else { return }
+                    self.showMenu(for: item, at: point)
                 }
             }
         case .newFile(let folder, let depth):
@@ -516,26 +509,19 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-/// One tree row: chevron, icon, name in its git colour; `…` on hover opens the row's menu.
+/// One tree row: chevron, icon, name in its git colour; right-click opens the row's menu.
 private final class TreeCell: Surface {
     static let editingHeight: CGFloat = 44
-    var onMenu: ((NSPoint?) -> Void)?
+    var onMenu: ((NSPoint) -> Void)?
     private(set) var field: InlineRenameField?
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
     private let icon = IconView(.file, size: FilesMetrics.treeIcon, color: Theme.Color.textMuted)
     private let label = TextLabel("", font: FilesFonts.row, color: Theme.Color.textBody)
-    private let more = ChromeButton(icon: .more, style: .toolbar)
     private var depth = 0
-    private var tracking: NSTrackingArea?
-    private var menuOpen = false
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        more.iconSize = FilesMetrics.treeIcon
-        more.toolTip = "Actions · or right-click"
-        more.isHidden = true
-        more.onPress = { [weak self] in self?.onMenu?(nil) }
-        [chevron, icon, label, more].forEach(addSubview)
+        [chevron, icon, label].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -546,7 +532,6 @@ private final class TreeCell: Surface {
     /// `highlight` marks the row the keyboard is on: brighter while the tree has the keyboard.
     func show(_ row: FileTreeRow, isActive: Bool, highlight: RGBA?, menuOpen: Bool) {
         depth = row.depth
-        self.menuOpen = menuOpen
         chevron.isHidden = !row.isFolder
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.icon = row.isFolder ? .folder : .file
@@ -554,8 +539,6 @@ private final class TreeCell: Surface {
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
         label.color = Self.color(of: row.mark) ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
         background = menuOpen ? Theme.Color.surfaceSelected : highlight
-        more.isHidden = !menuOpen
-        more.isOn = menuOpen
         toolTip = row.mark.map { "\(row.path) · \($0.word)" }
         showsPointingHand = true
     }
@@ -577,7 +560,7 @@ private final class TreeCell: Surface {
     }
 
     private func install(_ field: InlineRenameField) {
-        [chevron, icon, label, more].forEach { $0.isHidden = true }
+        [chevron, icon, label].forEach { $0.isHidden = true }
         self.field = field
         addSubview(field)
     }
@@ -610,30 +593,7 @@ private final class TreeCell: Surface {
         x += Dims.treeChevron + Dims.treeGap
         icon.frame = NSRect(x: x, y: (height - Dims.treeIcon) / 2, width: Dims.treeIcon, height: Dims.treeIcon)
         x += Dims.treeIcon + Dims.treeGap
-        let moreSize = Dims.tabClose + DesignTokens.Space.s2
-        more.frame = NSRect(
-            x: bounds.width - DesignTokens.Space.s4 - moreSize,
-            y: (height - moreSize) / 2,
-            width: moreSize,
-            height: moreSize
-        )
         place(label, x: x, height: height, width: bounds.width - x - Dims.tabRightPadding)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        if field == nil { more.isHidden = false }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        more.isHidden = !menuOpen
     }
 
     override func rightMouseDown(with event: NSEvent) {

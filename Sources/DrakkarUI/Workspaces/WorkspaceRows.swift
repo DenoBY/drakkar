@@ -9,13 +9,8 @@ private enum RowMetrics {
     static let padding: CGFloat = 10
     /// Gap between the dot column and the text.
     static let dotGap: CGFloat = 10
-    /// The `…` button and the `+a −d` chip.
-    static let more: CGFloat = 24
-    static let moreIcon: CGFloat = 14
+    /// The `+a −d` chip.
     static let chipHeight: CGFloat = 24
-    /// The row menu opens this far left of the `…` button, as the board's menu sits under the row.
-    static let menuPull: CGFloat = 200
-    static let menuDrop: CGFloat = 2
     static let noteHeight: CGFloat = 16
     /// Tab rows under YOUR BRANCH: indent and glyph column.
     static let tabIndent: CGFloat = 30
@@ -60,38 +55,23 @@ struct WorkspaceRowContent: Equatable {
     }
 }
 
-/// A row of YOUR BRANCH or WORKSPACES: dot, name, note, `+a −d` chip, `…` on hover.
+/// A row of YOUR BRANCH or WORKSPACES: dot, name, note, `+a −d` chip; the menu opens on right-click.
 package final class WorkspaceRowView: Surface {
     var onOpen: (() -> Void)?
     var onReview: (() -> Void)?
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
-    /// Keeps `…` visible while the row's menu is open.
-    var isMenuOpen = false {
-        didSet { updateMore() }
-    }
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let chip = DiffStatChip()
-    private let more = ChromeButton(icon: .more, style: .toolbar)
-    private var hovering = false
     private var content: WorkspaceRowContent?
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        more.iconSize = RowMetrics.moreIcon
         showsPointingHand = true
-        more.toolTip = "Actions · or right-click the row"
-        more.textColor = Theme.Color.textBody
-        more.onPress = { [weak self] in
-            guard let self else { return }
-            let frame = self.more.convert(self.more.bounds, to: nil)
-            self.onMenu?(NSPoint(x: frame.minX - RowMetrics.menuPull, y: frame.minY - RowMetrics.menuDrop))
-        }
         chip.onPress = { [weak self] in self?.onReview?() }
-        [dot, name, note, chip, more].forEach(addSubview)
-        updateMore()
+        [dot, name, note, chip].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -116,12 +96,6 @@ package final class WorkspaceRowView: Surface {
         needsLayout = true
     }
 
-    private func updateMore() {
-        more.isHidden = !(hovering || isMenuOpen)
-        more.isOn = isMenuOpen
-        needsLayout = true
-    }
-
     override package func layout() {
         super.layout()
         typealias Dims = RowMetrics
@@ -129,10 +103,6 @@ package final class WorkspaceRowView: Surface {
         let dotSize = Metrics.dotLarge
         dot.frame = NSRect(x: Dims.padding, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
-        if !more.isHidden {
-            more.frame = NSRect(x: right - Dims.more, y: (height - Dims.more) / 2, width: Dims.more, height: Dims.more)
-            right -= Dims.more + DesignTokens.Space.s2
-        }
         if !chip.isHidden {
             let width = chip.fittingSize.width
             chip.frame = NSRect(
@@ -150,28 +120,6 @@ package final class WorkspaceRowView: Surface {
         let top = (height - nameHeight - noteHeight) / 2
         name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
-    }
-
-    override package func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                owner: self
-            )
-        )
-        super.updateTrackingAreas()
-    }
-
-    override package func mouseEntered(with event: NSEvent) {
-        hovering = true
-        updateMore()
-    }
-
-    override package func mouseExited(with event: NSEvent) {
-        hovering = false
-        updateMore()
     }
 
     override package func mouseUp(with event: NSEvent) {
