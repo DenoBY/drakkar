@@ -17,12 +17,18 @@ package final class DividerHandle: NSView {
     package var onBegin: (() -> Void)?
     /// Called while dragging with how far the mouse is from the press, in points: right or up is
     /// positive.
+    ///
+    /// It comes many times a second: the owner resizes its own panel here and keeps the size it
+    /// shares with other windows and saves for ``onEnd``.
     package var onDrag: ((CGFloat) -> Void)?
+    /// Called once when the mouse is released after a drag that moved the edge.
+    package var onEnd: (() -> Void)?
     /// Called on a double-click, to go back to the default size.
     package var onReset: (() -> Void)?
 
     private let direction: Direction
     private var pressPoint: NSPoint?
+    private var didDrag = false
 
     /// Creates a strip that drags its edge in `direction`.
     package init(_ direction: Direction) {
@@ -69,6 +75,7 @@ package final class DividerHandle: NSView {
             return
         }
         pressPoint = event.locationInWindow
+        didDrag = false
         // Held for the whole drag: the mouse leaves the thin strip as soon as it moves fast.
         cursor.push()
         onBegin?()
@@ -77,6 +84,7 @@ package final class DividerHandle: NSView {
     override package func mouseDragged(with event: NSEvent) {
         guard let pressPoint else { return }
         let point = event.locationInWindow
+        didDrag = true
         onDrag?(direction == .horizontal ? point.x - pressPoint.x : point.y - pressPoint.y)
     }
 
@@ -85,5 +93,6 @@ package final class DividerHandle: NSView {
         pressPoint = nil
         NSCursor.pop()
         window?.invalidateCursorRects(for: self)
+        if didDrag { onEnd?() }
     }
 }

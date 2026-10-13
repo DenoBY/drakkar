@@ -29,6 +29,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// Width of CHANGED FILES when the current drag of its edge began.
     private var dragStartWidth: CGFloat = 0
     /// Width the user dragged CHANGED FILES to, `nil` for the default; the layout keeps it in limits.
+    ///
+    /// Comes from the app state, and from the edge itself while it is dragged.
     private var wantedFilesWidth: Double?
     private var empty: EmptyStateView?
     private var loop: ObservationLoop?
@@ -63,7 +65,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         filesEdge.onDrag = { [weak self] offset in
             guard let self else { return }
             let width = PanelLimits.reviewFilesWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
-            self.project?.app?.resizeReviewFiles(to: Double(width))
+            wantedFilesWidth = Double(width)
+            needsLayout = true
+        }
+        // Other Review tabs and the saved state follow once, when the drag ends.
+        filesEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            self.project?.app?.resizeReviewFiles(to: wantedFilesWidth)
         }
         filesEdge.onReset = { [weak project] in project?.app?.resizeReviewFiles(to: nil) }
         fileList.onSelect = { [weak self] path in
@@ -80,7 +88,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileHeader.edit.onPress = { [weak self] in self?.openSelectedFile() }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`: a drag changes the width many times a second.
+        // Apart from `render`: the width changes alone, when a drag in any Review tab ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedFilesWidth = self.project?.app?.reviewFilesWidth

@@ -37,6 +37,8 @@ package final class WorkspacesArea: FlippedView {
     /// Height of the Git log when the current drag of its top edge began.
     private var dragStartHeight: CGFloat = 0
     /// Height the user dragged the Git log to, `nil` for the default; the layout keeps it in limits.
+    ///
+    /// Comes from the app state, and from the edge itself while it is dragged.
     private var wantedLogHeight: Double?
     private var empty: EmptyStateView?
     private var loop: ObservationLoop?
@@ -63,11 +65,17 @@ package final class WorkspacesArea: FlippedView {
         logEdge.onDrag = { [weak self] offset in
             guard let self else { return }
             let height = PanelLimits.gitLogHeight(Double(dragStartHeight + offset), areaHeight: bounds.height)
-            self.project?.app?.resizeGitLog(to: Double(height))
+            wantedLogHeight = Double(height)
+            needsLayout = true
+        }
+        // Other windows and the saved state follow once, when the drag ends.
+        logEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            self.project?.app?.resizeGitLog(to: wantedLogHeight)
         }
         logEdge.onReset = { [weak project] in project?.app?.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`: a drag changes the height many times a second.
+        // Apart from `render`: the height changes alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedLogHeight = self.project?.app?.gitLogHeight

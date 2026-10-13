@@ -48,4 +48,40 @@ struct ReviewResizeTests {
         let inner = 400 - ReviewMetrics.filesPadding * 2
         #expect(rows.allSatisfy { $0.frame.width == inner })
     }
+
+    @Test("Dragging an edge reports every move and ends once; a click without a move does not end a drag")
+    func dividerEndsOnce() throws {
+        let handle = DividerHandle(.horizontal)
+        handle.frame = NSRect(x: 0, y: 0, width: 5, height: 100)
+        var offsets: [CGFloat] = []
+        var ends = 0
+        handle.onDrag = { offsets.append($0) }
+        handle.onEnd = { ends += 1 }
+        func event(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: type,
+                    location: NSPoint(x: x, y: 50),
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: 0,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            )
+        }
+        handle.mouseDown(with: try event(.leftMouseDown, x: 2))
+        handle.mouseUp(with: try event(.leftMouseUp, x: 2))
+        #expect(ends == 0)
+        handle.mouseDown(with: try event(.leftMouseDown, x: 2))
+        for x in stride(from: 3, through: 40, by: 1) {
+            handle.mouseDragged(with: try event(.leftMouseDragged, x: CGFloat(x)))
+        }
+        handle.mouseUp(with: try event(.leftMouseUp, x: 40))
+        #expect(offsets.count == 38)
+        #expect(offsets.last == 38)
+        #expect(ends == 1)
+    }
 }
