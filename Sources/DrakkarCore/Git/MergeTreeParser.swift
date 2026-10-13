@@ -24,7 +24,7 @@ extension GitParser {
         }
         var messages: [MergeTreeResult.Message] = []
         while let countField = tokens.popFirst() {
-            guard let count = Int(countField), count >= 0, tokens.count >= count + 2 else { break }
+            guard let count = Int(countField), count >= 0, tokens.count - 2 >= count else { break }
             let messagePaths = Array(tokens.prefix(count))
             tokens = tokens.dropFirst(count)
             guard let kind = tokens.popFirst(), let text = tokens.popFirst() else { break }
