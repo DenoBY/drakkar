@@ -92,7 +92,7 @@ package final class FirstRunView: FlippedView {
         rows = found.map { project in
             let row = FoundRow(
                 name: project.folder.lastPathComponent,
-                path: welcome.displayPath(project.folder.path(percentEncoded: false)),
+                path: welcome.displayPath(of: project.folder),
                 sessions: project.sessions,
                 when: ShortAge.text(since: project.lastActivity)
             )
@@ -187,7 +187,6 @@ private final class ClaudeWarning: Surface {
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let install = ChromeButton("How to install", style: .link)
     private let choose = ChromeButton("Choose…", style: .link)
-    private static let installGuide = URL(string: "https://docs.claude.com/en/docs/claude-code/setup")
 
     init() {
         super.init(
@@ -213,7 +212,7 @@ private final class ClaudeWarning: Surface {
         choose.textFont = DesignTokens.Text.small.nsFont
         choose.toolTip = "Opens a file picker to point Drakkar at the claude binary"
         install.onPress = {
-            if let guide = Self.installGuide { NSWorkspace.shared.open(guide) }
+            if let guide = AppLinks.claudeInstall { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
         [dot, message, install, choose].forEach(addSubview)

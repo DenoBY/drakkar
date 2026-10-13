@@ -17,7 +17,8 @@ package final class AppScreens {
     private let store: AppStore
     private let updates: UpdateStore
     private let terminalApp: TerminalApp
-    private let settingsModel: SettingsModel
+    /// State of the Settings window, kept while it is closed.
+    package let settingsModel: SettingsModel
     private let version: String
     private var settingsWindow: SettingsWindowController?
     private var appliedTerminal: TerminalConfiguration?

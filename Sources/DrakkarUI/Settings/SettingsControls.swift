@@ -36,6 +36,12 @@ enum SettingsMetrics {
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
     static let pathWidth: CGFloat = 480
+    /// Text fields: Scrollback 110 wide, Branch prefix 160.
+    static let scrollbackWidth: CGFloat = 110
+    static let prefixWidth: CGFloat = 160
+    /// The steppers' ranges: interface 12–15, terminal 10–18 points.
+    static let interfaceSizes: ClosedRange<Double> = 12...15
+    static let terminalSizes: ClosedRange<Double> = 10...18
     /// The size stepper: 28-point buttons around a 52-point value.
     static let stepperButton: CGFloat = 28
     static let stepperValue: CGFloat = 52
@@ -319,7 +325,7 @@ struct SelectField: View {
                     }
                 }
             }
-            .frame(maxHeight: min(SettingsMetrics.menuMaxHeight, Metrics.menuRowHeight * CGFloat(options.count)))
+            .frame(height: min(SettingsMetrics.menuMaxHeight, Metrics.menuRowHeight * CGFloat(options.count)))
             if let footnote {
                 Text(footnote)
                     .font(fonts.small)
@@ -336,6 +342,7 @@ struct SelectField: View {
         }
         .padding(DesignTokens.Space.s6)
         .frame(width: SettingsMetrics.selectWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
     }

@@ -58,6 +58,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             list.addSubview(view)
             return (row, view)
         }
+        if search.field.stringValue != welcome.query { search.field.stringValue = welcome.query }
         let query = welcome.query.trimmingCharacters(in: .whitespacesAndNewlines)
         noMatch.stringValue = "No projects match “\(query)”."
         noMatch.isHidden = !(rows.isEmpty && !query.isEmpty)
@@ -97,11 +98,9 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         let insets = Dims.listInsets
         let inner = width - insets.left - insets.right
         var y = insets.top
-        var previous: WelcomeRow?
         // Projects listed under the name field of a new group belong to it.
         var underNewGroup = 0
         for (row, view) in rows {
-            if let previous, startsSection(row, after: previous) { y += Dims.sectionGap }
             var indent: CGFloat = 0
             switch row {
             case .newGroup(let count):
@@ -115,7 +114,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             let height = view.height(forWidth: inner - indent)
             view.frame = NSRect(x: insets.left + indent, y: y, width: inner - indent, height: height)
             y += height
-            previous = row
         }
         if !noMatch.isHidden {
             let lineHeight = DesignTokens.Text.small.lineHeight
@@ -123,15 +121,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             y += lineHeight
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: max(y + insets.bottom, scroll.frame.height))
-    }
-
-    /// Groups are set apart by `gap: 20px`, and so are the ungrouped projects after them.
-    private func startsSection(_ row: WelcomeRow, after previous: WelcomeRow) -> Bool {
-        switch (row, previous) {
-        case (.group, .project), (.group, .group): true
-        case (.project(let project), .project(let before)): project.group == nil && before.group != nil
-        default: false
-        }
     }
 
     // MARK: - Row actions

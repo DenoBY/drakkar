@@ -1,0 +1,57 @@
+import AppKit
+import Foundation
+import Testing
+
+@testable import DrakkarUI
+
+@MainActor
+@Suite("App screens")
+struct AppScreensTests {
+    @Test("Shortcuts parse the glyph form and print it back with modifiers in ⌃⌥⇧⌘ order")
+    func shortcutText() throws {
+        let shortcut = try #require(Shortcut("⇧⌘K"))
+        #expect(shortcut.key == "k")
+        #expect(shortcut.modifiers == [.shift, .command])
+        #expect(Shortcut(modifiers: [.command, .option, .control], key: "t").text == "⌃⌥⌘T")
+        #expect(Shortcut("⌘") == nil)
+    }
+
+    @Test("Every keymap command has a default shortcut that parses")
+    func keymapDefaults() {
+        for command in Keymap.commands {
+            #expect(Shortcut(command.defaultKeys) != nil, "\(command.id)")
+        }
+        #expect(Set(Keymap.commands.map(\.id)).count == Keymap.commands.count)
+    }
+
+    @Test("The keymap sets the menu items it knows and leaves the others alone")
+    func keymapApplies() throws {
+        let menu = NSMenu()
+        let commit = NSMenuItem(title: "Commit…", action: NSSelectorFromString("commitChanges:"), keyEquivalent: "k")
+        let other = NSMenuItem(title: "Other", action: NSSelectorFromString("other:"), keyEquivalent: "x")
+        menu.addItem(commit)
+        menu.addItem(other)
+        Keymap.apply(["commit": "⌥⌘C"], to: menu)
+        #expect(commit.keyEquivalent == "c")
+        #expect(commit.keyEquivalentModifierMask == [.option, .command])
+        #expect(other.keyEquivalent == "x")
+    }
+
+    @Test("Settings search keeps the pages with a match and counts them")
+    func settingsSearch() {
+        let pages = Set(SettingsCatalog.matches("font").map(\.page))
+        #expect(pages == [.appearance])
+        #expect(SettingsCatalog.matches("").count == SettingsCatalog.entries.count)
+        #expect(SettingsCatalog.matches("commit").contains { $0.id == "key.commit" })
+    }
+
+    @Test("Ages read as now, minutes, hours, days and weeks")
+    func shortAges() {
+        let now = Date()
+        #expect(ShortAge.text(since: now.addingTimeInterval(-20), now: now) == "now")
+        #expect(ShortAge.text(since: now.addingTimeInterval(-5 * 60), now: now) == "5m")
+        #expect(ShortAge.text(since: now.addingTimeInterval(-2 * 3600), now: now) == "2h")
+        #expect(ShortAge.text(since: now.addingTimeInterval(-3 * 86400), now: now) == "3d")
+        #expect(ShortAge.text(since: now.addingTimeInterval(-15 * 86400), now: now) == "2w")
+    }
+}

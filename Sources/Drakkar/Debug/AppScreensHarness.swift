@@ -1,0 +1,181 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+
+/// Welcome, the first run and Settings in the states the boards draw, for comparing screenshots.
+///
+/// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
+/// welcome, rename, newgroup, renamegroup, search, settings-<page> (general, appearance, terminal,
+/// agents, git, keymap), settings-select, settings-recording, settings-search. Projects come from
+/// `~/Projects`; nothing of the real support folder is read or written.
+@MainActor
+final class AppScreensHarness {
+    private let state: String
+    private let folder: AppSupportFolder
+    private let store: AppStore
+    private let welcome: WelcomeStore
+    private let screens: AppScreens
+    private var window: WelcomeWindowController?
+
+    init(terminalApp: TerminalApp) {
+        state = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] ?? "welcome"
+        let url = URL(
+            filePath: NSTemporaryDirectory() + "drakkar-app-harness-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
+        folder = AppSupportFolder(url: url)
+        let runner = SystemProcessRunner()
+        let git = CLIGitClient(runner: runner)
+        let watcher = SystemFileWatcher()
+        let locator: any ClaudeLocator =
+            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
+        store = AppStore(
+            services: StoreServices(
+                git: git,
+                worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+                claudeLocator: locator,
+                hookServer: LocalHookServer(),
+                sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+                settings: FileSettingsStore(folder: folder),
+                appState: FileAppStateStore(folder: folder),
+                notifier: SilentNotifier(),
+                fileWatcher: watcher,
+                files: SystemFileProbe(),
+                writeHookSettings: { _ in URL(filePath: "/dev/null") }
+            )
+        )
+        welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
+        let updates = UpdateStore(
+            feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
+            currentVersion: "0.1.0",
+            app: store
+        )
+        screens = AppScreens(
+            store: store,
+            updates: updates,
+            terminalApp: terminalApp,
+            settingsPath: "~/Library/Application Support/Drakkar/settings.json",
+            version: "0.1.0"
+        )
+    }
+
+    func shown() -> Self {
+        writeFixture()
+        Task { await build() }
+        return self
+    }
+
+    private func writeFixture() {
+        let manager = FileManager.default
+        try? manager.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        let settings = Data(#"{"onStart":"welcome"}"#.utf8)
+        manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
+        guard !state.hasPrefix("firstrun") else { return }
+        let home = FileManager.default.homeDirectoryForCurrentUser.appending(
+            path: "Projects",
+            directoryHint: .isDirectory
+        )
+        let names = ["drakkar", "kitty", "Primrose", "mannequin-core", "apex_lap", "url-checker"]
+        let folders = names.map { home.appending(path: $0, directoryHint: .isDirectory) }
+        let groups = ["Drakkar", "Drakkar", "Clients", "Clients", "Clients", nil]
+        let kitty = folders[1]
+        let tabs = [
+            TabLayout(content: .pane(PaneState(kind: .shell, directory: kitty))),
+            TabLayout(
+                title: "fix-reattach",
+                content: .split(
+                    SplitLayout(
+                        axis: .sideBySide,
+                        first: .pane(PaneState(kind: .claude, directory: kitty, sessionID: "demo")),
+                        second: .pane(PaneState(kind: .shell, directory: kitty))
+                    )
+                )
+            ),
+        ]
+        let appState = AppState(
+            projects: zip(folders, groups).map { Project(root: $0, group: $1) },
+            groups: [ProjectGroup(name: "Drakkar"), ProjectGroup(name: "Clients", isCollapsed: state != "search")],
+            windows: [
+                WindowLayout(projects: [
+                    ProjectLayout(root: kitty, workspaces: [WorkspaceLayout(path: kitty, tabs: tabs)])
+                ])
+            ]
+        )
+        if let data = try? JSONEncoder().encode(appState) {
+            manager.createFile(atPath: folder.file("state.json").path(percentEncoded: false), contents: data)
+        }
+    }
+
+    private func build() async {
+        await store.start(launchDirectory: nil)
+        screens.start()
+        if state.hasPrefix("settings") {
+            showSettings()
+            return
+        }
+        let controller = WelcomeWindowController(
+            welcome: welcome,
+            version: "0.1.0",
+            openFolder: {},
+            openSettings: { [weak self] in self?.screens.openSettings(page: nil) }
+        )
+        window = controller
+        controller.present()
+        let home = FileManager.default.homeDirectoryForCurrentUser.appending(
+            path: "Projects",
+            directoryHint: .isDirectory
+        )
+        let kitty = home.appending(path: "kitty", directoryHint: .isDirectory)
+        switch state {
+        case "welcome":
+            welcome.toggleExpanded(kitty)
+        case "rename":
+            welcome.toggleExpanded(kitty)
+            welcome.beginRename(home.appending(path: "drakkar", directoryHint: .isDirectory))
+        case "newgroup":
+            welcome.beginNewGroup(.project(home.appending(path: "url-checker", directoryHint: .isDirectory)))
+        case "renamegroup":
+            welcome.beginRenameGroup("Clients")
+        case "search":
+            welcome.query = "p"
+        default:
+            break
+        }
+    }
+
+    private func showSettings() {
+        let page = state.split(separator: "-").dropFirst().first.map(String.init)
+        let model = screens.settingsModel
+        switch state {
+        case "settings-select":
+            screens.openSettings(page: "appearance")
+            model.openMenu = "font"
+        case "settings-recording":
+            screens.openSettings(page: "keymap")
+            model.recording = "commit"
+        case "settings-search":
+            screens.openSettings(page: "general")
+            model.query = "font"
+        default:
+            screens.openSettings(page: page)
+        }
+    }
+}
+
+private struct MissingClaude: ClaudeLocator {
+    func locate(configuredPath: String?) async -> ClaudeLocation { .notFound(configuredPath: nil) }
+    func forget() async {}
+}
+
+private struct SilentNotifier: Notifier {
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func post(_ notification: AgentNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
+}

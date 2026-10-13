@@ -127,7 +127,8 @@ private struct SettingsRow<Control: View>: View {
             .padding(.top, SettingsMetrics.labelTop)
             .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                control
+                // An open dropdown covers the hint under it.
+                control.zIndex(1)
                 if let hint {
                     Text(hint)
                         .font(fonts.small)
@@ -280,7 +281,7 @@ struct SettingsPageView: View {
                     hint: "Geist. This window for now.",
                     highlighted: lit("uiSize")
                 ) {
-                    SizeStepper(value: settings.interfaceFontSize, range: 12...15) { size in
+                    SizeStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
                         model.update { $0.interfaceFontSize = size }
                     }
                 }
@@ -299,7 +300,7 @@ struct SettingsPageView: View {
                     hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
                     highlighted: lit("termSize")
                 ) {
-                    SizeStepper(value: settings.terminalFontSize, range: 10...18) { size in
+                    SizeStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in
                         model.update { $0.terminalFontSize = size }
                     }
                 }
@@ -330,7 +331,11 @@ struct SettingsPageView: View {
             .zIndex(model.openMenu == "shell" ? 1 : 0)
             SettingsRow(label: "Scrollback", hint: "Older lines are dropped.", highlighted: lit("scrollback")) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    CommitField(value: "\(settings.scrollbackLines)", placeholder: "", width: 110) { text in
+                    CommitField(
+                        value: "\(settings.scrollbackLines)",
+                        placeholder: "",
+                        width: SettingsMetrics.scrollbackWidth
+                    ) { text in
                         guard let lines = Int(text.trimmingCharacters(in: .whitespaces)), lines >= 0 else { return }
                         model.update { $0.scrollbackLines = lines }
                     }
@@ -443,9 +448,12 @@ struct SettingsPageView: View {
                         + "stand apart from yours. Empty: plain fix-reattach.",
                     highlighted: lit("prefix")
                 ) {
-                    CommitField(value: settings.branchPrefix, placeholder: "none", width: 160) { text in
-                        model.update { $0.branchPrefix = text.trimmingCharacters(in: .whitespaces) }
-                    }
+                    CommitField(
+                        value: settings.branchPrefix,
+                        placeholder: "none",
+                        width: SettingsMetrics.prefixWidth,
+                        commit: savePrefix
+                    )
                 }
                 switchRow(
                     "deleteBranch",
@@ -496,6 +504,10 @@ struct SettingsPageView: View {
 
     private var fetchMinutes: Int {
         settings.fetchIntervalMinutes > 0 ? settings.fetchIntervalMinutes : Self.defaultFetchMinutes
+    }
+
+    private func savePrefix(_ text: String) {
+        model.update { $0.branchPrefix = text.trimmingCharacters(in: .whitespaces) }
     }
 
     private func chooseWorktreesFolder() {
@@ -594,7 +606,7 @@ private struct ClaudePathField: View {
                     color: Theme.Color.statusError
                 )
                 LinkButton(title: "How to install") {
-                    if let guide = URL(string: "https://docs.claude.com/en/docs/claude-code/setup") {
+                    if let guide = AppLinks.claudeInstall {
                         NSWorkspace.shared.open(guide)
                     }
                 }
@@ -643,7 +655,8 @@ private struct TerminalPreview: View {
 
     var body: some View {
         let font = NSFont(name: family, size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        VStack(alignment: .leading, spacing: size * (SettingsMetrics.previewLineHeight - 1)) {
+        let natural = font.ascender - font.descender + font.leading
+        VStack(alignment: .leading, spacing: max(0, size * SettingsMetrics.previewLineHeight - natural)) {
             ForEach(lines.indices, id: \.self) { index in
                 Text(
                     lines[index].reduce(into: AttributedString()) { line, part in

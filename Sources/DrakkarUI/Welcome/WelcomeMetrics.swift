@@ -61,9 +61,8 @@ enum WelcomeMetrics {
 
     /// The bar over the list: `padding: 16px 24px`.
     static let barPadding = NSSize(width: 24, height: 16)
-    /// The list: `padding: 16px 24px 24px`; groups `gap: 20px`.
+    /// The list: `padding: 16px 24px 24px`.
     static let listInsets = NSEdgeInsets(top: 16, left: 24, bottom: 24, right: 24)
-    static let sectionGap: CGFloat = 20
     /// Group header: 36 tall, `padding: 0 12px`, `gap: 10px`.
     static let groupHeight: CGFloat = 36
     /// A project row: 56 tall header, 8-point corners, 22 points in when inside a group.

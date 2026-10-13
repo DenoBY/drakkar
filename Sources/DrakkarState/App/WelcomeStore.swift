@@ -252,6 +252,11 @@ package final class WelcomeStore {
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.
+    package func displayPath(of folder: URL) -> String {
+        displayPath(PathKey.normalized(folder))
+    }
+
+    /// `~/Projects/drakkar` for a path in the home folder.
     package func displayPath(_ path: String) -> String {
         if path == home { return "~" }
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path

@@ -129,15 +129,15 @@ enum SettingsCatalog {
 package final class SettingsModel {
     package var page: SettingsPage = .general
     /// Text in the search field over the page list.
-    var query = "" {
+    package var query = "" {
         didSet { followSearch() }
     }
     /// Text in the search field over the shortcuts.
     var keymapQuery = ""
     /// The dropdown that is open, by row id.
-    var openMenu: String?
+    package var openMenu: String?
     /// The command waiting for its new shortcut.
-    var recording: String?
+    package var recording: String?
     /// Where `claude` is, once looked up.
     private(set) var claude: ClaudeCheck?
 
