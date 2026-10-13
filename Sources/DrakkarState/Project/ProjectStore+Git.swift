@@ -44,7 +44,7 @@ extension ProjectStore {
             let found = try await services.worktrees.workspaces(in: root)
             // A list read before a workspace was created would drop it again, and its tab with it.
             if creatingWorkspace == nil, generation == workspaceGeneration {
-                adopt(found.filter(isWorkspaceFolder))
+                adopt(found.filter(isWorkspaceFolder), listedByGit: true)
             }
             let base = main.branch ?? "HEAD"
             for workspace in workspaces {
@@ -71,13 +71,22 @@ extension ProjectStore {
     /// Other worktrees of the repository, and the checkout the project was opened from when that is
     /// itself a worktree, are not workspaces of this project.
     func isWorkspaceFolder(_ workspace: Workspace) -> Bool {
-        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
-        let parent = PathKey.normalized(project.root.appending(path: folder, directoryHint: .isDirectory))
-        return PathKey.normalized(workspace.path).hasPrefix(parent + "/")
+        PathKey.normalized(workspace.path).hasPrefix(workspacesFolderKey + "/")
     }
 
-    /// Updates the workspace list from git's worktrees, keeping known models; new ones get their saved names.
-    func adopt(_ found: [Workspace]) {
+    /// The normalized path of the folder the project's workspaces live in, from Settings.
+    private var workspacesFolderKey: String {
+        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
+        return PathKey.normalized(project.root.appending(path: folder, directoryHint: .isDirectory))
+    }
+
+    /// Updates the workspace list, keeping known models; new ones get their saved names.
+    ///
+    /// - Parameters:
+    ///   - found: The workspaces to show.
+    ///   - listedByGit: True when `found` is git's whole list; only then are saved names of folders
+    ///     that are gone forgotten.
+    func adopt(_ found: [Workspace], listedByGit: Bool) {
         var result: [WorkspaceModel] = []
         let paths = Set(found.map { PathKey.normalized($0.path) })
         for workspace in workspaces where paths.contains(PathKey.normalized(workspace.path)) {
@@ -107,8 +116,15 @@ extension ProjectStore {
             workspaces = result
             restartSessionCount()
         }
-        // A name saved for a folder that is gone would pass to the next workspace made there.
-        if !Set(savedNames.keys).isSubset(of: paths) { app?.remember(preferences) }
+        // A name saved for a folder that is gone would pass to the next workspace made there. Names
+        // under another workspaces folder (Settings changed) are kept for when it comes back.
+        guard listedByGit else { return }
+        let folder = workspacesFolderKey + "/"
+        let gone = savedNames.keys.filter { $0.hasPrefix(folder) && !paths.contains($0) }
+        guard !gone.isEmpty else { return }
+        updatePreferences { entry in
+            for key in gone { entry.workspaceNames[key] = nil }
+        }
     }
 
     /// Refreshes git soon; bursts of calls collapse into one refresh.
