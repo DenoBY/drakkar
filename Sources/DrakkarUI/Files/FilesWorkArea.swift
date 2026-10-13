@@ -125,17 +125,27 @@ final class FilesWorkArea: FlippedView {
         if let active, let merge { mergeBar.show(merge, agentText: ConflictBanner.sentence(conflict: active.conflict)) }
         findBar.isHidden = !findBar.isOpen || active == nil || merge != nil || active?.content != .text
         let view = contentView(for: active)
-        if shown !== view {
+        let switched = shown !== view
+        if switched {
             shown?.isHidden = true
             shown = view
         }
         view?.isHidden = false
+        if switched, let pane = view as? EditorPane { focusEditor(pane) }
         if case .unreadable(let message)? = active?.content {
             unreadable.stringValue = message
         }
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
         needsLayout = true
+    }
+
+    /// Puts the caret into a tab just shown, unless the tree has the focus: a click in the tree
+    /// keeps the keyboard there.
+    private func focusEditor(_ pane: EditorPane) {
+        guard let window else { return }
+        if let responder = window.firstResponder as? NSView, responder is NSTableView { return }
+        window.makeFirstResponder(pane.codeView)
     }
 
     private func contentView(for document: EditorDocument?) -> NSView? {

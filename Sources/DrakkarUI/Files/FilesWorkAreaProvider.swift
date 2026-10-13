@@ -27,6 +27,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private let services: FilesServices
     private weak var hooks: WindowHooks?
     private var stores: [URL: FilesStore] = [:]
+    private var workAreas: [URL: WeakView] = [:]
 
     /// Creates the provider; `hooks` lead to the Review tab.
     package init(services: FilesServices, hooks: WindowHooks) {
@@ -61,7 +62,18 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
-        FilesWorkArea(store: store(for: project), actions: self)
+        let area = FilesWorkArea(store: store(for: project), actions: self)
+        workAreas[project.id] = WeakView(view: area)
+        return area
+    }
+
+    /// The window that shows the project: where its Files area is, else the key window.
+    private func window(of project: ProjectStore) -> NSWindow? {
+        workAreas[project.id]?.view?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+    }
+
+    private struct WeakView {
+        weak var view: NSView?
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
@@ -73,7 +85,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     func openQuickly(_ project: ProjectStore) {
         let store = store(for: project)
         store.start()
-        guard let window = NSApp.keyWindow else { return }
+        guard let window = window(of: project) else { return }
         QuickOpenPanel(store: store, actions: self).show(in: window)
     }
 
@@ -81,7 +93,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         let store = store(for: project)
         store.start()
         if let folder { store.search.scope = .folder(folder) }
-        guard let window = NSApp.keyWindow else { return }
+        guard let window = window(of: project) else { return }
         FindInFilesPanel(store: store).show(in: window)
     }
 

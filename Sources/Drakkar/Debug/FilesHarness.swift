@@ -104,9 +104,11 @@ final class FilesHarness {
             files.search.query = TextQuery("reconnect")
             hooks.findInFiles?(project)
         case "findbar":
-            press(window, key: "f", flags: .command)
+            button(titled: "Find", in: window.contentView)?.onPress?()
             await settle(0.2)
             type("reconnect", in: window)
+            await settle(0.2)
+            button(titled: "Find", in: window.contentView)?.onPress?()
         case "conflict", "diff":
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }
@@ -138,22 +140,15 @@ final class FilesHarness {
         (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
-    private func press(_ window: NSWindow, key: String, flags: NSEvent.ModifierFlags) {
-        guard
-            let event = NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: flags,
-                timestamp: 0,
-                windowNumber: window.windowNumber,
-                context: nil,
-                characters: key,
-                charactersIgnoringModifiers: key,
-                isARepeat: false,
-                keyCode: 0
-            )
-        else { return }
-        window.contentView?.performKeyEquivalent(with: event)
+    private func button(titled title: String, in view: NSView?) -> ChromeButton? {
+        guard let view else { return nil }
+        if let button = view as? ChromeButton, button.title == title, !button.isHiddenOrHasHiddenAncestor {
+            return button
+        }
+        for child in view.subviews {
+            if let found = button(titled: title, in: child) { return found }
+        }
+        return nil
     }
 
     private func rightClick(_ window: NSWindow, at point: NSPoint) {

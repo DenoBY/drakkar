@@ -166,7 +166,7 @@ final class CodeTextView: NSTextView {
     // when `drawsBackground` is on, over anything drawn here; so the view fills it here.
     private func drawUnderText(in rect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
-        rect.fill()
+        bounds.intersection(rect).fill()
         let selection = selectedRange()
         if selection.length == 0, let band = lineBand(at: selection.location), band.intersects(rect) {
             Theme.Color.surfaceChrome.nsColor.setFill()

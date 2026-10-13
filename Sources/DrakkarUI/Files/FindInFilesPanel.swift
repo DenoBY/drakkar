@@ -368,7 +368,7 @@ private final class HitList: FlippedView {
             let fileSize = file.size()
             let fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
             file.draw(at: NSPoint(x: fileX, y: rect.minY + (row - fileSize.height) / 2))
-            let line = HitText.attributed(hit.text, match: hit.range, current: true, language: SyntaxLanguage.forPath(hit.path), font: font, trimLeading: true)
+            let line = HitText.attributed(hit.text, match: hit.range, current: isSelected, language: SyntaxLanguage.forPath(hit.path), font: font, trimLeading: true)
             let size = line.size()
             line.draw(
                 with: NSRect(x: rect.minX + DesignTokens.Space.s8, y: rect.minY + (row - size.height) / 2, width: max(0, fileX - DesignTokens.Space.s16 - DesignTokens.Space.s8), height: size.height),
@@ -479,7 +479,7 @@ private final class HitPreview: FlippedView {
 
     override package func draw(_ dirtyRect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
-        dirtyRect.fill()
+        bounds.intersection(dirtyRect).fill()
         guard let hit else { return }
         let font = FilesFonts.codeSmall
         let lineHeight = DesignTokens.Text.code.lineHeight

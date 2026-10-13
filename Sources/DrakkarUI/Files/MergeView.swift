@@ -127,7 +127,8 @@ private final class MergeHeader: Surface {
     func show(agent: String?, date: Date) {
         star.isHidden = agent == nil
         theirs.stringValue = agent.map { "\($0)'s" } ?? "On disk"
-        theirsNote.stringValue = "(on disk, \(ConflictBanner.age(of: date, now: .now)))"
+        let age = ConflictBanner.age(of: date, now: .now)
+        theirsNote.stringValue = agent == nil ? "(\(age))" : "(on disk, \(age))"
         needsLayout = true
     }
 
@@ -308,7 +309,7 @@ private final class MergeCanvas: FlippedView {
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
-        dirtyRect.fill()
+        bounds.intersection(dirtyRect).fill()
         guard let session, let context = NSGraphicsContext.current?.cgContext else { return }
         let half = (bounds.width / 2).rounded()
         let lineHeight = DesignTokens.Text.code.lineHeight
@@ -455,9 +456,9 @@ private final class StripControls: Surface {
         context.color = isCurrent ? Theme.Color.syntaxFunction : Theme.Color.textMuted
         who.stringValue =
             switch difference.origin {
-            case .theirs: "changed by \(agent)"
+            case .theirs: agent == "disk" ? "changed on disk" : "changed by \(agent)"
             case .mine: "changed by you"
-            case .both: "changed by you and \(agent)"
+            case .both: agent == "disk" ? "changed by you and on disk" : "changed by you and \(agent)"
             }
         background = isCurrent ? Theme.Color.surfaceChrome : Theme.Color.surfaceSidebar
         accentEdge.isHidden = !isCurrent
@@ -469,7 +470,7 @@ private final class StripControls: Surface {
         case (nil, _):
             status.stringValue = "Choose a side"
         case (.theirs, .theirs):
-            status.stringValue = "Taken: only \(agent) changed it"
+            status.stringValue = agent == "disk" ? "Taken: only the disk changed it" : "Taken: only \(agent) changed it"
         case (.mine, .mine):
             status.stringValue = "Kept: only you changed it"
         default:
