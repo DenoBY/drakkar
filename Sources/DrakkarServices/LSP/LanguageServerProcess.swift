@@ -124,11 +124,12 @@ actor LanguageServerProcess: RPCTransport {
 
     /// The last lines the server printed to stderr, the best explanation of a crash.
     ///
-    /// - Parameter wait: How long to wait for the rest of stderr when the process has exited;
-    ///   its last words arrive on their own pipe, possibly after stdout closed.
+    /// - Parameter wait: How long to wait for stderr to close. A dying server's last words arrive on
+    ///   their own pipe, possibly after stdout closed and before Foundation marks the process exited,
+    ///   so the wait does not depend on `isRunning`.
     /// - Returns: Up to the last 20 lines, trimmed.
     func stderrTail(waitingUpTo wait: Duration = .zero) async -> String {
-        if wait > .zero, !process.isRunning {
+        if wait > .zero {
             let drain = stderrDrain
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { await drain.value }
