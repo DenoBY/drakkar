@@ -2,14 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The find bar of an editor (⌘F, ⌘R with Replace): this file only; In project hands the
-/// query to Find in files.
+/// The find bar of an editor (⌘F, ⌘R with Replace): this file only.
 package final class FindBar: Surface, NSTextFieldDelegate {
     var onChange: (() -> Void)?
     var onMove: ((Bool) -> Void)?
     var onClose: (() -> Void)?
     var onReplace: ((Bool) -> Void)?
-    var onInProject: (() -> Void)?
     var isOpen = false
     var showsReplace = false {
         didSet {
@@ -51,7 +49,6 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     )
     private let previous = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
     private let next = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.tabIcon)
-    private let inProject = ChromeButton("In project", style: .secondary)
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let replaceRow = FlippedView()
     private let replaceBox = Surface(
@@ -95,11 +92,6 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         for toggle in [matchCase, words, regex] {
             toggle.onToggle = { [weak self] _ in self?.onChange?() }
         }
-        inProject.keyHint = "⇧⌘F"
-        inProject.textFont = DesignTokens.Text.small.nsFont
-        inProject.textColor = Theme.Color.textPrimary
-        inProject.toolTip = "Search all files of this copy for this query"
-        inProject.onPress = { [weak self] in self?.onInProject?() }
         close.iconSize = FilesMetrics.tabCloseIcon
         close.toolTip = "Close find (Esc)"
         close.onPress = { [weak self] in self?.onClose?() }
@@ -114,7 +106,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         [searchIcon, field, matchCase, words, regex].forEach(fieldBox.addSubview)
         [replaceIcon, replaceField].forEach(replaceBox.addSubview)
         [replaceBox, replaceOne, replaceAll].forEach(replaceRow.addSubview)
-        [chevron, chevronRight, fieldBox, count, previous, next, inProject, close, replaceRow].forEach(addSubview)
+        [chevron, chevronRight, fieldBox, count, previous, next, close, replaceRow].forEach(addSubview)
         replaceRow.isHidden = true
         updateChevron()
     }
@@ -143,9 +135,11 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         field.stringValue = text
     }
 
-    func focus() {
-        window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
+    /// Focuses the query, or the Replace with field, selecting its text.
+    func focus(replace: Bool = false) {
+        let target = replace ? replaceField : field
+        window?.makeFirstResponder(target)
+        target.currentEditor()?.selectAll(nil)
     }
 
     /// Why the query found nothing, such as `Regex too slow`; `nil` when it ran.
@@ -220,11 +214,8 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             button.frame = NSRect(x: x, y: (row - control) / 2, width: control, height: control)
             x += control + gap
         }
-        var right = bounds.width - Dims.barPadding
+        let right = bounds.width - Dims.barPadding
         close.frame = NSRect(x: right - control, y: (row - control) / 2, width: control, height: control)
-        right -= control + gap
-        let inWidth = inProject.intrinsicContentSize.width
-        inProject.frame = NSRect(x: right - inWidth, y: (row - control) / 2, width: inWidth, height: control)
         replaceRow.frame = NSRect(
             x: 0,
             y: row - DesignTokens.Space.s2,
