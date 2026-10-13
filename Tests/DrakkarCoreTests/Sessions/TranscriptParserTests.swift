@@ -91,7 +91,7 @@ struct TranscriptParserTests {
                     state: .rejected
                 )
             ),
-            .notice(text: "Interrupted by user", isError: false),
+            .interruption,
         ]
         #expect(items == expected)
     }
@@ -237,6 +237,8 @@ struct TranscriptParserTests {
             return
         }
         #expect(edit.path == "/p/b.txt")
+        #expect(edit.tool == "Write")
+        #expect(edit.displayName == "Write")
         #expect((edit.additions, edit.deletions) == (1, 1))
     }
 
