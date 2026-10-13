@@ -131,9 +131,23 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
         var state = Self.state
-        state.panels = PanelSizes(sidebarWidth: 340, gitLogHeight: 220)
+        state.panels = PanelSizes(sidebarWidth: 340, gitLogHeight: 220, reviewFilesWidth: 320)
         try await FileAppStateStore(folder: app).save(state)
         let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220, reviewFilesWidth: 320))
+    }
+
+    @Test("Panel sizes saved before CHANGED FILES could be dragged load with its default width")
+    func panelsWithoutReviewFiles() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [],
+             "panels": {"sidebarWidth": 340, "gitLogHeight": 220}}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
@@ -154,7 +168,7 @@ struct AppStateStoreTests {
         let file = try folder.write(
             #"""
             {"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
-             "windows": [], "panels": {"sidebarWidth": "wide", "gitLogHeight": 200}}
+             "windows": [], "panels": {"sidebarWidth": "wide", "gitLogHeight": 200, "reviewFilesWidth": null}}
             """#,
             to: "state.json"
         )

@@ -75,6 +75,8 @@ package final class AppStore {
     package internal(set) var sidebarWidth: Double?
     /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
     package internal(set) var gitLogHeight: Double?
+    /// Width the user dragged Review's CHANGED FILES to, the same in every Review tab; `nil` for the default.
+    package internal(set) var reviewFilesWidth: Double?
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -273,6 +275,15 @@ package final class AppStore {
     package func resizeGitLog(to height: Double?) {
         guard gitLogHeight != height else { return }
         gitLogHeight = height
+        scheduleSave()
+    }
+
+    /// Keeps the width of Review's CHANGED FILES the user dragged to, for every Review tab and the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeReviewFiles(to width: Double?) {
+        guard reviewFilesWidth != width else { return }
+        reviewFilesWidth = width
         scheduleSave()
     }
 
@@ -544,7 +555,11 @@ package final class AppStore {
             closedProjects: savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
             },
-            panels: PanelSizes(sidebarWidth: sidebarWidth, gitLogHeight: gitLogHeight)
+            panels: PanelSizes(
+                sidebarWidth: sidebarWidth,
+                gitLogHeight: gitLogHeight,
+                reviewFilesWidth: reviewFilesWidth
+            )
         )
     }
 
@@ -584,6 +599,7 @@ package final class AppStore {
         preferences = state.projectPreferences
         sidebarWidth = state.panels.sidebarWidth
         gitLogHeight = state.panels.gitLogHeight
+        reviewFilesWidth = state.panels.reviewFilesWidth
         keepLayouts(state.closedProjects)
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)

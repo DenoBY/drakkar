@@ -25,8 +25,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let fileHeader = FileHeader()
     private let diffView = DiffView()
     private let footer = ReviewFooter()
+    private let filesEdge = DividerHandle(.horizontal)
+    /// Width of CHANGED FILES when the current drag of its edge began.
+    private var dragStartWidth: CGFloat = 0
+    /// Width the user dragged CHANGED FILES to, `nil` for the default; the layout keeps it in limits.
+    private var wantedFilesWidth: Double?
     private var empty: EmptyStateView?
     private var loop: ObservationLoop?
+    private var sizeLoop: ObservationLoop?
     private var shownSelection: ReviewSelection?
     private var notes: [DiffLineID: LineNote] = [:]
     private var noteViews: [DiffLineID: NSView] = [:]
@@ -49,7 +55,17 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
-        [header, fileList, fileHeader, diffView, footer].forEach(addSubview)
+        [header, fileList, fileHeader, diffView, footer, filesEdge].forEach(addSubview)
+        filesEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartWidth = fileList.frame.width
+        }
+        filesEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            let width = PanelLimits.reviewFilesWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
+            self.project?.app?.resizeReviewFiles(to: Double(width))
+        }
+        filesEdge.onReset = { [weak project] in project?.app?.resizeReviewFiles(to: nil) }
         fileList.onSelect = { [weak self] path in
             self?.closeEditor()
             self?.store.select(path)
@@ -64,6 +80,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileHeader.edit.onPress = { [weak self] in self?.openSelectedFile() }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
+        // Apart from `render`: a drag changes the width many times a second.
+        sizeLoop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            wantedFilesWidth = self.project?.app?.reviewFilesWidth
+            needsLayout = true
+        }
     }
 
     @available(*, unavailable)
@@ -130,7 +152,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                     ? "Everything in \(target.name) is in \(store.mainBranch) now."
                     : "\(target.name) has no changes against \(store.mainBranch)."))
         let view = EmptyStateView(title: title, message: message)
-        addSubview(view)
+        addSubview(view, positioned: .below, relativeTo: filesEdge)
         empty = view
     }
 
@@ -142,8 +164,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.frame = NSRect(x: 0, y: bounds.height - footerHeight, width: bounds.width, height: footerHeight)
         let bodyTop = headerHeight
         let bodyHeight = max(0, bounds.height - headerHeight - footerHeight)
-        let filesWidth = ReviewMetrics.filesWidth
+        let filesWidth = PanelLimits.reviewFilesWidth(wantedFilesWidth, totalWidth: bounds.width)
         fileList.frame = NSRect(x: 0, y: bodyTop, width: filesWidth, height: bodyHeight)
+        // Centred on the column's right divider, its last point.
+        let thickness = Metrics.resizeHandleThickness
+        filesEdge.frame = NSRect(x: filesWidth - (thickness + 1) / 2, y: bodyTop, width: thickness, height: bodyHeight)
         let diffX = filesWidth
         let diffWidth = max(0, bounds.width - filesWidth)
         let fileHeaderHeight = ReviewMetrics.fileHeaderHeight

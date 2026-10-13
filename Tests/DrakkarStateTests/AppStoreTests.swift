@@ -386,6 +386,24 @@ struct ProjectStoreTests {
         again.store.resizeSidebar(to: nil)
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
+
+    @Test("The dragged width of Review's CHANGED FILES is saved, restored, and reset to the default")
+    func reviewFilesWidth() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        harness.store.resizeReviewFiles(to: 320)
+        let state = harness.store.snapshot()
+        #expect(state.panels == PanelSizes(reviewFilesWidth: 320))
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.reviewFilesWidth == 320)
+
+        again.store.resizeReviewFiles(to: nil)
+        #expect(again.store.reviewFilesWidth == nil)
+        #expect(again.store.snapshot().panels == PanelSizes())
+    }
 }
 
 @MainActor

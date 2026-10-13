@@ -11,7 +11,8 @@ import os
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
-/// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders). Git runs for real (a bare `origin` sits next
+/// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
+/// resized (CHANGED FILES dragged to 360). Git runs for real (a bare `origin` sits next
 /// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
 /// missing) sets up.
 @MainActor
@@ -128,6 +129,9 @@ final class ReviewHarness {
             await reviewStore.beginDelete(fix)
         case "discard":
             await reviewStore.beginDiscard()
+        case "resized":
+            // Where a drag of the CHANGED FILES edge leaves it.
+            store.resizeReviewFiles(to: 360)
         default:
             break
         }

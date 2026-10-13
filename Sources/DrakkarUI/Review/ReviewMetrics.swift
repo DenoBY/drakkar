@@ -23,8 +23,13 @@ enum ReviewMetrics {
 
     // MARK: - Files
 
-    /// The CHANGED FILES column: `flex: 1 1 240px`.
+    /// The CHANGED FILES column by default: `flex: 1 1 240px`.
     static let filesWidth: CGFloat = 240
+    /// Widths the column can be dragged between, and the width it always leaves the diff.
+    ///
+    /// Not on the board, which draws only the default: set when the column's edge became draggable.
+    static let filesWidthRange: ClosedRange<CGFloat> = 160...560
+    static let diffMinWidth: CGFloat = 400
     static let filesPadding: CGFloat = 8
     static let fileRowHeight: CGFloat = 26
     static let fileRowGap: CGFloat = 1
