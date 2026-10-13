@@ -48,7 +48,11 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     /// The Files state of a project, created on first use.
     package func store(for project: ProjectStore) -> FilesStore {
-        stores = stores.filter { $0.value.project != nil }
+        // A closed project's language servers stop with it.
+        for (id, closed) in stores where closed.project == nil {
+            stores[id] = nil
+            Task { await closed.stopLanguageServers() }
+        }
         if let store = stores[project.id], store.project === project { return store }
         let store = FilesStore(project: project, services: services)
         stores[project.id] = store
