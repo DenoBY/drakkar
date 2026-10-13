@@ -53,6 +53,7 @@ func colorsFromTokens() {
     #expect(config.contains("foreground = \(color.termForeground.hexString)"))
     #expect(config.contains("cursor-color = \(color.termCursor.hexString)"))
     #expect(config.contains("selection-background = \(color.termSelection.hexString)"))
+    #expect(config.contains("selection-foreground = cell-foreground"))
     let palette = config.filter { $0.hasPrefix("palette = ") }
     #expect(palette.count == 16)
     #expect(palette.first == "palette = 0=\(color.ansi0.hexString)")

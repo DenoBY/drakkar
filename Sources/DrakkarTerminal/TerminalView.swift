@@ -417,6 +417,9 @@ package final class TerminalView: NSView {
 
     override package func mouseDown(with event: NSEvent) {
         guard let surface else { return }
+        // libghostty starts the selection at the last reported position; no mouseMoved
+        // arrives when the pointer is still since a menu or another window covered it.
+        sendMousePosition(event)
         leftPressSent = true
         _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods(event))
     }
