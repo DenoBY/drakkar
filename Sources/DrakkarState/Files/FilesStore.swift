@@ -373,6 +373,14 @@ package final class FilesStore {
         if let active { closeTab(active) }
     }
 
+    /// Closes every tab whose edits are not on disk, without writing them (Don't save).
+    package func discardUnsaved() {
+        for document in unsavedTabs {
+            document.saveTask?.cancel()
+            removeTab(document)
+        }
+    }
+
     /// Takes a tab away without saving it.
     func removeTab(_ document: EditorDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }

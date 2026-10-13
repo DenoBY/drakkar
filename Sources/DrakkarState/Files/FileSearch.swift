@@ -145,8 +145,6 @@ package final class FileSearch {
         isTruncated = false
     }
 
-    /// One hit per match: git finds the lines, the query finds the matches in each.
-
     /// Lines around a hit for the preview: the open tab's text if the file is open, else the disk.
     ///
     /// - Returns: The first line's number and the lines.

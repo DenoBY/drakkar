@@ -139,6 +139,38 @@ struct ProjectFilesTests {
         #expect(mode as? Int == 0o755)
     }
 
+    @Test("A broken symlink is written through to its target, never replaced by a file")
+    func brokenSymlink() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try FileManager.default.createDirectory(
+            at: folder.url.appending(path: "real"),
+            withIntermediateDirectories: true
+        )
+        let link = folder.url.appending(path: "config.txt")
+        try FileManager.default.createSymbolicLink(
+            atPath: link.path(percentEncoded: false),
+            withDestinationPath: "real/config.txt"
+        )
+        #expect(try await files.snapshot(link) == .missing)
+        let outcome = try await files.write(Data("mine\n".utf8), to: link, ifUnchangedFrom: .missing)
+        #expect(outcome == .written)
+        let type = try FileManager.default.attributesOfItem(atPath: link.path(percentEncoded: false))[.type]
+        #expect(type as? FileAttributeType == .typeSymbolicLink)
+        #expect(folder.read("real/config.txt") == "mine\n")
+
+        // A link into a folder that does not exist fails instead of turning into a file.
+        let dangling = folder.url.appending(path: "gone.txt")
+        try FileManager.default.createSymbolicLink(
+            atPath: dangling.path(percentEncoded: false),
+            withDestinationPath: "nowhere/gone.txt"
+        )
+        await #expect(throws: ProjectFilesError.self) {
+            _ = try await files.write(Data("x".utf8), to: dangling, ifUnchangedFrom: .missing)
+        }
+        let danglingType = try FileManager.default.attributesOfItem(atPath: dangling.path(percentEncoded: false))[.type]
+        #expect(danglingType as? FileAttributeType == .typeSymbolicLink)
+    }
+
     @Test("Find in files stops reading at the line limit")
     func searchLimit() async throws {
         let repository = try await TempRepository()

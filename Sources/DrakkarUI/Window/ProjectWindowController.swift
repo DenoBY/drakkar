@@ -184,7 +184,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         guard let beforeClose = hooks.beforeClose, !closeConfirmed else { return true }
         let projects = model.projects
         Task { [weak self] in
-            for project in projects where !(await beforeClose(project)) { return }
+            // One answer for the whole window: a Cancel keeps every project of it open.
+            guard await beforeClose(projects) else { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let window = self.window, window.isVisible else { return }
             self.closeConfirmed = true

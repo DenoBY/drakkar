@@ -264,11 +264,24 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         guard search.hits.indices.contains(selected) else { return }
         let hit = search.hits[selected]
         previewTask?.cancel()
+        let query = search.query
         previewTask = Task { [weak self] in
             guard let self else { return }
             let lines = await self.search.preview(of: hit, around: FilesMetrics.findPreviewLines)
+            let others = await Self.matches(in: lines.lines, query: query)
             guard !Task.isCancelled else { return }
-            self.preview.show(hit, first: lines.first, lines: lines.lines, query: self.search.query)
+            self.preview.show(hit, first: lines.first, lines: lines.lines, query: query, others: others)
+        }
+    }
+
+    /// The query's matches in each preview line, off the main actor and within one time limit
+    /// for all of them; lines past the limit get none.
+    @concurrent
+    private nonisolated static func matches(in lines: [String], query: TextQuery) async -> [[NSRange]] {
+        let deadline = ContinuousClock.now + TextQuery.timeLimit
+        return lines.map { line in
+            if case .found(let ranges) = query.search(in: line, until: deadline) { return ranges }
+            return []
         }
     }
 
@@ -591,7 +604,7 @@ private final class HitPreview: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ hit: SearchHit, first: Int, lines: [String], query: TextQuery) {
+    func show(_ hit: SearchHit, first: Int, lines: [String], query: TextQuery, others: [[NSRange]]) {
         self.hit = hit
         self.first = first
         self.lines = lines
@@ -605,7 +618,7 @@ private final class HitPreview: FlippedView {
                 current: true,
                 language: language,
                 trimLeading: false,
-                others: query.matches(in: line)
+                others: others.indices.contains(offset) ? others[offset] : []
             )
         }
         let folder = (hit.path as NSString).deletingLastPathComponent

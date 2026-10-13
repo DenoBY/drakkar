@@ -44,43 +44,61 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
             guard let self else { return }
             self.store(for: project).open(url: url)
         }
-        hooks?.beforeClose = { [weak self] project in
-            guard let self, let store = self.stores[project.id] else { return true }
-            return await self.finish([store])
+        hooks?.beforeClose = { [weak self] projects in
+            guard let self else { return true }
+            let closing = projects.compactMap { self.stores[$0.id] }
+            guard await self.finish(closing) else { return false }
+            // The window is going: its projects' Files state goes with it, so a later quit
+            // does not save tabs the user chose not to save.
+            for project in projects { self.stores[project.id] = nil }
+            return true
         }
     }
 
-    /// Saves every project's tabs before the app quits, asking about the ones that cannot be
-    /// saved; false cancels the quit.
+    /// Saves every open project's tabs before the app quits, asking about the ones that cannot
+    /// be saved; false cancels the quit.
     package func prepareToQuit() async -> Bool {
-        await finish(Array(stores.values))
+        await finish(stores.values.filter { $0.project != nil })
     }
 
-    /// Saves the tabs of closing projects; asks what to do with edits still not on disk, then
-    /// stops their language servers and file watching.
+    /// Saves the tabs of closing projects, asks once what to do with edits still not on disk,
+    /// then stops their language servers and file watching; false when the user cancelled.
     private func finish(_ closing: [FilesStore]) async -> Bool {
         for store in closing { await store.saveAll() }
         let unsaved = closing.flatMap(\.unsavedTabs)
-        if !unsaved.isEmpty,
-            let window = closing.compactMap({ workAreas[$0.project?.id ?? $0.copyPath]?.view?.window }).first
-                ?? NSApp.keyWindow
-        {
+        if !unsaved.isEmpty {
+            // Nowhere to ask, such as a quit from the Dock with every window closed: keep the edits.
+            guard let window = window(for: closing) else { return false }
             switch await UnsavedDialog.ask(about: unsaved, in: window) {
             case .cancel:
                 return false
             case .discard:
-                break
+                for store in closing { store.discardUnsaved() }
             case .save:
-                for store in closing {
-                    for document in store.unsavedTabs { await store.keepMyVersion(document) }
-                    await store.saveAll()
-                }
-                // Something still refused (a failed write): ask again rather than lose it.
+                await saveOverDisk(closing)
+                // Something still refused (a failed write, a binary file): ask again rather than lose it.
                 if closing.contains(where: { !$0.unsavedTabs.isEmpty }) { return await finish(closing) }
             }
         }
         for store in closing { await store.shutdown() }
         return true
+    }
+
+    /// Writes every unsaved tab, also over the agent's version (the dialog's Save).
+    private func saveOverDisk(_ closing: [FilesStore]) async {
+        for store in closing {
+            // A file that is no longer text is overwritten only by Keep mine in its own tab.
+            for document in store.unsavedTabs where document.conflict.map({ !$0.kind.isUnreadable }) == true {
+                await store.keepMyVersion(document)
+            }
+            await store.saveAll()
+        }
+    }
+
+    /// A window to ask in: one showing a closing project, else any window of the app.
+    private func window(for closing: [FilesStore]) -> NSWindow? {
+        let shown = closing.compactMap { store in store.project.flatMap { workAreas[$0.id]?.view?.window } }
+        return shown.first ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
     }
 
     /// The Files state of a project, created on first use.

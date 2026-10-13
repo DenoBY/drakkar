@@ -178,7 +178,7 @@ package struct SystemProjectFiles: ProjectFiles {
 
     @concurrent
     package func snapshot(_ file: URL) async throws -> DiskSnapshot {
-        try Self.snapshot(file.resolvingSymlinksInPath())
+        try Self.snapshot(Self.target(of: file))
     }
 
     @concurrent
@@ -186,7 +186,7 @@ package struct SystemProjectFiles: ProjectFiles {
         -> WriteOutcome
     {
         // Writing to the link's own path would replace the link with a regular file.
-        let target = file.resolvingSymlinksInPath()
+        let target = try Self.target(of: file)
         let current = try Self.snapshot(target)
         guard current == expected else { return .changed(current) }
         let path = target.path(percentEncoded: false)
@@ -201,6 +201,30 @@ package struct SystemProjectFiles: ProjectFiles {
             throw ProjectFilesError.failed(error.localizedDescription)
         }
         return .written
+    }
+
+    /// Links followed at most, against a loop of links.
+    static let maximumLinks = 32
+
+    /// The file a path stands for: its folders resolved, then every symlink of the file itself
+    /// followed, also to a target that does not exist yet (a broken link is written through,
+    /// never replaced).
+    ///
+    /// - Throws: ``ProjectFilesError/failed(_:)`` for a loop of links.
+    static func target(of file: URL) throws -> URL {
+        let manager = FileManager.default
+        var url = file.deletingLastPathComponent().resolvingSymlinksInPath()
+            .appending(path: file.lastPathComponent, directoryHint: .notDirectory)
+        for _ in 0..<maximumLinks {
+            guard let destination = try? manager.destinationOfSymbolicLink(atPath: url.path(percentEncoded: false))
+            else { return url }
+            let next =
+                destination.hasPrefix("/")
+                ? URL(filePath: destination, directoryHint: .notDirectory)
+                : url.deletingLastPathComponent().appending(path: destination, directoryHint: .notDirectory)
+            url = next.standardizedFileURL
+        }
+        throw ProjectFilesError.failed("\(file.lastPathComponent) is a loop of symbolic links")
     }
 
     private static func snapshot(_ file: URL) throws -> DiskSnapshot {

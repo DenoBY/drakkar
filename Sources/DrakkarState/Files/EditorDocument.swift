@@ -228,6 +228,12 @@ package enum LanguageStatus: Sendable, Hashable {
 }
 
 extension ExternalChange.Kind {
+    /// True when the file is there but no longer text the editor can show.
+    package var isUnreadable: Bool {
+        if case .unreadable = self { return true }
+        return false
+    }
+
     /// True when there is no text on disk to compare with.
     package var isGone: Bool {
         if case .changed = self { return false }

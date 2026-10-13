@@ -16,7 +16,8 @@ enum UnsavedDialog {
     static func ask(about documents: [EditorDocument], in window: NSWindow) async -> Answer {
         await withCheckedContinuation { continuation in
             var answered = false
-            var dialog: DialogView?
+            // Weak: the dialog holds these closures through its buttons.
+            weak var dialog: DialogView?
             let finish: (Answer) -> Void = { answer in
                 guard !answered else { return }
                 answered = true
@@ -24,9 +25,14 @@ enum UnsavedDialog {
                 continuation.resume(returning: answer)
             }
             let names = documents.map { document in
-                let state =
-                    document.conflict == nil
-                    ? "" : (document.conflict?.kind.isGone == true ? " · gone from disk" : " · changed on disk")
+                let state: String =
+                    switch document.conflict?.kind {
+                    case nil: ""
+                    case .changed: " · changed on disk"
+                    case .deleted: " · gone from disk"
+                    // Save leaves it alone; only Keep mine in its tab writes over it.
+                    case .unreadable: " · not text on disk now, kept as it is"
+                    }
                 return "\(document.path)\(state)"
             }
             let intro = TextLabel(

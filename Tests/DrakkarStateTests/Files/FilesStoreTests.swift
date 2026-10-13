@@ -335,6 +335,26 @@ struct FilesStoreTests {
         #expect(store.tabs.contains { $0 === failing })
     }
 
+    @Test("Don't save closes the unsaved tabs without writing; a later save has nothing to write")
+    func discard() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "unsaved\n")
+        store.discardUnsaved()
+        #expect(store.tabs.isEmpty)
+        await store.saveAll()
+        #expect(files.text(url(project, "a.py")) == "base\n")
+    }
+
+    @Test("Keep mine writes with the line endings the agent's version has")
+    func keepMineTakesDiskFormat() async {
+        let (store, project, document) = await openLoaded("a.py", "one\ntwo\n")
+        store.edited(document, text: "one\nmine\n")
+        files.put(url(project, "a.py"), "one\r\nagent\r\n")
+        await store.checkDisk(document)
+        await store.keepMyVersion(document)
+        #expect(files.text(url(project, "a.py")) == "one\r\nmine\r\n")
+    }
+
     @Test("Shutdown stops watching without writing: a Don't save answer is kept")
     func shutdownDoesNotSave() async {
         let (store, project, document) = await openLoaded("a.py", "base\n")

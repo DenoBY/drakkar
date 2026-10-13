@@ -234,7 +234,7 @@ extension FilesStore {
     package func keepMyVersion(_ document: EditorDocument) async {
         guard let conflict = document.conflict else { return }
         document.saveTask?.cancel()
-        if case .changed(let text) = conflict.kind { document.savedText = text }
+        adoptDiskBase(conflict, in: document)
         document.merge = nil
         await serialized(document) { [weak self] in
             await self?.write(document, over: conflict.snapshot)
@@ -288,7 +288,7 @@ extension FilesStore {
     package func applyComparison(_ document: EditorDocument) async {
         guard let merge = document.merge, merge.openCount == 0, let conflict = document.conflict else { return }
         let text = merge.merge.result(merge.choices).joined(separator: "\n")
-        document.savedText = merge.theirs
+        adoptDiskBase(conflict, in: document)
         document.merge = nil
         document.replace(with: text)
         document.isDirty = text != merge.theirs
@@ -296,6 +296,18 @@ extension FilesStore {
         await serialized(document) { [weak self] in
             await self?.write(document, over: conflict.snapshot)
         }
+    }
+
+    /// Takes the disk version of a conflict as the base of the next write: its text, and its
+    /// line endings and byte order mark, so the write changes only what the user edited.
+    private func adoptDiskBase(_ conflict: ExternalChange, in document: EditorDocument) {
+        guard case .text(let text, let format) = Self.version(of: conflict.snapshot, name: document.name) else {
+            return
+        }
+        document.savedText = text
+        var adopted = format
+        adopted.indentUnit = document.format.indentUnit
+        document.format = adopted
     }
 
     private func resolve(_ document: EditorDocument) {
