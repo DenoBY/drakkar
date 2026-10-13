@@ -9,6 +9,15 @@ package protocol WorkAreaProvider: AnyObject {
     func makeSidebar(for project: ProjectStore) -> NSView?
     /// The whole work area right of the sidebar.
     func makeWorkArea(for project: ProjectStore) -> NSView
+    /// Status bar content for this mode, drawn instead of the project's; `nil` keeps the project's.
+    ///
+    /// The view fills the whole bar, background included.
+    func makeStatusBar(for project: ProjectStore) -> NSView?
+}
+
+extension WorkAreaProvider {
+    /// Keeps the project's status bar.
+    package func makeStatusBar(for project: ProjectStore) -> NSView? { nil }
 }
 
 /// What the Commit window is asked to do.
