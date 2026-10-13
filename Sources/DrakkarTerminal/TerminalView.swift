@@ -15,10 +15,12 @@ package final class TerminalView: NSView {
     package private(set) var workingDirectory: String?
     /// The link under the mouse, if any.
     package private(set) var hoveredLink: String?
+    /// Columns and rows of the terminal; `nil` until the surface exists.
+    package private(set) var gridSize: TerminalGridSize?
 
     let app: TerminalApp
     private let launch: TerminalLaunch
-    private let token = SurfaceToken()
+    private let token: SurfaceToken
     private(set) var surface: ghostty_surface_t?
     // Kept until the surface is freed (TERM-4), although libghostty copies them today.
     private var launchStrings: LaunchStrings?
@@ -44,6 +46,7 @@ package final class TerminalView: NSView {
     package init(app: TerminalApp, launch: TerminalLaunch = TerminalLaunch()) {
         self.app = app
         self.launch = launch
+        token = SurfaceToken(handlesChildExit: launch.exitNotice == .app)
         super.init(frame: .zero)
         wantsLayer = true
         token.view = self
@@ -163,6 +166,17 @@ package final class TerminalView: NSView {
         guard let surface else { return }
         let pixels = convertToBacking(bounds).size
         ghostty_surface_set_size(surface, UInt32(pixels.width), UInt32(pixels.height))
+        updateGridSize()
+    }
+
+    /// Reads the grid libghostty derived from the size and the font, and reports a change.
+    private func updateGridSize() {
+        guard let surface else { return }
+        let size = ghostty_surface_size(surface)
+        let grid = TerminalGridSize(columns: Int(size.columns), rows: Int(size.rows))
+        guard grid != gridSize else { return }
+        gridSize = grid
+        onEvent?(.gridSizeChanged(grid))
     }
 
     private func createSurface(in window: NSWindow) {
@@ -335,6 +349,8 @@ package final class TerminalView: NSView {
             hoveredLink = link
         case .cellSize(let width, let height):
             cellSize = convertFromBacking(NSSize(width: Double(width), height: Double(height)))
+            // A new font size changes the grid without a resize.
+            updateGridSize()
         case .rendererHealthy(let healthy):
             if !healthy { Self.log.error("Terminal renderer is unhealthy") }
         }
@@ -512,6 +528,12 @@ package final class TerminalView: NSView {
 /// callback in flight can always dereference it; `view` is `nil` once the view is gone.
 final class SurfaceToken {
     weak var view: TerminalView?
+    /// True when the app shows its own notice after the command exits, so libghostty prints none.
+    nonisolated let handlesChildExit: Bool
+
+    init(handlesChildExit: Bool) {
+        self.handlesChildExit = handlesChildExit
+    }
 
     nonisolated static func from(_ userdata: UnsafeMutableRawPointer?) -> SurfaceToken? {
         userdata.map { Unmanaged<SurfaceToken>.fromOpaque($0).takeUnretainedValue() }

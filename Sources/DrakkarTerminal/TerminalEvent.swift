@@ -4,8 +4,8 @@ import Foundation
 package struct TerminalLaunch: Sendable, Hashable {
     /// Command line run through the shell; `nil` starts the user's login shell.
     ///
-    /// libghostty keeps a pane with a command open after the command exits ("Process
-    /// exited. Press any key…"); a login shell closes its pane as soon as it exits.
+    /// libghostty keeps a pane with a command open after the command exits, until a key is
+    /// pressed; a login shell closes its pane as soon as it exits.
     package var command: String?
     /// Starting directory; `nil` is the home directory.
     package var workingDirectory: URL?
@@ -13,18 +13,30 @@ package struct TerminalLaunch: Sendable, Hashable {
     package var environment: [String: String]
     /// Text typed into the terminal right after start.
     package var initialInput: String?
+    /// Who tells the user that the command exited.
+    package var exitNotice: ExitNotice
+
+    /// Who tells the user that a pane's command exited.
+    package enum ExitNotice: Sendable, Hashable {
+        /// libghostty prints "Process exited. Press any key to close the terminal." in the pane.
+        case terminal
+        /// The app shows its own notice; the pane prints nothing.
+        case app
+    }
 
     /// Describes a launch; every value has a plain-shell default.
     package init(
         command: String? = nil,
         workingDirectory: URL? = nil,
         environment: [String: String] = [:],
-        initialInput: String? = nil
+        initialInput: String? = nil,
+        exitNotice: ExitNotice = .terminal
     ) {
         self.command = command
         self.workingDirectory = workingDirectory
         self.environment = environment
         self.initialInput = initialInput
+        self.exitNotice = exitNotice
     }
 }
 
@@ -52,6 +64,19 @@ package enum TerminalEvent: Sendable, Equatable {
     case openURL(String)
     /// The view gained or lost keyboard focus.
     case focusChanged(Bool)
+    /// The terminal has a new number of columns or rows: the view was resized or the font changed.
+    case gridSizeChanged(TerminalGridSize)
+}
+
+/// The size of a terminal in character cells.
+package struct TerminalGridSize: Sendable, Hashable {
+    package var columns: Int
+    package var rows: Int
+
+    package init(columns: Int, rows: Int) {
+        self.columns = columns
+        self.rows = rows
+    }
 }
 
 /// Progress reported by a program through OSC 9;4.

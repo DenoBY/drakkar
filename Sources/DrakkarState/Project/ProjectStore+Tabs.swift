@@ -16,7 +16,7 @@ extension ProjectStore {
         guard tabs.contains(where: { $0 === tab }) else { return }
         if !tab.isOpen { tab.setOpen(true) }
         activeTabID = tab.id
-        if tab.workspacePath == main.path { lastMainTabID = tab.id }
+        if tab.workspacePath == main.path, tab.content == .panes { lastMainTabID = tab.id }
         mode = .workspaces
         app?.visibilityChanged()
         app?.scheduleSave()
@@ -325,6 +325,20 @@ extension ProjectStore {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !workspace.isMain else { return }
         workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
+        app?.remember(preferences)
+    }
+
+    /// Remembers where the user dragged a tab's dividers, so the splits keep their sizes after a restart.
+    ///
+    /// - Parameters:
+    ///   - ratios: Share of each split's first half, in ``PaneTree/ratios`` order.
+    ///   - tab: The tab whose splits were resized.
+    package func setSplitRatios(_ ratios: [Double], in tab: TabModel) {
+        guard let tree = tab.tree else { return }
+        let resized = tree.withRatios(ratios)
+        guard resized != tree else { return }
+        tab.tree = resized
+        app?.scheduleSave()
     }
 
     /// Renames only the tab's title; the workspace keeps its name.

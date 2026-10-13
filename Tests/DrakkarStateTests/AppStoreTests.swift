@@ -220,12 +220,71 @@ struct ProjectStoreTests {
         #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
     }
 
-    @Test("Saved layout restores tabs, splits and the agent's session")
+    @Test("Custom tabs are not main tabs: no row under YOUR BRANCH, not in its tab count")
+    func customTabsNotMain() async {
+        let harness = Harness()
+        let project = await harness.open()
+        let shell = project.activeTab
+        project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        #expect(project.mainTabs.count == 1)
+        #expect(project.mainNote == "uncommitted · 1 tab")
+        project.openMain()
+        #expect(project.activeTab === shell)
+    }
+
+    @Test("Custom tabs sit at the end of the strip, after main's and the workspaces' tabs")
+    func customTabsLast() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let review = project.openCustomTab(CustomTabContent(kind: "review", key: "main", title: "Review · main"))
+        let claude = project.newTab(.claude)
+        project.open(project.workspaces[0])
+        #expect(project.openTabs.last === review)
+        #expect(project.openTabs.count == 4)
+        #expect(project.openTabs[1] === claude)
+    }
+
+    @Test("A workspace's name and the project's setup script survive a restart; a gone folder's name is dropped")
+    func preferences() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        project.rename(project.workspaces[0], to: "reattach")
+        project.rename(project.workspaces[1], to: "docs")
+        project.rememberSetupCommand("uv sync")
+        let state = harness.store.snapshot()
+        #expect(state.projectPreferences.first?.workspaceNames.count == 2)
+
+        let again = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let old = PathKey.normalized(harness.root)
+        let new = PathKey.normalized(again.root)
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows = []
+            moved.projectPreferences = state.projectPreferences.map { entry in
+                var entry = entry
+                entry.root = again.root
+                entry.workspaceNames = Dictionary(
+                    uniqueKeysWithValues: entry.workspaceNames.map {
+                        ($0.key.replacingOccurrences(of: old, with: new), $0.value)
+                    }
+                )
+                return entry
+            }
+            value = moved
+        }
+        let reopened = await again.open()
+        #expect(reopened.workspaces.first?.name == "reattach")
+        #expect(reopened.setupCommand == "uv sync")
+        #expect(again.store.snapshot().projectPreferences.first?.workspaceNames.values.sorted() == ["reattach"])
+    }
+
+    @Test("Saved layout restores tabs, splits with their sizes and the agent's session")
     func restore() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
         project.split(.sideBySide, kind: .shell, in: tab)
+        project.setSplitRatios([0.3], in: tab)
         guard let pane = tab.agentPane else { return }
         #expect(await eventually { pane.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
@@ -244,6 +303,7 @@ struct ProjectStoreTests {
         #expect(restored.tabs.count == 2)
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
+        #expect(agent?.tree?.ratios == [0.3])
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
     }
 }
@@ -326,6 +386,18 @@ struct PaneTreeTests {
         #expect(tree.removing(a) == .pane(b))
         #expect(PaneTree.pane(a).removing(a) == nil)
         #expect(tree.removing(UUID()) == tree)
+    }
+
+    @Test("Ratios read and replace splits depth-first; missing values keep the old ones")
+    func ratios() {
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        let tree = PaneTree.pane(a).inserting(b, beside: a, axis: .sideBySide).inserting(c, beside: a, axis: .stacked)
+        #expect(tree.ratios == [0.5, 0.5])
+        let resized = tree.withRatios([0.3, 0.7])
+        #expect(resized.ratios == [0.3, 0.7])
+        #expect(resized.leaves == tree.leaves)
+        #expect(tree.withRatios([0.25]).ratios == [0.25, 0.5])
+        #expect(PaneTree.pane(a).withRatios([0.1]) == .pane(a))
     }
 
     @Test("The suggested name after a failed one counts up")

@@ -50,6 +50,27 @@ package struct ClaudeHome: Sendable, Hashable {
         return names.map { projects.appending(path: $0, directoryHint: .isDirectory) }
     }
 
+    /// Name prefixes of the transcript folders of sessions that ran anywhere inside `folder`.
+    ///
+    /// `<root>/.worktrees` gives `<encoded root>--worktrees-`, which every workspace folder name
+    /// starts with, also once the workspace is removed. Both spellings of the path are returned, as
+    /// in ``projectFolders(for:)``; the folder itself may be gone, so its parent is resolved.
+    package func projectFolderPrefixes(inside folder: URL) -> [String] {
+        let plain = Self.plainPath(of: folder)
+        let real = (Self.realPath(of: folder.deletingLastPathComponent()) as NSString)
+            .appendingPathComponent(folder.lastPathComponent)
+        var prefixes: [String] = []
+        for path in [real, plain] {
+            // A name over the limit is cut and gets a hash; folders inside share only the cut part.
+            let encoded = ProjectFolderName.encode(path + "/").utf16.prefix(ProjectFolderName.maxLength)
+            let prefix = String(decoding: encoded, as: UTF16.self)
+            if !prefixes.contains(prefix) {
+                prefixes.append(prefix)
+            }
+        }
+        return prefixes
+    }
+
     /// The path without a trailing slash, as Claude Code records a working directory.
     static func plainPath(of directory: URL) -> String {
         let path = directory.path(percentEncoded: false)

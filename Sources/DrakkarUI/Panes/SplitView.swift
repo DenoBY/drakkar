@@ -13,6 +13,9 @@ package enum SplitDirection: Sendable {
 /// Panes are any views (a terminal, or a terminal with a header); the first view in
 /// a pane that accepts first responder receives focus.
 package final class SplitView: NSView {
+    /// Called with ``ratios`` after the user drags a divider; capture the owner weakly.
+    package var onRatiosChange: (([Double]) -> Void)?
+
     /// Creates a split view showing a single pane.
     package init(pane: NSView) {
         super.init(frame: .zero)
@@ -27,6 +30,23 @@ package final class SplitView: NSView {
     /// The panes from top-left to bottom-right.
     package var panes: [NSView] {
         subviews.first.map(Self.leaves(of:)) ?? []
+    }
+
+    /// Share of the space each split gives its first half, from 0 to 1.
+    ///
+    /// Depth-first: a split, then the splits of its first half, then those of its second.
+    package var ratios: [Double] {
+        splits.map(\.ratio)
+    }
+
+    /// Moves the dividers to `ratios`, in ``ratios`` order; splits past the end stay where they are.
+    package func setRatios(_ ratios: [Double]) {
+        // Outer splits first: moving one resizes the splits inside it.
+        for (split, ratio) in zip(splits, ratios) { split.ratio = ratio }
+    }
+
+    private var splits: [PaneSplit] {
+        subviews.first.map(Self.splits(in:)) ?? []
     }
 
     /// The pane holding the window's first responder, if any.
@@ -44,6 +64,10 @@ package final class SplitView: NSView {
     package func split(_ pane: NSView, direction: SplitDirection, adding newPane: NSView) {
         guard let parent = pane.superview, panes.contains(where: { $0 === pane }) else { return }
         let split = PaneSplit(direction: direction)
+        split.onDividerDragged = { [weak self] in
+            guard let self else { return }
+            self.onRatiosChange?(self.ratios)
+        }
         place(split, in: parent, frame: pane.frame, replacing: pane)
         split.addArrangedSubview(pane)
         split.addArrangedSubview(newPane)
@@ -122,6 +146,11 @@ package final class SplitView: NSView {
         return split.arrangedSubviews.flatMap(leaves(of:))
     }
 
+    private static func splits(in view: NSView) -> [PaneSplit] {
+        guard let split = view as? PaneSplit else { return [] }
+        return [split] + split.arrangedSubviews.flatMap(splits(in:))
+    }
+
     private static func firstResponderCandidate(in view: NSView) -> NSView? {
         if view.acceptsFirstResponder { return view }
         for subview in view.subviews {
@@ -135,6 +164,7 @@ package final class SplitView: NSView {
 private final class PaneSplit: NSSplitView, NSSplitViewDelegate {
     /// Keeps a pane header and a few terminal rows visible when dragging a divider.
     private let minimumPaneLength = CGFloat(Theme.Size.row)
+    var onDividerDragged: (() -> Void)?
 
     init(direction: SplitDirection) {
         super.init(frame: .zero)
@@ -146,6 +176,26 @@ private final class PaneSplit: NSSplitView, NSSplitViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Share of the space the first half takes.
+    var ratio: Double {
+        get {
+            let lengths = arrangedSubviews.map { isVertical ? $0.frame.width : $0.frame.height }
+            guard lengths.count == 2, lengths[0] + lengths[1] > 0 else { return 0.5 }
+            return lengths[0] / (lengths[0] + lengths[1])
+        }
+        set {
+            let length = (isVertical ? bounds.width : bounds.height) - dividerThickness
+            guard length > 0 else { return }
+            setPosition(length * min(max(newValue, 0), 1), ofDividerAt: 0)
+        }
+    }
+
+    // Clicks reach the split view itself only on the divider; super tracks the drag until mouse up.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        onDividerDragged?()
     }
 
     override var dividerColor: NSColor {

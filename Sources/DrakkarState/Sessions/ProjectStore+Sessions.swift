@@ -11,9 +11,14 @@ package enum SessionReopen: Sendable, Hashable {
 }
 
 extension ProjectStore {
-    /// The folders whose sessions the Sessions mode lists: the project root and every workspace.
-    var sessionFolders: [URL] {
-        [main.path] + workspaces.map(\.path)
+    /// The folders whose sessions the Sessions mode lists: the project root, every workspace, and
+    /// workspaces removed from the workspaces folder.
+    var sessionScope: SessionScope {
+        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
+        return SessionScope(
+            directories: [main.path] + workspaces.map(\.path),
+            workspacesFolder: project.root.appending(path: folder, directoryHint: .isDirectory)
+        )
     }
 
     /// Where a session ran, from its working directory.

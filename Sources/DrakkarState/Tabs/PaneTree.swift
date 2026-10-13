@@ -31,6 +31,32 @@ package indirect enum PaneTree: Sendable, Hashable {
         }
     }
 
+    /// Share of the space each split gives its first half, depth-first: a split, then the splits
+    /// of its first half, then those of its second.
+    package var ratios: [Double] {
+        switch self {
+        case .pane: []
+        case .split(_, let ratio, let first, let second): [ratio] + first.ratios + second.ratios
+        }
+    }
+
+    /// The same tree with the split ratios replaced, in ``ratios`` order; splits past the end keep theirs.
+    package func withRatios(_ ratios: [Double]) -> PaneTree {
+        var remaining = ratios[...]
+        return replacingRatios(&remaining)
+    }
+
+    private func replacingRatios(_ remaining: inout ArraySlice<Double>) -> PaneTree {
+        switch self {
+        case .pane:
+            return self
+        case .split(let axis, let ratio, let first, let second):
+            let newRatio = remaining.popFirst() ?? ratio
+            let newFirst = first.replacingRatios(&remaining)
+            return .split(axis, ratio: newRatio, newFirst, second.replacingRatios(&remaining))
+        }
+    }
+
     /// Splits pane `target` in two, putting `newPane` in the second half; unchanged when `target` is missing.
     package func inserting(_ newPane: UUID, beside target: UUID, axis: SplitAxis) -> PaneTree {
         switch self {

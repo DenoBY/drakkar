@@ -70,6 +70,7 @@ package final class AppStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var groups: [ProjectGroup] = []
+    @ObservationIgnored private var preferences: [ProjectPreferences] = []
     @ObservationIgnored private var launcher: Task<ClaudeLauncher?, Never>?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
@@ -473,7 +474,7 @@ package final class AppStore {
         }
     }
 
-    /// The state to save: Welcome projects, windows, tabs and panes.
+    /// The state to save: Welcome projects, windows, tabs and panes, what is kept per project.
     package func snapshot() -> AppState {
         AppState(
             projects: knownProjects,
@@ -484,8 +485,23 @@ package final class AppStore {
                     projects: window.projects.map { $0.layout() },
                     selectedProject: window.selectedProject?.project.root
                 )
-            }
+            },
+            projectPreferences: preferences
         )
+    }
+
+    /// What was saved about the project at `root`; empty for a project seen for the first time.
+    func preferences(for root: URL) -> ProjectPreferences {
+        let key = PathKey.normalized(root)
+        return preferences.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
+    }
+
+    /// Replaces what is kept about a project, for this and later launches.
+    func remember(_ entry: ProjectPreferences) {
+        let key = PathKey.normalized(entry.root)
+        preferences.removeAll { PathKey.normalized($0.root) == key }
+        if !entry.isEmpty { preferences.append(entry) }
+        scheduleSave()
     }
 
     private func save() async {
@@ -507,6 +523,7 @@ package final class AppStore {
         guard let state else { return }
         knownProjects = state.projects
         groups = state.groups
+        preferences = state.projectPreferences
         guard settings.onStart == .reopen else { return }
         restoring = true
         defer { restoring = false }

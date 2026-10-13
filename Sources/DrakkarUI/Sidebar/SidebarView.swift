@@ -205,7 +205,8 @@ private final class ModeItem: Surface {
     }
 }
 
-/// The status bar: where the active tab runs, its branch, agents by status, panes and shell.
+/// The status bar: where the active tab runs, its branch, agents by status, panes with the focused
+/// one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -240,7 +241,8 @@ package final class StatusBarView: Surface {
         branch.attributedStringValue = branchText(project, workspace: workspace)
         counts.attributedStringValue = countsText(project.counts)
         let panes = tab?.orderedPanes.count ?? 0
-        let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
+        var paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
+        if let grid = tab?.focusedPane?.terminalGrid { paneText += " · \(grid.columns)×\(grid.rows)" }
         right.stringValue = paneText + "      " + PaneView.shellName(project.app?.settings.shell)
         needsLayout = true
     }

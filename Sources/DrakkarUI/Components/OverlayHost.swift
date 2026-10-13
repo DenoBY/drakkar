@@ -55,7 +55,19 @@ package final class OverlayHost: FlippedView {
         stack.append(
             Presented(view: view, catcher: catcher, previousResponder: previous, kind: scrim ? .dialog : .menu)
         )
+        updateScrims()
         if let focus { window?.makeFirstResponder(focus) }
+    }
+
+    /// Dims the window once, under the topmost dialog.
+    ///
+    /// A dialog over a dialog does not darken the window twice; the one below is dimmed with the
+    /// window. Catchers without the scrim still catch clicks.
+    private func updateScrims() {
+        let top = stack.last { $0.kind == .dialog }?.catcher
+        for presented in stack where presented.kind == .dialog {
+            presented.catcher?.showsScrim = presented.catcher === top
+        }
     }
 
     /// Shows a non-modal view, such as a notice; clicks around it go through.
@@ -70,6 +82,7 @@ package final class OverlayHost: FlippedView {
         let presented = stack.remove(at: index)
         presented.view.removeFromSuperview()
         presented.catcher?.removeFromSuperview()
+        updateScrims()
         if let previous = presented.previousResponder as? NSView, previous.window === window {
             window?.makeFirstResponder(previous)
         } else if presented.kind != .notice {
@@ -96,10 +109,13 @@ package final class OverlayHost: FlippedView {
 /// Covers the window under a menu or dialog: dims it, swallows clicks, closes menus.
 private final class ClickCatcher: NSView {
     var onClick: (() -> Void)?
-    private let scrim: Bool
+    /// Dims the window; a catcher under a menu, or over another dialog, stays clear.
+    var showsScrim: Bool {
+        didSet { needsDisplay = true }
+    }
 
     init(frame: NSRect, scrim: Bool) {
-        self.scrim = scrim
+        showsScrim = scrim
         super.init(frame: frame)
         wantsLayer = true
     }
@@ -112,7 +128,7 @@ private final class ClickCatcher: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.backgroundColor = scrim ? Theme.Color.scrim.nsColor.cgColor : NSColor.clear.cgColor
+        layer?.backgroundColor = showsScrim ? Theme.Color.scrim.nsColor.cgColor : NSColor.clear.cgColor
     }
 
     override func mouseDown(with event: NSEvent) {
