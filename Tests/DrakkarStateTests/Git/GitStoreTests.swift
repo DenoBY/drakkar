@@ -61,11 +61,12 @@ struct CommitEntriesTests {
         #expect(store.canCommit == false)
         store.message = "fix"
         #expect(store.canCommit)
-        store.toggleGroup(unversioned: false)
-        #expect(store.check(ofUnversioned: false) == .none)
+        let all = store.changes.map(\.path)
+        store.toggle(all)
+        #expect(FileChecks.state(of: all, checked: store.checked) == .none)
         #expect(store.canCommit == false)
-        store.toggle("f0")
-        #expect(store.check(ofUnversioned: false) == .some)
+        store.toggle(["f0"])
+        #expect(FileChecks.state(of: all, checked: store.checked) == .some)
         #expect(await store.commit())
     }
 
@@ -76,11 +77,33 @@ struct CommitEntriesTests {
         let project = await harness.open()
         let store = CommitStore(project: project, services: .fake, allFiles: true, message: "Initial commit")
         await store.load()
-        #expect(store.unchecked.isEmpty)
+        #expect(store.included.count == store.changes.count + store.unversioned.count)
         #expect(store.canCommit)
         #expect(store.lastCommit == nil)
         store.setAmending(true)
         #expect(store.isAmending == false)
+    }
+
+    @Test("A folder's box checks everything inside, or clears it when all of it is checked")
+    func folderToggle() {
+        let folder = ["app/a.php", "app/b.php"]
+        #expect(FileChecks.state(of: folder, checked: ["app/a.php"]) == .some)
+        let all = FileChecks.toggled(folder, in: ["app/a.php", "x"])
+        #expect(all == ["app/a.php", "app/b.php", "x"])
+        #expect(FileChecks.state(of: folder, checked: all) == .all)
+        #expect(FileChecks.toggled(folder, in: all) == ["x"])
+        #expect(FileChecks.state(of: [], checked: all) == .none)
+    }
+
+    @Test("After another copy is read, known paths keep their boxes and new ones take the default")
+    func carriedChecks() {
+        let checks = FileChecks.carried(
+            ["kept", "gone"],
+            known: ["kept", "cleared", "gone"],
+            into: ["kept", "cleared", "new", "new-untracked"],
+            defaults: ["kept", "cleared", "new"]
+        )
+        #expect(checks == ["kept", "new"])
     }
 
     @Test("An untracked file's diff adds every line")
