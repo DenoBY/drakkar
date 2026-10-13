@@ -25,9 +25,6 @@ package final class WelcomeSidebar: Surface {
         dividers = [.right]
         projects.isSelected = true
         projects.trailing.use(DesignTokens.Text.monoSmall)
-        settings.trailing.stringValue = "⌘,"
-        settings.trailing.use(DesignTokens.Text.monoSmall)
-        settings.trailing.color = Theme.Color.textMuted
         settings.gap = DesignTokens.Space.s8
         settings.toolTip = "Settings (⌘,)"
         settings.onClick = { [weak self] _ in self?.onSettings?() }
@@ -68,7 +65,7 @@ package final class WelcomeSidebar: Surface {
     }
 }
 
-/// An item of the Welcome sidebar: icon, title, a mono note on the right.
+/// An item of the Welcome sidebar: icon, title, an optional count on the right.
 package final class WelcomeNavRow: WelcomeHoverRow {
     let trailing = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     var gap = WelcomeMetrics.navPadding
@@ -96,7 +93,6 @@ package final class WelcomeNavRow: WelcomeHoverRow {
             isSelected ? Theme.Color.surfaceSelected : (isHovered && onClick != nil ? Theme.Color.surfaceSelected : nil)
         title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
         icon.color = title.color
-        if !isSelected, trailing.color != Theme.Color.textMuted { trailing.color = Theme.Color.textBody }
     }
 
     override package func hoverChanged() {
