@@ -159,6 +159,17 @@ final class FilesWorkArea: FlippedView {
         window.makeFirstResponder(pane.codeView)
     }
 
+    /// Puts the caret into the active tab; a tab not shown yet takes it when it appears, since the
+    /// tree no longer holds the keyboard.
+    func focusActiveEditor() {
+        guard let window else { return }
+        if let pane = activePane, shown === pane {
+            window.makeFirstResponder(pane.codeView)
+        } else {
+            window.makeFirstResponder(nil)
+        }
+    }
+
     private func contentView(for document: EditorDocument?) -> NSView? {
         guard let document else { return nil }
         switch document.content {

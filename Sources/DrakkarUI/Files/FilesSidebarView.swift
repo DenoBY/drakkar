@@ -14,9 +14,11 @@ package final class FilesSidebarView: FlippedView {
     )
     private let searchButton = ChromeButton(icon: .search, style: .toolbar)
     private let scroll = NSScrollView()
-    private let table = NSTableView()
+    private let table = TreeTableView()
     private var items: [TreeItem] = []
     private var menuRow: String?
+    /// The row the keyboard is on, by id; `nil` puts it on the file of the active tab.
+    private var cursor: String?
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
@@ -44,6 +46,9 @@ package final class FilesSidebarView: FlippedView {
         table.delegate = self
         table.target = self
         table.action = #selector(rowClicked)
+        table.doubleAction = #selector(rowDoubleClicked)
+        table.onFocus = { [weak self] in self?.render() }
+        table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -90,7 +95,16 @@ package final class FilesSidebarView: FlippedView {
             next.insert(.newFile(folder: folder, depth: depth), at: index)
         }
         let activePath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
-        let state = RenderState(active: activePath, renaming: store.renaming, menu: menuRow)
+        // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
+        if activePath != renderState.active { cursor = nil }
+        let editing = store.renaming != nil || store.newFileFolder != nil
+        let state = RenderState(
+            active: activePath,
+            renaming: store.renaming,
+            menu: menuRow,
+            current: currentID(in: rows, active: activePath),
+            hasKeyboard: hasKeyboard && !editing
+        )
         if next != items || state != renderState {
             items = next
             renderState = state
@@ -104,9 +118,29 @@ package final class FilesSidebarView: FlippedView {
         var active: String?
         var renaming: String?
         var menu: String?
+        /// Id of the row the keyboard is on.
+        var current: String?
+        var hasKeyboard = false
     }
 
     private var renderState = RenderState()
+
+    private var hasKeyboard: Bool {
+        window?.firstResponder === table
+    }
+
+    /// The cursor's row, else the active file's when the tree shows it.
+    private func currentID(in rows: [FileTreeRow], active: String?) -> String? {
+        if let cursor, rows.contains(where: { $0.id == cursor }) { return cursor }
+        return active.flatMap { path in rows.contains { $0.id == path } ? path : nil }
+    }
+
+    private var currentRow: FileTreeRow? {
+        let rows = store.rows
+        let active = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
+        let id = currentID(in: rows, active: active)
+        return rows.first { $0.id == id }
+    }
 
     private func focusEditingRow() {
         guard store.renaming != nil || store.newFileFolder != nil else { return }
@@ -150,14 +184,120 @@ package final class FilesSidebarView: FlippedView {
 
     // MARK: - Actions
 
+    /// A click selects the row and opens a file; a folder opens or closes from its chevron only.
     @objc private func rowClicked() {
         let index = table.clickedRow
         guard items.indices.contains(index), case .row(let row) = items[index] else { return }
+        cursor = row.id
+        if window?.firstResponder !== table { window?.makeFirstResponder(table) }
         if row.isFolder {
-            store.toggle(row)
+            // The second click of a double click is the double action's.
+            if NSApp.currentEvent?.clickCount ?? 1 == 1, isOnChevron(row, index: index) { store.toggle(row) }
         } else {
             store.open(row.path, in: store.copyPath)
         }
+        render()
+    }
+
+    /// A double click opens or closes a folder anywhere on its row.
+    @objc private func rowDoubleClicked() {
+        let index = table.clickedRow
+        guard items.indices.contains(index), case .row(let row) = items[index], row.isFolder,
+            !isOnChevron(row, index: index)
+        else { return }
+        store.toggle(row)
+    }
+
+    private func isOnChevron(_ row: FileTreeRow, index: Int) -> Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        let x = table.convert(event.locationInWindow, from: nil).x
+        let start = FilesMetrics.treeLeftPadding + CGFloat(row.depth) * FilesMetrics.treeIndent
+        let slop = FilesMetrics.treeGap
+        return x >= start - slop && x <= start + FilesMetrics.treeChevron + slop
+    }
+
+    // MARK: - Keys
+
+    /// Arrows move through the tree, Return opens; the row menu's shortcuts act on the current row.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        if let command = Keymap.treeCommand(pressedBy: event, in: keymap) {
+            if let row = currentRow { perform(command, on: row) }
+            return true
+        }
+        if isFindInFiles(event, keymap: keymap), let row = currentRow, row.isFolder, let project = store.project {
+            actions.findInFiles(project, folder: row.path)
+            return true
+        }
+        let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+        if plain, event.specialKey == .carriageReturn || event.specialKey == .enter {
+            if let row = currentRow { activate(row) }
+            return true
+        }
+        guard let key = event.treeKey else { return false }
+        let rows = store.rows
+        let index = rows.firstIndex { $0.id == renderState.current }
+        switch TreeNavigation.step(key, from: index, in: rows.map(\.node)) {
+        case .move(let target):
+            cursor = rows[target].id
+            render()
+            scrollToCurrent()
+        case .expand(let folder), .collapse(let folder):
+            cursor = rows[folder].id
+            store.toggle(rows[folder])
+        case nil:
+            break
+        }
+        // An arrow with nothing to do stays here rather than beep.
+        return true
+    }
+
+    /// Return: a file opens with the caret in it, a folder opens or closes.
+    private func activate(_ row: FileTreeRow) {
+        if row.isFolder {
+            store.toggle(row)
+            return
+        }
+        store.open(row.path, in: store.copyPath)
+        if let project = store.project { actions.focusEditor(project) }
+    }
+
+    /// ⇧⌘F on a folder searches in it, as Find in folder says.
+    private func isFindInFiles(_ event: NSEvent, keymap: [String: String]) -> Bool {
+        guard let command = Keymap.commands.first(where: { $0.id == "findInFiles" }) else { return false }
+        return Shortcut(event: event).map { $0 == Shortcut(Keymap.keys(of: command, in: keymap)) } ?? false
+    }
+
+    private func perform(_ command: TreeCommand, on row: FileTreeRow) {
+        switch command {
+        case .copyPath: Self.copy(store.absolutePath(row.path))
+        case .copyReference: Self.copy(Self.reference(row))
+        case .reveal: Self.reveal(store.absolutePath(row.path))
+        case .rename: store.beginRename(row.path)
+        case .delete: store.requestDelete(row)
+        }
+    }
+
+    private func scrollToCurrent() {
+        let index = items.firstIndex { item in
+            if case .row(let row) = item { return row.id == renderState.current }
+            return false
+        }
+        if let index { table.scrollRowToVisible(index) }
+    }
+
+    /// Ends a rename from the tree: the keyboard comes back to the tree, on the renamed row.
+    private func commitRename(_ row: FileTreeRow, to name: String) {
+        let parent = (row.path as NSString).deletingLastPathComponent
+        let target = parent.isEmpty ? name : parent + "/" + name
+        cursor = row.isFolder ? target + "/" : target
+        window?.makeFirstResponder(table)
+        Task { await store.rename(row.path, to: name) }
+    }
+
+    private func cancelEditing(_ cancel: () -> Void) {
+        window?.makeFirstResponder(table)
+        cancel()
     }
 
     private func showCopyMenu() {
@@ -184,6 +324,8 @@ package final class FilesSidebarView: FlippedView {
         let entries = row.isFolder ? folderMenu(row) : fileMenu(row)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menuRow = row.id
+        // The menu's row is the one its shortcuts act on afterwards.
+        cursor = row.id
         render()
         let placement: PopupMenu.Placement
         if let point {
@@ -198,58 +340,86 @@ package final class FilesSidebarView: FlippedView {
         }
     }
 
+    /// Opens the menu of the row `id` under it and puts the keyboard there, as a right-click would.
+    package func showMenu(forRow id: String) {
+        // First: taking the keyboard redraws the rows.
+        window?.makeFirstResponder(table)
+        guard let index = items.firstIndex(where: { if case .row(let row) = $0 { row.id == id } else { false } }),
+            case .row(let row) = items[index],
+            let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true)
+        else { return }
+        let frame = cell.convert(cell.bounds, to: nil)
+        showMenu(for: row, at: NSPoint(x: frame.minX + DesignTokens.Space.s24, y: frame.minY), anchor: cell)
+    }
+
     private func fileMenu(_ row: FileTreeRow) -> [MenuEntry] {
         let copy = store.copyPath
-        let absolute = store.absolutePath(row.path)
         let open: () -> Void = { [weak store] in store?.open(row.path, in: copy) }
-        let rename: () -> Void = { [weak store] in store?.beginRename(row.path) }
-        let remove: () -> Void = { [weak store] in store?.requestDelete(row) }
         var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isRepository, let project = store.project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             let hint = "Its changes in Review for \(store.name(of: copy))"
             entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
         }
-        let atHint = "Copies @\(row.path) to paste into a claude prompt"
-        entries += [
-            .item(MenuItem("Copy path", icon: .copy, hint: absolute) { Self.copy(absolute) }),
-            .item(MenuItem("Copy @path for claude", icon: .at, hint: atHint) { Self.copy("@" + row.path) }),
-            .item(MenuItem("Reveal in Finder", icon: .reveal) { Self.reveal(absolute) }),
-            .divider,
-            .item(MenuItem("Rename…", icon: .pencil, hint: "The name turns into a field in the tree", action: rename)),
-        ]
-        var delete = MenuItem(
-            "Delete…",
-            icon: .trash,
-            hint: "Moves it to the Trash after a confirmation",
-            action: remove
-        )
-        delete.isDestructive = true
-        entries.append(.item(delete))
-        return entries
+        return entries + rowEntries(row)
     }
 
     private func folderMenu(_ row: FileTreeRow) -> [MenuEntry] {
-        let absolute = store.absolutePath(row.path)
+        let copy = store.copyPath
         let newFile: () -> Void = { [weak store] in store?.beginNewFile(in: row.path) }
         let find: () -> Void = { [weak self] in
             guard let self, let project = self.store.project else { return }
             self.actions.findInFiles(project, folder: row.path)
         }
-        return [
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let findKeys = Keymap.commands.first { $0.id == "findInFiles" }.flatMap {
+            Shortcut(Keymap.keys(of: $0, in: keymap))?.text
+        }
+        var entries: [MenuEntry] = [
             .item(MenuItem("New file…", icon: .newFile, hint: "A name field appears in \(row.path)/", action: newFile)),
             .item(
                 MenuItem(
                     "Find in folder",
                     icon: .search,
-                    key: "⇧⌘F",
+                    key: findKeys,
                     hint: "Search with the scope set to \(row.path)/",
                     action: find
                 )
             ),
-            .item(MenuItem("Copy path", icon: .copy, hint: absolute) { Self.copy(absolute) }),
-            .item(MenuItem("Reveal in Finder", icon: .reveal) { Self.reveal(absolute) }),
         ]
+        // Review opens on the folder's first changed file; a folder without changes has nothing to show there.
+        if store.isRepository, let project = store.project, let first = store.firstChange(in: row.path) {
+            let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: first) }
+            let hint = "Its changes in Review for \(store.name(of: copy)), from \(first)"
+            entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
+        }
+        return entries + rowEntries(row)
+    }
+
+    /// The items files and folders share, with the tree's shortcuts.
+    private func rowEntries(_ row: FileTreeRow) -> [MenuEntry] {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        func item(_ command: TreeCommand, _ title: String, _ icon: Icon, hint: String?) -> MenuItem {
+            MenuItem(title, icon: icon, key: Keymap.keys(of: command, in: keymap), hint: hint) { [weak self] in
+                self?.perform(command, on: row)
+            }
+        }
+        let atHint = "Copies \(Self.reference(row)) to paste into a claude prompt"
+        var delete = item(.delete, "Delete…", .trash, hint: "Moves it to the Trash after a confirmation")
+        delete.isDestructive = true
+        return [
+            .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
+            .item(item(.copyReference, "Copy @path for claude", .at, hint: atHint)),
+            .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
+            .divider,
+            .item(item(.rename, "Rename…", .pencil, hint: "The name turns into a field in the tree")),
+            .item(delete),
+        ]
+    }
+
+    /// `@path` for a claude prompt; a folder's ends with `/`.
+    private static func reference(_ row: FileTreeRow) -> String {
+        "@" + row.id
     }
 
     private static func copy(_ text: String) {
@@ -263,6 +433,35 @@ package final class FilesSidebarView: FlippedView {
 }
 
 // MARK: - Table
+
+/// The tree's table: says when it gains or loses the keyboard and hands its keys to the sidebar.
+private final class TreeTableView: NSTableView {
+    var onFocus: (() -> Void)?
+    /// Returns true for a key it handled.
+    var onKey: ((NSEvent) -> Bool)?
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onFocus?() }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { onFocus?() }
+        return accepted
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) != true { super.keyDown(with: event) }
+    }
+
+    // ⌘-shortcuts come here before the app menu; only while the tree has the keyboard.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, onKey?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
 
 /// A row of the tree table.
 private enum TreeItem: Equatable {
@@ -296,15 +495,18 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
         switch items[row] {
         case .row(let item):
             if item.path == store.renaming {
-                cell.showRename(item) { [weak store] name in
-                    Task { await store?.rename(item.path, to: name) }
-                } cancel: { [weak store] in
-                    store?.cancelRename()
+                cell.showRename(item) { [weak self] name in
+                    self?.commitRename(item, to: name)
+                } cancel: { [weak self] in
+                    self?.cancelEditing { self?.store.cancelRename() }
                 }
             } else {
+                let isCurrent = item.id == renderState.current
                 cell.show(
                     item,
                     isActive: !item.isFolder && item.path == renderState.active,
+                    highlight: isCurrent
+                        ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome) : nil,
                     menuOpen: item.id == menuRow
                 )
                 cell.onMenu = { [weak self, weak cell] point in
@@ -315,8 +517,8 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
         case .newFile(let folder, let depth):
             cell.showNewFile(depth: depth) { [weak store] name in
                 Task { await store?.createFile(named: name) }
-            } cancel: { [weak store] in
-                store?.cancelNewFile()
+            } cancel: { [weak self] in
+                self?.cancelEditing { self?.store.cancelNewFile() }
             }
             _ = folder
         }
@@ -355,7 +557,8 @@ private final class TreeCell: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ row: FileTreeRow, isActive: Bool, menuOpen: Bool) {
+    /// `highlight` marks the row the keyboard is on: brighter while the tree has the keyboard.
+    func show(_ row: FileTreeRow, isActive: Bool, highlight: RGBA?, menuOpen: Bool) {
         depth = row.depth
         self.menuOpen = menuOpen
         chevron.isHidden = !row.isFolder
@@ -364,7 +567,7 @@ private final class TreeCell: Surface {
         label.stringValue = row.name
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
         label.color = Self.color(of: row.mark) ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
-        background = isActive || menuOpen ? Theme.Color.surfaceSelected : nil
+        background = menuOpen ? Theme.Color.surfaceSelected : highlight
         more.isHidden = !menuOpen
         more.isOn = menuOpen
         toolTip = row.mark.map { "\(row.path) · \($0.word)" }

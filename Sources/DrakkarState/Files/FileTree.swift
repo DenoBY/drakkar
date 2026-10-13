@@ -61,6 +61,11 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var path: String {
         isFolder ? String(id.dropLast()) : id
     }
+
+    /// The row as keyboard moves through the tree see it.
+    package var node: TreeNode {
+        TreeNode(depth: depth, isFolder: isFolder, isExpanded: isExpanded)
+    }
 }
 
 /// Builds the rows of the Files tree from a copy's file list and git status.

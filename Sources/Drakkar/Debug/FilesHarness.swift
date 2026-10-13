@@ -11,7 +11,8 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, replace,
-/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
+/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, treemenu (the tree
+/// focused, a folder's menu open). `DRAKKAR_WINDOW_WIDTH=<points>` sets the
 /// window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -101,6 +102,11 @@ final class FilesHarness {
         window.makeKeyAndOrderFront(nil)
         if state == "editormenu" {
             await openEditorMenu(in: window)
+            return
+        }
+        if state == "treemenu" {
+            await settle(1.0)
+            sidebar(in: window.contentView)?.showMenu(forRow: "daemon/")
             return
         }
         await apply(files: files, project: project, window: window)
@@ -239,6 +245,13 @@ final class FilesHarness {
         files.edited(document, text: document.buffer.replacingOccurrences(of: "self.reconnect()", with: "self.retry()"))
         await files.save(document)
         try? manager.setAttributes([.posixPermissions: mode], ofItemAtPath: folder)
+    }
+
+    /// The Files tree.
+    private func sidebar(in view: NSView?) -> FilesSidebarView? {
+        guard let view else { return nil }
+        if let sidebar = view as? FilesSidebarView { return sidebar }
+        return view.subviews.lazy.compactMap { self.sidebar(in: $0) }.first
     }
 
     /// The visible code view: the text view that takes the editor's menu commands.

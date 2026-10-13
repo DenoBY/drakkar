@@ -226,7 +226,7 @@ package final class ReviewFileList: Surface {
             return
         }
         if handleDiffKey(event) { return }
-        guard let key = Self.treeKey(of: event) else {
+        guard let key = event.treeKey else {
             // The diff's own keys work from the tree too; the diff sits outside the sidebar.
             if onOtherKey?(event) != true { super.keyDown(with: event) }
             return
@@ -275,19 +275,6 @@ package final class ReviewFileList: Surface {
     private static func isRollbackKey(_ event: NSEvent) -> Bool {
         event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .option]
             && event.charactersIgnoringModifiers?.lowercased() == "z"
-    }
-
-    private static func treeKey(of event: NSEvent) -> TreeKey? {
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        switch (event.specialKey, modifiers) {
-        case (.upArrow, []): return .up
-        case (.downArrow, []): return .down
-        case (.leftArrow, []): return .left
-        case (.rightArrow, []): return .right
-        case (.home, []), (.upArrow, .option): return .first
-        case (.end, []), (.downArrow, .option): return .last
-        default: return nil
-        }
     }
 
     /// Puts the cursor on `row`; a file shows in the diff.
