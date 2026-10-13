@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, replace,
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findempty, findbar, replace,
 /// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, treemenu (the tree
 /// focused, a folder's menu open). `DRAKKAR_WINDOW_WIDTH=<points>` sets the
 /// window's width, for the narrow status bar.
@@ -120,8 +120,9 @@ final class FilesHarness {
             hooks.openFile?(project)
             await settle(0.3)
             type("conn", in: window)
-        case "find":
-            files.search.query = TextQuery("reconnect")
+        case "find", "findempty":
+            let none = "n  func zzqx no such thing in any file at all"
+            files.search.query = TextQuery(state == "find" ? "reconnect" : none)
             hooks.findInFiles?(project)
         case "findbar", "replace":
             await openFindBar(replace: state == "replace", in: window)

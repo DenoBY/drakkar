@@ -204,7 +204,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - onClose: Runs when the menu closes for any reason, before an item's action.
     package func show(in window: NSWindow, anchor: NSRect?, placement: Placement, onClose: (() -> Void)? = nil) {
         guard let host = OverlayHost.of(window) else { return }
-        host.dismissMenus()
+        host.dismissMenus(keepingPanels: true)
         self.host = host
         self.onClose = onClose
         let available = host.bounds.height - DesignTokens.Space.s16 * 2

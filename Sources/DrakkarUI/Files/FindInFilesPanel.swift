@@ -106,7 +106,13 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         host.dismissMenus()
         self.host = host
         frame = frameIn(host)
-        host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: field)
+        host.present(
+            self,
+            scrim: false,
+            dismissOnOutsideClick: { [weak self] in self?.close() },
+            focus: field,
+            isPanel: true
+        )
         field.currentEditor()?.selectAll(nil)
     }
 
@@ -238,7 +244,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         entries.append(.item(all))
         for ext in common {
             let pattern = "*.\(ext)"
-            var item = MenuItem(SyntaxLanguage.forPath("x.\(ext)")?.name ?? ext.uppercased()) { [weak self] in
+            var item = MenuItem(Self.typeName(ext)) { [weak self] in
                 self?.setMask(pattern)
             }
             item.note = pattern
@@ -247,6 +253,20 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         }
         let menu = PopupMenu(entries, width: FilesMetrics.maskMenuWidth)
         menu.show(in: window, anchor: mask.convert(mask.bounds, to: nil), placement: .belowTrailing)
+    }
+
+    /// Display names of the file types in the mask menu; unknown extensions are shown in capitals.
+    private static let typeNames: [String: String] = [
+        "php": "PHP", "md": "Markdown", "js": "JavaScript", "jsx": "JavaScript (JSX)", "ts": "TypeScript",
+        "tsx": "TypeScript (TSX)", "py": "Python", "rb": "Ruby", "rs": "Rust", "go": "Go", "swift": "Swift",
+        "java": "Java", "kt": "Kotlin", "c": "C", "h": "C header", "cpp": "C++", "cs": "C#", "sh": "Shell",
+        "lua": "Lua", "sql": "SQL", "json": "JSON", "yml": "YAML", "yaml": "YAML", "toml": "TOML",
+        "html": "HTML", "css": "CSS", "scss": "SCSS", "xml": "XML", "vue": "Vue", "txt": "Text",
+        "conf": "Config", "ini": "INI", "lock": "Lock file", "svg": "SVG",
+    ]
+
+    private static func typeName(_ ext: String) -> String {
+        typeNames[ext.lowercased()] ?? ext.uppercased()
     }
 
     private func setMask(_ pattern: String?) {
@@ -724,7 +744,7 @@ private final class HitPreview: FlippedView {
 /// "No matches for “…” in …" with what narrowed the search and a way to widen it.
 private final class FindEmptyState: FlippedView {
     var onWiden: (() -> Void)?
-    private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
+    private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let widen = ChromeButton("", style: .link)
 
@@ -746,22 +766,31 @@ private final class FindEmptyState: FlippedView {
 
     func show(query: String, place: String, note text: String, widen label: String?) {
         let font = DesignTokens.Text.body.nsFont
+        // An attributed string carries its own paragraph style, so the label's `alignment` is ignored.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
         let line = NSMutableAttributedString(
             string: "No matches for “",
-            attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
+            attributes: [
+                .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
+            ]
         )
         line.append(
             NSAttributedString(
                 string: query,
                 attributes: [
                     .font: FilesFonts.code, .foregroundColor: Theme.Color.textPrimary.nsColor,
+                    .paragraphStyle: paragraph,
                 ]
             )
         )
         line.append(
             NSAttributedString(
                 string: "” in \(place)",
-                attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
+                attributes: [
+                    .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
+                ]
             )
         )
         title.attributedStringValue = line
@@ -775,12 +804,12 @@ private final class FindEmptyState: FlippedView {
         super.layout()
         let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
         let noteHeight = note.fittingHeight(width: width)
-        let titleHeight = DesignTokens.Text.body.lineHeight + 2
+        let titleHeight = max(DesignTokens.Text.body.lineHeight + 2, title.fittingHeight(width: width))
         let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
         let total =
             titleHeight + DesignTokens.Space.s6 + noteHeight + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
         var y = (bounds.height - total) / 2
-        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
+        title.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: titleHeight)
         y += titleHeight + DesignTokens.Space.s6
         note.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: noteHeight)
         y += noteHeight + DesignTokens.Space.s6
