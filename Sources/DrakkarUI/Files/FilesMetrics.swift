@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the Files mode, taken from the approved boards `.claude/boards/Editor.dc.html`,
-/// `Quick.dc.html`, `FindInFiles.dc.html` and `EditorDiff.dc.html`.
+/// `EditorChrome.dc.html`, `Quick.dc.html`, `FindInFiles.dc.html` and `EditorDiff.dc.html`.
 enum FilesMetrics {
     // MARK: - Tree (Editor board, sidebar)
 
@@ -24,7 +24,7 @@ enum FilesMetrics {
     /// Width of the copy picker menu: the sidebar's content width.
     static let pickerMenuWidth: CGFloat = 256
 
-    // MARK: - Tabs and editor bar
+    // MARK: - Tabs, banners and the find strip
 
     /// File tab: `padding: 0 8px 0 14px; gap: 6px`, close button 20.
     static let tabLeftPadding: CGFloat = 14
@@ -33,13 +33,17 @@ enum FilesMetrics {
     static let tabIcon: CGFloat = 13
     static let tabClose: CGFloat = 20
     static let tabCloseIcon: CGFloat = 12
-    /// Editor bar: `min-height: 38px; padding: 0 16px; gap: 10px`.
-    static let editorBarHeight: CGFloat = 38
+    /// The find strip's first row: `height: 38px` (EditorChrome board).
+    static let findRowHeight: CGFloat = 38
+    /// Bars under the tabs: `padding: 0 16px; gap: 10px`.
     static let barPadding: CGFloat = 16
     static let barGap: CGFloat = 10
-    /// Banner while the agent's version waits: `min-height: 40px`.
+    /// Banner while the agent's version waits or a save failed: `min-height: 40px`.
     static let bannerHeight: CGFloat = 40
     static let bannerButtonHeight: CGFloat = 26
+    /// The failed-save banner: a 14-point icon on the error colour at 8 % (EditorChrome board).
+    static let bannerIcon: CGFloat = 14
+    static let failedBannerOpacity = 0.08
     /// The comparison toolbar's separator: 18 high.
     static let separatorHeight: CGFloat = 18
     /// Delete… confirmation: `width: 440px`.

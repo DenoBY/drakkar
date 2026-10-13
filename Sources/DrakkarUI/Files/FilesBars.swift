@@ -162,139 +162,6 @@ private final class FileTabView: Surface {
     }
 }
 
-// MARK: - Editor bar
-
-/// The bar over the code: where the file is, its changes, the save state, Find and Review.
-package final class EditorBar: Surface {
-    var onFind: (() -> Void)?
-    var onReview: (() -> Void)?
-    var reviewEnabled = true {
-        didSet { review.isHidden = !reviewEnabled }
-    }
-    private let path = TextLabel("", font: FilesFonts.codeSmall, color: Theme.Color.textMuted)
-    private let stat = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-    private let saveDot = StatusDotView(.done, diameter: Metrics.dotMedium)
-    private let saveWord = TextLabel("Saved", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let find = ChromeButton("Find", icon: .search, style: .outline)
-    private let review = ChromeButton("Review", style: .outline)
-
-    init() {
-        super.init(background: Theme.Color.surfaceChrome)
-        dividers = [.bottom]
-        find.keyHint = "⌘F"
-        find.iconSize = FilesMetrics.tabIcon
-        find.toolTip = "Find in this file (⌘F); the find bar also searches the project"
-        find.onPress = { [weak self] in self?.onFind?() }
-        review.keyHint = "⌘R"
-        review.onPress = { [weak self] in self?.onReview?() }
-        [path, stat, saveDot, saveWord, find, review].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ document: EditorDocument, projectName: String, copyName: String) {
-        let font = FilesFonts.codeSmall
-        let copyPart = document.copy.lastPathComponent == projectName ? "" : ".worktrees/\(copyName)/"
-        let text = NSMutableAttributedString(
-            string: "\(projectName)/\(copyPart)\(document.folder)",
-            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        text.append(
-            NSAttributedString(
-                string: document.name,
-                attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
-            )
-        )
-        path.attributedStringValue = text
-        path.toolTip = document.url.path(percentEncoded: false)
-        review.toolTip = "Review \(copyName): switches to Workspaces (⌘R)"
-        if let changes = document.changes, changes.additions + changes.deletions > 0 || changes.against == "not in git"
-        {
-            let mono = FilesFonts.monoSmall
-            let line = NSMutableAttributedString(
-                string: "+\(changes.additions)",
-                attributes: [.font: mono, .foregroundColor: Theme.Color.statusDone.nsColor]
-            )
-            line.append(
-                NSAttributedString(
-                    string: " −\(changes.deletions)",
-                    attributes: [.font: mono, .foregroundColor: Theme.Color.statusError.nsColor]
-                )
-            )
-            line.append(
-                NSAttributedString(
-                    string: " \(changes.against)",
-                    attributes: [.font: mono, .foregroundColor: Theme.Color.textMuted.nsColor]
-                )
-            )
-            stat.attributedStringValue = line
-            stat.isHidden = false
-        } else {
-            stat.isHidden = true
-        }
-        switch (document.conflict, document.saveState) {
-        case (.some, _):
-            saveDot.style = .waiting
-            saveWord.stringValue = "Not saved · conflict"
-            saveWord.color = Theme.Color.statusWaiting
-            saveWord.toolTip = "Saving is paused until you choose a version below"
-        case (nil, .saved):
-            saveDot.style = .done
-            saveWord.stringValue = "Saved"
-            saveWord.color = Theme.Color.textMuted
-            saveWord.toolTip = "Saved to disk"
-        case (nil, .unsaved):
-            saveDot.style = .idle
-            saveWord.stringValue = "Not saved"
-            saveWord.color = Theme.Color.textMuted
-            saveWord.toolTip = "Saved by itself after a pause in typing, or now with ⌘S"
-        case (nil, .failed(let message)):
-            saveDot.style = .error
-            saveWord.stringValue = "Not saved"
-            saveWord.color = Theme.Color.statusError
-            saveWord.toolTip = message
-        }
-        needsLayout = true
-    }
-
-    override package func layout() {
-        super.layout()
-        typealias Dims = FilesMetrics
-        let height = bounds.height
-        var right = bounds.width - Dims.barPadding
-        for button in [review, find] where !button.isHidden {
-            let width = button.intrinsicContentSize.width
-            button.frame = NSRect(
-                x: right - width,
-                y: (height - DesignTokens.Size.control) / 2,
-                width: width,
-                height: DesignTokens.Size.control
-            )
-            right -= width + Dims.barGap
-        }
-        let wordWidth = saveWord.fittingWidth
-        place(saveWord, x: right - wordWidth, height: height, width: wordWidth)
-        let dot = Metrics.dotMedium
-        saveDot.frame = NSRect(
-            x: right - wordWidth - DesignTokens.Space.s6 - dot,
-            y: (height - dot) / 2,
-            width: dot,
-            height: dot
-        )
-        right = saveDot.frame.minX - Dims.barGap
-        var x = Dims.barPadding
-        let pathWidth = min(path.fittingWidth, max(0, right - x))
-        place(path, x: x, height: height, width: pathWidth)
-        x += pathWidth + Dims.barGap - DesignTokens.Space.s4
-        if !stat.isHidden {
-            place(stat, x: x, height: height, width: min(stat.fittingWidth, max(0, right - x)))
-        }
-    }
-}
-
 // MARK: - Banner
 
 /// The yellow bar when the agent changed the file under unsaved edits: three ways out.
@@ -428,6 +295,93 @@ package final class ConflictBanner: Surface {
             x += width + Dims.barGap - DesignTokens.Space.s4
         }
         place(message, x: x, height: height, width: max(0, right - x))
+    }
+}
+
+/// The red bar when a save failed: the reason and Try again; ⌘S does the same.
+///
+/// Autosave makes saving invisible, so a failure must not be: the text exists only in the tab.
+package final class SaveFailedBanner: Surface {
+    var onTryAgain: (() -> Void)?
+    private let icon = AlertIcon()
+    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+    private let tryAgain = ChromeButton("Try again", style: .secondary)
+
+    init() {
+        super.init(background: Theme.Color.statusError.opacity(FilesMetrics.failedBannerOpacity))
+        dividers = [.bottom]
+        dividerColor = Theme.Color.statusError
+        tryAgain.keyHint = "⌘S"
+        tryAgain.textFont = DesignTokens.Text.small.nsFont
+        tryAgain.textColor = Theme.Color.textPrimary
+        tryAgain.toolTip = "Write the file again"
+        tryAgain.onPress = { [weak self] in self?.onTryAgain?() }
+        [icon, message, tryAgain].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(name: String, reason: String) {
+        message.stringValue = Self.sentence(name: name, reason: reason)
+        message.toolTip = message.stringValue
+        needsLayout = true
+    }
+
+    /// Builds the banner's text.
+    ///
+    /// `Couldn’t save conn.py: permission denied. Your edits are only in this tab.`
+    static func sentence(name: String, reason: String) -> String {
+        let trimmed = reason.trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
+        return "Couldn’t save \(name): \(trimmed). Your edits are only in this tab."
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let height = bounds.height
+        var right = bounds.width - Dims.barPadding
+        let width = tryAgain.intrinsicContentSize.width
+        tryAgain.frame = NSRect(
+            x: right - width,
+            y: (height - Dims.bannerButtonHeight) / 2,
+            width: width,
+            height: Dims.bannerButtonHeight
+        )
+        right -= width + Dims.barGap
+        let iconSize = Dims.bannerIcon
+        icon.frame = NSRect(x: Dims.barPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
+        let x = icon.frame.maxX + Dims.barGap - DesignTokens.Space.s2
+        place(message, x: x, height: height, width: max(0, right - x))
+    }
+}
+
+/// The circled `!` of the failed-save banner, stroked in the error colour.
+private final class AlertIcon: FlippedView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let size = min(bounds.width, bounds.height)
+        context.saveGState()
+        context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
+        context.scaleBy(x: size / 24, y: size / 24)
+        context.addPath(SVGPath.path(FilesIcon.alert))
+        context.setStrokeColor(Theme.Color.statusError.nsColor.cgColor)
+        context.setLineWidth(2)
+        context.setLineCap(.round)
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+extension RGBA {
+    /// The colour at `alpha`, for the light tints the boards draw over a token colour.
+    fileprivate func opacity(_ alpha: Double) -> RGBA {
+        let byte = { (value: Double) in UInt32((value * 255).rounded()) }
+        return RGBA(hex: byte(red) << 16 | byte(green) << 8 | byte(blue), alpha: alpha)
     }
 }
 

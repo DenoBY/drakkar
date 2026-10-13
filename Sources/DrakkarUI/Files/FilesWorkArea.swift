@@ -2,15 +2,18 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files work area: file tabs, the editor bar, the agent's banner, the find bar and the
-/// editor, or "No file open".
+/// The Files work area: file tabs, then right under them the agent's or the failed save's
+/// banner, the find bar while finding, and the editor; or "No file open".
+///
+/// No bar stands over the code: the path, the changes and the save state live in the status bar
+/// (EditorChrome board).
 final class FilesWorkArea: FlippedView {
     let store: FilesStore
     private weak var actions: (any FilesActions)?
     private let tabStrip: FileTabStrip
-    private let editorBar = EditorBar()
     private let banner = ConflictBanner()
     private let mergeBar = MergeToolbar()
+    private let failedBanner = SaveFailedBanner()
     let findBar = FindBar()
     private let noFile = NoFileView()
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
@@ -31,7 +34,7 @@ final class FilesWorkArea: FlippedView {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         unreadable.alignment = .center
-        [tabStrip, editorBar, banner, mergeBar, findBar, noFile, unreadable].forEach(addSubview)
+        [tabStrip, banner, mergeBar, failedBanner, findBar, noFile, unreadable].forEach(addSubview)
         wireBars()
         noFile.onOpenFile = { [weak self] in
             guard let self, let project = self.store.project else { return }
@@ -55,10 +58,9 @@ final class FilesWorkArea: FlippedView {
     }
 
     private func wireBars() {
-        editorBar.onFind = { [weak self] in self?.paneWantsFind(replace: false) }
-        editorBar.onReview = { [weak self] in
-            guard let self, let project = self.store.project, let active = self.store.active else { return }
-            self.actions?.review(project, active.copy)
+        failedBanner.onTryAgain = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            Task { await self.store.save(active) }
         }
         banner.onShowDifference = { [weak self] in
             guard let self, let active = self.store.active else { return }
@@ -119,21 +121,19 @@ final class FilesWorkArea: FlippedView {
         let active = store.active
         let hasTabs = active != nil
         tabStrip.isHidden = !hasTabs
-        editorBar.isHidden = !hasTabs
         noFile.isHidden = hasTabs
-        if let active {
-            editorBar.show(
-                active,
-                projectName: store.project?.project.name ?? "",
-                copyName: store.name(of: active.copy)
-            )
-            editorBar.reviewEnabled = store.isRepository
-        }
         let merge = active?.merge
         banner.isHidden = active?.conflict == nil || merge != nil
         mergeBar.isHidden = merge == nil
         if let active, let conflict = active.conflict, merge == nil { banner.show(conflict) }
         if let active, let merge { mergeBar.show(merge, agentText: ConflictBanner.sentence(conflict: active.conflict)) }
+        // The agent's banner decides first; a failed write waits behind it.
+        if let active, active.conflict == nil, merge == nil, case .failed(let reason) = active.saveState {
+            failedBanner.show(name: active.name, reason: reason)
+            failedBanner.isHidden = false
+        } else {
+            failedBanner.isHidden = true
+        }
         findBar.isHidden = !findBar.isOpen || active == nil || merge != nil || active?.content != .text
         let view = contentView(for: active)
         let switched = shown !== view
@@ -223,11 +223,7 @@ final class FilesWorkArea: FlippedView {
             tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
             y += Metrics.tabStripHeight
         }
-        if !editorBar.isHidden {
-            editorBar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.editorBarHeight)
-            y += FilesMetrics.editorBarHeight
-        }
-        for bar in [banner, mergeBar] as [NSView] where !bar.isHidden {
+        for bar in [banner, mergeBar, failedBanner] as [NSView] where !bar.isHidden {
             bar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.bannerHeight)
             y += FilesMetrics.bannerHeight
         }

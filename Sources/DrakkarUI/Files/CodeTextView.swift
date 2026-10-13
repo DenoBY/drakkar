@@ -32,6 +32,8 @@ protocol CodeTextViewCommands: AnyObject {
     func saveFile(_ sender: Any?)
     /// Edit › Find… (⌘F).
     func findInFile(_ sender: Any?)
+    /// Edit › Replace… (⌥⌘F).
+    func replaceInFile(_ sender: Any?)
 }
 
 /// The editor's text view: TextKit 2, mono code on 22-point lines, the Darcula colours.
@@ -243,6 +245,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Edit › Find… (⌘F).
     package func findInFile(_ sender: Any?) {
         commands?.codeViewFind(replace: false)
+    }
+
+    /// Edit › Replace… (⌥⌘F).
+    package func replaceInFile(_ sender: Any?) {
+        commands?.codeViewFind(replace: true)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

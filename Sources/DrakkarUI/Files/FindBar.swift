@@ -126,7 +126,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
 
     /// Height of the bar: one row, two with Replace.
     var height: CGFloat {
-        FilesMetrics.editorBarHeight + (showsReplace ? FilesMetrics.findReplaceRow : 0)
+        FilesMetrics.findRowHeight + (showsReplace ? FilesMetrics.findReplaceRow : 0)
     }
 
     /// What to look for.
@@ -200,7 +200,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     override package func layout() {
         super.layout()
         typealias Dims = FilesMetrics
-        let row = Dims.editorBarHeight
+        let row = Dims.findRowHeight
         let gap = DesignTokens.Space.s8
         let control = Dims.bannerButtonHeight
         var x = DesignTokens.Space.s10
