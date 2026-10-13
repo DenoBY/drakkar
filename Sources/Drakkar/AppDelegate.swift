@@ -52,7 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
-        let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
+        let welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
+        let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
         installFiles()
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
@@ -71,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         coordinator.welcome = WelcomeWindowController(
-            welcome: WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome())),
+            welcome: welcome,
             version: Self.version,
             openFolder: { [weak coordinator] in coordinator?.openFolder() },
             openSettings: { [weak screens] in screens?.openSettings(page: nil) }

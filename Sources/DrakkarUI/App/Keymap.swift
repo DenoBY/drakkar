@@ -85,6 +85,13 @@ package enum Keymap {
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
         KeyCommand(id: "open", name: "Open folder", group: "WINDOW", defaultKeys: "⌘O", selector: "openFolder:"),
         KeyCommand(
+            id: "openProject",
+            name: "Open a project",
+            group: "WINDOW",
+            defaultKeys: "⇧⌘O",
+            selector: "openProjectPicker:"
+        ),
+        KeyCommand(
             id: "sidebar",
             name: "Show or hide sidebar",
             group: "WINDOW",

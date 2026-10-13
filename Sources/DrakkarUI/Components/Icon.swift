@@ -5,7 +5,7 @@ import DrakkarCore
 package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
-    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note
+    case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -46,13 +46,14 @@ package enum Icon: Sendable, CaseIterable {
             "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"
         case .code: "m8 8-4 4 4 4M16 8l4 4-4 4"
         case .note: "M4 5h16v11H9l-5 4z"
+        case .check: "M5 12.5l4.5 4.5L19 7.5"
         }
     }
 
     /// Stroke width on the 24-point grid, as the boards draw each icon.
     package var strokeWidth: CGFloat {
         switch self {
-        case .plus, .search, .terminal, .close: 2
+        case .plus, .search, .terminal, .close, .check: 2
         case .chevronDown, .chevronRight: 2.4
         case .more: 3
         default: Metrics.iconStroke

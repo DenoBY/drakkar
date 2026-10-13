@@ -45,28 +45,39 @@ package final class TitleBarView: Surface {
     private let model: WindowModel
     private let store: AppStore
     private let hooks: WindowHooks
+    private let projectList: WelcomeStore?
     private let sidebarButton = ChromeButton(icon: .sidebar, style: .toolbar)
     private var tabs: [ProjectTabButton] = []
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
     private var dropIndex: Int?
     private var loop: ObservationLoop?
+    /// True from a press on "+" until the project picker closes.
+    private var pickerShown = false
     /// Opens a folder as a new project tab.
     var onOpenFolder: (() -> Void)?
 
     static let projectTabType = NSPasteboard.PasteboardType("dev.drakkar.project-tab")
 
     /// Creates the title bar of `window`.
-    package init(window: WindowModel, store: AppStore, hooks: WindowHooks) {
+    ///
+    /// - Parameters:
+    ///   - window: The window whose project tabs it shows.
+    ///   - store: The app state.
+    ///   - hooks: Actions other parts of the app provide.
+    ///   - projectList: The Welcome list the project picker under "+" shows; without it "+" opens
+    ///     the folder panel.
+    package init(window: WindowModel, store: AppStore, hooks: WindowHooks, projectList: WelcomeStore? = nil) {
         self.model = window
         self.store = store
         self.hooks = hooks
+        self.projectList = projectList
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.bottom]
         sidebarButton.onPress = { [weak self] in self?.model.selectedProject?.toggleSidebar() }
         openButton.iconSize = TitleBarMetrics.openIcon
-        openButton.toolTip = "Open a project"
-        openButton.onPress = { [weak self] in self?.onOpenFolder?() }
+        openButton.toolTip = "Open a project (⇧⌘O)"
+        openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         [sidebarButton, openButton, branchButton].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
@@ -263,6 +274,55 @@ package final class TitleBarView: Surface {
             guard let self, self.store.window(of: project) != nil else { return }
             self.store.closeProject(project)
         }
+    }
+
+    // MARK: - Project picker
+
+    /// Opens the project picker under "+" (⇧⌘O).
+    func showProjectPicker() {
+        guard let projectList else {
+            onOpenFolder?()
+            return
+        }
+        guard !pickerShown, let nsWindow = window else { return }
+        pickerShown = true
+        openButton.isOn = true
+        Task { [weak self] in
+            // The ages of recent projects come from the folders Claude Code knows, read once.
+            if !projectList.hasScanned { await projectList.refresh() }
+            // Re-check after await: the window may have closed meanwhile.
+            guard let self, self.window === nsWindow else { return }
+            self.presentPicker(projectList, in: nsWindow)
+        }
+    }
+
+    private func presentPicker(_ projectList: WelcomeStore, in nsWindow: NSWindow) {
+        let menu = ProjectPickerMenu(list: projectList.pickerList(for: model))
+        menu.onOpenFolder = { [weak self] in self?.onOpenFolder?() }
+        menu.onShowOpen = { root in projectList.showOpen(root) }
+        menu.onOpenRecent = { [weak self, weak model] root in
+            guard let model else { return }
+            Task { [weak self] in
+                guard !(await projectList.openRecent(root, in: model)) else { return }
+                self?.showMissingFolder(root)
+            }
+        }
+        // The menu hangs from where the tabs end, as on the board: 8 left of "+".
+        let anchor = openButton.frame.insetBy(dx: -TitleBarMetrics.openGap, dy: 0)
+        menu.show(in: nsWindow, anchor: convert(anchor, to: nil)) { [weak self] in
+            self?.pickerShown = false
+            self?.openButton.isOn = false
+        }
+    }
+
+    private func showMissingFolder(_ root: URL) {
+        guard let window else { return }
+        NoticeView(
+            dot: .error,
+            title: "\(root.lastPathComponent) is not on disk any more",
+            detail: "Remove it from the list on Welcome or open its new place"
+        )
+        .show(in: window)
     }
 
     // MARK: - Branch menu

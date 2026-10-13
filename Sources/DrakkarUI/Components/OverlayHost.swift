@@ -1,6 +1,13 @@
 import AppKit
 import DrakkarCore
 
+/// A menu shown in an ``OverlayHost``, closed when another menu opens.
+@MainActor
+package protocol OverlayMenu: NSView {
+    /// Closes the menu without choosing, running what its owner asked for on close.
+    func close()
+}
+
 /// The topmost layer of a window: menus, dialogs and notices are shown in it.
 ///
 /// It fills the window's content view and lets clicks through wherever nothing is shown. Each
@@ -93,7 +100,7 @@ package final class OverlayHost: FlippedView {
     /// Removes every menu, keeping dialogs and notices.
     package func dismissMenus() {
         for presented in stack.reversed() where presented.kind == .menu {
-            (presented.view as? PopupMenu)?.close() ?? dismiss(presented.view)
+            (presented.view as? any OverlayMenu)?.close() ?? dismiss(presented.view)
         }
     }
 
