@@ -21,7 +21,7 @@ package protocol DiffViewDelegate: AnyObject {
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool
     /// Called when the cursor, the selection or the keyboard focus changed: ``DiffView/pick`` may differ.
     func diffViewPickDidChange(_ diffView: DiffView)
-    /// Called after a copy, to confirm what went to the clipboard; by default a notice in the window.
+    /// Called after a copy, with the notice the view shows in the window to confirm it.
     func diffView(_ diffView: DiffView, didCopy title: String, detail: String)
 }
 
@@ -33,12 +33,7 @@ extension DiffViewDelegate {
     package func diffView(_ diffView: DiffView, stepFileBy offset: Int) {}
     package func diffViewWantsToLeave(_ diffView: DiffView) -> Bool { false }
     package func diffViewPickDidChange(_ diffView: DiffView) {}
-
-    package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {
-        guard let window = diffView.window else { return }
-        NoticeView(dot: .done, title: title, detail: detail)
-            .show(in: window, lifetime: DiffMetrics.copyNoticeLifetime)
-    }
+    package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {}
 }
 
 /// A search hit in a diff line.
@@ -96,6 +91,14 @@ package final class DiffView: NSView {
 
     /// Where copies go; tests give a private one so they leave the user's clipboard alone.
     package var pasteboard = NSPasteboard.general
+
+    /// Where the "Copied …" notice sits: its distance from the window's bottom and its width.
+    package var copyNoticePlacement = (
+        bottomInset: Metrics.statusBarHeight + Theme.Space.s16,
+        width: Metrics.noticeWidth
+    )
+    /// The last "Copied …" notice, replaced by the next copy instead of piling up under it.
+    weak var copyNotice: NoticeView?
 
     /// The diff shown.
     ///

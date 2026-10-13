@@ -57,7 +57,9 @@ private enum LineKey {
 extension DiffView {
     /// True while the diff has the keyboard; the cursor shows only then.
     package var hasKeyboard: Bool {
-        window?.firstResponder === self
+        // Set when the view takes and gives up the keyboard: while it resigns, the window still
+        // names it the first responder.
+        content.showsCursor
     }
 
     /// The rows the selection picks, or the cursor's line; `nil` without a document or with the
@@ -447,6 +449,16 @@ extension DiffView {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         delegate?.diffView(self, didCopy: title, detail: detail)
+        guard let window else { return }
+        copyNotice?.close()
+        let notice = NoticeView(dot: .done, title: title, detail: detail)
+        notice.show(
+            in: window,
+            bottomInset: copyNoticePlacement.bottomInset,
+            width: copyNoticePlacement.width,
+            lifetime: DiffMetrics.copyNoticeLifetime
+        )
+        copyNotice = notice
     }
 
     private static func shortened(_ text: String) -> String {
