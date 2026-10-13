@@ -75,7 +75,7 @@ struct GitClientTests {
         #expect(ofCommit.first?.hunks.first?.lines.map(\.text) == ["two", "2"])
 
         let branch = try await git.numstat(.sinceMergeBase(base: "main"), paths: ["a.txt"], in: repo.url)
-        #expect(branch["a.txt"] == LineCounts(additions: 2, deletions: 1))
+        #expect(branch == [DiffStat(path: "a.txt", additions: 2, deletions: 1)])
     }
 
     @Test("Diff of the working tree works before the first commit")
@@ -84,7 +84,7 @@ struct GitClientTests {
         try repo.write("a.txt", "one\n")
         try await repo.git("add", "a.txt")
         let stats = try await git.numstat(.workingTree, paths: [], in: repo.url)
-        #expect(stats["a.txt"] == LineCounts(additions: 1, deletions: 0))
+        #expect(stats == [DiffStat(path: "a.txt", additions: 1, deletions: 0)])
     }
 
     @Test("Reads a file at a commit and from the index, nil when it is not there")
@@ -207,6 +207,7 @@ struct GitClientTests {
         try await repo.commitAll("init")
         try repo.write("a.txt", "changed")
         try await repo.git("add", "a.txt")
+        try repo.write("a.txt", "changed again")
         try repo.write("b.txt", "changed too")
         try repo.write("junk.txt", "junk")
         try repo.write("added.txt", "added")

@@ -113,7 +113,7 @@ package struct CLIGitClient: GitClient {
     // MARK: - Status and diff
 
     package func status(in repository: URL) async throws -> StatusSnapshot {
-        GitOutput.status(try await git(GitOutput.statusArguments, in: repository).stdout)
+        GitParser.status(try await git(GitOutput.statusArguments, in: repository).stdoutText)
     }
 
     package func diff(
@@ -124,14 +124,12 @@ package struct CLIGitClient: GitClient {
     ) async throws -> [FileDiff] {
         let format = GitOutput.unifiedDiffArguments(contextLines: contextLines)
         let arguments = try await diffArguments(target, format: format, in: repository)
-        return GitOutput.unifiedDiff(try await git(arguments + Self.pathspec(paths), in: repository).stdout)
+        return GitParser.unifiedDiff(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
     }
 
-    package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [String: LineCounts]
-    {
-        let format = ["--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames"]
-        let arguments = try await diffArguments(target, format: format, in: repository)
-        return GitOutput.numstat(try await git(arguments + Self.pathspec(paths), in: repository).stdout)
+    package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        let arguments = try await diffArguments(target, format: GitOutput.numstatArguments, in: repository)
+        return GitParser.numstat(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
     }
 
     /// The diff command for `target` with `format` options, without paths.
@@ -156,11 +154,13 @@ package struct CLIGitClient: GitClient {
     // MARK: - History
 
     package func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
-        GitOutput.log(try await git(Self.logArguments(query), in: repository).stdout)
+        GitParser.log(try await git(Self.logArguments(query), in: repository).stdoutText)
     }
 
     static func logArguments(_ query: LogQuery) -> [String] {
-        var arguments = ["log"] + GitOutput.logArguments + ["--max-count=\(query.limit)", "--skip=\(query.skip)"]
+        // `log.showSignature` in the user's config would mix gpg output into the records.
+        var arguments = ["log"] + GitParser.logArguments + ["--no-show-signature", "--no-color"]
+        arguments += ["--max-count=\(query.limit)", "--skip=\(query.skip)"]
         if let author = query.author {
             arguments += ["--fixed-strings", "--author=\(author)"]
         }
@@ -220,12 +220,14 @@ package struct CLIGitClient: GitClient {
         let wanted = Set(paths)
         var untracked: [String] = []
         var tracked: [String] = []
+        // A file changed both in the index and the work tree comes as two changes.
         for change in changes where wanted.contains(change.path) {
             if change.kind == .untracked {
                 untracked.append(change.path)
             } else {
-                tracked.append(change.path)
-                if let oldPath = change.oldPath { tracked.append(oldPath) }
+                for path in [change.path, change.oldPath].compactMap(\.self) where !tracked.contains(path) {
+                    tracked.append(path)
+                }
             }
         }
         if !tracked.isEmpty {
@@ -300,7 +302,7 @@ package struct CLIGitClient: GitClient {
     // MARK: - Worktrees
 
     package func worktrees(in repository: URL) async throws -> [Worktree] {
-        GitOutput.worktrees(try await git(GitOutput.worktreeArguments, in: repository).stdout)
+        GitParser.worktrees(try await git(GitOutput.worktreeArguments, in: repository).stdoutText)
     }
 
     package func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {

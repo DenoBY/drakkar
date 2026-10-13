@@ -45,17 +45,6 @@ package enum Revision: Sendable, Hashable {
     case ref(String)
 }
 
-/// Lines added and removed in one file; `nil` for binary files.
-package struct LineCounts: Sendable, Hashable {
-    package var additions: Int?
-    package var deletions: Int?
-
-    package init(additions: Int?, deletions: Int?) {
-        self.additions = additions
-        self.deletions = deletions
-    }
-}
-
 /// Which commits `git log` walks and how they are filtered.
 package struct LogQuery: Sendable, Hashable {
     /// Starting points of the walk.
@@ -163,14 +152,6 @@ package struct PushRequest: Sendable, Hashable {
 package enum PullMode: Sendable, Hashable {
     case merge
     case rebase
-}
-
-/// Result of a conflict check made without touching the working tree.
-package enum MergeCheck: Sendable, Hashable {
-    /// The merge would succeed; `tree` is the resulting tree.
-    case clean(tree: String)
-    /// The merge would stop on these paths.
-    case conflicted(paths: [String])
 }
 
 /// How a branch goes into the checked-out branch.

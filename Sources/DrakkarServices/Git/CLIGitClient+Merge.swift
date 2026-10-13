@@ -2,9 +2,28 @@ import DrakkarCore
 import Foundation
 
 extension CLIGitClient {
-    package func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeCheck {
+    package func checkMerge(
+        _ branch: String,
+        into target: String,
+        in repository: URL
+    ) async throws -> MergeTreeResult {
         let result = try await git(GitOutput.mergeTreeArguments + [target, branch], in: repository, accepting: [0, 1])
-        return GitOutput.mergeTree(result.stdout, conflicted: result.status == 1)
+        var check = GitParser.mergeTree(result.stdoutText)
+        // Exit status 1 is git's verdict. A conflict without a file entry of its own
+        // (such as rename/delete) is still named in the messages.
+        if result.status == 1, check.conflictedPaths.isEmpty {
+            var paths: [String] = []
+            for path in check.messages.flatMap(\.paths) where !paths.contains(path) {
+                paths.append(path)
+            }
+            guard !paths.isEmpty else {
+                throw GitError.commandFailed(command: "merge-tree", status: 1, message: "conflict without file names")
+            }
+            check.conflictedPaths = paths
+        } else if result.status == 0 {
+            check.conflictedPaths = []
+        }
+        return check
     }
 
     package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
@@ -12,12 +31,12 @@ extension CLIGitClient {
         guard status.head != nil else { throw GitError.noCommits }
         guard let target = status.branch else { throw GitError.detachedHead }
 
-        let tree: String
-        switch try await checkMerge(branch, into: "HEAD", in: repository) {
-        case .conflicted(let paths):
-            return .conflicted(paths: paths, withUncommittedChanges: false)
-        case .clean(let cleanTree):
-            tree = cleanTree
+        let check = try await checkMerge(branch, into: "HEAD", in: repository)
+        guard check.isClean else {
+            return .conflicted(paths: check.conflictedPaths, withUncommittedChanges: false)
+        }
+        guard let tree = check.tree else {
+            throw GitError.commandFailed(command: "merge-tree", status: 0, message: "git printed no merged tree")
         }
         if let clash = try await uncommittedClash(with: branch, mergedTree: tree, status: status, in: repository) {
             return .conflicted(paths: clash, withUncommittedChanges: true)
@@ -55,9 +74,9 @@ extension CLIGitClient {
         guard !status.changes.isEmpty else { return nil }
         // `stash create` records tracked changes as a commit without touching any file.
         let snapshot = Self.trimmed(try await git(["stash", "create"], in: repository))
-        if !snapshot.isEmpty, case .conflicted(let paths) = try await checkMerge(branch, into: snapshot, in: repository)
-        {
-            return paths
+        if !snapshot.isEmpty {
+            let check = try await checkMerge(branch, into: snapshot, in: repository)
+            if !check.isClean { return check.conflictedPaths }
         }
         // An untracked file where the branch brings a file of that name blocks the restore.
         let untracked = Set(status.changes.filter { $0.kind == .untracked }.map(\.path))

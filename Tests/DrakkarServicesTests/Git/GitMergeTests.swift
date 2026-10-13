@@ -26,11 +26,13 @@ struct GitMergeTests {
     @Test("Check reports a clean merge and conflicting paths without touching files")
     func check() async throws {
         let (repo, _) = try await workspace(changing: "shared.txt", to: "theirs\n")
-        #expect(try await git.checkMerge("worktree-ws-1", into: "main", in: repo.url) != .conflicted(paths: []))
+        let clean = try await git.checkMerge("worktree-ws-1", into: "main", in: repo.url)
+        #expect(clean.isClean && clean.tree != nil)
         try repo.write("shared.txt", "ours\n")
         try await repo.commitAll("ours")
         let check = try await git.checkMerge("worktree-ws-1", into: "main", in: repo.url)
-        #expect(check == .conflicted(paths: ["shared.txt"]))
+        #expect(check.conflictedPaths == ["shared.txt"])
+        #expect(check.messages.contains { $0.paths == ["shared.txt"] })
         #expect(repo.read("shared.txt") == "ours\n")
     }
 

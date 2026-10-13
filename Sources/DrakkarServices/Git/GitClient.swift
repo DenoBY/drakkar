@@ -38,8 +38,8 @@ package protocol GitClient: Sendable {
     /// - Throws: `GitError`.
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff]
 
-    /// Returns added and removed line counts per path for `target`.
-    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [String: LineCounts]
+    /// Returns added and removed line counts per file for `target`.
+    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat]
 
     /// Returns the best common ancestor of two revisions, `nil` when they share no history.
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String?
@@ -92,7 +92,9 @@ package protocol GitClient: Sendable {
     // MARK: - Merge
 
     /// Checks whether `branch` merges cleanly into `target` without touching any files.
-    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeCheck
+    ///
+    /// `conflictedPaths` is never empty when the merge would stop.
+    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult
 
     /// Merges `branch` into the branch checked out in `repository`.
     ///
