@@ -189,8 +189,10 @@ package final class WorkspacesSidebar: FlippedView {
                     noteColor: status == .needsYou
                         ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
                     isCurrent: isCurrent,
-                    diff: (workspace.additions, workspace.deletions),
-                    hint: tab?.isOpen == true ? nil : "No tab open · click to open it again"
+                    diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
+                    hint: workspace.isMerged
+                        ? "Merged into main. Delete it from Review or its menu when you are done."
+                        : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
                 )
             )
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))

@@ -1,0 +1,134 @@
+import AppKit
+import DrakkarCore
+
+/// Sizes of the Review tab and its dialogs, read off the approved board `.claude/boards/Git.dc.html`.
+enum ReviewMetrics {
+    // MARK: - Header
+
+    /// `min-height: 48px; padding: 8px 16px`, items 10 apart.
+    static let headerHeight: CGFloat = 48
+    static let headerGap: CGFloat = 10
+    /// The base chip: `padding: 2px 8px`, 4-point corners.
+    static let baseChipPadding: CGFloat = 8
+    static let baseChipHeight: CGFloat = 20
+    /// The PR chip: 22 points tall, 12-point icon.
+    static let prChipHeight: CGFloat = 22
+    static let prChipIcon: CGFloat = 12
+    /// The view switch: 26-point segments in a 2-point padded track with 8-point corners.
+    static let modeHeight: CGFloat = 26
+    static let modePadding: CGFloat = 2
+    static let modeSegmentPadding: CGFloat = 10
+    /// The dotted underline of the status link.
+    static let linkDash: [CGFloat] = [1, 2]
+
+    // MARK: - Files
+
+    /// The CHANGED FILES column: `flex: 1 1 240px`.
+    static let filesWidth: CGFloat = 240
+    static let filesPadding: CGFloat = 8
+    static let fileRowHeight: CGFloat = 26
+    static let fileRowGap: CGFloat = 1
+    static let fileRowPadding: CGFloat = 8
+    /// Files under a folder start at 30 points.
+    static let fileIndent: CGFloat = 30
+    static let letterWidth: CGFloat = 12
+    static let chevron: CGFloat = 10
+    static let folderIcon: CGFloat = 14
+    static let filesHeaderBottom: CGFloat = 4
+
+    // MARK: - Diff
+
+    /// The file header over the diff: `min-height: 38px`.
+    static let fileHeaderHeight: CGFloat = 38
+    static let editButtonHeight: CGFloat = 28
+
+    // MARK: - Notes
+
+    /// A note below a line: `padding: 6px 16px 8px`, text at most 620 points wide.
+    static let noteTop: CGFloat = 6
+    static let noteBottom: CGFloat = 8
+    static let noteRight: CGFloat = 16
+    static let noteTextWidth: CGFloat = 620
+    static let noteLineHeight: CGFloat = 18
+    static let noteButton: CGFloat = 24
+    static let noteEditIcon: CGFloat = 13
+    static let noteCloseIcon: CGFloat = 12
+    /// Final view puts the dot 10 points left of the code.
+    static let finalNoteShift: CGFloat = 10
+    /// The editor box: `padding: 4px 6px 6px 10px`, text 13/20, footer buttons 24 tall.
+    static let editorInsets = NSEdgeInsets(top: 4, left: 10, bottom: 6, right: 6)
+    static let editorLineHeight: CGFloat = 20
+    static let editorTextTop: CGFloat = 4
+    static let editorFooterGap: CGFloat = 4
+    static let editorButtonHeight: CGFloat = 24
+    static let editorDotLineHeight: CGFloat = 30
+    static let editorCaption: Double = 11.5
+
+    // MARK: - Footer
+
+    /// `min-height: 52px; padding: 8px 16px`, buttons 32 tall, 8 apart.
+    static let footerHeight: CGFloat = 52
+    static let footerButtonHeight: CGFloat = 32
+    static let footerGap: CGFloat = 8
+    /// The `▾` part of the split button.
+    static let splitChevronWidth: CGFloat = 28
+    static let splitChevronIcon: CGFloat = 10
+    static let endMenuWidth: CGFloat = 320
+    /// Space between the split button and the menu that opens above it.
+    static let endMenuGap: CGFloat = 6
+    /// The menu's padding and its divider (`margin: 5px 4px`).
+    static let menuPadding: CGFloat = 6
+    static let menuDivider: CGFloat = 11
+
+    // MARK: - Notices
+
+    /// Notices sit above the review footer: 92 points from the window's bottom.
+    static let noticeBottom: CGFloat = 92
+    /// Push and pull request notices are wider than the default.
+    static let wideNotice: CGFloat = 400
+
+    // MARK: - Dialogs
+
+    static let dialogWidth: CGFloat = 540
+    static let conflictWidth: CGFloat = 560
+    static let pullRequestWidth: CGFloat = 720
+    /// Grey boxes inside dialogs: 8-point corners, `padding: 8px 10px`.
+    static let boxPadding: CGFloat = 10
+    static let boxPaddingTop: CGFloat = 8
+    static let boxRow: CGFloat = 28
+    static let commitRow: CGFloat = 24
+    static let summaryRow: CGFloat = 24
+    static let conflictRow: CGFloat = 32
+    static let lostRow: CGFloat = 26
+    static let wayHeight: CGFloat = 28
+    static let wayGap: CGFloat = 6
+    /// Hints under a checkbox start after the box: `padding-left: 22px`.
+    static let checkboxHint: CGFloat = 22
+    static let iconColumn: CGFloat = 16
+    static let dialogIcon: CGFloat = 14
+    static let openEditorHeight: CGFloat = 26
+    /// Discard rows: `grid-template-columns: 14px 1fr auto 64px`.
+    static let fateWidth: CGFloat = 64
+    /// The pull request form: a 112-point label column, fields 30 tall, description at least 140.
+    static let formLabelWidth: CGFloat = 112
+    static let formRowGap: CGFloat = 10
+    static let formFieldHeight: CGFloat = 30
+    static let remoteFieldWidth: CGFloat = 300
+    static let remoteFieldHeight: CGFloat = 28
+    static let descriptionHeight: CGFloat = 140
+    static let basePickerWidth: CGFloat = 300
+}
+
+/// Fonts of the Review board between the token sizes.
+enum ReviewType {
+    /// "Review" in the header and other 13-point semibold words.
+    static var strong: NSFont { DesignTokens.Text.heading.resized(to: 13) }
+    /// Mono 12 of chips and counts.
+    static var mono12: NSFont { DesignTokens.Text.monoSmall.resized(to: 12) }
+    /// Bold mono 11 of the change letters.
+    static var letter: NSFont {
+        NSFontManager.shared.convert(DesignTokens.Text.monoSmall.nsFont, toHaveTrait: .boldFontMask)
+    }
+    /// Semibold 12.5 of folder names.
+    static var folder: NSFont { DesignTokens.Text.heading.resized(to: 12.5) }
+}
