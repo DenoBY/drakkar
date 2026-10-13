@@ -48,7 +48,7 @@ extension ProjectStore {
         do {
             let created = try await services.worktrees.create(options, in: project.root, layout: layout)
             workspaceGeneration += 1
-            adopt(workspaces.map(asWorkspace) + [created.workspace])
+            adopt(workspaces.map(asWorkspace) + [created.workspace], listedByGit: false)
             creatingWorkspace = nil
             if let workspace = workspaces.first(where: {
                 PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path)
@@ -128,16 +128,18 @@ extension ProjectStore {
     /// Keeps the setup script for the next New workspace form of this project.
     package func rememberSetupCommand(_ command: String?) {
         setupCommand = command
-        app?.remember(preferences)
+        updatePreferences { $0.setupCommand = command }
     }
 
-    /// What to keep about the project across launches: the setup script and the workspace names.
-    var preferences: ProjectPreferences {
-        var names: [String: String] = [:]
-        for workspace in workspaces {
-            if let name = workspace.displayName { names[PathKey.normalized(workspace.path)] = name }
-        }
-        return ProjectPreferences(root: project.root, setupCommand: setupCommand, workspaceNames: names)
+    /// Changes what is kept about the project, starting from the saved entry.
+    ///
+    /// The live workspace list may be incomplete (a failed refresh, another workspaces folder), so
+    /// the entry is never rebuilt from it.
+    func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
+        guard let app else { return }
+        var entry = app.preferences(for: project.root)
+        change(&entry)
+        app.remember(entry)
     }
 
     /// Why `name` cannot be used for a new workspace, `nil` when it can.

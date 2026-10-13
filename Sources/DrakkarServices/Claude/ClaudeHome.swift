@@ -56,11 +56,8 @@ package struct ClaudeHome: Sendable, Hashable {
     /// starts with, also once the workspace is removed. Both spellings of the path are returned, as
     /// in ``projectFolders(for:)``; the folder itself may be gone, so its parent is resolved.
     package func projectFolderPrefixes(inside folder: URL) -> [String] {
-        let plain = Self.plainPath(of: folder)
-        let real = (Self.realPath(of: folder.deletingLastPathComponent()) as NSString)
-            .appendingPathComponent(folder.lastPathComponent)
         var prefixes: [String] = []
-        for path in [real, plain] {
+        for path in Self.spellings(ofFolder: folder) {
             // A name over the limit is cut and gets a hash; folders inside share only the cut part.
             let encoded = ProjectFolderName.encode(path + "/").utf16.prefix(ProjectFolderName.maxLength)
             let prefix = String(decoding: encoded, as: UTF16.self)
@@ -69,6 +66,16 @@ package struct ClaudeHome: Sendable, Hashable {
             }
         }
         return prefixes
+    }
+
+    /// The real path and the path as given of `folder`, without a trailing slash and without repeats.
+    ///
+    /// The folder may be gone, so its parent is resolved instead.
+    static func spellings(ofFolder folder: URL) -> [String] {
+        let plain = plainPath(of: folder)
+        let real = (realPath(of: folder.deletingLastPathComponent()) as NSString)
+            .appendingPathComponent(folder.lastPathComponent)
+        return real == plain ? [real] : [real, plain]
     }
 
     /// The path without a trailing slash, as Claude Code records a working directory.
