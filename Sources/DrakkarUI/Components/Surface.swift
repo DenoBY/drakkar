@@ -1,6 +1,9 @@
 import AppKit
 import DrakkarCore
 
+// Workaround: an internal (not package or private) subclass fails to build with "function call
+// causes an infinite recursion" in Swift 6.2 (Xcode 26); subclasses are package or private.
+// Remove when an internal subclass builds.
 /// A flipped, layer-backed view with a token background, border and corner radius.
 ///
 /// The base of most chrome: bars, cards, rows, menu panels. Subclasses lay out their subviews
@@ -40,7 +43,7 @@ package class Surface: NSView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
 
@@ -62,7 +65,7 @@ package class Surface: NSView {
         let names: [(NSRectEdge, String)] = [(.minY, "top"), (.maxY, "bottom"), (.minX, "left"), (.maxX, "right")]
         for (edge, name) in names {
             let existing = layer.sublayers?.first { $0.name == name }
-            guard dividers.contains(edge) else {
+            guard dividers.includes(edge) else {
                 existing?.removeFromSuperlayer()
                 continue
             }
@@ -111,12 +114,12 @@ extension NSRectEdge {
         package static let left = Set(rawValue: 1 << 2)
         package static let right = Set(rawValue: 1 << 3)
 
-        func contains(_ edge: NSRectEdge) -> Bool {
+        func includes(_ edge: NSRectEdge) -> Bool {
             switch edge {
-            case .minY: contains(.top)
-            case .maxY: contains(.bottom)
-            case .minX: contains(.left)
-            case .maxX: contains(.right)
+            case .minY: contains(Set.top)
+            case .maxY: contains(Set.bottom)
+            case .minX: contains(Set.left)
+            case .maxX: contains(Set.right)
             @unknown default: false
             }
         }

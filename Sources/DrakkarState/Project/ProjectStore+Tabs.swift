@@ -1,0 +1,332 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension ProjectStore {
+    // MARK: - Opening tabs
+
+    /// Opens a shell or claude tab in the main checkout (the "+" menu, ⌘T).
+    @discardableResult
+    package func newTab(_ kind: AgentKind) -> TabModel {
+        addTab(in: main.path, kind: kind, start: kind == .claude ? .new(sessionID: UUID()) : nil)
+    }
+
+    /// Switches to a tab; a tab running in the background comes back to the strip.
+    package func activate(_ tab: TabModel) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        if !tab.isOpen { tab.setOpen(true) }
+        activeTabID = tab.id
+        if tab.workspacePath == main.path { lastMainTabID = tab.id }
+        mode = .workspaces
+        app?.visibilityChanged()
+        app?.scheduleSave()
+    }
+
+    /// Opens the main checkout's last tab (a click on the YOUR BRANCH row), or a shell when there is none.
+    package func openMain() {
+        if let last = lastMainTabID.flatMap(tab(id:)) ?? mainTabs.last {
+            activate(last)
+        } else {
+            newTab(.shell)
+        }
+    }
+
+    /// Opens a workspace's tab: the running one, or its agent started again.
+    package func open(_ workspace: WorkspaceModel) {
+        if workspace.isMain {
+            openMain()
+            return
+        }
+        if let tab = tab(for: workspace) {
+            activate(tab)
+            return
+        }
+        let agent = workspace.lastAgent ?? workspace.stoppedAgent ?? .claude
+        workspace.markStopped(nil)
+        guard agent == .claude else {
+            addTab(in: workspace.path, kind: .shell, start: nil)
+            return
+        }
+        if let session = workspace.lastSessionID {
+            addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: session))
+            return
+        }
+        let tab = addTab(in: workspace.path, kind: .claude, start: nil)
+        Task { [weak self] in
+            guard let self, let pane = tab.orderedPanes.first else { return }
+            let start = await self.latestSession(in: workspace.path) ?? .new(sessionID: UUID())
+            self.launch(pane, start: start)
+        }
+    }
+
+    /// Opens a tab drawn by another part of the app, or switches to it when it is open.
+    @discardableResult
+    package func openCustomTab(_ content: CustomTabContent, in workspace: WorkspaceModel? = nil) -> TabModel {
+        if let open = tabs.first(where: {
+            if case .custom(let existing) = $0.content { return existing.kind == content.kind && existing.key == content.key }
+            return false
+        }) {
+            activate(open)
+            return open
+        }
+        let tab = TabModel(workspacePath: (workspace ?? main).path, content: .custom(content))
+        tabs.append(tab)
+        activate(tab)
+        return tab
+    }
+
+    @discardableResult
+    func addTab(in path: URL, kind: AgentKind, start: ClaudeStart?) -> TabModel {
+        let tab = TabModel(workspacePath: path)
+        let pane = PaneModel(kind: kind, directory: path)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        tabs.append(tab)
+        if kind == .claude { pane.isStarting = true }
+        if kind == .shell || start != nil { launch(pane, start: start) }
+        if let workspace = workspace(at: path), !workspace.isMain {
+            workspace.lastAgent = kind
+            workspace.markStopped(nil)
+        }
+        activate(tab)
+        return tab
+    }
+
+    /// Starts the program of a pane: a shell at once, claude through the app's launcher.
+    func launch(_ pane: PaneModel, start: ClaudeStart?) {
+        pane.exit = nil
+        pane.claudeMissing = nil
+        switch pane.kind {
+        case .shell:
+            pane.isStarting = false
+            pane.status = .idle
+            pane.command = PaneCommand(command: app?.settings.shell, directory: pane.directory)
+            pane.generation += 1
+        case .claude:
+            pane.isStarting = true
+            pane.status = .idle
+            if case .resume = start { pane.hasTranscript = true }
+            let start = start ?? .new(sessionID: UUID())
+            Task { [weak self] in
+                await self?.app?.startClaude(in: pane, start: start)
+            }
+        }
+        app?.scheduleSave()
+    }
+
+    /// The newest session in `directory` that runs nowhere, to continue it.
+    func latestSession(in directory: URL) async -> ClaudeStart? {
+        let sessions = await services.sessions.sessions(in: [directory])
+        let live = await services.sessions.liveSessions()
+        let open = Set(tabs.flatMap(\.orderedPanes).compactMap(\.sessionID))
+        return ClaudeStart.latestResumable(in: directory, sessions: sessions, live: live, open: open)
+    }
+
+    // MARK: - Splits
+
+    /// Adds a shell or claude pane next to the focused pane of the active tab, in the same copy.
+    @discardableResult
+    package func split(_ axis: SplitAxis, kind: AgentKind, in tab: TabModel? = nil) -> PaneModel? {
+        guard let tab = tab ?? activeTab, tab.content == .panes else { return nil }
+        let pane = PaneModel(kind: kind, directory: tab.workspacePath)
+        tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
+        launch(pane, start: kind == .claude ? .new(sessionID: UUID()) : nil)
+        return pane
+    }
+
+    // MARK: - Closing
+
+    /// Closes the focused pane (⌘W); the last pane closes its tab.
+    package func requestCloseFocusedPane() {
+        guard let tab = activeTab else { return }
+        guard let pane = tab.focusedPane, tab.orderedPanes.count > 1 else {
+            requestClose(tab)
+            return
+        }
+        if pane.kind == .claude, pane.displayStatus.isBusy, app?.settings.askBeforeClosingRunningPane ?? true {
+            dialog = .close(CloseRequest(tabIDs: [tab.id], paneID: pane.id))
+        } else {
+            removePane(pane, from: tab)
+        }
+    }
+
+    /// Closes a tab, asking first when its agent is busy.
+    package func requestClose(_ tab: TabModel) {
+        guard tab.isBusy else {
+            close(tab, answer: .stop)
+            return
+        }
+        if app?.settings.askBeforeClosingRunningPane ?? true {
+            dialog = .close(CloseRequest(tabIDs: [tab.id]))
+        } else {
+            close(tab, answer: .keepRunning)
+        }
+    }
+
+    /// Closes every open tab but `tab`: idle ones at once, busy ones after the close dialog.
+    package func closeOtherTabs(than tab: TabModel) {
+        let others = openTabs.filter { $0 !== tab }
+        let ask = app?.settings.askBeforeClosingRunningPane ?? true
+        let busy = others.filter(\.isBusy)
+        for other in others where !other.isBusy || !ask {
+            close(other, answer: other.isBusy ? .keepRunning : .stop)
+        }
+        activate(tab)
+        if ask, !busy.isEmpty {
+            dialog = .close(CloseRequest(tabIDs: busy.map(\.id)))
+        }
+    }
+
+    /// Applies the answer of the close dialog.
+    ///
+    /// - Parameter dontAskAgain: From now on busy tabs close without asking and keep running.
+    package func answerClose(_ answer: CloseAnswer, dontAskAgain: Bool = false) {
+        guard case .close(let request) = dialog else { return }
+        dialog = nil
+        guard answer != .cancel else { return }
+        if dontAskAgain { app?.stopAskingBeforeClose() }
+        for id in request.tabIDs {
+            guard let tab = tab(id: id) else { continue }
+            if let paneID = request.paneID, let pane = tab.panes[paneID] {
+                removePane(pane, from: tab)
+            } else {
+                close(tab, answer: answer)
+            }
+        }
+    }
+
+    /// Closes a tab: kept running in the background, or stopped with its processes.
+    func close(_ tab: TabModel, answer: CloseAnswer) {
+        let workspace = workspace(of: tab)
+        let busy = tab.isBusy
+        if answer == .keepRunning, tab.content == .panes {
+            tab.setOpen(false)
+            if activeTabID == tab.id { activateNeighbor(of: tab) }
+            app?.scheduleSave()
+            return
+        }
+        if !workspace.isMain, let agent = tab.agentPane {
+            workspace.lastAgent = .claude
+            workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
+            if busy && answer == .stop { workspace.markStopped(.claude) }
+        } else if workspace.isMain, let layout = tab.tree?.layout({ tab.panes[$0]?.persistedState }) {
+            closedMainTabs.append(layout)
+        }
+        removeTab(tab)
+    }
+
+    /// Removes a tab and its panes; their terminals stop when the views let go of them.
+    func removeTab(_ tab: TabModel) {
+        if activeTabID == tab.id { activateNeighbor(of: tab) }
+        tabs.removeAll { $0 === tab }
+        if lastMainTabID == tab.id { lastMainTabID = nil }
+        if renaming == .tab(tab.id) { renaming = nil }
+        app?.tabClosed(tab)
+        app?.scheduleSave()
+    }
+
+    func removePane(_ pane: PaneModel, from tab: TabModel) {
+        if !tab.remove(pane.id) {
+            if !workspace(of: tab).isMain, pane.kind == .claude {
+                workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
+            }
+            removeTab(tab)
+        }
+        app?.scheduleSave()
+    }
+
+    private func activateNeighbor(of tab: TabModel) {
+        let open = openTabs
+        guard let index = open.firstIndex(where: { $0 === tab }) else {
+            if activeTabID == tab.id { activeTabID = open.first?.id }
+            return
+        }
+        let next = index + 1 < open.count ? open[index + 1] : (index > 0 ? open[index - 1] : nil)
+        activeTabID = next?.id
+        app?.visibilityChanged()
+    }
+
+    /// Opens the most recently closed tab of the main checkout again (⇧⌘T).
+    package func reopenClosedTab() {
+        guard let layout = closedMainTabs.popLast() else { return }
+        let tab = TabModel(workspacePath: main.path)
+        var started: [(PaneModel, PaneState)] = []
+        tab.tree = PaneTree.restore(layout) { state in
+            let pane = PaneModel(kind: state.kind, directory: state.directory)
+            tab.panes[pane.id] = pane
+            started.append((pane, state))
+            return pane.id
+        }
+        tab.focusedPaneID = tab.tree?.firstLeaf
+        tabs.append(tab)
+        for (pane, state) in started {
+            launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
+        }
+        activate(tab)
+    }
+
+    // MARK: - Agents in panes
+
+    /// The agent ended; its last screen stays with Restart and Open shell here under it.
+    package func paneExited(_ pane: PaneModel, code: Int32) {
+        guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        pane.exit = PaneExit(code: code, date: Date())
+        pane.isStarting = false
+        pane.status = code == 0 ? .stopped : .exited(code: code)
+        app?.scheduleSave()
+    }
+
+    /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
+    package func paneRequestedClose(_ pane: PaneModel) {
+        guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
+        if pane.kind == .claude {
+            // ↵ under the exit strip means Restart, as the strip says.
+            if pane.exit != nil { restart(pane) }
+            return
+        }
+        removePane(pane, from: tab)
+    }
+
+    /// Starts claude again in the pane: the same session when it has one, a new one otherwise.
+    package func restart(_ pane: PaneModel) {
+        pane.kind = .claude
+        let start: ClaudeStart =
+            if pane.hasTranscript, let session = pane.sessionID { .resume(sessionID: session) } else {
+                .new(sessionID: UUID())
+            }
+        launch(pane, start: start)
+    }
+
+    /// Replaces the exited agent with a shell in the same folder.
+    package func openShell(in pane: PaneModel) {
+        pane.kind = .shell
+        launch(pane, start: nil)
+    }
+
+    // MARK: - Rename
+
+    /// Turns a name into a field in place.
+    package func beginRename(_ target: RenameTarget) {
+        renaming = target
+    }
+
+    package func cancelRename() {
+        renaming = nil
+    }
+
+    /// Renames a workspace in the list and on its tab; the branch and folder keep their names.
+    package func rename(_ workspace: WorkspaceModel, to name: String) {
+        renaming = nil
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !workspace.isMain else { return }
+        workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
+    }
+
+    /// Renames only the tab's title; the workspace keeps its name.
+    package func rename(_ tab: TabModel, to title: String) {
+        renaming = nil
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        tab.rename(trimmed)
+        app?.scheduleSave()
+    }
+}

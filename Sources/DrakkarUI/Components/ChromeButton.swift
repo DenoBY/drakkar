@@ -172,7 +172,9 @@ package class ChromeButton: NSControl {
             return Theme.Color.accent
         case .toolbar:
             return isOn || pressing || hovering ? Theme.Color.surfaceSelected : nil
-        case .row, .plain:
+        case .row:
+            return isOn ? Theme.Color.surfacePressed : (pressing ? Theme.Color.surfaceSelected : nil)
+        case .plain:
             return pressing ? Theme.Color.surfaceSelected : nil
         case .secondary, .destructive, .outline:
             return pressing || hovering ? Theme.Color.surfaceSelected : nil
@@ -210,8 +212,10 @@ package class ChromeButton: NSControl {
                 .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
             ]
             let size = (keyHint as NSString).size(withAttributes: attributes)
+            // A row keeps its shortcut at the right edge, as menu rows do.
+            let hintX = style == .row ? bounds.width - padding - size.width : x + DesignTokens.Space.s6
             (keyHint as NSString).draw(
-                at: NSPoint(x: x + DesignTokens.Space.s6, y: (bounds.height - size.height) / 2),
+                at: NSPoint(x: hintX, y: (bounds.height - size.height) / 2),
                 withAttributes: attributes
             )
         }

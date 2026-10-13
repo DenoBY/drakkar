@@ -1,0 +1,225 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// One open project: its working copies, tabs, panes and git state.
+///
+/// Views read it and call its methods; it calls git and worktree services and asks the
+/// ``AppStore`` to start agents.
+@Observable
+package final class ProjectStore: Identifiable {
+    package var id: URL { project.root }
+    package let project: Project
+    package internal(set) var repository: RepositoryState = .unknown
+    /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
+    package let main: WorkspaceModel
+    /// Worktrees of the project, in creation order.
+    package internal(set) var workspaces: [WorkspaceModel] = []
+    /// Every tab, open or running in the background, in creation order.
+    package internal(set) var tabs: [TabModel] = []
+    package internal(set) var activeTabID: UUID?
+    /// Commits the main branch is ahead of and behind its upstream.
+    package internal(set) var ahead = 0
+    package internal(set) var behind = 0
+    /// Files with uncommitted changes in the main checkout.
+    package internal(set) var uncommittedCount = 0
+    /// Setup script of the last workspace made with options, offered again next time.
+    package internal(set) var setupCommand: String?
+    /// Sessions of Claude Code that ran in the project, for the Sessions mode item.
+    package internal(set) var sessionCount = 0
+
+    package var mode: WorkMode = .workspaces
+    package var isSidebarHidden = false
+    /// The Git log panel at the bottom of the work area (⌘9).
+    package var isGitLogOpen = false
+    package internal(set) var renaming: RenameTarget?
+    package internal(set) var creatingWorkspace: PendingWorkspace?
+    package internal(set) var workspaceError: WorkspaceCreationError?
+    package internal(set) var dialog: ProjectDialog?
+    /// True when the main checkout has uncommitted changes.
+    package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
+    /// The latest notice; the window shows it and calls ``noticeShown()``.
+    package internal(set) var notice: ProjectNotice?
+
+    /// The app the project belongs to.
+    @ObservationIgnored package internal(set) weak var app: AppStore?
+    @ObservationIgnored let services: StoreServices
+    @ObservationIgnored var lastMainTabID: UUID?
+    @ObservationIgnored var watchTask: Task<Void, Never>?
+    @ObservationIgnored var sessionsTask: Task<Void, Never>?
+    @ObservationIgnored var refreshTask: Task<Void, Never>?
+    @ObservationIgnored var refreshAgain = false
+    @ObservationIgnored var closedMainTabs: [PaneLayout] = []
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "project")
+
+    init(project: Project, services: StoreServices, app: AppStore?) {
+        self.project = project
+        self.services = services
+        self.app = app
+        main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+    }
+
+    isolated deinit {
+        stopWatching()
+    }
+
+    // MARK: - Derived
+
+    /// Tabs in strip order: the main checkout's tabs, then each workspace's, in sidebar order.
+    package var orderedTabs: [TabModel] {
+        let mainTabs = tabs.filter { $0.workspacePath == main.path }
+        let workspaceTabs = workspaces.flatMap { workspace in tabs.filter { $0.workspacePath == workspace.path } }
+        let known = Set(mainTabs.map(\.id) + workspaceTabs.map(\.id))
+        return mainTabs + workspaceTabs + tabs.filter { !known.contains($0.id) }
+    }
+
+    /// Tabs shown in the strip.
+    package var openTabs: [TabModel] {
+        orderedTabs.filter(\.isOpen)
+    }
+
+    package var activeTab: TabModel? {
+        activeTabID.flatMap(tab(id:))
+    }
+
+    /// Tabs of the main checkout, open or in the background.
+    package var mainTabs: [TabModel] {
+        tabs.filter { $0.workspacePath == main.path }
+    }
+
+    package func tab(id: UUID) -> TabModel? {
+        tabs.first { $0.id == id }
+    }
+
+    /// The tab of a workspace; a workspace has at most one.
+    package func tab(for workspace: WorkspaceModel) -> TabModel? {
+        tabs.first { $0.workspacePath == workspace.path && $0.content == .panes }
+    }
+
+    /// The working copy a tab runs in.
+    package func workspace(of tab: TabModel) -> WorkspaceModel {
+        workspaces.first { $0.path == tab.workspacePath } ?? main
+    }
+
+    package func workspace(at path: URL) -> WorkspaceModel? {
+        path == main.path ? main : workspaces.first { $0.path == path }
+    }
+
+    /// The most important status of the whole project, for its tab in the title bar.
+    package var status: AgentStatus {
+        AgentStatus.rollup(tabs.map(\.status))
+    }
+
+    /// The most important status among the workspaces, for the Workspaces mode item.
+    package var workspacesStatus: AgentStatus {
+        AgentStatus.rollup(workspaces.compactMap { tab(for: $0)?.status })
+    }
+
+    /// The most important status of the main checkout's tabs.
+    package var mainStatus: AgentStatus {
+        AgentStatus.rollup(mainTabs.map(\.status))
+    }
+
+    /// Agents by status, for the status bar.
+    package var counts: AgentCounts {
+        var counts = AgentCounts()
+        for pane in tabs.flatMap(\.orderedPanes) where pane.kind == .claude {
+            let status = pane.displayStatus
+            if status == .working { counts.working += 1 }
+            if status == .needsYou { counts.needsYou += 1 }
+            if status.isFailure { counts.failures.append(pane.statusWord) }
+        }
+        return counts
+    }
+
+    /// The name of the main checkout's tabs and row: its branch, or the folder without git.
+    package var mainName: String {
+        repository.isGit ? (main.branch ?? "HEAD") : project.name
+    }
+
+    /// The title of a tab in the strip.
+    package func title(of tab: TabModel) -> String {
+        if let customTitle = tab.customTitle { return customTitle }
+        if case .custom(let content) = tab.content { return content.title }
+        let workspace = workspace(of: tab)
+        if workspace.isMain { return mainName }
+        return tab.agentPane?.sessionTitle ?? workspace.name
+    }
+
+    /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
+    package func note(for workspace: WorkspaceModel) -> String {
+        if let creating = creatingWorkspace, creating.name == workspace.folderName { return "creating…" }
+        guard let tab = tab(for: workspace) else {
+            if let stopped = workspace.stoppedAgent { return "\(stopped.rawValue) · stopped" }
+            return "No tab open · click to open"
+        }
+        guard tab.isOpen else { return "No tab open · click to open" }
+        guard let pane = tab.agentPane ?? tab.orderedPanes.first else { return "" }
+        if pane.kind == .shell { return "shell" }
+        return "claude · \(pane.statusWord)"
+    }
+
+    /// The status of a workspace row.
+    package func status(of workspace: WorkspaceModel) -> AgentStatus {
+        tab(for: workspace)?.status ?? .idle
+    }
+
+    /// The second line of the main row: `uncommitted · 2 tabs`.
+    package var mainNote: String {
+        let count = mainTabs.count
+        let tabsText = count == 0 ? "no tabs open" : (count == 1 ? "1 tab" : "\(count) tabs")
+        switch repository {
+        case .git(hasCommits: false): return "no commits yet · \(tabsText)"
+        case .git where hasUncommittedChanges: return "uncommitted · \(tabsText)"
+        default: return tabsText
+        }
+    }
+
+    // MARK: - Mode and panels
+
+    /// Switches the work area.
+    package func show(_ mode: WorkMode) {
+        self.mode = mode
+        app?.visibilityChanged()
+    }
+
+    package func toggleSidebar() {
+        isSidebarHidden.toggle()
+    }
+
+    /// Shows or hides the Git log; a folder without git has none.
+    package func toggleGitLog() {
+        guard repository.isGit else { return }
+        isGitLogOpen.toggle()
+    }
+
+    /// Forgets the notice once the window has shown it.
+    package func noticeShown() {
+        notice = nil
+    }
+
+    // MARK: - Lifecycle
+
+    /// Reads the repository state and starts watching the folder.
+    func load() async {
+        await refreshRepository()
+        startWatching()
+    }
+
+    func stopWatching() {
+        watchTask?.cancel()
+        sessionsTask?.cancel()
+        refreshTask?.cancel()
+        watchTask = nil
+        sessionsTask = nil
+    }
+
+    /// Stops every pane: the project is closing.
+    func close() {
+        stopWatching()
+        tabs.removeAll()
+    }
+}

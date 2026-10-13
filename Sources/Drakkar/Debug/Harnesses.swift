@@ -18,6 +18,10 @@ enum Harnesses {
             let spike = TerminalSpike(app: terminalApp)
             spike.show()
             harness = spike
+        case "window":
+            let window = WindowHarness(terminalApp: terminalApp)
+            window.show()
+            harness = window
         default:
             harness = nil
         }

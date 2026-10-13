@@ -1,0 +1,470 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+
+/// The project window on made-up projects, in the states the boards draw, for comparing screenshots.
+///
+/// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
+/// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
+/// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
+/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog.
+@MainActor
+final class WindowHarness {
+    private let store: AppStore
+    private let coordinator: WindowCoordinator
+    private let demo: DemoServices
+    private let state: String
+    private let root: URL
+
+    init(terminalApp: TerminalApp) {
+        let environment = ProcessInfo.processInfo.environment
+        root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-demo")
+        state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
+        if state == "exited" { setenv("FAKE_CLAUDE_EXIT", "1", 1) }
+        let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
+        demo = DemoServices(root: root, claude: claude)
+        store = AppStore(services: demo.services)
+        let pool = TerminalPool(app: terminalApp, store: store)
+        coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks())
+    }
+
+    func show() {
+        coordinator.start()
+        Task { await build() }
+    }
+
+    private func path(_ name: String) -> URL {
+        root.appending(path: name, directoryHint: .isDirectory)
+    }
+
+    private func build() async {
+        for folder in ["drakkar/.worktrees/fix-reattach", "drakkar/.worktrees/ring-buffer", "drakkar/.worktrees/docs-update", "backend", "familiar", "notes"] {
+            try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
+        }
+        await store.start(launchDirectory: nil)
+        let drakkar = await store.open(path("drakkar"))
+        let window = store.window(of: drakkar)
+        await store.open(path("backend"), in: window)
+        await store.open(path("familiar"), in: window)
+        if state.hasPrefix("nogit") || state == "firstcommit" {
+            let notes = await store.open(path("notes"), in: window)
+            notes.newTab(.claude)
+            store.select(notes)
+            await settle()
+            injectStatus(notes)
+            await nogit(notes)
+            return
+        }
+        store.select(drakkar)
+        await fillDrakkar(drakkar)
+        await settle()
+        injectStatus(drakkar)
+        await settle()
+        await apply(state, to: drakkar)
+    }
+
+    private func fillDrakkar(_ project: ProjectStore) async {
+        let shell = project.tabs.first
+        if let shell { project.split(.sideBySide, kind: .shell, in: shell) }
+        project.newTab(.claude)
+        for name in ["fix-reattach", "ring-buffer", "docs-update"] {
+            guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
+            project.open(workspace)
+            await settle(0.4)
+        }
+        if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }), let tab = project.tab(for: fix) {
+            project.activate(tab)
+            project.split(.sideBySide, kind: .shell, in: tab)
+            project.split(.stacked, kind: .shell, in: tab)
+            if let first = tab.orderedPanes.first { tab.focusedPaneID = first.id }
+        }
+    }
+
+    /// Sends the hook events that put the agents in the boards' statuses.
+    private func injectStatus(_ project: ProjectStore) {
+        for tab in project.tabs {
+            guard let pane = tab.agentPane else { continue }
+            let name = project.workspace(of: tab).folderName
+            let session = pane.sessionID ?? UUID().uuidString
+            func send(_ event: HookEvent.Name, tool: String? = nil) {
+                store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
+            }
+            send(.sessionStart)
+            send(.userPromptSubmit)
+            switch name {
+            case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
+            case "docs-update": send(.stop)
+            default: break
+            }
+        }
+    }
+
+    private func apply(_ state: String, to project: ProjectStore) async {
+        guard let controller = coordinator.frontController, let window = controller.window else { return }
+        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+        switch state {
+        case "close":
+            if let fix, let tab = project.tab(for: fix) { project.requestClose(tab) }
+        case "ctxrow":
+            click(window, at: NSPoint(x: 150, y: 371), right: true)
+        case "ctxmain":
+            click(window, at: NSPoint(x: 150, y: 227), right: true)
+        case "ctxtab":
+            if let fix, let tab = project.tab(for: fix), let x = tabX(project, tab) {
+                click(window, at: NSPoint(x: x, y: 70), right: true)
+            }
+        case "newtab":
+            controller.newTab(nil)
+        case "split":
+            controller.splitRight(nil)
+        case "wsmenu":
+            click(window, at: NSPoint(x: 254, y: 507), right: false)
+        case "branch":
+            click(window, at: NSPoint(x: 1370, y: 21), right: false)
+        case "rename":
+            if let fix { project.beginRename(.workspace(fix.path)) }
+        case "nw", "nwtaken":
+            controller.newWorkspaceWithOptions(nil)
+            if state == "nwtaken" {
+                await settle()
+                typeName("ring-buffer", in: window)
+            }
+        case "created":
+            await project.newWorkspace(agent: .claude)
+        case "notfound":
+            await demo.setClaudeMissing(true)
+            project.newTab(.claude)
+        case "wserror":
+            await demo.failNextWorkspace()
+            await project.newWorkspace(agent: .claude)
+        case "gitlog":
+            project.toggleGitLog()
+        default:
+            break
+        }
+    }
+
+    private func nogit(_ project: ProjectStore) async {
+        switch state {
+        case "nogit-init":
+            await project.initializeGit()
+        case "firstcommit":
+            await project.initializeGit()
+            await project.newWorkspace(agent: .claude)
+        default:
+            break
+        }
+    }
+
+    private func tabX(_ project: ProjectStore, _ tab: TabModel) -> CGFloat? {
+        guard let index = project.openTabs.firstIndex(where: { $0 === tab }) else { return nil }
+        return 280 + CGFloat(index) * 120 + 60
+    }
+
+    /// Posts a click at a point given top-down in window coordinates, as the boards measure.
+    private func click(_ window: NSWindow, at point: NSPoint, right: Bool) {
+        let location = NSPoint(x: point.x, y: window.frame.height - point.y)
+        let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
+        for type in types {
+            if let event = NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            ) {
+                window.sendEvent(event)
+            }
+        }
+    }
+
+    private func typeName(_ text: String, in window: NSWindow) {
+        guard let editor = window.firstResponder as? NSTextView else { return }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    private func settle(_ seconds: Double = 1.2) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+}
+
+/// Made-up services for the harness: three workspaces, statuses, numbers like the boards.
+private final class DemoServices: Sendable {
+    let services: StoreServices
+    private let git: DemoGit
+    private let locator: DemoLocator
+    private let worktrees: DemoWorktrees
+
+    init(root: URL, claude: URL) {
+        git = DemoGit(root: root)
+        locator = DemoLocator(claude: claude)
+        worktrees = DemoWorktrees(root: root, git: git)
+        services = StoreServices(
+            git: git,
+            worktrees: worktrees,
+            claudeLocator: locator,
+            hookServer: DemoHookServer(),
+            sessions: DemoSessions(),
+            settings: DemoSettings(),
+            appState: DemoAppState(),
+            notifier: DemoNotifier(),
+            fileWatcher: DemoWatcher(),
+            writeHookSettings: { _ in URL(filePath: "/dev/null") }
+        )
+    }
+
+    func setClaudeMissing(_ missing: Bool) async {
+        await locator.setMissing(missing)
+    }
+
+    func failNextWorkspace() async {
+        await worktrees.failNext()
+    }
+}
+
+private actor DemoGit: GitClient {
+    private let root: URL
+    private var initialized: Set<String> = []
+    private var committed: Set<String> = []
+
+    init(root: URL) {
+        self.root = root
+    }
+
+    private func name(_ folder: URL) -> String { folder.lastPathComponent }
+
+    private func project(of folder: URL) -> String {
+        let components = folder.standardizedFileURL.pathComponents
+        guard let index = components.firstIndex(of: root.lastPathComponent), index + 1 < components.count else { return "" }
+        return components[index + 1]
+    }
+
+    func repositoryRoot(containing folder: URL) async throws -> URL? {
+        let project = project(of: folder)
+        guard project == "drakkar" || project == "backend" || project == "familiar" || initialized.contains(project) else {
+            return nil
+        }
+        return root.appending(path: project, directoryHint: .isDirectory)
+    }
+
+    func initRepository(at folder: URL) async throws { initialized.insert(project(of: folder)) }
+
+    func hasCommits(in repository: URL) async throws -> Bool {
+        let project = project(of: repository)
+        return !initialized.contains(project) || committed.contains(project)
+    }
+
+    func gitPath(_ path: String, in repository: URL) async throws -> URL { repository.appending(path: ".git/\(path)") }
+
+    func status(in repository: URL) async throws -> StatusSnapshot {
+        let project = project(of: repository)
+        if initialized.contains(project), !committed.contains(project) {
+            return StatusSnapshot(branch: "main", head: nil, changes: [FileChange(path: "todo.md", kind: .untracked)])
+        }
+        let changes = (0..<4).map { FileChange(path: "file\($0).py", kind: .modified) }
+        return StatusSnapshot(branch: "main", head: "a41c9e2", upstream: "origin/main", ahead: 2, changes: project == "drakkar" ? changes : [])
+    }
+
+    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] { [] }
+
+    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        let numbers: [String: (Int, Int)] = [
+            "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3), "notes": (214, 0),
+        ]
+        guard let (additions, deletions) = numbers[name(repository)] else { return [] }
+        return [DiffStat(path: "x", additions: additions, deletions: deletions)]
+    }
+
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { [] }
+
+    func refs(in repository: URL) async throws -> [BranchRef] {
+        [
+            BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "a41c9e2f", upstream: "origin/main", isCurrent: true, date: Date()),
+            BranchRef(name: "ghostty-pin", fullName: "refs/heads/ghostty-pin", kind: .local, target: "b1", upstream: "origin/ghostty-pin", date: Date(timeIntervalSinceNow: -3600)),
+            BranchRef(name: "worktree-fix-reattach", fullName: "refs/heads/worktree-fix-reattach", kind: .local, target: "c1"),
+            BranchRef(name: "worktree-ring-buffer", fullName: "refs/heads/worktree-ring-buffer", kind: .local, target: "d1"),
+            BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "a4"),
+            BranchRef(name: "origin/feature/worktree-fix", fullName: "refs/remotes/origin/feature/worktree-fix", kind: .remote, target: "e1"),
+        ]
+    }
+
+    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }
+
+    func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String {
+        committed.insert(project(of: repository))
+        return "0c1d2e3"
+    }
+
+    func discard(paths: [String], in repository: URL) async throws {}
+    func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
+    func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
+    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
+    func fetch(in repository: URL) async throws {}
+    func pull(_ mode: PullMode, in repository: URL) async throws {}
+    func push(_ request: PushRequest, in repository: URL) async throws {}
+
+    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
+        MergeTreeResult(tree: nil, conflictedPaths: [], messages: [])
+    }
+
+    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
+    func worktrees(in repository: URL) async throws -> [Worktree] { [] }
+    func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {}
+}
+
+private actor DemoWorktrees: WorktreeManager {
+    private let root: URL
+    private let git: DemoGit
+    private var created: [String] = []
+    private var failing = false
+
+    init(root: URL, git: DemoGit) {
+        self.root = root
+        self.git = git
+    }
+
+    func failNext() { failing = true }
+
+    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
+        "ws-\(4 + created.count)"
+    }
+
+    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+        let name = options.name ?? "ws-4"
+        if failing {
+            failing = false
+            throw WorktreeError.git(
+                .commandFailed(
+                    command: "worktree add",
+                    status: 128,
+                    message: "fatal: 'worktree-\(name)' is already checked out at '…/\(name)'"
+                )
+            )
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        let path = project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        created.append(name)
+        return CreatedWorkspace(workspace: Workspace(name: name, path: path, branch: "worktree-\(name)", isMain: false))
+    }
+
+    func workspaces(in project: URL) async throws -> [Workspace] {
+        guard project.lastPathComponent == "drakkar" else { return [] }
+        let names = ["fix-reattach", "ring-buffer", "docs-update"] + created
+        return [Workspace(name: "main", path: project, branch: "main", isMain: true)]
+            + names.map { name in
+                Workspace(
+                    name: name,
+                    path: project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory),
+                    branch: "worktree-\(name)",
+                    isMain: false
+                )
+            }
+    }
+
+    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {}
+}
+
+private actor DemoLocator: ClaudeLocator {
+    private let claude: URL
+    private var missing = false
+
+    init(claude: URL) {
+        self.claude = claude
+    }
+
+    func setMissing(_ missing: Bool) { self.missing = missing }
+
+    func locate(configuredPath: String?) async -> ClaudeLocation {
+        missing ? .notFound(configuredPath: nil) : .found(claude)
+    }
+
+    func forget() async {}
+}
+
+private struct DemoHookServer: HookServer {
+    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+
+    func start() async throws(HookServerError) -> HookEndpoint {
+        HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")
+    }
+
+    func stop() async {}
+}
+
+private struct DemoSessions: SessionStore {
+    func sessions(in directories: [URL]) async -> [SessionSummary] { [] }
+
+    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
+        AsyncStream { continuation in
+            let summaries = (0..<16).map { index in
+                SessionSummary(
+                    id: "\(index)",
+                    cwd: URL(filePath: "/"),
+                    title: "",
+                    titleSource: .none,
+                    branch: nil,
+                    messageCount: 1,
+                    startedAt: nil,
+                    updatedAt: Date(),
+                    entrypoint: nil,
+                    transcript: URL(filePath: "/")
+                )
+            }
+            continuation.yield(directories.first?.lastPathComponent == "drakkar" ? summaries : Array(summaries.prefix(4)))
+        }
+    }
+
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> { AsyncThrowingStream { _ in } }
+    func liveSessions() async -> [LiveSession] { [] }
+    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+}
+
+private actor DemoSettings: SettingsStore {
+    private var settings = Settings()
+
+    func load() async -> Settings { settings }
+    func save(_ settings: Settings) async throws(PersistenceError) { self.settings = settings }
+
+    func changes() async -> AsyncStream<Settings> {
+        let current = settings
+        return AsyncStream { $0.yield(current) }
+    }
+}
+
+private struct DemoAppState: AppStateStore {
+    func load() async throws(PersistenceError) -> AppState? { nil }
+    func save(_ state: AppState) async throws(PersistenceError) {}
+}
+
+private struct DemoNotifier: Notifier {
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func post(_ notification: AgentNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
+}
+
+private struct DemoWatcher: FileWatcher {
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> { AsyncStream { _ in } }
+
+    func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
+        AsyncThrowingStream { _ in }
+    }
+}

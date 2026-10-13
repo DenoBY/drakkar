@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// How a status dot looks: a filled colour, the idle ring, or nothing.
 package enum DotStyle: Sendable, Hashable {
@@ -33,20 +34,6 @@ extension AgentStatus {
         case .done: .done
         case .error, .exited, .notFound: .error
         case .idle, .stopped: .idle
-        }
-    }
-
-    /// The word next to the dot.
-    package var word: String {
-        switch self {
-        case .idle: "idle"
-        case .working: "working"
-        case .needsYou: "needs you"
-        case .done: "done"
-        case .error: "error"
-        case .exited: "exited"
-        case .notFound: "not found"
-        case .stopped: "stopped"
         }
     }
 }

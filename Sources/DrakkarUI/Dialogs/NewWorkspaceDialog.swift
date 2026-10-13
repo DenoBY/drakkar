@@ -1,0 +1,454 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The New workspace form (⇧⌘N): agent, base branch, optional name, copied files and setup script.
+@MainActor
+final class NewWorkspaceDialog {
+    private weak var project: ProjectStore?
+    private let body: NewWorkspaceBody
+    private let dialog: DialogView
+
+    init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
+        self.project = project
+        body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs)
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let create = ChromeButton("Create workspace", style: .primary)
+        create.toolTip = "Create the worktree and open its tab (⌘↵)"
+        let accessory = TextLabel(
+            "\(project.project.name) · This Mac",
+            style: DesignTokens.Text.monoSmall,
+            color: Theme.Color.textMuted
+        )
+        dialog = DialogView(
+            title: "New workspace",
+            accessory: accessory,
+            width: 600,
+            body: body,
+            hint: "⌘↵ create · Esc close",
+            buttons: [cancel, create]
+        )
+        dialog.requiresCommandForDefault = true
+        cancel.onPress = { [weak self] in self?.dialog.close() }
+        create.onPress = { [weak self] in self?.create() }
+        dialog.onCancel = { [weak self] in self?.dialog.close() }
+        dialog.onDefault = { [weak self] in self?.create() }
+        body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
+        body.onSubmit = { [weak self] in self?.create() }
+        body.onOpenTaken = { [weak self] workspace in
+            self?.dialog.close()
+            self?.project?.open(workspace)
+        }
+    }
+
+    func show(in window: NSWindow) {
+        dialog.show(in: window, focus: body.nameField.field)
+    }
+
+    private func create() {
+        guard let project, let (agent, request) = body.request() else { return }
+        dialog.close()
+        project.rememberSetupCommand(request.setupCommand)
+        Task { await project.newWorkspace(agent: agent, request: request) }
+    }
+}
+
+/// The fields of the New workspace form.
+private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
+    var onResize: (() -> Void)?
+    var onSubmit: (() -> Void)?
+    var onOpenTaken: ((WorkspaceModel) -> Void)?
+    let nameField = FieldBox(placeholder: "")
+
+    private weak var project: ProjectStore?
+    private let suggestedName: String
+    private let refs: [BranchRef]
+    private var base: String
+    private var agent: AgentKind = .claude
+    private var advancedOpen = false
+
+    private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let agents = SegmentedControl(
+        [
+            Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent, hint: "Claude Code starts in the new tab"),
+            Segment("shell", glyph: "❯", glyphColor: Theme.Color.textMuted, hint: "Just a shell in the new folder, no agent"),
+        ],
+        selectedIndex: 0
+    )
+    private let baseButton = BaseSelect()
+    private let baseNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let nameLabel = TextLabel("Name", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let optional = TextLabel("optional", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let branchHint = IconCaption(icon: .branch, color: Theme.Color.statusRemote)
+    private let folderHint = IconCaption(icon: .folder, color: Theme.Color.textMuted)
+    private let nameNotes = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let takenDot = StatusDotView(.error, diameter: Metrics.dotMedium)
+    private let takenText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
+    private let openTaken = ChromeButton("Open it", style: .link)
+    private let useFree = ChromeButton("", style: .link)
+    private let advanced = ChromeButton("Advanced", icon: .chevronRight, style: .plain)
+    private let advancedSummary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let copyFiles: Checkbox
+    private let setupLabel = TextLabel("Run setup script", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let setupField: FieldBox
+    private let setupNote: TextLabel
+    private let copyCandidates: [String]
+
+    init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
+        self.project = project
+        self.suggestedName = suggestedName
+        self.refs = refs
+        base = project.main.branch ?? "HEAD"
+        copyCandidates = project.untrackedCopyCandidates()
+        copyFiles = Checkbox(
+            "Copy untracked files",
+            note: copyCandidates.isEmpty ? "nothing found" : copyCandidates.joined(separator: ", "),
+            isOn: !copyCandidates.isEmpty,
+            font: DesignTokens.Text.small.nsFont
+        )
+        setupField = FieldBox(text: project.setupCommand ?? "", placeholder: "uv sync")
+        setupNote = TextLabel(
+            "Runs in the new folder before the agent starts. Saved for \(project.project.name).",
+            style: DesignTokens.Text.small,
+            color: Theme.Color.textMuted
+        )
+        super.init(frame: .zero)
+        nameField.field.placeholderAttributedString = NSAttributedString(
+            string: "\(suggestedName) · auto",
+            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: Typography.monoRow]
+        )
+        nameField.field.delegate = self
+        advanced.textFont = DesignTokens.Text.small.nsFont
+        advanced.iconSize = 10
+        useFree.textFont = DesignTokens.Text.small.nsFont
+        openTaken.textFont = DesignTokens.Text.small.nsFont
+        agents.onChange = { [weak self] index in
+            self?.agent = index == 0 ? .claude : .shell
+            self?.update()
+        }
+        baseButton.onPress = { [weak self] in self?.showBaseMenu() }
+        advanced.onPress = { [weak self] in
+            guard let self else { return }
+            self.advancedOpen.toggle()
+            self.update()
+            self.onResize?()
+        }
+        copyFiles.onChange = { [weak self] _ in self?.update() }
+        useFree.onPress = { [weak self] in
+            guard let self, let project = self.project else { return }
+            self.nameField.field.stringValue = project.freeName(basedOn: self.typedName ?? self.suggestedName)
+            self.update()
+            self.onResize?()
+        }
+        openTaken.onPress = { [weak self] in
+            guard let self, let name = self.typedName,
+                let workspace = self.project?.workspaces.first(where: { $0.folderName == name || $0.name == name })
+            else { return }
+            self.onOpenTaken?(workspace)
+        }
+        [
+            agentLabel, baseLabel, agents, baseButton, baseNote, nameLabel, optional, nameField, branchHint, folderHint,
+            nameNotes, takenDot, takenText, openTaken, useFree, advanced, advancedSummary, copyFiles, setupLabel,
+            setupField, setupNote,
+        ]
+        .forEach(addSubview)
+        update()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private var typedName: String? {
+        let text = nameField.field.stringValue.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
+    private var isTaken: Bool {
+        guard let typedName, let project else { return false }
+        return project.isWorkspaceNameTaken(typedName)
+    }
+
+    /// The request, or `nil` while the name is taken.
+    func request() -> (AgentKind, NewWorkspaceRequest)? {
+        guard !isTaken else { return nil }
+        let setup = setupField.field.stringValue.trimmingCharacters(in: .whitespaces)
+        let request = NewWorkspaceRequest(
+            name: typedName,
+            base: base,
+            copiedPaths: copyFiles.isOn ? copyCandidates : [],
+            setupCommand: setup.isEmpty ? nil : setup
+        )
+        return (agent, request)
+    }
+
+    private func update() {
+        guard let project else { return }
+        let ref = refs.first { $0.name == base }
+        let isWorkspaceBranch = project.workspaces.contains { $0.branch == base }
+        let extra = base == project.main.branch ? ref.map { String($0.target.prefix(7)) } : (isWorkspaceBranch ? "workspace" : nil)
+        baseButton.show(name: base, extra: extra ?? "")
+        baseNote.attributedStringValue = baseNoteText(project)
+
+        let shownName = typedName ?? suggestedName
+        let prefix = project.app?.settings.branchPrefix ?? "worktree-"
+        let folder = project.app?.settings.worktreesFolder ?? ".worktrees"
+        branchHint.text = prefix + shownName
+        folderHint.text = "\(folder)/\(shownName)"
+        nameNotes.stringValue =
+            (agent == .claude ? "The tab shows the session’s title once claude names it.\n" : "")
+            + "Rename later: the branch follows, the folder stays."
+        let taken = isTaken
+        nameField.isInvalid = taken
+        [branchHint, folderHint, nameNotes].forEach { $0.isHidden = taken }
+        [takenDot, takenText, openTaken, useFree].forEach { $0.isHidden = !taken }
+        if taken, let typedName {
+            takenText.stringValue = "Taken: workspace \(typedName) already exists"
+            useFree.title = "Use \(project.freeName(basedOn: typedName))"
+        }
+        advanced.icon = advancedOpen ? .chevronDown : .chevronRight
+        let copied = copyFiles.isOn && !copyCandidates.isEmpty ? "copy " + copyCandidates.joined(separator: ", ") : "no files copied"
+        let setup = setupField.field.stringValue.isEmpty ? "" : " · setup: " + setupField.field.stringValue
+        advancedSummary.stringValue = copied + setup
+        advancedSummary.isHidden = advancedOpen
+        [copyFiles, setupLabel, setupField, setupNote].forEach { $0.isHidden = !advancedOpen }
+        needsLayout = true
+    }
+
+    private func baseNoteText(_ project: ProjectStore) -> NSAttributedString {
+        let font = DesignTokens.Text.small.nsFont
+        let muted: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+        let strong: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
+        let text = NSMutableAttributedString()
+        if base == project.main.branch {
+            text.append(NSAttributedString(string: "Starts at the last commit of \(base). ", attributes: muted))
+            let count = project.uncommittedCount
+            if count > 0 {
+                text.append(
+                    NSAttributedString(
+                        string: "Your \(count) uncommitted change\(count == 1 ? " is" : "s are") not copied",
+                        attributes: strong
+                    )
+                )
+                text.append(
+                    NSAttributedString(
+                        string: " — to work on them, open ✻ Claude in your branch from +.",
+                        attributes: muted
+                    )
+                )
+            }
+        } else if let workspace = project.workspaces.first(where: { $0.branch == base }) {
+            text.append(NSAttributedString(string: "Starts at the last commit of \(workspace.name). ", attributes: muted))
+            text.append(NSAttributedString(string: "Its uncommitted changes are not copied", attributes: strong))
+            text.append(NSAttributedString(string: ".", attributes: muted))
+        } else if base.contains("/") {
+            text.append(NSAttributedString(string: "Starts at \(base) as of the last fetch.", attributes: muted))
+        } else {
+            text.append(NSAttributedString(string: "Starts at the last commit of \(base).", attributes: muted))
+        }
+        return text
+    }
+
+    private func showBaseMenu() {
+        guard let window, let project else { return }
+        var entries: [MenuEntry] = []
+        let locals = refs.filter { $0.kind == .local }
+        let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
+        let main = project.main.branch
+        let ordered = locals.filter { $0.name == main } + locals.filter { $0.name != main }
+        for (index, ref) in (ordered + remotes).enumerated() {
+            if index == 1 || (index == ordered.count && !remotes.isEmpty && index > 1) { entries.append(.divider) }
+            var item = MenuItem(ref.name, icon: .branch) { [weak self] in
+                self?.base = ref.name
+                self?.update()
+                self?.onResize?()
+            }
+            item.monoTitle = true
+            item.iconColor = Theme.Color.statusRemote
+            item.isSelected = ref.name == base
+            if ref.name == main {
+                item.note = "your tab · " + String(ref.target.prefix(7))
+            } else if project.workspaces.contains(where: { $0.branch == ref.name }) {
+                item.note = "workspace"
+                item.hint = "Committed work of that workspace"
+            }
+            entries.append(.item(item))
+        }
+        let menu = PopupMenu(entries, width: max(300, baseButton.frame.width), searchPlaceholder: "Search branches")
+        baseButton.isOpen = true
+        menu.show(in: window, anchor: baseButton.convert(baseButton.bounds, to: nil), placement: .belowLeading) {
+            [weak self] in self?.baseButton.isOpen = false
+        }
+    }
+
+    // MARK: - Layout
+
+    private let inset: CGFloat = 16
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        layoutFields(width: width, apply: false)
+    }
+
+    override func layout() {
+        super.layout()
+        _ = layoutFields(width: bounds.width, apply: true)
+    }
+
+    /// Lays the fields out top-down; returns the total height.
+    private func layoutFields(width: CGFloat, apply: Bool) -> CGFloat {
+        let inner = width - inset * 2
+        var y: CGFloat = 16
+        func set(_ view: NSView, _ frame: NSRect) {
+            if apply { view.frame = frame }
+        }
+        let agentsWidth = agents.fittingSize.width
+        let column = inset + agentsWidth + 12
+        set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: 16))
+        set(baseLabel, NSRect(x: column, y: y, width: 200, height: 16))
+        y += 16 + 6
+        set(agents, NSRect(x: inset, y: y, width: agentsWidth, height: DesignTokens.Size.field))
+        set(baseButton, NSRect(x: column, y: y, width: width - inset - column, height: DesignTokens.Size.field))
+        y += DesignTokens.Size.field + 6
+        let noteHeight = baseNote.fittingHeight(width: inner)
+        set(baseNote, NSRect(x: inset, y: y, width: inner, height: noteHeight))
+        y += noteHeight + 16
+
+        set(nameLabel, NSRect(x: inset, y: y, width: 100, height: 16))
+        set(optional, NSRect(x: width - inset - 60, y: y, width: 60, height: 16))
+        optional.alignment = .right
+        y += 16 + 6
+        set(nameField, NSRect(x: inset, y: y, width: inner, height: DesignTokens.Size.field))
+        y += DesignTokens.Size.field + 6
+        if isTaken {
+            set(takenDot, NSRect(x: inset, y: y + 5, width: 7, height: 7))
+            let textWidth = takenText.fittingWidth
+            set(takenText, NSRect(x: inset + 13, y: y, width: textWidth, height: 16))
+            let openWidth = openTaken.intrinsicContentSize.width
+            set(openTaken, NSRect(x: inset + 13 + textWidth + 12, y: y, width: openWidth, height: 16))
+            set(useFree, NSRect(x: inset + 13 + textWidth + 24 + openWidth, y: y, width: useFree.intrinsicContentSize.width, height: 16))
+            y += 16 + 16
+        } else {
+            let branchWidth = branchHint.fittingWidth
+            set(branchHint, NSRect(x: inset, y: y, width: branchWidth, height: 16))
+            set(folderHint, NSRect(x: inset + branchWidth + 16, y: y, width: folderHint.fittingWidth, height: 16))
+            y += 16 + 6
+            let notesHeight = nameNotes.fittingHeight(width: inner)
+            set(nameNotes, NSRect(x: inset, y: y, width: inner, height: notesHeight))
+            y += notesHeight + 16
+        }
+
+        let advancedWidth = advanced.intrinsicContentSize.width - 16
+        set(advanced, NSRect(x: inset - 8, y: y, width: advancedWidth, height: 26))
+        set(advancedSummary, NSRect(x: inset - 8 + advancedWidth + 2, y: y + 5, width: inner - advancedWidth, height: 16))
+        y += 26
+        if advancedOpen {
+            y += 10
+            let left = inset + 16
+            let fieldWidth = width - inset - left
+            set(copyFiles, NSRect(x: left, y: y, width: fieldWidth, height: 22))
+            y += 22 + 10
+            set(setupLabel, NSRect(x: left, y: y, width: fieldWidth, height: 16))
+            y += 16 + 6
+            set(setupField, NSRect(x: left, y: y, width: fieldWidth, height: DesignTokens.Size.field))
+            y += DesignTokens.Size.field + 6
+            set(setupNote, NSRect(x: left, y: y, width: fieldWidth, height: 18))
+            y += 18
+        }
+        return y + 4
+    }
+
+    // MARK: - Name field
+
+    func controlTextDidChange(_ notification: Notification) {
+        let wasTaken = nameField.isInvalid
+        update()
+        if wasTaken != isTaken { onResize?() }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            onSubmit?()
+            return true
+        }
+        return false
+    }
+}
+
+/// The Based on select: `⎇ main  a41c9e2  ▾`.
+private final class BaseSelect: Surface {
+    var onPress: (() -> Void)?
+    var isOpen = false {
+        didSet { background = isOpen ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal }
+    }
+    private let icon = IconView(.branch, size: 13, color: Theme.Color.statusRemote)
+    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let extra = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let chevron = IconView(.chevronDown, size: 10, color: Theme.Color.textMuted)
+
+    init() {
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.sm
+        )
+        [icon, name, extra, chevron].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(name: String, extra: String) {
+        self.name.stringValue = name
+        self.extra.stringValue = extra
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        icon.frame = NSRect(x: 10, y: (height - 13) / 2, width: 13, height: 13)
+        let nameWidth = min(name.fittingWidth, bounds.width - 60)
+        place(name, x: 31, height: height, width: nameWidth)
+        chevron.frame = NSRect(x: bounds.width - 10 - 10, y: (height - 10) / 2, width: 10, height: 10)
+        place(extra, x: 31 + nameWidth + 8, height: height, width: max(0, chevron.frame.minX - 39 - nameWidth - 8))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+}
+
+/// A mono caption with a small icon: `⎇ worktree-ws-4`.
+private final class IconCaption: FlippedView {
+    private let icon: IconView
+    private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    var text: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue }
+    }
+
+    init(icon: Icon, color: RGBA) {
+        self.icon = IconView(icon, size: 12, color: color)
+        super.init(frame: .zero)
+        addSubview(self.icon)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat { 18 + label.fittingWidth }
+
+    override func layout() {
+        super.layout()
+        icon.frame = NSRect(x: 0, y: (bounds.height - 12) / 2, width: 12, height: 12)
+        place(label, x: 18, height: bounds.height, width: bounds.width - 18)
+    }
+}

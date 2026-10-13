@@ -1,0 +1,485 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+
+/// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
+/// "+ New workspace", or the Initialize git note in a plain folder.
+package final class WorkspacesSidebar: FlippedView {
+    private weak var project: ProjectStore?
+    private let hooks: WindowHooks
+    /// Opens the New workspace dialog.
+    var onNewWorkspaceWithOptions: (() -> Void)?
+
+    private let ownTitle = SectionLabel()
+    private let mainRow = WorkspaceRowView()
+    private var tabRows: [UUID: TabRowView] = [:]
+    private let workspacesTitle = SectionLabel()
+    private let workspacesCount = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let noWorkspaces = TextLabel("No workspaces yet", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private var rows: [URL: WorkspaceRowView] = [:]
+    private let creatingRow = WorkspaceRowView()
+    private var renameRow: (URL, WorkspaceRenameRow)?
+    private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
+    private let newWorkspace: SplitChromeButton
+    private let noGit = NoGitBlock()
+    private var order: [(NSView, CGFloat, CGFloat)] = []
+    private var loop: ObservationLoop?
+
+    /// Creates the sidebar content for `project`.
+    package init(project: ProjectStore, hooks: WindowHooks) {
+        self.project = project
+        self.hooks = hooks
+        var openOptions: (() -> Void)?
+        var showMenu: ((ChromeButton) -> Void)?
+        newWorkspace = SplitChromeButton(
+            "New workspace",
+            onMain: { Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) } },
+            onMore: { showMenu?($0) }
+        )
+        super.init(frame: .zero)
+        newWorkspace.main.toolTip = "Claude in a new workspace from main (⌘N)"
+        newWorkspace.more.toolTip = "Shell or options"
+        openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?() }
+        showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
+        mainRow.onOpen = { [weak project] in project?.openMain() }
+        mainRow.onReview = { [weak self, weak project] in
+            guard let self, let project else { return }
+            self.hooks.review?(project, project.main)
+        }
+        mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
+        noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
+        [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, noGit]
+            .forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    // MARK: - Render
+
+    private func render() {
+        guard let project else { return }
+        let isGit = project.repository.isGit
+        let activeTab = project.activeTab
+        var order: [(NSView, CGFloat, CGFloat)] = []
+
+        ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
+        order.append((ownTitle, 28, 0))
+        let mainStatus = project.mainStatus
+        mainRow.show(
+            WorkspaceRowContent(
+                name: project.mainName,
+                note: project.mainNote,
+                status: project.mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
+                noteColor: mainStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
+                isCurrent: false,
+                diff: isGit ? (project.main.additions, project.main.deletions) : nil,
+                hint: "Switch to the last tab here"
+            )
+        )
+        order.append((mainRow, Metrics.workspaceRowHeight, 0))
+
+        let mainTabs = project.mainTabs
+        let alive = Set(mainTabs.map(\.id))
+        for (id, row) in tabRows where !alive.contains(id) {
+            row.removeFromSuperview()
+            tabRows[id] = nil
+        }
+        if mainTabs.count > 1 {
+            for tab in mainTabs {
+                let row = tabRows[tab.id] ?? makeTabRow(tab)
+                let kindName = tab.primaryKind == .claude ? "claude" : "shell"
+                row.show(tab: tab, title: tab.customTitle ?? kindName, isCurrent: activeTab === tab)
+                order.append((row, Metrics.subRowHeight, 0))
+            }
+        } else {
+            tabRows.values.forEach { $0.removeFromSuperview() }
+            tabRows.removeAll()
+        }
+
+        noGit.isHidden = isGit || project.repository == .unknown
+        if !noGit.isHidden { order.append((noGit, 92, 12)) }
+
+        renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order)
+        for view in order.map(\.0) where view.superview !== self { addSubview(view) }
+        self.order = order
+        needsLayout = true
+    }
+
+    private func renderWorkspaces(
+        _ project: ProjectStore,
+        isGit: Bool,
+        activeTab: TabModel?,
+        into order: inout [(NSView, CGFloat, CGFloat)]
+    ) {
+        let views: [NSView] = [workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace]
+        views.forEach { $0.isHidden = !isGit }
+        guard isGit else {
+            rows.values.forEach { $0.removeFromSuperview() }
+            rows.removeAll()
+            return
+        }
+        workspacesTitle.text = "WORKSPACES"
+        workspacesCount.stringValue = project.workspaces.isEmpty ? "" : "\(project.workspaces.count)"
+        order.append((workspacesTitle, 28, 12))
+        noWorkspaces.isHidden = !project.workspaces.isEmpty || project.creatingWorkspace != nil
+        if !noWorkspaces.isHidden { order.append((noWorkspaces, 28, 0)) }
+
+        let alive = Set(project.workspaces.map(\.path))
+        for (path, row) in rows where !alive.contains(path) {
+            row.removeFromSuperview()
+            rows[path] = nil
+        }
+        let renamingPath: URL? = {
+            if case .workspace(let path) = project.renaming { return path }
+            return nil
+        }()
+        if renameRow?.0 != renamingPath {
+            renameRow?.1.removeFromSuperview()
+            renameRow = nil
+        }
+        for workspace in project.workspaces {
+            let status = project.status(of: workspace)
+            if workspace.path == renamingPath {
+                let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
+                order.append((row, row.height(forWidth: bounds.width), 0))
+                rows[workspace.path]?.isHidden = true
+                continue
+            }
+            let row = rows[workspace.path] ?? makeRow(workspace)
+            row.isHidden = false
+            let tab = project.tab(for: workspace)
+            let isCurrent = tab != nil && activeTab === tab
+            let dot: DotStyle = tab == nil ? .idle : status.dotStyle
+            row.show(
+                WorkspaceRowContent(
+                    name: workspace.name,
+                    note: project.note(for: workspace),
+                    status: dot,
+                    noteColor: status == .needsYou
+                        ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
+                    isCurrent: isCurrent,
+                    diff: (workspace.additions, workspace.deletions),
+                    hint: tab?.isOpen == true ? nil : "No tab open · click to open it again"
+                )
+            )
+            order.append((row, Metrics.workspaceRowHeight, 0))
+        }
+
+        creatingRow.isHidden = project.creatingWorkspace == nil
+        if let pending = project.creatingWorkspace {
+            creatingRow.show(
+                WorkspaceRowContent(
+                    name: pending.name,
+                    note: "creating…",
+                    status: .working,
+                    noteColor: Theme.Color.textMuted,
+                    isCurrent: false,
+                    diff: nil,
+                    hint: nil
+                )
+            )
+            order.append((creatingRow, Metrics.workspaceRowHeight, 0))
+        }
+        if errorCard?.0 != project.workspaceError {
+            errorCard?.1.removeFromSuperview()
+            errorCard = project.workspaceError.map { ($0, makeErrorCard($0, project: project)) }
+        }
+        if let card = errorCard?.1 {
+            order.append((card, card.height(forWidth: bounds.width), 2))
+        }
+        order.append((newWorkspace, Metrics.modeRowHeight, 4))
+    }
+
+    // MARK: - Row factories
+
+    private func makeTabRow(_ tab: TabModel) -> TabRowView {
+        let row = TabRowView()
+        row.onOpen = { [weak project, weak tab] in
+            guard let project, let tab else { return }
+            project.activate(tab)
+        }
+        tabRows[tab.id] = row
+        addSubview(row)
+        return row
+    }
+
+    private func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
+        let row = WorkspaceRowView()
+        row.onOpen = { [weak project, weak workspace] in
+            guard let project, let workspace else { return }
+            project.open(workspace)
+        }
+        row.onReview = { [weak self, weak workspace] in
+            guard let self, let project = self.project, let workspace else { return }
+            self.hooks.review?(project, workspace)
+        }
+        row.onMenu = { [weak self, weak row, weak workspace] point in
+            guard let self, let row, let workspace else { return }
+            self.showMenu(for: workspace, row: row, at: point)
+        }
+        rows[workspace.path] = row
+        addSubview(row)
+        return row
+    }
+
+    private func makeRenameRow(_ workspace: WorkspaceModel, status: DotStyle) -> WorkspaceRenameRow {
+        let row = WorkspaceRenameRow(name: workspace.name, status: status)
+        row.field.onCommit = { [weak project, weak workspace] name in
+            guard let project, let workspace else { return }
+            project.rename(workspace, to: name)
+        }
+        row.field.onCancel = { [weak project] in project?.cancelRename() }
+        renameRow = (workspace.path, row)
+        addSubview(row)
+        DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
+        return row
+    }
+
+    private func makeErrorCard(_ error: WorkspaceCreationError, project: ProjectStore) -> WorkspaceErrorCard {
+        let card = WorkspaceErrorCard(error)
+        card.onDismiss = { [weak project] in project?.dismissWorkspaceError() }
+        card.onRetry = { Task { @MainActor [weak project] in await project?.retryWorkspaceWithSuggestedName() } }
+        card.onShowFolder = { [weak project] in
+            guard let project else { return }
+            let folder = project.project.root.appending(
+                path: project.app?.settings.worktreesFolder ?? ".worktrees",
+                directoryHint: .isDirectory
+            )
+            let target = FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) ? folder : project.project.root
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+        }
+        addSubview(card)
+        return card
+    }
+
+    // MARK: - Layout
+
+    override package func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        for (view, height, margin) in order {
+            y += margin
+            let measured = measuredHeight(of: view, planned: height)
+            view.frame = NSRect(x: 0, y: y, width: bounds.width, height: measured)
+            y += measured
+        }
+        let titleFrame = workspacesTitle.frame
+        place(workspacesCount, x: bounds.width - 40, top: titleFrame.minY, height: 28, width: 30)
+        workspacesCount.alignment = .right
+        noWorkspaces.frame.origin.x = 10
+    }
+
+    private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
+        if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
+        if let rename = view as? WorkspaceRenameRow { return rename.height(forWidth: bounds.width) }
+        return planned
+    }
+
+    /// Height of the content, for scrolling.
+    var contentHeight: CGFloat {
+        order.reduce(0) { $0 + $1.1 + $1.2 }
+    }
+
+    // MARK: - Menus
+
+    private func showNewWorkspaceMenu(from button: ChromeButton, openOptions: (() -> Void)?) {
+        guard let window, let project else { return }
+        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N", hint: "claude in a new worktree from main") {
+            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) }
+        }
+        claude.iconColor = Theme.Color.accent
+        var shell = MenuItem("Shell", glyph: "❯", hint: "A shell in a new worktree from main") {
+            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .shell) }
+        }
+        shell.iconColor = Theme.Color.textMuted
+        let options = MenuItem("With options…", key: "⇧⌘N", hint: "Pick the agent, the base branch and a name") {
+            openOptions?()
+        }
+        let menu = PopupMenu([.item(claude), .item(shell), .item(options)], width: newWorkspace.frame.width)
+        button.isOn = true
+        let anchor = newWorkspace.convert(newWorkspace.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak button] in button?.isOn = false }
+    }
+
+    private func showMainMenu(at point: NSPoint) {
+        guard let window, let project else { return }
+        var items: [MenuEntry] = [
+            .item(MenuItem("Open tab", icon: .terminal, hint: "Switch to the last tab in your branch") { [weak project] in
+                project?.openMain()
+            })
+        ]
+        if project.repository.isGit {
+            items.append(
+                .item(MenuItem("Review", icon: .review, key: "⌘R", hint: "Uncommitted changes of your branch") {
+                    [weak self, weak project] in
+                    guard let self, let project else { return }
+                    self.hooks.review?(project, project.main)
+                })
+            )
+            items.append(
+                .item(MenuItem("Commit…", icon: .commit, key: "⌘K") { [weak self, weak project] in
+                    guard let self, let project else { return }
+                    self.hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
+                })
+            )
+        }
+        items += revealItems(for: project.main.path)
+        mainRow.isMenuOpen = true
+        PopupMenu(items, width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point)) {
+            [weak self] in self?.mainRow.isMenuOpen = false
+        }
+    }
+
+    private func showMenu(for workspace: WorkspaceModel, row: WorkspaceRowView, at point: NSPoint) {
+        guard let window, let project else { return }
+        let branch = workspace.branch ?? workspace.folderName
+        let hooks = self.hooks
+        let entries: [MenuEntry] =
+            [
+                .item(MenuItem("Open tab", icon: .terminal, hint: "Switch to the ✻ \(workspace.name) tab") {
+                    [weak project, weak workspace] in
+                    guard let workspace else { return }
+                    project?.open(workspace)
+                }),
+                .item(MenuItem("Review", icon: .review, key: "⌘R", hint: "Changes of \(workspace.name) against main") {
+                    [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    hooks.review?(project, workspace)
+                }),
+                .item(MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    hooks.merge?(project, workspace)
+                }),
+                .item(MenuItem("Push branch", icon: .push, hint: "git push -u origin \(branch)") {
+                    [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    hooks.pushWorkspace?(project, workspace)
+                }),
+                .item(MenuItem(
+                    "Push and create PR…",
+                    icon: .pullRequest,
+                    hint: "Push \(branch) and open a pull request on GitHub"
+                ) { [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    hooks.pullRequest?(project, workspace)
+                }),
+                .item(MenuItem(
+                    "Rename…",
+                    icon: .pencil,
+                    hint: "Renames it in the list and its tab; the branch and folder stay"
+                ) { [weak project, weak workspace] in
+                    guard let workspace else { return }
+                    project?.beginRename(.workspace(workspace.path))
+                }),
+            ] + revealItems(for: workspace.path) + [
+                .divider,
+                .item(
+                    {
+                        var item = MenuItem(
+                            "Delete workspace…",
+                            icon: .trash,
+                            hint: "Remove the worktree, its branch and the agent tab"
+                        ) { [weak project, weak workspace] in
+                            guard let project, let workspace else { return }
+                            hooks.deleteWorkspace?(project, workspace)
+                        }
+                        item.isDestructive = true
+                        return item
+                    }()
+                ),
+            ]
+        row.isMenuOpen = true
+        PopupMenu(entries, width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point)) {
+            [weak row] in row?.isMenuOpen = false
+        }
+    }
+
+    private func revealItems(for path: URL) -> [MenuEntry] {
+        let display = (path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        return [
+            .item(MenuItem("Reveal in Finder", icon: .reveal, hint: display) {
+                NSWorkspace.shared.activateFileViewerSelecting([path])
+            }),
+            .item(MenuItem("Copy path", icon: .copy, hint: display) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(path.path(percentEncoded: false), forType: .string)
+            }),
+        ]
+    }
+}
+
+/// An uppercase group label: `YOUR BRANCH`, `WORKSPACES`.
+package final class SectionLabel: FlippedView {
+    private let label = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+
+    var text: String = "" {
+        didSet {
+            guard text != oldValue else { return }
+            let style = DesignTokens.Text.labelCaps
+            label.attributedStringValue = NSAttributedString(
+                string: text,
+                attributes: [
+                    .font: style.nsFont,
+                    .foregroundColor: Theme.Color.textMuted.nsColor,
+                    .kern: style.size * style.tracking,
+                ]
+            )
+            needsLayout = true
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package func layout() {
+        super.layout()
+        place(label, x: 10, height: bounds.height, width: bounds.width - 20)
+    }
+}
+
+/// "Not a git repository…" and the Initialize git button.
+private final class NoGitBlock: Surface {
+    var onInitialize: (() -> Void)?
+    private let text = TextLabel(
+        "Not a git repository. Workspaces, review and the Git log need git.",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    .wraps()
+    private let button = ChromeButton("Initialize git", style: .secondary)
+
+    init() {
+        super.init()
+        dividers = [.top]
+        button.toolTip = "Runs git init in the folder. Nothing is added or committed: your files stay as they are."
+        button.textColor = Theme.Color.textPrimary
+        button.onPress = { [weak self] in self?.onInitialize?() }
+        addSubview(text)
+        addSubview(button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width - 20
+        let height = text.fittingHeight(width: width)
+        text.frame = NSRect(x: 10, y: 12, width: width, height: height)
+        button.frame = NSRect(x: 10, y: 12 + height + 10, width: button.intrinsicContentSize.width, height: 28)
+    }
+}
