@@ -9,6 +9,8 @@ enum FilesIcon {
     static let chevronDown = "m6 9 6 6 6-6"
     static let replace = "M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"
     static let tick = "M5 12.5 10 17l9-10"
+    /// The circled `!` of the failed-save banner (EditorChrome board).
+    static let alert = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
 }
 
 /// A small square button that strokes an SVG path, filled while hovered or pressed.

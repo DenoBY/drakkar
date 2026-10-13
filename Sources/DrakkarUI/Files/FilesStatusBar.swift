@@ -2,17 +2,23 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The status bar in Files mode: the Git log toggle, the copy, the file, then the caret, language,
-/// format and the language server on the right.
+/// The status bar in Files mode: the Git log toggle, the copy, the file with its changes and save
+/// state, then the caret, language, format and the language server on the right.
+///
+/// In a narrow window the items give way in the order of ``StatusBarFit``.
 package final class FilesStatusBar: Surface {
     private let store: FilesStore
     private let gitLog: GitLogToggle
     private let copy = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let stat = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let save = SaveStatus()
     private let caret = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let language = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let format = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let server = ServerStatus()
+    /// The whole path of the active file; the label may show it cut.
+    private var fullPath = ""
     private var loop: ObservationLoop?
 
     init(store: FilesStore, project: ProjectStore) {
@@ -21,7 +27,7 @@ package final class FilesStatusBar: Surface {
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
-        [gitLog, copy, path, caret, language, format, server].forEach(addSubview)
+        [gitLog, copy, path, stat, save, caret, language, format, server].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -46,9 +52,12 @@ package final class FilesStatusBar: Surface {
         copy.attributedStringValue = name
         let document = store.active
         let shows = document != nil
-        [path, caret, language, format].forEach { $0.isHidden = !shows }
+        [path, save, caret, language, format].forEach { $0.isHidden = !shows }
         if let document {
-            path.stringValue = document.path
+            fullPath = document.path
+            path.toolTip = document.url.path(percentEncoded: false)
+            showChanges(document.changes)
+            save.show(SaveIndicator(document))
             let position = "Ln \(document.caret.line + 1), Col \(document.caret.column + 1)"
             caret.stringValue =
                 document.selectionLength > 0 ? position + " (\(document.selectionLength) chars)" : position
@@ -57,9 +66,34 @@ package final class FilesStatusBar: Surface {
             format.stringValue = document.format.summary
             server.show(document.languageStatus)
         } else {
+            fullPath = ""
+            stat.isHidden = true
             server.show(.none)
         }
         needsLayout = true
+    }
+
+    /// `+8 −1` in green and red, `+42 new` for a file git does not know, nothing without changes.
+    private func showChanges(_ changes: FileChangeSummary?) {
+        guard let changes, changes.additions + changes.deletions > 0 || changes.isNew else {
+            stat.isHidden = true
+            return
+        }
+        let font = FilesFonts.monoSmall
+        let line = NSMutableAttributedString(
+            string: "+\(changes.additions)",
+            attributes: [.font: font, .foregroundColor: Theme.Color.statusDone.nsColor]
+        )
+        let rest = changes.isNew ? " new" : " −\(changes.deletions)"
+        let color = changes.isNew ? Theme.Color.textMuted : Theme.Color.statusError
+        line.append(NSAttributedString(string: rest, attributes: [.font: font, .foregroundColor: color.nsColor]))
+        stat.attributedStringValue = line
+        // The bar leaves out the word that says what the numbers count.
+        stat.toolTip =
+            changes.isNew
+            ? "+\(changes.additions) new: the file is not in git yet"
+            : "+\(changes.additions) −\(changes.deletions) \(changes.against)"
+        stat.isHidden = false
     }
 
     private func explainServer() {
@@ -80,12 +114,49 @@ package final class FilesStatusBar: Surface {
         super.layout()
         let height = bounds.height
         let padding = FilesMetrics.panelInset
-        let gap = FilesMetrics.statusGap
-        var x = gitLog.layoutLeading(padding: padding)
-        for label in [copy, path] where !label.isHidden {
-            let width = label.fittingWidth
-            place(label, x: x, height: height, width: width)
-            x += width + gap - DesignTokens.Space.s4
+        // Labels carry 2 points of inset on each side; the gap between their texts is the board's.
+        let gap = FilesMetrics.statusGap - DesignTokens.Space.s4
+        let start = gitLog.layoutLeading(padding: padding)
+        let font = FilesFonts.monoSmall
+        let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4 }
+        let shows = !path.isHidden
+        let widths = StatusBarWidths(
+            available: bounds.width - start - padding,
+            gap: gap,
+            copy: copy.fittingWidth,
+            copyMinimum: measure("⎇ …"),
+            stat: stat.isHidden ? 0 : stat.fittingWidth,
+            saveDot: shows ? save.dotWidth : 0,
+            saveWord: shows ? save.wordWidth : 0,
+            saveWordFolds: save.indicator.foldsToDot,
+            caret: shows ? caret.fittingWidth : 0,
+            language: shows ? language.fittingWidth : 0,
+            format: shows ? format.fittingWidth : 0,
+            server: server.isHidden ? 0 : server.fullWidth,
+            serverDot: server.dotWidth
+        )
+        let fit = StatusBarFit.fit(widths, path: shows ? fullPath : "", measure: measure)
+        if path.stringValue != fit.path { path.stringValue = fit.path }
+        save.showsWord = fit.showsSaveWord
+        server.showsName = fit.showsServerName
+        format.isHidden = !shows || !fit.showsFormat
+        language.isHidden = !shows || !fit.showsLanguage
+        language.toolTip = fit.showsFormat ? nil : format.stringValue
+
+        var x = start
+        place(copy, x: x, height: height, width: fit.copyWidth)
+        x += fit.copyWidth + gap
+        if shows {
+            let pathWidth = measure(fit.path)
+            place(path, x: x, height: height, width: pathWidth)
+            x += pathWidth + gap
+            if !stat.isHidden {
+                let statWidth = stat.fittingWidth
+                place(stat, x: x, height: height, width: statWidth)
+                x += statWidth + gap
+            }
+            // The dot has no text inset: it starts where the text of a label would.
+            save.frame = NSRect(x: x + DesignTokens.Space.s2, y: 0, width: save.fittingWidth, height: height)
         }
         var right = bounds.width - padding
         if !server.isHidden {
@@ -96,16 +167,79 @@ package final class FilesStatusBar: Surface {
         for label in [format, language, caret] where !label.isHidden {
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
-            right -= width + gap - DesignTokens.Space.s4
+            right -= width + gap
         }
     }
 }
 
+/// `● Saved` after the file's changes: the dot always, the word while there is room.
+private final class SaveStatus: FlippedView {
+    private(set) var indicator = SaveIndicator.saved
+    var showsWord = true {
+        didSet {
+            word.isHidden = !showsWord
+            needsLayout = true
+        }
+    }
+    private let dot = StatusDotView(.done, diameter: Metrics.dotMedium)
+    private let word = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        [dot, word].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ indicator: SaveIndicator) {
+        self.indicator = indicator
+        dot.style = indicator.dot
+        word.stringValue = indicator.word
+        word.color = indicator.color
+        // With only the dot left, the tooltip still names the state.
+        toolTip = indicator.toolTip
+        needsLayout = true
+    }
+
+    var dotWidth: CGFloat { Metrics.dotMedium }
+
+    /// The word with the space between it and the dot, less the label's trailing inset.
+    var wordWidth: CGFloat {
+        DesignTokens.Space.s6 + word.fittingWidth - DesignTokens.Space.s4
+    }
+
+    var fittingWidth: CGFloat {
+        dotWidth + (showsWord ? wordWidth : 0)
+    }
+
+    override package func layout() {
+        super.layout()
+        let size = Metrics.dotMedium
+        dot.frame = NSRect(x: 0, y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
+        // The label's leading inset is part of the space after the dot.
+        place(word, x: size + DesignTokens.Space.s6 - DesignTokens.Space.s2, height: bounds.height)
+    }
+}
+
 /// `● pyright` in the status bar; a click explains a missing or stopped server.
+///
+/// In a narrow window only the dot stays and the name moves into the tooltip.
 private final class ServerStatus: FlippedView {
     var onPress: (() -> Void)?
+    var showsName = true {
+        didSet {
+            guard showsName != oldValue else { return }
+            label.isHidden = !showsName
+            updateToolTip()
+            needsLayout = true
+        }
+    }
     private let dot = TextLabel("●", font: FilesFonts.monoSmall, color: Theme.Color.statusDone)
     private let label = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private var hint = ""
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -126,29 +260,38 @@ private final class ServerStatus: FlippedView {
         case .starting(let name):
             dot.color = Theme.Color.textFaint
             label.stringValue = "\(name) · starting"
-            toolTip = "The language server is starting"
+            hint = "The language server is starting"
         case .indexing(let name):
             dot.color = Theme.Color.statusWorking
             label.stringValue = "\(name) · indexing"
-            toolTip = "Completion and go to definition work once indexing ends"
+            hint = "Completion and go to definition work once indexing ends"
         case .ready(let name):
             dot.color = Theme.Color.statusDone
             label.stringValue = name
-            toolTip = "Language server: completion ⌃Space, go to definition ⌘B or ⌥-click"
+            hint = "Language server: completion ⌃Space, go to definition ⌘B or ⌥-click"
         case .notInstalled(let name, let message):
             dot.color = Theme.Color.statusWaiting
             label.stringValue = "\(name) not installed"
-            toolTip = message + " · click for the command"
+            hint = message + " · click for the command"
         case .failed(let name, let reason):
             dot.color = Theme.Color.statusError
             label.stringValue = "\(name) stopped"
-            toolTip = reason
+            hint = reason
         }
+        updateToolTip()
         needsLayout = true
     }
 
+    private func updateToolTip() {
+        toolTip = showsName ? hint : "\(label.stringValue): \(hint)"
+    }
+
+    var dotWidth: CGFloat { dot.fittingWidth }
+
+    var fullWidth: CGFloat { dot.fittingWidth + label.fittingWidth }
+
     var fittingWidth: CGFloat {
-        dot.fittingWidth + label.fittingWidth
+        showsName ? fullWidth : dotWidth
     }
 
     override package func layout() {

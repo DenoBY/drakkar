@@ -22,7 +22,9 @@ package final class EditorDocument: Identifiable {
         case saved
         /// Edited; saved by itself after a pause in typing, or with ⌘S.
         case unsaved
-        /// Writing failed; the message is the file system's.
+        /// A write has run longer than ``FilesStore/savingIndicatorDelay``: a slow or network disk.
+        case saving
+        /// Writing failed; the message is the file system's reason in plain words.
         case failed(String)
     }
 
@@ -178,7 +180,7 @@ package struct MergeSession: Sendable, Hashable {
     }
 }
 
-/// How much of a file the copy changed, for the editor bar and the gutter.
+/// How much of a file the copy changed, for the status bar and the gutter.
 package struct FileChangeSummary: Sendable, Hashable {
     package var additions: Int
     package var deletions: Int
@@ -186,6 +188,13 @@ package struct FileChangeSummary: Sendable, Hashable {
     package var against: String
     /// Changed lines of the file on disk.
     package var lines: [LineChange]
+
+    /// True for a file git does not know yet: every line is new.
+    package var isNew: Bool {
+        against == Self.notInGit
+    }
+
+    static let notInGit = "not in git"
 }
 
 /// A run of lines the copy added or changed, one-based in the file on disk.

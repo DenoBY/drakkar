@@ -198,10 +198,35 @@ package struct SystemProjectFiles: ProjectFiles {
                 try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
             }
         } catch {
-            throw ProjectFilesError.failed(error.localizedDescription)
+            throw ProjectFilesError.failed(Self.writeFailure(error))
         }
         return .written
     }
+
+    /// Says why a write failed in the few words the editor's banner puts after the file name.
+    ///
+    /// `Couldn't save conn.py: permission denied.`
+    static func writeFailure(_ error: any Error) -> String {
+        let cocoa = error as NSError
+        let posix = [cocoa, cocoa.userInfo[NSUnderlyingErrorKey] as? NSError]
+            .compactMap(\.self)
+            .first { $0.domain == NSPOSIXErrorDomain }
+        if let posix, let reason = posixReasons[Int32(posix.code)] { return reason }
+        if cocoa.domain == NSCocoaErrorDomain, let reason = cocoaReasons[cocoa.code] { return reason }
+        return error.localizedDescription
+    }
+
+    private static let posixReasons: [Int32: String] = [
+        EACCES: "permission denied", EPERM: "permission denied", ENOSPC: "the disk is full",
+        EROFS: "the disk is read-only", ENOENT: "its folder is gone",
+    ]
+
+    private static let cocoaReasons: [Int: String] = [
+        CocoaError.fileWriteNoPermission.rawValue: "permission denied",
+        CocoaError.fileWriteOutOfSpace.rawValue: "the disk is full",
+        CocoaError.fileWriteVolumeReadOnly.rawValue: "the disk is read-only",
+        CocoaError.fileNoSuchFile.rawValue: "its folder is gone",
+    ]
 
     /// Links followed at most, against a loop of links.
     static let maximumLinks = 32

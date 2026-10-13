@@ -1,0 +1,171 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The save state in the Files status bar (EditorChrome board, section 2).
+enum SaveIndicator: Equatable {
+    case saved
+    case notSaved
+    case saving
+    case conflict
+    /// The write failed; the file system's reason.
+    case failed(String)
+
+    init(_ document: EditorDocument) {
+        self.init(state: document.saveState, hasConflict: document.conflict != nil)
+    }
+
+    /// The indicator for a save state; a conflict wins, as saving waits for its banner.
+    init(state: EditorDocument.SaveState, hasConflict: Bool) {
+        if hasConflict {
+            self = .conflict
+            return
+        }
+        switch state {
+        case .saved: self = .saved
+        case .unsaved: self = .notSaved
+        case .saving: self = .saving
+        case .failed(let reason): self = .failed(reason)
+        }
+    }
+
+    var word: String {
+        switch self {
+        case .saved: "Saved"
+        case .notSaved: "Not saved"
+        case .saving: "Saving…"
+        case .conflict: "Not saved · conflict"
+        case .failed: "Save failed"
+        }
+    }
+
+    var dot: DotStyle {
+        switch self {
+        case .saved: .done
+        case .notSaved, .saving: .idle
+        case .conflict: .waiting
+        case .failed: .error
+        }
+    }
+
+    /// Colour of the word: a warning or a failure takes its banner's colour.
+    var color: RGBA {
+        switch self {
+        case .saved, .notSaved, .saving: Theme.Color.textMuted
+        case .conflict: Theme.Color.statusWaiting
+        case .failed: Theme.Color.statusError
+        }
+    }
+
+    /// True when a narrow window may leave only the dot; a conflict or a failure keeps its word.
+    var foldsToDot: Bool {
+        switch self {
+        case .saved, .notSaved, .saving: true
+        case .conflict, .failed: false
+        }
+    }
+
+    var toolTip: String {
+        switch self {
+        case .saved: "Saved to disk"
+        case .notSaved: "Not saved yet: it saves by itself after a pause in typing, or now with ⌘S"
+        case .saving: "Saving to disk…"
+        case .conflict: "Saving is paused until you choose a version in the banner above"
+        case .failed(let reason): "Save failed: \(reason)"
+        }
+    }
+}
+
+/// Widths of the Files status bar's items at full length, for ``StatusBarFit``.
+struct StatusBarWidths {
+    /// Room for the items: the bar less its paddings and the Git log icon.
+    var available: CGFloat
+    /// Space between two items.
+    var gap: CGFloat
+    var copy: CGFloat
+    /// The narrowest the copy name gets: the branch sign and an ellipsis.
+    var copyMinimum: CGFloat
+    /// `+N −M`; 0 when the file has no changes.
+    var stat: CGFloat
+    var saveDot: CGFloat
+    /// The save word with its space after the dot; 0 when nothing is shown.
+    var saveWord: CGFloat
+    var saveWordFolds: Bool
+    var caret: CGFloat
+    var language: CGFloat
+    /// `UTF-8 · LF · 4 spaces`.
+    var format: CGFloat
+    /// The language server with its name; 0 when the file has none.
+    var server: CGFloat
+    var serverDot: CGFloat
+}
+
+/// What the Files status bar shows at its width (EditorChrome board, section 3).
+///
+/// Items give way one step at a time until the row fits: the format hides; the path is cut in
+/// the middle down to the file name; the language server keeps its dot; Saved and Not saved
+/// keep their dot; the language hides; the copy name is cut at the end. The Git log icon,
+/// `+N −M`, the save dot and Ln, Col never go.
+struct StatusBarFit: Equatable {
+    var showsFormat = true
+    /// The path as shown: whole, or cut in the middle.
+    var path: String
+    var showsServerName = true
+    var showsSaveWord = true
+    var showsLanguage = true
+    var copyWidth: CGFloat
+
+    /// Folds the row for `widths`; `measure` gives the width of a path as shown.
+    static func fit(_ widths: StatusBarWidths, path: String, measure: (String) -> CGFloat) -> StatusBarFit {
+        var fit = StatusBarFit(path: path, copyWidth: widths.copy)
+        let pathWidths = Dictionary(
+            ([path] + shortenings(of: path)).map { ($0, measure($0)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        func excess() -> CGFloat {
+            fit.needed(widths, pathWidth: path.isEmpty ? 0 : pathWidths[fit.path] ?? 0) - widths.available
+        }
+        guard excess() > 0 else { return fit }
+        fit.showsFormat = false
+        guard excess() > 0 else { return fit }
+        for shorter in shortenings(of: path) {
+            fit.path = shorter
+            guard excess() > 0 else { return fit }
+        }
+        fit.showsServerName = false
+        guard excess() > 0 else { return fit }
+        if widths.saveWordFolds { fit.showsSaveWord = false }
+        guard excess() > 0 else { return fit }
+        fit.showsLanguage = false
+        let over = excess()
+        if over > 0 { fit.copyWidth = max(widths.copyMinimum, widths.copy - over) }
+        return fit
+    }
+
+    /// Shorter forms of a path, longest first: folders after the first give way to `…` from
+    /// the left, then only the file name is left. `app/…/Providers/OpenAiApi.php`.
+    static func shortenings(of path: String) -> [String] {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count > 1, let name = parts.last else { return [] }
+        var forms: [String] = []
+        if parts.count > 2 {
+            let first = parts[0]
+            for start in 2..<parts.count {
+                forms.append(([first, "…"] + parts[start...]).joined(separator: "/"))
+            }
+        }
+        forms.append(name)
+        return forms
+    }
+
+    private func needed(_ widths: StatusBarWidths, pathWidth: CGFloat) -> CGFloat {
+        let save = widths.saveDot + (showsSaveWord ? widths.saveWord : 0)
+        let server = showsServerName ? widths.server : min(widths.server, widths.serverDot)
+        let items = [
+            copyWidth, pathWidth, widths.stat, save, widths.caret,
+            showsLanguage ? widths.language : 0, showsFormat ? widths.format : 0, server,
+        ]
+        .filter { $0 > 0 }
+        return items.reduce(0, +) + widths.gap * CGFloat(max(0, items.count - 1))
+    }
+}
