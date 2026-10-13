@@ -1,0 +1,304 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// Sessions on disk for the store tests: summaries, transcripts, the registry, renames.
+final class ListedSessions: SessionStore, Sendable {
+    let summaries = Mutex<[SessionSummary]>([])
+    let live = Mutex<[LiveSession]>([])
+    let items = Mutex<[TranscriptItem]>([])
+    let renames = Mutex<[String]>([])
+    let requestedFolders = Mutex<[[URL]]>([])
+
+    func sessions(in directories: [URL]) async -> [SessionSummary] { summaries.withLock { $0 } }
+
+    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
+        requestedFolders.withLock { $0.append(directories) }
+        let current = summaries.withLock { $0 }
+        return AsyncStream { $0.yield(current) }
+    }
+
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items.withLock { $0 } }
+
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        let current = items.withLock { $0 }
+        return AsyncThrowingStream { $0.yield(current) }
+    }
+
+    func liveSessions() async -> [LiveSession] { live.withLock { $0 } }
+
+    func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
+        let current = live.withLock { $0 }
+        return AsyncStream { $0.yield(current) }
+    }
+
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
+        renames.withLock { $0.append("\(session.id)=\(title)") }
+    }
+}
+
+/// An app store on fakes whose sessions come from ``ListedSessions``.
+@MainActor
+private struct SessionsHarness {
+    let store: AppStore
+    let sessions = ListedSessions()
+    let files = FakeFiles()
+    let root: URL
+
+    init(workspaces: [String] = []) {
+        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        files.add(root, .folder)
+        let git = FakeGit(root: root, repository: FakeRepository(workspaces: workspaces))
+        store = AppStore(
+            services: StoreServices(
+                git: git,
+                worktrees: FakeWorktrees(git: git),
+                claudeLocator: FakeLocator(),
+                hookServer: FakeHookServer(),
+                sessions: sessions,
+                settings: FakeSettings(),
+                appState: FakeAppState(),
+                notifier: FakeNotifier(),
+                fileWatcher: FakeWatcher(),
+                files: files,
+                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                environment: [:]
+            )
+        )
+    }
+
+    func open() async -> ProjectStore {
+        await store.start(launchDirectory: nil)
+        return await store.open(root)
+    }
+
+    func folder(_ relative: String) -> URL {
+        relative.isEmpty ? root : root.appending(path: relative, directoryHint: .isDirectory)
+    }
+}
+
+private let now = Date(timeIntervalSince1970: 1_791_900_000)
+
+private var utc: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+    return calendar
+}
+
+private func summary(
+    _ id: String,
+    title: String = "Title",
+    in cwd: URL = URL(filePath: "/p/"),
+    branch: String? = "main",
+    hoursAgo: Double = 1,
+    entrypoint: String = "cli"
+) -> SessionSummary {
+    SessionSummary(
+        id: id,
+        cwd: cwd,
+        title: title,
+        titleSource: .generated,
+        branch: branch,
+        messageCount: 4,
+        startedAt: nil,
+        updatedAt: now.addingTimeInterval(-hoursAgo * 3600),
+        entrypoint: entrypoint,
+        transcript: URL(filePath: "/t/\(id).jsonl")
+    )
+}
+
+private func row(_ summary: SessionSummary, place: SessionPlace = .main, live: Bool = false) -> SessionRow {
+    SessionRow(
+        summary: summary,
+        place: place,
+        liveness: live ? .elsewhere(status: .working) : .ended,
+        when: ""
+    )
+}
+
+@Suite("Sessions list")
+struct SessionListingTests {
+    @Test("Rows are grouped by day, newest first; sdk sessions are hidden and counted apart")
+    func grouping() {
+        let rows = [
+            row(summary("old", hoursAgo: 24 * 30)),
+            row(summary("today", hoursAgo: 1)),
+            row(summary("yesterday", hoursAgo: 25)),
+            row(summary("week", hoursAgo: 24 * 4)),
+            row(summary("tool", hoursAgo: 2, entrypoint: "sdk-cli")),
+            row(summary("live", hoursAgo: 0.1), live: true),
+        ]
+        let listing = SessionListing(rows: rows, filter: SessionFilter(), now: now, calendar: utc)
+        #expect(listing.groups.map(\.day) == [.today, .yesterday, .thisWeek, .earlier])
+        #expect(listing.rows.map(\.id) == ["live", "today", "yesterday", "week", "old"])
+        #expect((listing.total, listing.live, listing.sdk, listing.searched) == (5, 1, 1, 5))
+        let withSDK = SessionListing(rows: rows, filter: SessionFilter(showsSDK: true), now: now, calendar: utc)
+        #expect(withSDK.rows.map(\.id).contains("tool"))
+        #expect(withSDK.searched == 6)
+    }
+
+    @Test("Text matches the title or the branch; branch and Live only filters narrow the list")
+    func filters() {
+        let rows = [
+            row(summary("a", title: "Pin the Ghostty commit", branch: "main")),
+            row(summary("b", title: "Ring buffer", branch: "ghostty-resize"), place: .removedWorkspace(name: "ws-2")),
+            row(
+                summary("c", title: "Docs", branch: "worktree-ws-1"),
+                place: .workspace(name: "ws-1", path: URL(filePath: "/w")),
+                live: true
+            ),
+        ]
+        func ids(_ filter: SessionFilter) -> [String] {
+            SessionListing(rows: rows, filter: filter, now: now, calendar: utc).rows.map(\.id)
+        }
+        #expect(ids(SessionFilter(text: " GHOSTTY ")) == ["a", "b"])
+        #expect(ids(SessionFilter(branch: .main)) == ["a"])
+        #expect(ids(SessionFilter(branch: .workspaces)) == ["b", "c"])
+        #expect(ids(SessionFilter(liveOnly: true)) == ["c"])
+        #expect(SessionFilter(text: "x").narrows)
+        #expect(!SessionFilter(showsSDK: true).narrows)
+    }
+
+    @Test("Times read like the board: now while live, the time, the weekday, the date")
+    func dates() {
+        let calendar = utc
+        #expect(SessionDates.when(now, isLive: true, now: now, calendar: calendar) == "now")
+        #expect(
+            SessionDates.when(now.addingTimeInterval(-3600), isLive: false, now: now, calendar: calendar) == "13:00"
+        )
+        let fourDays = now.addingTimeInterval(-4 * 86_400)
+        #expect(SessionDates.when(fourDays, isLive: false, now: now, calendar: calendar) == "Fri 14:00")
+        let lastYear = now.addingTimeInterval(-400 * 86_400)
+        #expect(SessionDates.when(lastYear, isLive: false, now: now, calendar: calendar) == "8 Sep 2025")
+        #expect(SessionDates.ago(now.addingTimeInterval(-7200), now: now, calendar: calendar) == "2h ago")
+        #expect(SessionDates.ago(now.addingTimeInterval(-30), now: now, calendar: calendar) == "just now")
+        #expect(
+            SessionDates.span(from: now.addingTimeInterval(-4680), to: now, now: now, calendar: calendar)
+                == "13 Oct, 12:42 – 14:00"
+        )
+    }
+
+    @Test("A removed workspace cannot be continued; a live session continues in its own tab")
+    func continueProblems() {
+        #expect(
+            row(summary("a"), place: .removedWorkspace(name: "ws-3")).continueProblem == "Workspace ws-3 was removed"
+        )
+        #expect(row(summary("a"), live: true).continueProblem != nil)
+        #expect(row(summary("a")).continueProblem == nil)
+        #expect(row(summary("a", branch: nil), place: .removedWorkspace(name: "ws-3")).branch == "ws-3")
+    }
+}
+
+@MainActor
+@Suite("Sessions store")
+struct SessionsStoreTests {
+    @Test("Places come from the folder a session ran in")
+    func places() async {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        let project = await harness.open()
+        #expect(project.place(of: summary("a", in: harness.folder(""))) == .main)
+        let workspace = project.place(of: summary("b", in: harness.folder(".worktrees/ws-1/sub")))
+        guard case .workspace(let name, _) = workspace else {
+            Issue.record("expected a workspace, got \(workspace)")
+            return
+        }
+        #expect(name == "ws-1")
+        #expect(
+            project.place(of: summary("c", in: harness.folder(".worktrees/ws-9"))) == .removedWorkspace(name: "ws-9")
+        )
+        #expect(project.place(of: summary("d", in: URL(filePath: "/elsewhere/"))) == .elsewhere)
+    }
+
+    @Test("A session in a pane is live in its tab; one in the registry is live elsewhere")
+    func liveness() async throws {
+        let harness = SessionsHarness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { pane.command != nil })
+        let id = try #require(pane.sessionID)
+        guard case .inTab(let tabID, let paneID, _) = project.liveness(of: id, live: []) else {
+            Issue.record("expected the session in its tab")
+            return
+        }
+        #expect((tabID, paneID) == (tab.id, pane.id))
+        let other = LiveSession(pid: 1, sessionID: "x", status: .waiting)
+        #expect(project.liveness(of: "x", live: [other]) == .elsewhere(status: .needsYou))
+        #expect(project.liveness(of: "y", live: [other]) == .ended)
+    }
+
+    @Test("The store lists the sessions of the root and the workspaces and opens one to read")
+    func listAndView() async throws {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("b", in: harness.folder(".worktrees/ws-1"))]
+        }
+        harness.sessions.items.withLock {
+            $0 = [.prompt(text: "Hi", date: nil), .answer(markdown: "Hello")]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.summaries.count == 2 })
+        let folders = harness.sessions.requestedFolders.withLock { $0.last } ?? []
+        #expect(folders.map(\.lastPathComponent) == ["project", "ws-1"])
+        let rows = store.listing().rows
+        store.moveSelection(by: 1, in: rows)
+        #expect(store.selectedID == rows.first?.id)
+        store.moveSelection(by: 1, in: rows)
+        #expect(store.selectedID == rows.last?.id)
+        let selected = try #require(store.selectedRow(in: rows))
+        store.open(selected)
+        let viewer = try #require(store.viewer)
+        #expect(await eventually { viewer.isLoaded })
+        #expect(viewer.outline.map(\.result) == ["answer"])
+        store.closeViewer()
+        #expect(store.viewer == nil)
+        store.pause()
+    }
+
+    @Test("Rename appends the title through the session store and shows it at once")
+    func rename() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock { $0 = [summary("a", in: harness.folder(""))] }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { !store.summaries.isEmpty })
+        store.beginRename("a")
+        #expect(store.renamingID == "a")
+        await store.rename("a", to: "  Daemon: one pty per session ")
+        #expect(store.renamingID == nil)
+        #expect(harness.sessions.renames.withLock { $0 } == ["a=Daemon: one pty per session"])
+        #expect(store.summaries.first?.title == "Daemon: one pty per session")
+        #expect(store.summaries.first?.titleSource == .custom)
+        store.pause()
+    }
+
+    @Test("Continue opens a claude tab that resumes the session; Fork in a workspace joins its tab")
+    func reopen() async throws {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        let project = await harness.open()
+        let before = project.tabs.count
+        project.reopen(summary("a", in: harness.folder("")), as: .continuing)
+        #expect(project.tabs.count == before + 1)
+        let pane = try #require(project.activeTab?.agentPane)
+        #expect(await eventually { pane.command != nil })
+        #expect(pane.sessionID == "a")
+        #expect(pane.command?.command?.contains("--resume a") == true)
+
+        let workspace = try #require(project.workspaces.first)
+        project.open(workspace)
+        let workspaceTab = try #require(project.tab(for: workspace))
+        project.reopen(summary("b", in: harness.folder(".worktrees/ws-1")), as: .fork)
+        #expect(workspaceTab.orderedPanes.count == 2)
+        let forked = try #require(workspaceTab.orderedPanes.last)
+        #expect(await eventually { forked.command != nil })
+        #expect(forked.command?.command?.contains("--fork-session") == true)
+        #expect(forked.sessionID != "b")
+    }
+}
