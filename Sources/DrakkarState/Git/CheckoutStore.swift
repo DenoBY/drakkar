@@ -22,8 +22,19 @@ package struct CheckoutTarget: Sendable, Hashable, Identifiable {
     package var kind: Kind
     /// The subject of the commit it points to.
     package var subject: String
-    /// Short hash, `local`, `remote` or a date, shown on the right.
+    /// The date of the commit, for tags and commits.
     package var date: Date?
+    /// The commit it points to.
+    package var hash: String?
+
+    package init(name: String, revision: String, kind: Kind, subject: String, date: Date? = nil, hash: String? = nil) {
+        self.name = name
+        self.revision = revision
+        self.kind = kind
+        self.subject = subject
+        self.date = date
+        self.hash = hash
+    }
 
     /// False for branches in a workspace.
     package var isAvailable: Bool {
@@ -96,7 +107,8 @@ package final class CheckoutStore {
                     revision: commit.hash,
                     kind: .commit,
                     subject: commit.subject,
-                    date: commit.date
+                    date: commit.date,
+                    hash: commit.hash
                 )
             }
         } catch {
@@ -121,13 +133,30 @@ package final class CheckoutStore {
             switch ref.kind {
             case .tag:
                 tags.append(
-                    CheckoutTarget(name: ref.name, revision: ref.name, kind: .tag, subject: subject, date: ref.date)
+                    CheckoutTarget(
+                        name: ref.name,
+                        revision: ref.name,
+                        kind: .tag,
+                        subject: subject,
+                        date: ref.date,
+                        hash: ref.target
+                    )
                 )
             case .local:
                 let kind: CheckoutTarget.Kind = inWorkspace[ref.name].map { .inWorkspace($0) } ?? .local
-                branches.append(CheckoutTarget(name: ref.name, revision: ref.name, kind: kind, subject: subject))
+                branches.append(
+                    CheckoutTarget(name: ref.name, revision: ref.name, kind: kind, subject: subject, hash: ref.target)
+                )
             case .remote:
-                branches.append(CheckoutTarget(name: ref.name, revision: ref.name, kind: .remote, subject: subject))
+                branches.append(
+                    CheckoutTarget(
+                        name: ref.name,
+                        revision: ref.name,
+                        kind: .remote,
+                        subject: subject,
+                        hash: ref.target
+                    )
+                )
             case .head:
                 continue
             }
@@ -173,9 +202,26 @@ package final class CheckoutStore {
     /// or switches to the local one of the same name when there is one.
     /// - Returns: The notice to show, `nil` when git refused and ``error`` says why.
     package func checkout() async -> GitActionReport? {
-        guard let target = selected, !isCheckingOut else { return nil }
+        guard let target = selected, target.isAvailable, !isCheckingOut else { return nil }
         isCheckingOut = true
         error = nil
+        let report: GitActionReport
+        do {
+            report = try await Self.checkout(target, in: project)
+        } catch {
+            self.error = ProjectStore.message(of: error)
+            isCheckingOut = false
+            return nil
+        }
+        isCheckingOut = false
+        return report
+    }
+
+    /// Checks out `target` in the project's main checkout and reads git's state again.
+    ///
+    /// - Returns: The notice to show.
+    /// - Throws: `GitError` when git refuses, such as for changes the checkout would overwrite.
+    package static func checkout(_ target: CheckoutTarget, in project: ProjectStore) async throws -> GitActionReport {
         let root = project.project.root
         let git = project.services.git
         let report: GitActionReport
@@ -203,17 +249,18 @@ package final class CheckoutStore {
                     title: "Checked out \(target.name)",
                     detail: "Detached HEAD · New branch… keeps commits made here"
                 )
-            case .inWorkspace:
-                isCheckingOut = false
-                return nil
+            case .inWorkspace(let workspace):
+                throw GitError.commandFailed(
+                    command: "checkout",
+                    status: 1,
+                    message: "\(target.name) is checked out in workspace \(workspace)"
+                )
             }
         } catch {
-            self.error = ProjectStore.message(of: error)
-            isCheckingOut = false
-            return nil
+            await project.refreshGit()
+            throw error
         }
         await project.refreshGit()
-        isCheckingOut = false
         return report
     }
 }

@@ -1,0 +1,491 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of Push and Push rejected, from `BranchActions.dc.html`.
+private enum PushMetrics {
+    static let width: CGFloat = 760
+    static let rejectedWidth: CGFloat = 560
+    /// Commits and files side by side; 1 more for the divider under them.
+    static let splitHeight: CGFloat = 180
+    static let listWidth: CGFloat = 340
+    static let listPadding: CGFloat = 6
+    static let rowGap: CGFloat = 2
+    static let listHeader: CGFloat = 24
+    /// A commit row: two lines in `padding: 4px 8px`, at least 44 tall.
+    static let commitRow: CGFloat = 44
+    static let filesHeader: CGFloat = 30
+    static let filesPadding = NSSize(width: 6, height: 4)
+    /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
+    static let bodyTop: CGFloat = 14
+    static let incomingRow: CGFloat = 28
+    static let incomingPadding = NSSize(width: 10, height: 4)
+    static let hintLift: CGFloat = 4
+    static let modeRow: CGFloat = 26
+}
+
+/// Push… ⇧⌘K and, when the remote turns it down, Push rejected.
+@MainActor
+enum PushDialogs {
+    /// The outgoing commits and the files of the selected one.
+    static func push(store: PushStore, onPush: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
+        let body = PushBody(store: store)
+        let title = BranchTitle()
+        let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
+        let run = DimmablePrimaryButton("Push")
+        run.onPress = onPush
+        let dialog = DialogView(
+            title: "Push",
+            accessory: title,
+            width: PushMetrics.width,
+            body: body,
+            hint: "⌘↵ push · Esc close",
+            buttons: [cancel, run]
+        )
+        dialog.requiresCommandForDefault = true
+        dialog.onCancel = onCancel
+        dialog.onDefault = onPush
+        body.onRender = { [weak dialog] in
+            let all = store.allFiles
+            let font = DesignTokens.Text.monoSmall.nsFont
+            let summary = NSMutableAttributedString(
+                attributedString: GitFormat.text(
+                    "\(GitText.count(store.outgoing.count, "commit")) · \(GitText.count(all.count, "file")) · ",
+                    font,
+                    Theme.Color.textMuted
+                )
+            )
+            summary.append(
+                GitFormat.counts(
+                    additions: all.reduce(0) { $0 + ($1.additions ?? 0) },
+                    deletions: all.reduce(0) { $0 + ($1.deletions ?? 0) },
+                    font: font
+                )
+            )
+            title.show(
+                branch: store.branch ?? "HEAD",
+                arrow: store.target == nil ? nil : " → ",
+                target: store.target,
+                trailingSummary: store.outgoing.isEmpty ? nil : summary
+            )
+            let count = GitText.count(store.outgoing.count, "commit")
+            run.title =
+                store.phase == .pushing ? "Pushing…" : (store.force ? "Force push \(count)" : "Push \(count)")
+            run.toolTip = "git push \(store.force ? "--force-with-lease " : "")\(store.target ?? "")"
+            run.isEnabled = store.canPush
+            dialog?.needsLayout = true
+        }
+        return dialog
+    }
+
+    /// The remote's new commits, the update mode, Update and push / Update only.
+    static func rejected(
+        store: PushStore,
+        onUpdate: @escaping (_ andPush: Bool) -> Void,
+        onCancel: @escaping () -> Void
+    ) -> DialogView {
+        let body = RejectedBody(store: store)
+        let title = BranchTitle()
+        title.show(branch: store.branch ?? "HEAD", arrow: " → ", target: store.target)
+        let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
+        let updateOnly = ChromeButton("Update only", style: .secondary) { onUpdate(false) }
+        let updateAndPush = DimmablePrimaryButton("Update and push")
+        updateAndPush.onPress = { onUpdate(true) }
+        let dialog = DialogView(
+            title: "Push rejected",
+            accessory: title,
+            width: PushMetrics.rejectedWidth,
+            body: body,
+            hint: "⌘↵ update and push · Esc cancel",
+            buttons: [cancel, updateOnly, updateAndPush]
+        )
+        dialog.requiresCommandForDefault = true
+        dialog.onCancel = onCancel
+        dialog.onDefault = { onUpdate(true) }
+        body.onRender = { [weak dialog] in
+            let busy = store.phase == .updating
+            updateAndPush.isEnabled = !busy
+            updateOnly.isEnabled = !busy
+            updateAndPush.title = busy ? "Updating…" : "Update and push"
+            let pull = store.updateMode == .rebase ? "git pull --rebase" : "git pull --no-rebase"
+            updateAndPush.toolTip = "\(pull) && git push"
+            updateOnly.toolTip = pull
+            dialog?.bodyDidResize()
+        }
+        return dialog
+    }
+}
+
+// MARK: - Push
+
+private final class PushBody: FlippedView, DialogBody {
+    var onRender: (() -> Void)?
+    private let store: PushStore
+    private let split = Surface()
+    private let commits = Surface(background: Theme.Color.surfaceSidebar)
+    private let commitsHeader = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private var commitRows: [OutgoingCommitRow] = []
+    private let files = Surface(background: Theme.Color.surfaceTerminal)
+    private let filesHeader = Surface()
+    private let filesHash = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusWaiting)
+    private let filesCount = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let filesTotals = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let fileList = FlippedView()
+    private let fileScroll = NSScrollView()
+    private var fileRows: [CommitFileLine] = []
+    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private var loop: ObservationLoop?
+
+    init(store: PushStore) {
+        self.store = store
+        super.init(frame: .zero)
+        split.dividers = [.bottom]
+        commits.dividers = [.right]
+        commits.addSubview(commitsHeader)
+        commits.addSubview(message)
+        filesHeader.dividers = [.bottom]
+        [filesHash, filesCount, filesTotals].forEach(filesHeader.addSubview)
+        fileScroll.drawsBackground = false
+        fileScroll.hasVerticalScroller = true
+        fileScroll.autohidesScrollers = true
+        fileScroll.scrollerStyle = .overlay
+        fileScroll.documentView = fileList
+        files.addSubview(filesHeader)
+        files.addSubview(fileScroll)
+        split.addSubview(commits)
+        split.addSubview(files)
+        addSubview(split)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        let header = NSMutableAttributedString(attributedString: GitFormat.caps("COMMITS"))
+        header.append(
+            GitFormat.text("  \(store.outgoing.count)", DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
+        )
+        commitsHeader.attributedStringValue = header
+        commitRows.forEach { $0.removeFromSuperview() }
+        commitRows = store.outgoing.map { commit in
+            let row = OutgoingCommitRow(commit: commit, isSelected: commit.hash == store.selectedHash)
+            row.onClick = { [weak store] in store?.select(commit.hash) }
+            commits.addSubview(row)
+            return row
+        }
+        message.stringValue = store.phase == .loading ? "Reading commits…" : (store.error ?? "")
+        message.color = store.outgoing.isEmpty ? Theme.Color.textMuted : Theme.Color.statusError
+        let selected = store.outgoing.first { $0.hash == store.selectedHash }
+        let selectedFiles = selected.flatMap { store.files[$0.hash] } ?? []
+        filesHash.stringValue = selected.map { GitText.short($0.hash) } ?? ""
+        filesCount.stringValue = selected == nil ? "" : GitText.count(selectedFiles.count, "file")
+        filesTotals.attributedStringValue =
+            selected == nil
+            ? NSAttributedString()
+            : GitFormat.counts(
+                additions: selectedFiles.reduce(0) { $0 + ($1.additions ?? 0) },
+                deletions: selectedFiles.reduce(0) { $0 + ($1.deletions ?? 0) },
+                font: DesignTokens.Text.monoSmall.nsFont
+            )
+        fileRows.forEach { $0.removeFromSuperview() }
+        fileRows = selectedFiles.map { file in
+            let row = CommitFileLine(file: file)
+            fileList.addSubview(row)
+            return row
+        }
+        onRender?()
+        needsLayout = true
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        PushMetrics.splitHeight + 1
+    }
+
+    override func layout() {
+        super.layout()
+        let height = PushMetrics.splitHeight
+        split.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height + 1)
+        commits.frame = NSRect(x: 0, y: 0, width: PushMetrics.listWidth, height: height)
+        let padding = PushMetrics.listPadding
+        let inner = PushMetrics.listWidth - padding * 2 - 1
+        commits.place(
+            commitsHeader,
+            x: padding + DesignTokens.Space.s8,
+            top: padding,
+            height: PushMetrics.listHeader,
+            width: inner
+        )
+        var y = padding + PushMetrics.listHeader + PushMetrics.rowGap
+        for row in commitRows {
+            row.frame = NSRect(x: padding, y: y, width: inner, height: PushMetrics.commitRow)
+            y += PushMetrics.commitRow + PushMetrics.rowGap
+        }
+        message.frame = NSRect(
+            x: padding + DesignTokens.Space.s8,
+            y: y,
+            width: inner - DesignTokens.Space.s8 * 2,
+            height: message.fittingHeight(width: inner - DesignTokens.Space.s8 * 2)
+        )
+        let filesWidth = bounds.width - PushMetrics.listWidth
+        files.frame = NSRect(x: PushMetrics.listWidth, y: 0, width: filesWidth, height: height)
+        let headerHeight = PushMetrics.filesHeader
+        filesHeader.frame = NSRect(x: 0, y: 0, width: filesWidth, height: headerHeight)
+        var x = DesignTokens.Space.s12
+        filesHeader.place(filesHash, x: x, height: headerHeight - 1, width: filesHash.fittingWidth)
+        x += filesHash.fittingWidth + DesignTokens.Space.s10 - DesignTokens.Space.s4
+        filesHeader.place(filesCount, x: x, height: headerHeight - 1, width: filesCount.fittingWidth)
+        filesHeader.place(
+            filesTotals,
+            x: filesWidth - DesignTokens.Space.s12 - filesTotals.fittingWidth,
+            height: headerHeight - 1,
+            width: filesTotals.fittingWidth
+        )
+        fileScroll.frame = NSRect(x: 0, y: headerHeight, width: filesWidth, height: height - headerHeight)
+        let rowsPadding = PushMetrics.filesPadding
+        var rowY = rowsPadding.height
+        for row in fileRows {
+            row.frame = NSRect(
+                x: rowsPadding.width,
+                y: rowY,
+                width: filesWidth - rowsPadding.width * 2,
+                height: GitMetrics.fileRow
+            )
+            rowY += GitMetrics.fileRow
+        }
+        fileList.frame = NSRect(x: 0, y: 0, width: filesWidth, height: rowY + rowsPadding.height)
+    }
+}
+
+/// A commit of the Push list: subject over `hash · author · date`.
+private final class OutgoingCommitRow: ClickableSurface {
+    private let subject: TextLabel
+    private let meta: TextLabel
+
+    /// Lines of a commit row: subject 18 tall, meta 16, inside `padding: 4px 8px`.
+    private static let subjectTop: CGFloat = 5
+    private static let subjectHeight: CGFloat = 18
+    private static let metaHeight: CGFloat = 16
+
+    init(commit: Commit, isSelected: Bool) {
+        subject = TextLabel(
+            commit.subject,
+            style: DesignTokens.Text.body,
+            color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+        )
+        meta = TextLabel(
+            "\(GitText.short(commit.hash)) · \(commit.author) · \(GitFormat.date(commit.date))",
+            style: DesignTokens.Text.monoSmall,
+            color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        )
+        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        addSubview(subject)
+        addSubview(meta)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width - DesignTokens.Space.s8 * 2
+        place(subject, x: DesignTokens.Space.s8, top: Self.subjectTop, height: Self.subjectHeight, width: width)
+        place(
+            meta,
+            x: DesignTokens.Space.s8,
+            top: Self.subjectTop + Self.subjectHeight,
+            height: Self.metaHeight,
+            width: width
+        )
+    }
+}
+
+/// `session.py daemon  +18 −4`: one file of a commit, read-only.
+package final class CommitFileLine: Surface {
+    private let name: TextLabel
+    private let folder: TextLabel
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    init(file: GitFileEntry) {
+        name = TextLabel(file.name, font: Typography.row, color: GitColors.kind(file.kind))
+        folder = TextLabel(file.folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        counts.attributedStringValue = GitFormat.counts(
+            additions: file.additions,
+            deletions: file.deletions,
+            font: DesignTokens.Text.monoSmall.nsFont
+        )
+        toolTip = file.path
+        [name, folder, counts].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package func layout() {
+        super.layout()
+        let right = bounds.width - DesignTokens.Space.s8
+        let countsWidth = counts.fittingWidth
+        place(counts, x: right - countsWidth, height: bounds.height, width: countsWidth)
+        var x = DesignTokens.Space.s8
+        let nameWidth = min(name.fittingWidth, right - countsWidth - x - DesignTokens.Space.s8)
+        place(name, x: x, height: bounds.height, width: nameWidth)
+        x += nameWidth + DesignTokens.Space.s6 - DesignTokens.Space.s4
+        place(folder, x: x, height: bounds.height, width: max(0, min(folder.fittingWidth, right - countsWidth - x)))
+    }
+}
+
+// MARK: - Push rejected
+
+private final class RejectedBody: FlippedView, DialogBody {
+    var onRender: (() -> Void)?
+    private let store: PushStore
+    private let intro = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+    private let box = Surface(
+        background: Theme.Color.surfaceTerminal,
+        border: Theme.Color.borderDivider,
+        cornerRadius: DesignTokens.Radius.md
+    )
+    private var incomingRows: [IncomingCommitRow] = []
+    private let updateBy = TextLabel("Update by", font: Typography.row, color: Theme.Color.textBody)
+    private let modes = SegmentedControl([Segment("Merge"), Segment("Rebase")], selectedIndex: 0, compact: true)
+    private let asIn = TextLabel("as in Update project", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let error = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
+    private var loop: ObservationLoop?
+
+    init(store: PushStore) {
+        self.store = store
+        super.init(frame: .zero)
+        modes.selectedIndex = store.updateMode == .merge ? 0 : 1
+        modes.onChange = { [weak store] index in store?.updateMode = index == 0 ? .merge : .rebase }
+        incomingRows = store.incoming.map(IncomingCommitRow.init(commit:))
+        incomingRows.forEach(box.addSubview)
+        [intro, box, updateBy, modes, asIn, hint, error].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        let branch = store.branch ?? "HEAD"
+        let target = store.target ?? "The remote"
+        intro.stringValue =
+            "\(target) has \(GitText.count(store.incoming.count, "new commit")) that \(branch) doesn’t have. "
+            + "Nothing was pushed."
+        let mine = GitText.count(store.outgoing.count, "commit")
+        let how =
+            store.updateMode == .rebase
+            ? "Update and push puts your \(mine) on top of \(target), then pushes them."
+            : "Update and push merges \(target) into \(branch), then pushes your \(mine) with the merge commit."
+        let uncommitted = store.project.uncommittedCount
+        hint.stringValue =
+            how
+            + (uncommitted > 0
+                ? " Uncommitted changes in \(branch) (\(GitText.count(uncommitted, "file"))) are stashed first and put back after."
+                : "")
+        error.stringValue = store.error ?? ""
+        onRender?()
+        needsLayout = true
+    }
+
+    private func parts(width: CGFloat) -> [(NSView, CGFloat)] {
+        let inner = width - DesignTokens.Space.s16 * 2
+        var result: [(NSView, CGFloat)] = [
+            (intro, intro.fittingHeight(width: inner)),
+            (box, PushMetrics.incomingPadding.height * 2 + CGFloat(incomingRows.count) * PushMetrics.incomingRow),
+            (modes, PushMetrics.modeRow),
+            (hint, hint.fittingHeight(width: inner)),
+        ]
+        if store.error != nil { result.append((error, error.fittingHeight(width: inner))) }
+        return result
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let parts = parts(width: width)
+        let gaps = DesignTokens.Space.s12 * CGFloat(parts.count - 1) - PushMetrics.hintLift
+        return PushMetrics.bodyTop + parts.reduce(0) { $0 + $1.1 } + gaps
+    }
+
+    override func layout() {
+        super.layout()
+        let x = DesignTokens.Space.s16
+        let inner = bounds.width - x * 2
+        var y = PushMetrics.bodyTop
+        for (view, height) in parts(width: bounds.width) {
+            if view === hint { y -= PushMetrics.hintLift }
+            if view === modes {
+                place(updateBy, x: x, top: y, height: height, width: updateBy.fittingWidth)
+                var modesX = x + updateBy.fittingWidth + DesignTokens.Space.s10 - DesignTokens.Space.s4
+                let size = modes.fittingSize
+                modes.frame = NSRect(
+                    x: modesX,
+                    y: y + (height - size.height) / 2,
+                    width: size.width,
+                    height: size.height
+                )
+                modesX += size.width + DesignTokens.Space.s10
+                place(asIn, x: modesX, top: y, height: height, width: asIn.fittingWidth)
+            } else {
+                view.frame = NSRect(x: x, y: y, width: inner, height: height)
+            }
+            y += height + DesignTokens.Space.s12
+        }
+        let padding = PushMetrics.incomingPadding
+        for (index, row) in incomingRows.enumerated() {
+            row.frame = NSRect(
+                x: padding.width,
+                y: padding.height + CGFloat(index) * PushMetrics.incomingRow,
+                width: inner - padding.width * 2,
+                height: PushMetrics.incomingRow
+            )
+        }
+    }
+}
+
+/// `e91b2c4  fix(ci): cache GhosttyKit between runs  anna · Today 16:40`.
+private final class IncomingCommitRow: FlippedView {
+    private let hashLabel: TextLabel
+    private let subject: TextLabel
+    private let meta: TextLabel
+
+    init(commit: Commit) {
+        hashLabel = TextLabel(
+            GitText.short(commit.hash),
+            style: DesignTokens.Text.monoSmall,
+            color: Theme.Color.textMuted
+        )
+        subject = TextLabel(commit.subject, font: Typography.row, color: Theme.Color.textBody)
+        meta = TextLabel(
+            "\(commit.author) · \(GitFormat.date(commit.date))",
+            style: DesignTokens.Text.monoSmall,
+            color: Theme.Color.textMuted
+        )
+        super.init(frame: .zero)
+        [hashLabel, subject, meta].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let gap = DesignTokens.Space.s10 - DesignTokens.Space.s4
+        place(hashLabel, x: 0, height: bounds.height, width: hashLabel.fittingWidth)
+        let metaWidth = meta.fittingWidth
+        place(meta, x: bounds.width - metaWidth, height: bounds.height, width: metaWidth)
+        let x = hashLabel.fittingWidth + gap
+        place(subject, x: x, height: bounds.height, width: max(0, bounds.width - metaWidth - gap - x))
+    }
+}

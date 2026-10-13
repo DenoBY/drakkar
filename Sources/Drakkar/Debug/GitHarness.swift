@@ -76,8 +76,13 @@ final class GitHarness {
         try? await Task.sleep(for: .milliseconds(800))
     }
 
+    /// Buttons pressed after a state's screen opened, in order.
+    private static let presses: [String: [String]] = [
+        "push-run": ["Push "], "push-update": ["Push ", "Update and push"], "update-run": ["Update"],
+    ]
+
     private func apply(_ state: String, to project: ProjectStore) async {
-        switch state {
+        switch state.split(separator: "-").first.map(String.init) ?? state {
         case "commit", "amend":
             let message =
                 "feat(daemon): own one pty per session\n\nTabs reattach after the app restarts; the daemon keeps\n"
@@ -86,9 +91,24 @@ final class GitHarness {
                 project,
                 request: CommitRequest(allFiles: false, message: message) { _ in }
             )
-            if state == "amend" { commit?.setAmending(true) }
+            commit?.setAmending(state == "amend")
+        case "push":
+            await feature.showPush(project)
+        case "update":
+            await feature.showUpdate(project)
+        case "branch":
+            let branch = await feature.showNewBranch(project)
+            branch?.name = state == "branch-warn" ? "worktree-ssh-keys" : ""
+        case "checkout":
+            let checkout = await feature.showCheckout(project)
+            await settle()
+            checkout?.query = state == "checkout-query" ? "feat" : ""
         default:
             break
+        }
+        for title in Self.presses[state] ?? [] {
+            await settle()
+            press(prefix: title)
         }
     }
 

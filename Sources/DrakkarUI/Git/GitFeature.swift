@@ -137,32 +137,197 @@ package final class GitFeature {
 
     // MARK: - Branch actions
 
-    /// Opens Push…; resolves to its model once it is shown.
+    /// Opens Push….
+    ///
+    /// - Parameters:
+    ///   - project: The project whose main checkout is pushed.
+    ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
+    /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
     @discardableResult
     package func showPush(_ project: ProjectStore, force: Bool = false) async -> PushStore? {
-        nil
+        let state = state(of: project)
+        guard project.repository.isGit, !state.isPresenting else { return nil }
+        let store = PushStore(project: project, force: force, updateMode: state.updateMode)
+        var shown: DialogView?
+        let close = { [weak self, weak project] in
+            shown?.close()
+            if let project { self?.dismissed(project) }
+        }
+        let dialog = PushDialogs.push(
+            store: store,
+            onPush: { [weak self, weak project] in
+                Task {
+                    guard let self, let project else { return }
+                    if let report = await store.push() {
+                        close()
+                        self.report(report, for: project)
+                        await self.state(of: project).log.reload()
+                    } else if store.phase == .rejected {
+                        // The same window turns into Push rejected.
+                        shown?.close()
+                        self.showRejected(store, project: project)
+                    }
+                }
+            },
+            onCancel: close
+        )
+        shown = dialog
+        guard present(dialog, for: project) else { return nil }
+        Task { await store.load() }
+        return store
     }
 
-    /// Opens Update project; resolves to its model once it is shown.
+    private func showRejected(_ store: PushStore, project: ProjectStore) {
+        var shown: DialogView?
+        let close = { [weak self, weak project] in
+            shown?.close()
+            if let project { self?.dismissed(project) }
+        }
+        let dialog = PushDialogs.rejected(
+            store: store,
+            onUpdate: { [weak self, weak project] andPush in
+                Task {
+                    guard let self, let project, let report = await store.update(andPush: andPush) else { return }
+                    self.state(of: project).updateMode = store.updateMode
+                    close()
+                    self.report(report, for: project)
+                    await self.state(of: project).log.reload()
+                }
+            },
+            onCancel: close
+        )
+        shown = dialog
+        guard let window = window(for: project) else {
+            dismissed(project)
+            return
+        }
+        dialog.show(in: window)
+    }
+
+    /// Opens Update project; resolves to its model once it is shown and fetching.
     @discardableResult
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
-        nil
+        let state = state(of: project)
+        guard project.repository.isGit, !state.isPresenting else { return nil }
+        let store = UpdateStore(project: project, mode: state.updateMode)
+        var shown: DialogView?
+        let close = { [weak self, weak project] in
+            shown?.close()
+            if let project { self?.dismissed(project) }
+        }
+        let dialog = UpdateDialog.make(
+            store: store,
+            onUpdate: { [weak self, weak project] in
+                Task {
+                    guard let self, let project, let report = await store.update() else { return }
+                    self.state(of: project).updateMode = store.mode
+                    close()
+                    self.report(report, for: project)
+                    await self.state(of: project).log.reload()
+                }
+            },
+            onCancel: close
+        )
+        shown = dialog
+        guard present(dialog, for: project) else { return nil }
+        Task { await store.load() }
+        return store
     }
 
     /// Opens New branch…, starting from `base` when given.
     @discardableResult
     package func showNewBranch(_ project: ProjectStore, base: String? = nil) async -> NewBranchStore? {
-        nil
+        guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
+        let store = NewBranchStore(project: project, base: base)
+        await store.load()
+        var shown: DialogView?
+        let close = { [weak self, weak project] in
+            shown?.close()
+            if let project { self?.dismissed(project) }
+        }
+        let (dialog, focus) = NewBranchDialog.make(
+            store: store,
+            onCreate: { [weak self, weak project] in
+                Task {
+                    guard let self, let project, let report = await store.create() else { return }
+                    close()
+                    self.report(report, for: project)
+                    await self.state(of: project).log.reload()
+                }
+            },
+            onCancel: close
+        )
+        shown = dialog
+        guard present(dialog, for: project, focus: focus) else { return nil }
+        return store
     }
 
-    /// Opens Checkout tag or revision….
+    /// Opens Checkout tag or revision…; resolves to its model once it is shown and loading.
     @discardableResult
     package func showCheckout(_ project: ProjectStore) async -> CheckoutStore? {
-        nil
+        guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
+        let store = CheckoutStore(project: project)
+        var shown: DialogView?
+        let close = { [weak self, weak project] in
+            shown?.close()
+            if let project { self?.dismissed(project) }
+        }
+        let (dialog, focus) = CheckoutDialog.make(
+            store: store,
+            onCheckout: { [weak self, weak project] in
+                Task {
+                    guard let self, let project, let report = await store.checkout() else { return }
+                    close()
+                    self.report(report, for: project)
+                    await self.state(of: project).log.reload()
+                }
+            },
+            onCancel: close
+        )
+        shown = dialog
+        guard present(dialog, for: project, focus: focus) else { return nil }
+        Task { await store.load() }
+        return store
     }
 
-    /// The `›` menu of a branch row in the branch menu.
-    func showBranchActions(_ project: ProjectStore, ref: BranchRef) {}
+    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log.
+    func showBranchActions(_ project: ProjectStore, ref: BranchRef) {
+        guard let window = window(for: project) else { return }
+        let target = CheckoutTarget(
+            name: ref.name,
+            revision: ref.name,
+            kind: ref.kind == .remote ? .remote : (ref.kind == .tag ? .tag : .local),
+            subject: "",
+            hash: ref.target
+        )
+        let hint = "Switch your main checkout to \(ref.name)"
+        var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
+            Task {
+                guard let self, let project else { return }
+                do {
+                    let report = try await CheckoutStore.checkout(target, in: project)
+                    self.report(report, for: project)
+                    await self.state(of: project).log.reload()
+                } catch {
+                    self.fail("Checkout failed", detail: GitText.message(of: error), for: project)
+                }
+            }
+        }
+        checkout.isEnabled = !ref.isCurrent
+        let newBranch = MenuItem("New branch from \(ref.name)…", icon: .plus) { [weak self, weak project] in
+            guard let self, let project else { return }
+            Task { await self.showNewBranch(project, base: ref.name) }
+        }
+        let showInLog = MenuItem("Show in Git log", icon: .commit) { [weak self, weak project] in
+            guard let self, let project else { return }
+            self.state(of: project).log.filters.branch = ref.name
+            self.showLog(project)
+        }
+        let header = MenuEntry.header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name)
+        let entries: [MenuEntry] = [header, .item(checkout), .item(newBranch), .item(showInLog)]
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+    }
 }
 
 /// The Git models of one project.

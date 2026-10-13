@@ -115,6 +115,11 @@ package enum GitText {
         "\(number) \(word)\(number == 1 ? "" : "s")"
     }
 
+    /// One line for people about an error from git or a git service.
+    package static func message(of error: any Error) -> String {
+        ProjectStore.message(of: error)
+    }
+
     /// The remote and branch of an upstream such as `origin/feature/x`.
     package static func splitUpstream(_ upstream: String) -> (remote: String, branch: String) {
         guard let slash = upstream.firstIndex(of: "/") else { return ("origin", upstream) }

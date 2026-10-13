@@ -147,7 +147,7 @@ package final class BranchTitle: FlippedView {
     private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let trailing = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
 
-    /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:)``.
+    /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:trailingSummary:)``.
     package init() {
         super.init(frame: .zero)
         [icon, name, summary, trailing].forEach(addSubview)
@@ -164,7 +164,8 @@ package final class BranchTitle: FlippedView {
         arrow: String? = nil,
         target: String? = nil,
         summary: NSAttributedString? = nil,
-        trailing: String? = nil
+        trailing: String? = nil,
+        trailingSummary: NSAttributedString? = nil
     ) {
         let font = Typography.monoRow
         let text = NSMutableAttributedString(attributedString: GitFormat.text(branch, font, Theme.Color.textPrimary))
@@ -174,7 +175,11 @@ package final class BranchTitle: FlippedView {
         }
         name.attributedStringValue = text
         self.summary.attributedStringValue = summary ?? NSAttributedString()
-        self.trailing.stringValue = trailing ?? ""
+        if let trailingSummary {
+            self.trailing.attributedStringValue = trailingSummary
+        } else {
+            self.trailing.stringValue = trailing ?? ""
+        }
         needsLayout = true
     }
 
