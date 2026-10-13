@@ -40,7 +40,7 @@ package final class DiffView: NSView {
         package init(
             numberColumns: DiffMetrics.NumberColumns = .oldAndNew,
             showsChangeMap: Bool = true,
-            showsStickyHeader: Bool = true
+            showsStickyHeader: Bool = false
         ) {
             self.numberColumns = numberColumns
             self.showsChangeMap = showsChangeMap
