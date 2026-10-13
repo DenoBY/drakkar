@@ -70,6 +70,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var exit: PaneExit?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
+    /// The project's count of focus changes when the pane last got focus; 0 before the first.
+    @ObservationIgnored var focusOrder = 0
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id

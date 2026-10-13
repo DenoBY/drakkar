@@ -268,6 +268,22 @@ extension ProjectStore {
         activate(tab)
     }
 
+    // MARK: - Focus
+
+    /// The tab a pane belongs to, open or in the background.
+    package func tab(of pane: PaneModel) -> TabModel? {
+        tabs.first { $0.panes[pane.id] === pane }
+    }
+
+    /// Records that a pane got keyboard focus: its tab's focused pane, and the order of focus that
+    /// Review follows to send notes to the claude of your branch used last.
+    package func paneFocused(_ pane: PaneModel) {
+        guard let tab = tab(of: pane) else { return }
+        tab.focusedPaneID = pane.id
+        focusCount += 1
+        pane.focusOrder = focusCount
+    }
+
     // MARK: - Agents in panes
 
     /// The agent ended; its last screen stays with Restart and Open shell here under it.

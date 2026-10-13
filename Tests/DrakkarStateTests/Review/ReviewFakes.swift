@@ -196,8 +196,9 @@ struct ReviewHarness {
             services: ReviewServices(github: ReviewGitHub()) { _ in Data("one\ntwo\n".utf8) }
         )
         let sent = self.sent
-        center.sendToAgent = { _, _, text in
+        center.sendToAgent = { _, pane, text in
             sent.items.withLock { $0.append(text) }
+            sent.panes.withLock { $0.append(pane.id) }
             return true
         }
     }
@@ -228,4 +229,6 @@ func commit(_ hash: String, _ subject: String) -> Commit {
 /// Text typed into agents' prompts.
 final class SentText: Sendable {
     let items = Mutex<[String]>([])
+    /// The pane each item went to.
+    let panes = Mutex<[UUID]>([])
 }

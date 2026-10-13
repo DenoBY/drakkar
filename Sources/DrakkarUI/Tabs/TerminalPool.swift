@@ -74,7 +74,7 @@ package final class TerminalPool {
         case .closeRequested:
             project.paneRequestedClose(pane)
         case .focusChanged(true):
-            if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { tab.focusedPaneID = pane.id }
+            project.paneFocused(pane)
         case .openURL(let link):
             if let url = URL(string: link), ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
         case .bell:

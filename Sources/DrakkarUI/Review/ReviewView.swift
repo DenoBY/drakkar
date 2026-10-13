@@ -329,7 +329,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             ?? "line \(number)"
         let editor = NoteEditorView(
             text: note?.note.text ?? "",
-            agent: target.isMain ? nil : "claude",
+            agent: target.isMain && store.targetAgent == nil ? nil : "claude",
             lines: lines,
             inset: noteInset
         )
@@ -722,12 +722,17 @@ private final class ReviewFooter: Surface {
 
     func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, notes: [LineNote]) {
         kind = target.isMain ? .main : (store.isTargetMerged ? .merged : .workspace)
-        let workspaceViews: [NSView] = [notesLabel, send, copy, clear, delete, split]
-        let mainViews: [NSView] = [mainLabel, copyMain, discard, commit]
+        let workspaceViews: [NSView] = [notesLabel, delete, split]
+        let mainViews: [NSView] = [mainLabel, discard, commit]
         let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
         workspaceViews.forEach { $0.isHidden = kind != .workspace }
         mainViews.forEach { $0.isHidden = kind != .main }
         mergedViews.forEach { $0.isHidden = kind != .merged }
+        // Note actions show only with notes; Send only when a running claude can take them.
+        let hasNotes = !notes.isEmpty
+        [copy, clear].forEach { $0.isHidden = kind != .workspace || !hasNotes }
+        copyMain.isHidden = kind != .main || !hasNotes
+        send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
         let files = Set(notes.map(\.note.path)).count
         let font = DesignTokens.Text.small.nsFont
         let label = RichText().add("● ", font, Theme.Color.accent)
@@ -740,11 +745,8 @@ private final class ReviewFooter: Surface {
             Theme.Color.textBody
         )
         notesLabel.attributedStringValue = label.value
-        send.title = "Send to ✻ claude in \(target.name)"
-        send.isEnabled = !notes.isEmpty && !store.isRunning
-        copy.isEnabled = !notes.isEmpty
-        copyMain.isEnabled = !notes.isEmpty
-        clear.isEnabled = !notes.isEmpty
+        send.title = "Send to ✻ claude in \(store.name(of: target))"
+        send.isEnabled = !store.isRunning
         split.main.title = "Merge into \(store.mainBranch)…"
         split.main.toolTip = "Merge \(target.branch ?? target.name) into \(store.mainBranch) on this Mac"
         split.main.isEnabled = !store.isRunning
@@ -762,6 +764,7 @@ private final class ReviewFooter: Surface {
         var x = DesignTokens.Space.s16
         var right = bounds.width - DesignTokens.Space.s16
         func left(_ view: NSView, width: CGFloat? = nil) {
+            guard !view.isHidden else { return }
             let width = width ?? Self.width(of: view)
             if view is TextLabel || view is StatusDotView {
                 place(view, x: x, height: bounds.height, width: width)
@@ -786,6 +789,7 @@ private final class ReviewFooter: Surface {
             trailing(delete)
         case .main:
             left(mainLabel)
+            left(send)
             left(copyMain)
             trailing(commit)
             trailing(discard)
