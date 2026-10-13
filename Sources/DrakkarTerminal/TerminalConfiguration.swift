@@ -60,6 +60,9 @@ package struct TerminalConfiguration: Sendable, Hashable {
             "foreground = \(color.termForeground.hexString)",
             "cursor-color = \(color.termCursor.hexString)",
             "selection-background = \(color.termSelection.hexString)",
+            // Unset, Ghostty draws selected text in the window background colour, which is
+            // unreadable on the selection colour; keep each cell's own colour, as the editor does.
+            "selection-foreground = cell-foreground",
         ] + palette.enumerated().map { "palette = \($0.offset)=\($0.element.hexString)" }
     }
 
