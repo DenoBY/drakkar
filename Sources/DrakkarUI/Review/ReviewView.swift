@@ -22,8 +22,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let actions: ReviewActions
     private let header = ReviewHeader()
     private let fileList: ReviewFileList
-    private let fileHeader = FileHeader()
-    private let diffView = DiffView(options: DiffView.Options(lines: .review))
+    private let diffView = DiffView(options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset))
     private let footer = ReviewFooter()
     private var empty: EmptyStateView?
     /// Title and message of `empty`.
@@ -56,7 +55,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.delegate = self
         diffView.copyNoticePlacement = (ReviewMetrics.noticeBottom, ReviewMetrics.copyNotice)
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
-        [header, fileHeader, diffView, footer].forEach(addSubview)
+        [header, diffView, footer].forEach(addSubview)
         fileList.onSelect = { [weak self] path in
             self?.closeEditor()
             self?.store.select(path)
@@ -109,15 +108,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.show(files, selected: selection?.file.path, notes: counts, isLoading: store.isLoading)
         footer.show(store: store, project: project, target: target, notes: notes)
         footer.isHidden = !store.showsFooter
-        if let selection {
-            fileHeader.show(selection.file)
-        }
         if selection != shownSelection {
             shownSelection = selection
             editing = nil
             diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
             noteViews = [:]
         }
+        diffView.rollsBackBlocks = store.rollsBackBlocks
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: files.isEmpty && !store.isLoading)
         reloadWhenChanged(project, target)
@@ -172,16 +169,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let bodyHeight = max(0, bounds.height - headerHeight - footerHeight)
         let diffX: CGFloat = 0
         let diffWidth = bounds.width
-        let fileHeaderHeight = ReviewMetrics.fileHeaderHeight
-        fileHeader.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: fileHeaderHeight)
-        diffView.frame = NSRect(
-            x: diffX,
-            y: bodyTop + fileHeaderHeight,
-            width: diffWidth,
-            height: max(0, bodyHeight - fileHeaderHeight)
-        )
+        // No file header row: CHANGED FILES already names the file, its status and counts.
+        diffView.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
         let hasFile = shownSelection != nil && empty == nil
-        fileHeader.isHidden = !hasFile
         diffView.isHidden = !hasFile
         empty?.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
         resizeNotes()
@@ -246,7 +236,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         guard let selection = shownSelection else { return 0 }
         let numbers = selection.diff.hunks.flatMap(\.lines).flatMap { [$0.oldNumber ?? 0, $0.newNumber ?? 0] }
         let maxNumber = max(numbers.max() ?? 1, selection.newFileLines?.count ?? 0)
-        let columns = DiffColumns(metrics: DiffMetrics(), mode: diffView.mode, maxNumber: maxNumber)
+        let columns = DiffColumns(metrics: diffView.metrics, mode: diffView.mode, maxNumber: maxNumber)
         return columns.codeX - (diffView.mode == .final ? ReviewMetrics.finalNoteShift : 0)
     }
 
@@ -297,6 +287,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
         guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
         return window?.makeFirstResponder(fileList) ?? false
+    }
+
+    func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {
+        Task { await store.rollBack(blocks) }
     }
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
@@ -597,65 +591,6 @@ private final class PullRequestChip: Surface {
 
     override func mouseDown(with event: NSEvent) {
         onPress?()
-    }
-}
-
-// MARK: - File header
-
-/// `M daemon/conn.py +31 −8` over the diff.
-private final class FileHeader: Surface {
-    private let letter = TextLabel("", font: ReviewType.letter, color: Theme.Color.textMuted)
-    private let path = TextLabel("", font: Typography.monoRow, color: Theme.Color.textMuted)
-    private let stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    init() {
-        super.init(background: Theme.Color.surfaceSidebar)
-        dividers = [.bottom]
-        [letter, path, stat].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ file: ReviewFile) {
-        letter.stringValue = file.letter
-        letter.color = Self.letterColor(file.kind)
-        let font = Typography.monoRow
-        let text = RichText()
-        if !file.folder.isEmpty { text.add(file.folder + "/", font, Theme.Color.textMuted) }
-        text.add(file.name, font, Theme.Color.textPrimary)
-        path.attributedStringValue = text.value
-        var parts: [String] = []
-        if file.isBinary { parts.append("binary") }
-        if file.additions > 0 { parts.append("+\(file.additions)") }
-        if file.deletions > 0 { parts.append("−\(file.deletions)") }
-        stat.stringValue = parts.joined(separator: " ")
-        needsLayout = true
-    }
-
-    static func letterColor(_ kind: FileChangeKind) -> RGBA {
-        switch kind {
-        case .added, .untracked, .copied: Theme.Color.statusDone
-        case .deleted, .conflicted: Theme.Color.statusError
-        case .modified, .renamed: Theme.Color.statusWorking
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = ReviewMetrics.headerGap
-        var x = DesignTokens.Space.s16
-        place(letter, x: x, height: bounds.height, width: letter.fittingWidth)
-        x += letter.fittingWidth + gap - DesignTokens.Space.s4
-        let pathWidth = min(
-            path.fittingWidth,
-            max(0, bounds.width - DesignTokens.Space.s16 - gap - x - stat.fittingWidth)
-        )
-        place(path, x: x, height: bounds.height, width: pathWidth)
-        x += pathWidth + gap - DesignTokens.Space.s4
-        place(stat, x: x, height: bounds.height, width: stat.fittingWidth)
     }
 }
 

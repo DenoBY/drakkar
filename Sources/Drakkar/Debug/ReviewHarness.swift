@@ -19,7 +19,9 @@ import os
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the ReviewMode board:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
-/// with the Git log open). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// with the Git log open); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
+/// daemon/conn.py), hunkdone (that block rolled back a few seconds after the window opens, the
+/// notice shown). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
@@ -64,8 +66,14 @@ final class ReviewHarness {
                 ?? (state == "prsignedout" ? "signedout" : (state == "prmissing" ? "missing" : "ready"))
         )
         let files = SystemProjectFiles(runner: runner)
+        let blocks = BlockRollbacker(git: git, files: files)
         center = ReviewCenter(
-            services: ReviewServices(github: gh, trash: { try await files.trash($0) }, readFile: AppDelegate.readFile)
+            services: ReviewServices(
+                github: gh,
+                trash: { try await files.trash($0) },
+                readFile: AppDelegate.readFile,
+                rollBackBlocks: { try await blocks.rollBack($0) }
+            )
         )
         review = ReviewCoordinator(center: center, pool: pool)
         review.install(in: hooks)
@@ -121,7 +129,7 @@ final class ReviewHarness {
             [
                 "main", "mainnotes", "mainnoclaude", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
                 "treefolder",
-                "statuses", "empty",
+                "statuses", "empty", "hunkhover", "hunkdone",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
@@ -155,7 +163,8 @@ final class ReviewHarness {
         await pressInFileList(Self.treeKeys[state] ?? [])
     }
 
-    /// Opens the Rollback dialog or the CHANGED FILES menu of the rollback states; false for any other state.
+    /// Opens the Rollback dialog or the CHANGED FILES menu of the rollback states, or runs the block
+    /// rollback states; false for any other state.
     private func runChangedFiles(_ state: String, store reviewStore: ReviewStore) async -> Bool {
         switch state {
         case "rollback":
@@ -165,8 +174,31 @@ final class ReviewHarness {
                 views(of: ReviewFileList.self, in: window.contentView).first?.showMenu(forRow: "daemon/helper.py")
             }
         default:
-            return false
+            return await runBlockRollback(state, store: reviewStore)
         }
+        return true
+    }
+
+    /// Shows ↶ on the last block of main's daemon/conn.py, or rolls that block back; false for any other state.
+    private func runBlockRollback(_ state: String, store reviewStore: ReviewStore) async -> Bool {
+        guard state == "hunkhover" || state == "hunkdone", let main = reviewStore.project?.main else { return false }
+        reviewStore.review(main, file: "daemon/conn.py")
+        await settle()
+        guard let block = reviewStore.selection?.diff.changeBlocks.last,
+            let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
+            let diff = views(of: DiffView.self, in: window.contentView).first(where: { !$0.isHiddenOrHasHiddenAncestor }
+            )
+        else { return true }
+        let line = DiffLineID.new(block.new.lowerBound + 1)
+        if state == "hunkhover" {
+            diff.showRollbackHover(on: line)
+            return true
+        }
+        diff.takeKeyboard()
+        diff.placeCursor(on: line)
+        // Time to find the window before the block goes; the notice then fades in 3 s.
+        await settle(4)
+        await reviewStore.rollBack([block])
         return true
     }
 
@@ -544,6 +576,15 @@ final class ReviewHarness {
         if [ "$STATE" = rollback ] || [ "$STATE" = rollbackmenu ]; then
           git add daemon/session.py
           echo 'print("scratch")' > scratch.py
+        fi
+        if [ "$STATE" = hunkhover ] || [ "$STATE" = hunkdone ]; then
+          python3 - <<'EOF'
+        p = 'daemon/conn.py'
+        s = open(p).read()
+        s = s.replace("        argv = ['ssh', self.host, 'python3', '-', '--helper']\n", "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']\n")
+        s = s.replace("    def attach(self, session_id: str) -> Session:\n", "    def attach(self, session_id: str) -> Session:\n        if session_id in self._attached:\n            return self._attached[session_id]\n")
+        open(p, 'w').write(s)
+        EOF
         fi
         if [ "$STATE" = statuses ]; then
           printf 'def staged():\n    return 3\n' > daemon/staged.py

@@ -224,10 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static func makeReviewServices() -> ReviewServices {
         let runner = SystemProcessRunner()
         let files = SystemProjectFiles(runner: runner)
+        let blocks = BlockRollbacker(git: CLIGitClient(runner: runner), files: files)
         return ReviewServices(
             github: CLIGitHubClient(runner: runner),
             trash: { try await files.trash($0) },
-            readFile: readFile
+            readFile: readFile,
+            rollBackBlocks: { try await blocks.rollBack($0) }
         )
     }
 

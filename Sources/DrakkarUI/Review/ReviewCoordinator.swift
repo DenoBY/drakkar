@@ -286,6 +286,23 @@ private final class Presenter {
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
+        case .rolledBack(let title, let detail):
+            view = NoticeView(dot: .done, title: title, detail: detail)
+            // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
+            view.show(
+                in: window,
+                bottomInset: ReviewMetrics.noticeBottom,
+                width: ReviewMetrics.wideNotice,
+                lifetime: DiffMetrics.copyNoticeLifetime
+            )
+            return
+        case .changedOnDisk(let path):
+            width = ReviewMetrics.wideNotice
+            view = NoticeView(
+                dot: .waiting,
+                title: "File changed on disk — diff refreshed",
+                detail: "nothing rolled back · \(path)"
+            )
         }
         view.show(in: window, bottomInset: ReviewMetrics.noticeBottom, width: width)
     }

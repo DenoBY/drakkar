@@ -266,13 +266,14 @@ extension DiffView {
         return true
     }
 
-    /// ⌘C, ⇧⌘C, ⌥⇧⌘C and ⌘A.
+    /// ⌘C, ⇧⌘C, ⌥⇧⌘C, ⌘A and ⌥⌘Z.
     private func handleCommandShortcut(_ key: String, flags: NSEvent.ModifierFlags) -> Bool {
         switch (flags, key) {
         case ([.command, .shift], "c"): copyReference()
         case ([.command, .option, .shift], "c"): copyReferenceWithCode()
         case ([.command], "c"): copy(nil)
         case ([.command], "a"): selectAllRows()
+        case ([.command, .option], "z") where options.lines == .review: rollBackPicked()
         default: return false
         }
         return true
@@ -470,7 +471,7 @@ extension DiffView {
 
     // MARK: Menu
 
-    /// Shows the menu of the pick: copy, note, editor; at a window point, or under the last picked row.
+    /// Shows the menu of the pick: copy, note, editor, rollback; at a window point, or under the last picked row.
     package func showLineMenu(at windowPoint: NSPoint? = nil) {
         guard let window, let pick else { return }
         let reference = pick.excerpt.reference
@@ -488,6 +489,10 @@ extension DiffView {
             entries.append(
                 menuItem("Open in editor at line \(lines.lowerBound)", .pencil, key: "i") { $0.openInEditor() }
             )
+        }
+        if !pickedBlocks().isEmpty {
+            entries.append(.divider)
+            entries.append(menuItem("Rollback this change", .rollback, key: "⌥⌘Z") { $0.rollBackPicked() })
         }
         entries.append(.divider)
         entries.append(menuItem("Clear selection", .close, key: "Esc") { $0.clearSelection() })
@@ -529,6 +534,8 @@ extension DiffView {
         case .dragged: mouseDragged(to: point, event: event)
         case .up: mouseUp(at: point)
         case .right: rightClick(at: point, event: event)
+        case .moved: updateRollbackHover(at: point)
+        case .exited: updateRollbackHover(at: nil)
         }
     }
 

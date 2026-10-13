@@ -318,11 +318,8 @@ package final class ReviewStore {
 
     /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
     static func lines(of text: String) -> [String] {
-        var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
-            String(Substring(line.last == UInt8(ascii: "\r") ? line.dropLast() : line))
-        }
-        if lines.last == "" { lines.removeLast() }
-        return lines
+        // The same split the block rollback checks the file on disk with.
+        BlockRollback.lines(of: text)
     }
 
     // MARK: - Notes

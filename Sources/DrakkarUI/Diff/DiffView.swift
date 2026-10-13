@@ -21,6 +21,8 @@ package protocol DiffViewDelegate: AnyObject {
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool
     /// Called after a copy, with the notice the view shows in the window to confirm it.
     func diffView(_ diffView: DiffView, didCopy title: String, detail: String)
+    /// Called when ↶, Rollback this change or ⌥⌘Z asks to roll blocks of changes back.
+    func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock])
 }
 
 extension DiffViewDelegate {
@@ -31,6 +33,7 @@ extension DiffViewDelegate {
     package func diffView(_ diffView: DiffView, stepFileBy offset: Int) {}
     package func diffViewWantsToLeave(_ diffView: DiffView) -> Bool { false }
     package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {}
+    package func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {}
 }
 
 /// A search hit in a diff line.
@@ -70,17 +73,21 @@ package final class DiffView: NSView {
         package var showsChangeMap: Bool
         package var showsStickyHeader: Bool
         package var lines: Lines
+        /// Space left of the note column: ``DiffMetrics/noteInset``.
+        package var noteInset: CGFloat
 
         package init(
             numberColumns: DiffMetrics.NumberColumns = .oldAndNew,
             showsChangeMap: Bool = true,
             showsStickyHeader: Bool = false,
-            lines: Lines = .none
+            lines: Lines = .none,
+            noteInset: CGFloat = 0
         ) {
             self.numberColumns = numberColumns
             self.showsChangeMap = showsChangeMap
             self.showsStickyHeader = showsStickyHeader
             self.lines = lines
+            self.noteInset = noteInset
         }
     }
 
@@ -99,10 +106,13 @@ package final class DiffView: NSView {
 
     /// The diff shown.
     ///
-    /// Setting it closes the folds, drops search hits and views below lines, and scrolls to
-    /// the top; ``noteLines`` stay as the caller set them.
+    /// Setting it closes the folds, drops search hits and views below lines, and scrolls to the top
+    /// unless it is the same file again; ``noteLines`` stay as the caller set them.
     package var document: DiffDocument? {
         didSet {
+            // The same file read again (a rollback, an agent's write) stays where it was on screen.
+            let isSameFile = oldValue != nil && oldValue?.diff.change.path == document?.diff.change.path
+            let top = isSameFile ? topLine() : nil
             revealed = [:]
             findMatches = []
             currentFindMatch = nil
@@ -114,7 +124,7 @@ package final class DiffView: NSView {
             startColouring()
             switchCursor(from: oldValue?.diff.change.path, to: document?.diff.change.path)
             reloadRows()
-            scrollToY(0)
+            restoreTopLine(top)
             placeCursorOnFocus()
         }
     }
@@ -135,6 +145,13 @@ package final class DiffView: NSView {
             content.noteLines = noteLines
             content.needsDisplay = true
         }
+    }
+
+    /// True when blocks of changes roll back one at a time; never in Final.
+    ///
+    /// ↶ over a hovered block, Rollback this change in the menu and ⌥⌘Z, as on `ReviewHunkRollback.dc.html`.
+    package var rollsBackBlocks = false {
+        didSet { if rollsBackBlocks != oldValue { updateRollbackHover() } }
     }
 
     /// Counts documents shown, so colours lexed for an earlier one are dropped.
@@ -172,6 +189,10 @@ package final class DiffView: NSView {
     var drag: DiffDrag?
     /// Where the cursor was in files shown before, by path, so it comes back to its place.
     var cursorByPath: [String: DiffCursorPlace] = [:]
+    /// ↶ of the block under the mouse; see `DiffView+Rollback.swift`.
+    let rollbackButton = DiffRollbackButton()
+    /// The block ↶ rolls back.
+    var hoveredBlock: ChangeBlock?
     private var accessories: [DiffLineID: NSView] = [:]
     private var findMatches: [DiffTextMatch] = []
     private var currentFindMatch: Int?
@@ -181,7 +202,7 @@ package final class DiffView: NSView {
     /// Creates an empty diff view.
     package init(options: Options = Options()) {
         self.options = options
-        metrics = DiffMetrics(numberColumns: options.numberColumns)
+        metrics = DiffMetrics(numberColumns: options.numberColumns, noteInset: options.noteInset)
         content = DiffContentView(metrics: metrics)
         changeMap = DiffChangeMapView(metrics: metrics)
         sticky = DiffStickyHeaderView(metrics: metrics, renderer: content.renderer, columns: content.columns)
@@ -246,6 +267,9 @@ package final class DiffView: NSView {
             addSubview(sticky)
         }
         content.onMouse = { [weak self] kind, event in self?.handleMouse(kind, event) }
+        rollbackButton.isHidden = true
+        rollbackButton.onPress = { [weak self] in self?.rollBackHoveredBlock() }
+        content.addSubview(rollbackButton)
         content.selectsText = options.lines != .none
         content.gutterTakesClicks = options.lines != .copy
         changeMap.onClick = { [weak self] y in self?.centre(onY: y) }
@@ -554,6 +578,7 @@ package final class DiffView: NSView {
         content.invalidateLines()
         relayout()
         showPicks()
+        updateRollbackHover()
     }
 
     private func placeholder() -> String {
@@ -622,6 +647,7 @@ package final class DiffView: NSView {
     @objc private func clipViewDidScroll(_ notification: Notification) {
         updateStickyHeader()
         window?.invalidateCursorRects(for: content)
+        updateRollbackHover()
     }
 
     private func updateStickyHeader() {

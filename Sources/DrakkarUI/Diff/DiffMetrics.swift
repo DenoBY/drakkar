@@ -21,14 +21,17 @@ package struct DiffMetrics {
 
     package let rowHeight: CGFloat
     package let foldHeight: CGFloat = 24
-    /// Space above the first row: none, so the first row starts right under the divider of the
-    /// file header above the diff (the board's `padding: 8px 0` left an empty band there).
+    /// Space above the first row: none, so the first row starts right under whatever sits above the
+    /// diff (the board's `padding: 8px 0` left an empty band there).
     package let topPadding: CGFloat = 0
     /// Space below the last row.
     package let bottomPadding: CGFloat = Theme.Space.s8
 
     /// Column for note dots; clicking a line number adds a note there.
     package let noteColumn: CGFloat = Theme.Space.s16
+    /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge
+    /// (`.claude/boards/ReviewHunkRollback.dc.html`).
+    package let noteInset: CGFloat
     package let numberColumn: CGFloat
     /// Space between a line number and the column's right edge.
     package let numberPadding: CGFloat = Theme.Space.s8
@@ -63,10 +66,18 @@ package struct DiffMetrics {
     /// The "Copied …" notice fades sooner than other notices: 3 s on the ReviewNavigation board.
     package static let copyNoticeLifetime: Duration = .seconds(3)
 
+    /// The ↶ button of a hovered block of changes in the note column, from `ReviewHunkRollback.dc.html`.
+    static let rollbackButton: CGFloat = 16
+    static let rollbackIcon: CGFloat = 12
+    /// Opacity of the primary text colour behind ↶ under the mouse: the board's `rgba(255,255,255,.08)`.
+    static let rollbackHoverAlpha: CGFloat = 0.08
+
     /// Creates metrics for the code text style.
     ///
-    /// - Parameter numberColumns: Which line numbers the gutter shows.
-    package init(numberColumns: NumberColumns = .oldAndNew) {
+    /// - Parameters:
+    ///   - numberColumns: Which line numbers the gutter shows.
+    ///   - noteInset: Space left of the note column.
+    package init(numberColumns: NumberColumns = .oldAndNew, noteInset: CGFloat = 0) {
         let style = Theme.Text.code
         let font = style.nsFont
         codeFont = font
@@ -77,6 +88,7 @@ package struct DiffMetrics {
         // The board's 44 pt fits five digits; longer files grow the column instead of clipping.
         numberColumn = 44
         self.numberColumns = numberColumns
+        self.noteInset = noteInset
     }
 
     /// Width of a number column's text that fits `digits` digits, padding not included.
@@ -104,10 +116,11 @@ package struct DiffColumns: Sendable, Equatable {
     package init(metrics: DiffMetrics, mode: DiffMode, maxNumber: Int) {
         let digits = String(max(maxNumber, 1)).count
         let width = metrics.numberColumnWidth(digits: digits)
-        noteX = 0
+        noteX = metrics.noteInset
+        let numbersX = noteX + metrics.noteColumn
         if mode == .final {
             oldNumberRight = nil
-            newNumberRight = metrics.noteColumn + width
+            newNumberRight = numbersX + width
             signX = newNumberRight + metrics.finalNumberPadding
             signWidth = metrics.finalBarWidth
             codeX = signX + metrics.finalBarWidth + metrics.finalBarGap
@@ -117,11 +130,11 @@ package struct DiffColumns: Sendable, Equatable {
         let slot = width + metrics.numberPadding
         switch metrics.numberColumns {
         case .oldAndNew:
-            oldNumberRight = metrics.noteColumn + width
-            newNumberRight = metrics.noteColumn + slot + width
+            oldNumberRight = numbersX + width
+            newNumberRight = numbersX + slot + width
         case .newOnly:
             oldNumberRight = nil
-            newNumberRight = metrics.noteColumn + width
+            newNumberRight = numbersX + width
         }
         signX = newNumberRight + metrics.numberPadding
         signWidth = metrics.signColumn
