@@ -127,13 +127,35 @@ package final class TitleBarView: Surface {
         needsLayout = true
     }
 
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(fullScreenChanged),
+                name: name,
+                object: window
+            )
+        }
+    }
+
+    @objc private func fullScreenChanged(_ note: Notification) {
+        needsLayout = true
+    }
+
     override package func layout() {
         super.layout()
         typealias Dims = TitleBarMetrics
         // The bottom divider is not part of the bar.
         let height = bounds.height - 1
         let buttonTop = (height - Dims.button) / 2
-        let lightsWidth = Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
+        // Native full screen hides the window buttons, so their room is dropped.
+        let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
+        let lightsWidth =
+            isFullScreen
+            ? Metrics.trafficLightInset
+            : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
         sidebarButton.frame = NSRect(x: lightsWidth, y: buttonTop, width: Dims.button, height: Dims.button)
         var x = lightsWidth + Dims.button + DesignTokens.Space.s8
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
