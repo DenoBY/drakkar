@@ -183,7 +183,7 @@ enum ReviewMetrics {
 
 /// Fonts of the Review board between the token sizes.
 enum ReviewType {
-    /// "Review" in the header and other 13-point semibold words.
+    /// 13-point semibold words.
     static var strong: NSFont { DesignTokens.Text.heading.resized(to: 13) }
     /// "Cannot be undone." in the Rollback dialog: `font-weight: 600` at 12 points.
     static var strong12: NSFont { DesignTokens.Text.heading.resized(to: 12) }
