@@ -201,7 +201,7 @@ package final class FilesSidebarView: FlippedView {
         let remove: () -> Void = { [weak store] in store?.requestDelete(row) }
         var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isRepository, let project = store.project {
-            let review: () -> Void = { [weak self] in self?.actions.review(project, copy) }
+            let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             let hint = "Its changes in Review for \(store.name(of: copy))"
             entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
         }

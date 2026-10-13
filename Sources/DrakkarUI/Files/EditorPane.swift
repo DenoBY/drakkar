@@ -14,7 +14,7 @@ protocol EditorPaneOwner: AnyObject {
     /// The text changed: matches of the find bar move.
     func paneTextChanged()
     /// Open in Review from the editor's menu: Review on the copy the file belongs to.
-    func paneWantsReview(of copy: URL)
+    func paneWantsReview(of copy: URL, file: String)
 }
 
 /// One editor tab's view: the code with its gutter, and the change map.
@@ -319,6 +319,6 @@ extension EditorPane: CodeTextViewCommands {
     }
 
     func codeViewOpenInReview() {
-        owner?.paneWantsReview(of: document.copy)
+        owner?.paneWantsReview(of: document.copy, file: document.path)
     }
 }

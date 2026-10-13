@@ -421,9 +421,9 @@ extension FilesWorkArea: EditorPaneOwner {
         if findBar.isOpen { updateMatches(moveToNearest: false) }
     }
 
-    func paneWantsReview(of copy: URL) {
+    func paneWantsReview(of copy: URL, file: String) {
         guard let project = store.project else { return }
-        actions?.review(project, copy)
+        actions?.review(project, copy, file: file)
     }
 }
 
