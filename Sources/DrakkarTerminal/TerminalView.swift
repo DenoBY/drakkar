@@ -18,7 +18,7 @@ package final class TerminalView: NSView {
 
     let app: TerminalApp
     private let launch: TerminalLaunch
-    private let token = SurfaceToken()
+    private let token: SurfaceToken
     private(set) var surface: ghostty_surface_t?
     // Kept until the surface is freed (TERM-4), although libghostty copies them today.
     private var launchStrings: LaunchStrings?
@@ -44,6 +44,7 @@ package final class TerminalView: NSView {
     package init(app: TerminalApp, launch: TerminalLaunch = TerminalLaunch()) {
         self.app = app
         self.launch = launch
+        token = SurfaceToken(handlesChildExit: launch.exitNotice == .app)
         super.init(frame: .zero)
         wantsLayer = true
         token.view = self
@@ -512,6 +513,12 @@ package final class TerminalView: NSView {
 /// callback in flight can always dereference it; `view` is `nil` once the view is gone.
 final class SurfaceToken {
     weak var view: TerminalView?
+    /// True when the app shows its own notice after the command exits, so libghostty prints none.
+    nonisolated let handlesChildExit: Bool
+
+    init(handlesChildExit: Bool) {
+        self.handlesChildExit = handlesChildExit
+    }
 
     nonisolated static func from(_ userdata: UnsafeMutableRawPointer?) -> SurfaceToken? {
         userdata.map { Unmanaged<SurfaceToken>.fromOpaque($0).takeUnretainedValue() }

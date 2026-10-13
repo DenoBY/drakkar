@@ -32,12 +32,12 @@ enum GhosttyCallbacks {
     nonisolated static func action(_: ghostty_app_t?, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
         guard target.tag == GHOSTTY_TARGET_SURFACE,
             let surface = target.target.surface,
-            let (copied, performed) = copy(action),
             // The action callback carries no userdata, so the token comes from the surface.
             // This getter may run off main (at this pin action_cb runs inside
             // ghostty_app_tick on main); it only reads a field set at creation
             // (`return surface.userdata` in apprt/embedded.zig).
-            let token = SurfaceToken.from(ghostty_surface_userdata(surface))
+            let token = SurfaceToken.from(ghostty_surface_userdata(surface)),
+            let (copied, performed) = copy(action, handlesChildExit: token.handlesChildExit)
         else { return false }
         Task { @MainActor in token.view?.handle(copied) }
         return performed
@@ -102,11 +102,15 @@ enum GhosttyCallbacks {
 
     /// Copies the actions Drakkar handles; `performed` is what libghostty is told.
     ///
-    /// Child exit is reported but not performed, so libghostty still prints its
-    /// "Process exited" line in the pane.
-    private nonisolated static func copy(_ action: ghostty_action_s) -> (SurfaceAction, performed: Bool)? {
+    /// A child exit counts as performed only when the app shows its own notice; otherwise
+    /// libghostty prints its "Process exited" line in the pane (`childExited` in Surface.zig).
+    /// Either way, a key pressed afterwards still asks to close the surface.
+    private nonisolated static func copy(
+        _ action: ghostty_action_s,
+        handlesChildExit: Bool
+    ) -> (SurfaceAction, performed: Bool)? {
         if let event = event(action) {
-            if case .childExited = event { return (.event(event), false) }
+            if case .childExited = event { return (.event(event), handlesChildExit) }
             return (.event(event), true)
         }
         return viewAction(action).map { ($0, true) }
