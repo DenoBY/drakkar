@@ -270,6 +270,10 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         refreshStatus()
     }
 
+    func transcriptViewDidUpdateMatches(_ view: TranscriptView) {
+        refreshStatus()
+    }
+
     func windowWillClose(_ notification: Notification) {
         feed?.cancel()
         if let keyMonitor {

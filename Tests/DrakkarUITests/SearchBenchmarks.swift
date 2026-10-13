@@ -57,6 +57,34 @@ struct UISearchBenchmarks {
         }
     }
 
+    @Test("Find in a session of 400 prompts")
+    func transcriptFind() {
+        let output = (1...60).map { "PHPUnit 10.5 \($0): tests/Feature/OrderTest.php::test_total_\($0) passed" }
+            .joined(separator: "\n")
+        var items: [TranscriptItem] = []
+        for index in 0..<400 {
+            items.append(.prompt(text: "Fix the coupon total for order \(index)", date: nil))
+            items.append(
+                .toolCall(
+                    ToolCall(id: "\(index)", name: "Bash", argument: "phpunit", output: output, state: .succeeded)
+                )
+            )
+            items.append(.answer(markdown: "The total now rounds once.\n\n```php\n$total = round($sum, 2);\n```"))
+        }
+        let document = TranscriptDocument(builder: TranscriptBlockBuilder())
+        document.geometry = TranscriptStyle().geometry(width: 900)
+        document.update(items)
+        var step = 0
+        let queries = ["o", "or", "ord", "orde", "order", "order 3", "order 39"]
+        Self.measure("Session find per key, all lines, 400 prompts", steps: 14) {
+            document.search(queries[step % queries.count])
+            step += 1
+        }
+        Self.measure("Session find per key, main-actor part, 400 prompts", steps: 14) {
+            _ = document.searchLines
+        }
+    }
+
     static func measure(_ label: String, steps: Int, _ step: () -> Void) {
         let clock = ContinuousClock()
         var times: [Duration] = []

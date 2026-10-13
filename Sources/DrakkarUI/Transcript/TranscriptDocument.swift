@@ -18,7 +18,7 @@ final class TranscriptDocument {
     }
 
     /// A search hit: a range of a line's text.
-    struct Match: Equatable {
+    nonisolated struct Match: Equatable, Sendable {
         var block: Int
         var line: Int
         /// UTF-16 offsets in the line's text.
@@ -33,6 +33,16 @@ final class TranscriptDocument {
     private(set) var prompts: [Int] = []
     private(set) var matches: [Match] = []
     private(set) var query = ""
+    /// Counts changes of the lines, so matches found in older lines are not shown.
+    private(set) var linesGeneration = 0
+    private var searchableCache: [SearchLine]?
+
+    /// A line search looks at, with where it is.
+    nonisolated struct SearchLine: Sendable {
+        var block: Int
+        var line: Int
+        var text: String
+    }
 
     var builder: TranscriptBlockBuilder {
         didSet { rebuildAll() }
@@ -70,7 +80,8 @@ final class TranscriptDocument {
         }
         prompts = blocks.indices.filter { blocks[$0].isPrompt }
         relayout(from: first)
-        research()
+        // Matches in the blocks before the change stay valid until the search runs again.
+        linesChanged(keepingMatchesBefore: first)
         return first
     }
 
@@ -79,7 +90,13 @@ final class TranscriptDocument {
             blocks[index].content = builder.content(of: blocks[index].item)
         }
         relayout(from: 0)
-        research()
+        linesChanged(keepingMatchesBefore: 0)
+    }
+
+    private func linesChanged(keepingMatchesBefore block: Int) {
+        linesGeneration += 1
+        searchableCache = nil
+        matches.removeAll { $0.block >= block }
     }
 
     // MARK: - Folding
@@ -184,27 +201,58 @@ final class TranscriptDocument {
     // MARK: - Search
 
     /// Finds every case-insensitive occurrence of `query` in prompts, answers and tool output,
-    /// folded parts included.
+    /// folded parts included, now.
+    ///
+    /// ``TranscriptView`` finds off the main actor instead: ``searchLines``, ``find(_:in:)``,
+    /// ``setMatches(_:for:generation:)``.
     func search(_ query: String) {
-        self.query = query
-        research()
+        setMatches(Self.matches(of: query, in: searchLines), for: query, generation: linesGeneration)
     }
 
-    private func research() {
-        matches = []
-        guard !query.isEmpty else { return }
+    /// The lines search looks at; fold labels are controls, not content.
+    var searchLines: [SearchLine] {
+        if let searchableCache { return searchableCache }
+        var lines: [SearchLine] = []
         for (blockIndex, block) in blocks.enumerated() {
             for (lineIndex, line) in block.content.lines.enumerated() where line.isSearchable {
-                let text = line.text as NSString
-                var searchRange = NSRange(location: 0, length: text.length)
-                while searchRange.length > 0 {
-                    let found = text.range(of: query, options: .caseInsensitive, range: searchRange)
-                    guard found.location != NSNotFound, found.length > 0 else { break }
-                    matches.append(Match(block: blockIndex, line: lineIndex, range: found.location..<NSMaxRange(found)))
-                    searchRange = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
-                }
+                lines.append(SearchLine(block: blockIndex, line: lineIndex, text: line.text))
             }
         }
+        searchableCache = lines
+        return lines
+    }
+
+    /// Finds `query` in `lines` off the main actor; a long session holds tens of thousands of lines.
+    ///
+    /// - Returns: The matches; partial when the task is cancelled, as a newer query does.
+    @concurrent
+    nonisolated static func find(_ query: String, in lines: [SearchLine]) async -> [Match] {
+        matches(of: query, in: lines)
+    }
+
+    /// Shows the matches of `query` found in the lines of `generation`; matches found in older
+    /// lines are dropped.
+    func setMatches(_ found: [Match], for query: String, generation: Int) {
+        guard generation == linesGeneration else { return }
+        self.query = query
+        matches = query.isEmpty ? [] : found
+    }
+
+    private nonisolated static func matches(of query: String, in lines: [SearchLine]) -> [Match] {
+        guard !query.isEmpty else { return [] }
+        var matches: [Match] = []
+        for (index, line) in lines.enumerated() {
+            if index % 1024 == 0, Task.isCancelled { break }
+            let text = line.text as NSString
+            var searchRange = NSRange(location: 0, length: text.length)
+            while searchRange.length > 0 {
+                let found = text.range(of: query, options: .caseInsensitive, range: searchRange)
+                guard found.location != NSNotFound, found.length > 0 else { break }
+                matches.append(Match(block: line.block, line: line.line, range: found.location..<NSMaxRange(found)))
+                searchRange = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+            }
+        }
+        return matches
     }
 
     /// Matches of the search in each prompt; matches before the first prompt are not counted.

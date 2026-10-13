@@ -90,6 +90,33 @@ struct TranscriptDocumentTests {
         #expect(y > document.tops[match.block])
     }
 
+    @Test("Search off the main actor finds the same; matches of older lines or a cancelled search are dropped")
+    func searchOffMain() async {
+        let document = makeDocument(items)
+        let lines = document.searchLines
+        let generation = document.linesGeneration
+        let found = await TranscriptDocument.find("OUT", in: lines)
+        #expect(found.count == 10)
+        document.update(items + [.answer(markdown: "out again")])
+        document.setMatches(found, for: "OUT", generation: generation)
+        #expect(document.matches.isEmpty)
+        let fresh = await TranscriptDocument.find("OUT", in: document.searchLines)
+        document.setMatches(fresh, for: "OUT", generation: document.linesGeneration)
+        #expect(document.matches.count == 11)
+        let cancelled = Task.detached { await TranscriptDocument.find("OUT", in: lines) }
+        cancelled.cancel()
+        #expect(await cancelled.value.isEmpty)
+    }
+
+    @Test("New lines keep the matches of the blocks before them until the search runs again")
+    func updateKeepsEarlierMatches() {
+        let document = makeDocument(items)
+        document.search("e")
+        let before = document.matches.filter { $0.block < 3 }
+        document.update(Array(items.prefix(3)) + [.prompt(text: "changed", date: nil)])
+        #expect(document.matches == before)
+    }
+
     @Test("Fold labels are not searched")
     func labelsSkipped() {
         let document = makeDocument(items)

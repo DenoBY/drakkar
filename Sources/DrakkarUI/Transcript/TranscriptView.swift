@@ -7,6 +7,8 @@ package protocol TranscriptViewDelegate: AnyObject {
     func transcriptView(_ view: TranscriptView, didChangeCurrentPrompt index: Int?)
     /// A block was folded or unfolded, so ``TranscriptView/isAllExpanded`` may have changed.
     func transcriptViewDidChangeFolding(_ view: TranscriptView)
+    /// The matches of the search arrived, found off the main actor.
+    func transcriptViewDidUpdateMatches(_ view: TranscriptView)
 }
 
 /// A read-only session transcript drawn as Claude Code prints it, on the Session board.
@@ -28,6 +30,9 @@ package final class TranscriptView: NSView {
     private var pinnedPrompt: Int?
     private var isScrollingByCode = false
     private var reportedPrompt: Int?
+    private var findTask: Task<Void, Never>?
+    /// The text searched for; its matches may still be on their way.
+    private var searchedQuery = ""
 
     /// Creates an empty transcript.
     ///
@@ -93,6 +98,8 @@ package final class TranscriptView: NSView {
         }
         updateCurrentPrompt()
         delegate?.transcriptViewDidChangeFolding(self)
+        // The new lines may hold matches too.
+        if !searchedQuery.isEmpty { search(searchedQuery) }
     }
 
     // MARK: - Prompts
@@ -154,13 +161,29 @@ package final class TranscriptView: NSView {
 
     /// Highlights every case-insensitive occurrence of `query`; an empty query clears the search.
     ///
-    /// The current match becomes the first one at or below the top of the view, without scrolling.
+    /// The matches are found off the main actor, a newer query cancelling an older one; the
+    /// delegate hears when they arrive. The current match becomes the first one at or below the
+    /// top of the view, without scrolling.
     package func search(_ query: String) {
-        document.search(query)
+        searchedQuery = query
+        findTask?.cancel()
+        let lines = query.isEmpty ? [] : document.searchLines
+        let generation = document.linesGeneration
+        findTask = Task { [weak self] in
+            let found = await TranscriptDocument.find(query, in: lines)
+            // Re-check after await: a newer query or new lines may have come meanwhile.
+            guard let self, !Task.isCancelled else { return }
+            self.showMatches(found, for: query, generation: generation)
+        }
+    }
+
+    private func showMatches(_ found: [TranscriptDocument.Match], for query: String, generation: Int) {
+        document.setMatches(found, for: query, generation: generation)
         let topBlock = document.block(at: scrollView.contentView.bounds.minY) ?? 0
         let matches = document.matches
         canvas.currentMatch = matches.isEmpty ? nil : matches.firstIndex { $0.block >= topBlock } ?? 0
         canvas.needsDisplay = true
+        delegate?.transcriptViewDidUpdateMatches(self)
     }
 
     /// Number of matches of the current search.

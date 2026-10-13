@@ -164,7 +164,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         let first = shownItems?.isEmpty ?? true
         shownItems = items
         transcript.setItems(items)
-        if isFindOpen { transcript.search(findField.stringValue) }
         if first, !items.isEmpty {
             // A session opens at its last prompt, as Claude Code shows it on resume; the view
             // can scroll only once it has a width.
@@ -284,6 +283,10 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
 
     func transcriptView(_ view: TranscriptView, didChangeCurrentPrompt index: Int?) {
         viewer.currentPrompt = index
+    }
+
+    func transcriptViewDidUpdateMatches(_ view: TranscriptView) {
+        updateFindState()
     }
 
     func transcriptViewDidChangeFolding(_ view: TranscriptView) {
