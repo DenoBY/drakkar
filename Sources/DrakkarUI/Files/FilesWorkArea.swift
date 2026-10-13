@@ -249,7 +249,7 @@ final class FilesWorkArea: FlippedView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isHiddenOrHasHiddenAncestor, window?.isKeyWindow == true else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let key = event.charactersIgnoringModifiers ?? ""
+        let key = event.shortcutCharacters ?? ""
         if let active = store.active, active.merge != nil {
             switch (key.lowercased(), flags) {
             case ("s", .command):

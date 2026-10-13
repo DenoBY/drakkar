@@ -305,7 +305,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     }
 
     private func handleChord(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
-        let key = event.charactersIgnoringModifiers ?? ""
+        let key = event.shortcutCharacters ?? ""
         if flags == .command, key == "f" {
             setFind(open: true)
         } else if flags == .control, key == "o" {

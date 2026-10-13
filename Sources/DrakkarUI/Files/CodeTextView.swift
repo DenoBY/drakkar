@@ -248,7 +248,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let key = event.shortcutCharacters?.lowercased() ?? ""
         switch (key, flags) {
         case ("s", .command):
             commands?.codeViewSave()

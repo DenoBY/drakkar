@@ -241,6 +241,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
+        guard project?.mode == .workspaces else { return }
         project?.requestCloseFocusedPane()
     }
 
@@ -363,6 +364,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             #selector(reviewChanges(_:)), #selector(commitChanges(_:)), #selector(pushBranch(_:)),
             #selector(updateProject(_:)), #selector(newBranch(_:)):
             return git
+        case #selector(closePane(_:)):
+            // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
+            return project.mode == .workspaces
         case #selector(toggleProjectSidebar(_:)):
             menuItem.title = project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
             return true

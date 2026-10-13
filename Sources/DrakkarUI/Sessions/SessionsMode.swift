@@ -115,7 +115,7 @@ private final class SessionsArea: NSView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isHiddenOrHasHiddenAncestor else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.charactersIgnoringModifiers == "f" {
+        if flags == .command, event.shortcutCharacters == "f" {
             if let screen { screen.setFind(open: true) } else { list.focusQuery() }
             return true
         }

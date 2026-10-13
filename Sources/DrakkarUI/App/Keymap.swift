@@ -58,7 +58,7 @@ package struct Shortcut: Sendable, Hashable {
     package init?(event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.control, .option, .shift, .command])
         guard !modifiers.isDisjoint(with: [.command, .control, .option]),
-            let characters = event.charactersIgnoringModifiers, let scalar = characters.unicodeScalars.first
+            let characters = event.shortcutCharacters, let scalar = characters.unicodeScalars.first
         else { return nil }
         let key = Self.namedKeys[Int(scalar.value)] ?? characters.lowercased()
         self.init(modifiers: modifiers, key: key)

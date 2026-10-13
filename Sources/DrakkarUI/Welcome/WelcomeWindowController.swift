@@ -140,7 +140,7 @@ private final class WelcomeRootView: FlippedView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-            event.charactersIgnoringModifiers == "f"
+            event.shortcutCharacters == "f"
         {
             onFind?()
             return true

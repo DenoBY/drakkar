@@ -360,7 +360,7 @@ package final class DiffView: NSView {
             expandFirstVisibleFold()
             return true
         }
-        switch event.charactersIgnoringModifiers {
+        switch event.shortcutCharacters {
         case "a": switchMode(to: mode == .changes ? .wholeFile : .changes)
         case "v": switchMode(to: mode == .final ? .changes : .final)
         case "]": goToChange(forward: true)
