@@ -22,7 +22,7 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Shell path, `nil` for the login shell.
     package var shell: String?
     package var scrollbackLines = 10_000
-    package var cursor: CursorStyle = .block
+    package var cursor: CursorStyle = .bar
     package var optionKey: OptionKey = .symbols
     package var copyOnSelect = false
 
