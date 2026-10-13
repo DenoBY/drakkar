@@ -1,0 +1,66 @@
+# Style and formatting belong to swift-format; SwiftLint guards architecture
+# boundaries (rules ARCH-*, ERR-*, CMT-* in the review skill) and bugs.
+included:
+  - Sources
+  - Tests
+excluded:
+  - Sources/DrakkarCore/Design/DesignTokens+Generated.swift
+
+disabled_rules:
+  - todo # replaced by todo_needs_issue
+  - trailing_comma
+  - opening_brace
+  - line_length
+  - identifier_name
+  - type_body_length
+  - file_length
+  - function_body_length
+  - nesting
+
+opt_in_rules:
+  - local_doc_comment
+  - force_unwrapping
+  - empty_count
+  - weak_delegate
+
+custom_rules:
+  core_imports:
+    included: "Sources/DrakkarCore/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
+    message: "ARCH-2: DrakkarCore imports only Foundation"
+    severity: error
+  services_imports:
+    included: "Sources/DrakkarServices/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
+    message: "ARCH-3: DrakkarServices does not import UI or GhosttyKit"
+    severity: error
+  state_imports:
+    included: "Sources/DrakkarState/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI)\\b"
+    message: "ARCH-3: DrakkarState does not import UI or GhosttyKit"
+    severity: error
+  ui_imports:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit)\\b"
+    message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
+    severity: error
+  ghostty_outside_terminal:
+    excluded: "Sources/DrakkarTerminal/.*"
+    regex: "\\bghostty_[a-z_]+\\s*\\("
+    message: "ARCH-4: ghostty_* is called only in DrakkarTerminal"
+    severity: error
+  todo_needs_issue:
+    regex: "\\b(TODO|FIXME)\\b(?!\\(#\\d+\\))"
+    match_kinds: comment
+    message: "CMT-5: TODO/FIXME needs an issue: TODO(#42)"
+    severity: error
+  no_print:
+    included: "Sources/.*\\.swift"
+    regex: "^\\s*(print|debugPrint|NSLog)\\("
+    message: "ERR-2: use Logger"
+    severity: error
+  no_block_comments:
+    regex: "/\\*"
+    match_kinds: comment
+    message: "CMT-2: use // or ///"
+    severity: error

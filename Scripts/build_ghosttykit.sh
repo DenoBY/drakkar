@@ -1,0 +1,62 @@
+#!/bin/sh
+# Builds Vendor/GhosttyKit.xcframework and Vendor/ghostty-resources from a
+# pinned Ghostty commit. Needs Xcode with the Metal Toolchain
+# (xcodebuild -downloadComponent MetalToolchain); Zig is fetched here because
+# Ghostty requires an exact version that Homebrew does not ship.
+#
+# Builds are cached in $DRAKKAR_CACHE/artifacts per commit and target, so other
+# worktrees of this repository only copy the result.
+set -eu
+
+GHOSTTY_COMMIT=05dcf887ef51ea27821f20979493306ec3a19149
+ZIG_VERSION=0.16.0
+# native for local builds, universal for releases.
+XCFRAMEWORK_TARGET=${XCFRAMEWORK_TARGET:-native}
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CACHE=${DRAKKAR_CACHE:-$HOME/.cache/drakkar}
+VENDOR=$ROOT/Vendor
+STAMP=$VENDOR/GhosttyKit.commit
+WANT="$GHOSTTY_COMMIT $XCFRAMEWORK_TARGET"
+ARTIFACT=$CACHE/artifacts/$GHOSTTY_COMMIT-$XCFRAMEWORK_TARGET
+
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -d "$VENDOR/GhosttyKit.xcframework" ]; then
+  echo "GhosttyKit is up to date ($WANT)"
+  exit 0
+fi
+
+if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
+  ZIG=$CACHE/zig-aarch64-macos-$ZIG_VERSION/zig
+  if [ ! -x "$ZIG" ]; then
+    mkdir -p "$CACHE"
+    curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz" | tar -xJ -C "$CACHE"
+  fi
+
+  SRC=$CACHE/ghostty
+  if [ ! -d "$SRC/.git" ]; then
+    git clone --quiet --filter=blob:none https://github.com/ghostty-org/ghostty.git "$SRC"
+  fi
+  git -C "$SRC" fetch --quiet origin "$GHOSTTY_COMMIT"
+  git -C "$SRC" checkout --quiet --detach "$GHOSTTY_COMMIT"
+
+  # Zig's HTTP client cannot authenticate to a proxy (it gets 407), so its
+  # dependency downloads go direct.
+  (cd "$SRC" && env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy \
+    "$ZIG" build \
+    -Demit-xcframework=true \
+    -Dxcframework-target="$XCFRAMEWORK_TARGET" \
+    -Demit-macos-app=false \
+    -Doptimize=ReleaseFast)
+
+  rm -rf "$ARTIFACT"
+  mkdir -p "$ARTIFACT"
+  cp -R "$SRC/macos/GhosttyKit.xcframework" "$ARTIFACT/GhosttyKit.xcframework"
+  cp -R "$SRC/zig-out/share" "$ARTIFACT/ghostty-resources"
+fi
+
+mkdir -p "$VENDOR"
+rm -rf "$VENDOR/GhosttyKit.xcframework" "$VENDOR/ghostty-resources"
+cp -R "$ARTIFACT/GhosttyKit.xcframework" "$VENDOR/GhosttyKit.xcframework"
+cp -R "$ARTIFACT/ghostty-resources" "$VENDOR/ghostty-resources"
+echo "$WANT" > "$STAMP"
+echo "GhosttyKit ready ($WANT)"

@@ -1,0 +1,71 @@
+import Foundation
+
+/// A folder opened in Drakkar: one project tab in the title bar.
+package struct Project: Sendable, Hashable, Codable, Identifiable {
+    package var id: URL { root }
+    /// Folder of the main checkout.
+    package var root: URL
+    /// Name shown in the project tab and on Welcome.
+    package var name: String
+    /// Welcome group the project belongs to, `nil` for ungrouped.
+    package var group: String?
+
+    package init(root: URL, name: String? = nil, group: String? = nil) {
+        self.root = root
+        self.name = name ?? root.lastPathComponent
+        self.group = group
+    }
+}
+
+/// A working copy of a project: the user's own branch or a git worktree.
+package struct Workspace: Sendable, Hashable, Codable, Identifiable {
+    package var id: URL { path }
+    /// `ws-N` for worktrees, the branch name for the main checkout.
+    package var name: String
+    package var path: URL
+    /// Local branch checked out here, `nil` when HEAD is detached.
+    package var branch: String?
+    /// True for the main checkout (YOUR BRANCH in the sidebar).
+    package var isMain: Bool
+
+    package init(name: String, path: URL, branch: String?, isMain: Bool) {
+        self.name = name
+        self.path = path
+        self.branch = branch
+        self.isMain = isMain
+    }
+}
+
+/// Program running in a pane.
+package enum AgentKind: String, Sendable, Hashable, Codable {
+    case claude
+    case shell
+}
+
+/// State of an agent as shown by the status dot and word.
+package enum AgentStatus: Sendable, Hashable, Codable {
+    case idle
+    case working
+    case needsYou
+    case done
+    case error
+    case exited(code: Int32)
+    case notFound
+    case stopped
+
+    /// Rank used to roll several statuses into one dot: error > needs you > working > done.
+    package var rollupRank: Int {
+        switch self {
+        case .error, .exited, .notFound: 4
+        case .needsYou: 3
+        case .working: 2
+        case .done: 1
+        case .idle, .stopped: 0
+        }
+    }
+
+    /// The most important status among `statuses`, `idle` for none.
+    package static func rollup(_ statuses: some Sequence<AgentStatus>) -> AgentStatus {
+        statuses.max { $0.rollupRank < $1.rollupRank } ?? .idle
+    }
+}

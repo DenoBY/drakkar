@@ -1,0 +1,56 @@
+#!/bin/sh
+# Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
+# resources, icon, Info.plist, ad-hoc signature.
+# Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
+set -eu
+cd "$(dirname "$0")/.."
+
+CONFIG=${1:-release}
+VERSION=${VERSION:-0.0.0}
+BUNDLE_ID=dev.drakkar
+APP=build/Drakkar.app
+
+Scripts/build_ghosttykit.sh
+swift build -c "$CONFIG" --product Drakkar
+BIN=$(swift build -c "$CONFIG" --show-bin-path)
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
+# libghostty finds terminfo next to its resources folder.
+cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
+
+ICONSET=build/Drakkar.iconset
+rm -rf "$ICONSET"
+mkdir -p "$ICONSET"
+for size in 16 32 128 256 512; do
+  rsvg-convert -w "$size" -h "$size" assets/logo.svg -o "$ICONSET/icon_${size}x${size}.png"
+  rsvg-convert -w $((size * 2)) -h $((size * 2)) assets/logo.svg -o "$ICONSET/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Drakkar.icns"
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Drakkar</string>
+  <key>CFBundleDisplayName</key><string>Drakkar</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleExecutable</key><string>Drakkar</string>
+  <key>CFBundleIconFile</key><string>Drakkar</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSObservationTrackingEnabled</key><true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - --timestamp=none "$APP"
+echo "Built $APP ($VERSION, $CONFIG)"

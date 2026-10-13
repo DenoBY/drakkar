@@ -15,3 +15,10 @@ Vendor/GhosttyKit.xcframework/
 # Local instructions and skills for Claude, not part of the repo
 CLAUDE.md
 .claude/
+
+# Ghostty resources (terminfo, shell integration) and build stamp
+Vendor/ghostty-resources/
+Vendor/GhosttyKit.commit
+
+# Packaged app
+build/

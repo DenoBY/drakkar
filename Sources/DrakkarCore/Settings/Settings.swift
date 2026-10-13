@@ -1,0 +1,50 @@
+import Foundation
+
+/// User settings from the Settings window, stored as JSON.
+package struct Settings: Sendable, Hashable, Codable {
+    package enum StartBehavior: String, Sendable, Codable { case reopen, welcome }
+    package enum CursorStyle: String, Sendable, Codable { case block, bar, underline }
+    package enum OptionKey: String, Sendable, Codable { case symbols, leftMeta, bothMeta }
+    package enum ReviewOpenMode: String, Sendable, Codable { case diff, final }
+
+    // General
+    package var onStart: StartBehavior = .reopen
+    package var askBeforeQuitWhileWorking = true
+    package var askBeforeClosingRunningPane = true
+    package var checkForUpdates = true
+
+    // Appearance
+    package var interfaceFontSize: Double = 13
+    package var terminalFont = DesignTokens.Font.mono
+    package var terminalFontSize: Double = 13
+
+    // Terminal
+    /// Shell path, `nil` for the login shell.
+    package var shell: String?
+    package var scrollbackLines = 10_000
+    package var cursor: CursorStyle = .block
+    package var optionKey: OptionKey = .symbols
+    package var copyOnSelect = false
+
+    // Agents
+    /// Path to `claude`, `nil` to look it up in the login shell.
+    package var claudePath: String?
+    package var notifyWhenNeedsYou = true
+    package var notifyWhenFinished = true
+    package var dockBadge = true
+
+    // Workspaces & Git
+    package var worktreesFolder = ".worktrees"
+    package var branchPrefix = "worktree-"
+    package var deleteBranchWhenMerged = true
+    package var fetchIntervalMinutes = 10
+    package var reviewOpenMode: ReviewOpenMode = .diff
+    package var hideNoiseInFileTree = true
+    package var shortcutsFollowKeyPosition = true
+
+    // Keymap
+    /// Command identifier → shortcut, only the ones the user changed.
+    package var keymap: [String: String] = [:]
+
+    package init() {}
+}
