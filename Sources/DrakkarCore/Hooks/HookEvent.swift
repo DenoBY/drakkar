@@ -1,30 +1,184 @@
 import Foundation
 
-/// A Claude Code hook event delivered to Drakkar.
+/// A Claude Code hook event delivered to Drakkar, decoded from the hook's JSON input.
 package struct HookEvent: Sendable, Hashable {
-    /// Hook event name, e.g. `Stop` or `PermissionRequest`.
-    package var name: String
+    /// Hook event names Drakkar reacts to; the rest are kept by name.
+    package enum Name: Sendable, Hashable {
+        case sessionStart
+        case sessionEnd
+        case userPromptSubmit
+        case preToolUse
+        case postToolUse
+        case postToolUseFailure
+        case permissionRequest
+        case notification
+        case elicitation
+        case elicitationResult
+        case stop
+        case stopFailure
+        case subagentStop
+        case other(String)
+
+        private static let known: [String: Name] = [
+            "SessionStart": .sessionStart,
+            "SessionEnd": .sessionEnd,
+            "UserPromptSubmit": .userPromptSubmit,
+            "PreToolUse": .preToolUse,
+            "PostToolUse": .postToolUse,
+            "PostToolUseFailure": .postToolUseFailure,
+            "PermissionRequest": .permissionRequest,
+            "Notification": .notification,
+            "Elicitation": .elicitation,
+            "ElicitationResult": .elicitationResult,
+            "Stop": .stop,
+            "StopFailure": .stopFailure,
+            "SubagentStop": .subagentStop,
+        ]
+
+        /// The name from `hook_event_name`.
+        package init(_ raw: String) {
+            self = Self.known[raw] ?? .other(raw)
+        }
+    }
+
+    package var name: Name
     package var sessionID: String
-    /// The Drakkar pane the agent runs in, from `DRAKKAR_AGENT_ID`.
+    /// The Drakkar pane the agent runs in, from `DRAKKAR_AGENT_ID`; the hook sender adds it, not Claude Code.
     package var agentID: String?
+    /// The subagent that fired the event (`agent_id`), `nil` for the main agent.
+    package var subagentID: String?
     package var cwd: URL?
     package var transcript: URL?
-    /// Extra fields that depend on the event, kept as raw JSON values.
-    package var fields: [String: String]
+    /// Tool of `PreToolUse`, `PostToolUse` and `PermissionRequest`.
+    package var toolName: String?
+    /// Kind of a `Notification`, such as `permission_prompt` or `idle_prompt`.
+    package var notificationType: String?
+    /// Text of a `Notification` or an `Elicitation`.
+    package var message: String?
+    /// Error class of a `StopFailure`, such as `rate_limit` or `overloaded`.
+    package var error: String?
+    /// Details of a `StopFailure`, such as `429 Too Many Requests`.
+    package var errorDetails: String?
+    /// Why the session started: `startup`, `resume`, `clear`, `compact`, `fork`.
+    package var source: String?
+    /// Why the session ended: `clear`, `logout`, `prompt_input_exit`, `other`.
+    package var reason: String?
+    /// Custom title set by `/rename` or `--name`, on `SessionStart` and `UserPromptSubmit`.
+    package var sessionTitle: String?
+    /// Prompt of a `UserPromptSubmit`.
+    package var prompt: String?
+    /// MCP server of an `Elicitation`.
+    package var mcpServerName: String?
 
     package init(
-        name: String,
+        name: Name,
         sessionID: String,
         agentID: String? = nil,
+        subagentID: String? = nil,
         cwd: URL? = nil,
         transcript: URL? = nil,
-        fields: [String: String] = [:]
+        toolName: String? = nil,
+        notificationType: String? = nil,
+        message: String? = nil,
+        error: String? = nil,
+        errorDetails: String? = nil,
+        source: String? = nil,
+        reason: String? = nil,
+        sessionTitle: String? = nil,
+        prompt: String? = nil,
+        mcpServerName: String? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
         self.agentID = agentID
+        self.subagentID = subagentID
         self.cwd = cwd
         self.transcript = transcript
-        self.fields = fields
+        self.toolName = toolName
+        self.notificationType = notificationType
+        self.message = message
+        self.error = error
+        self.errorDetails = errorDetails
+        self.source = source
+        self.reason = reason
+        self.sessionTitle = sessionTitle
+        self.prompt = prompt
+        self.mcpServerName = mcpServerName
     }
+
+    /// Decodes the JSON a hook receives on stdin or as an HTTP body.
+    ///
+    /// Unknown fields are ignored and a field of an unexpected type is dropped.
+    ///
+    /// - Parameters:
+    ///   - data: The hook input.
+    ///   - agentID: The Drakkar pane the request came from.
+    /// - Throws: `HookEventError` when the data is not JSON or has no event name or session id.
+    package init(json data: Data, agentID: String? = nil) throws(HookEventError) {
+        guard let raw = JSONDecoder.decodeLine(Raw.self, from: data) else { throw .invalidJSON }
+        guard let name = raw.string("hook_event_name"), !name.isEmpty else { throw .missingField("hook_event_name") }
+        guard let sessionID = raw.string("session_id"), !sessionID.isEmpty else { throw .missingField("session_id") }
+        self.init(
+            name: Name(name),
+            sessionID: sessionID,
+            agentID: agentID,
+            subagentID: raw.string("agent_id"),
+            cwd: raw.string("cwd").map { URL(filePath: $0, directoryHint: .isDirectory) },
+            transcript: raw.string("transcript_path").map { URL(filePath: $0, directoryHint: .notDirectory) },
+            toolName: raw.string("tool_name"),
+            notificationType: raw.string("notification_type"),
+            message: raw.string("message"),
+            error: raw.string("error"),
+            errorDetails: raw.string("error_details"),
+            source: raw.string("source"),
+            reason: raw.string("reason"),
+            sessionTitle: raw.string("session_title"),
+            prompt: raw.string("prompt"),
+            mcpServerName: raw.string("mcp_server_name")
+        )
+    }
+
+    /// The status this event puts the agent in, `nil` when it says nothing about the status.
+    ///
+    /// `Notification` is never used: it arrives 6–60 seconds late and would undo newer events.
+    package var agentStatus: AgentStatus? {
+        switch name {
+        case .userPromptSubmit, .postToolUse, .postToolUseFailure, .elicitationResult:
+            .working
+        case .preToolUse:
+            toolName == "AskUserQuestion" ? .needsYou : .working
+        case .permissionRequest, .elicitation:
+            .needsYou
+        case .stop:
+            .done
+        case .stopFailure:
+            .error
+        case .sessionStart, .sessionEnd, .notification, .subagentStop, .other:
+            nil
+        }
+    }
+
+    /// Top-level string fields of the hook input; objects such as `tool_input` are not needed.
+    private struct Raw: Decodable {
+        var fields: [String: String] = [:]
+
+        init(from decoder: any Decoder) throws {
+            let input = try decoder.container(keyedBy: AnyKey.self)
+            for key in input.allKeys {
+                if let value = input.lenient(String.self, key.stringValue) {
+                    fields[key.stringValue] = value
+                }
+            }
+        }
+
+        func string(_ key: String) -> String? {
+            fields[key]
+        }
+    }
+}
+
+/// A hook input Drakkar could not read.
+package enum HookEventError: Error, Sendable, Hashable {
+    case invalidJSON
+    case missingField(String)
 }
