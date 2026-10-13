@@ -23,6 +23,8 @@ package struct StoreServices: Sendable {
     package var playAlert: @Sendable () -> Void
     /// Lets a `claude` typed in a shell pane report to it; `nil` leaves shells as they are.
     package var shellIntegration: ShellIntegration?
+    /// Keeps the Mac awake while agents work; `nil` never holds it.
+    package var sleepGuard: (any SleepGuard)?
 
     package init(
         git: any GitClient,
@@ -38,7 +40,8 @@ package struct StoreServices: Sendable {
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playAlert: @escaping @Sendable () -> Void = {},
-        shellIntegration: ShellIntegration? = nil
+        shellIntegration: ShellIntegration? = nil,
+        sleepGuard: (any SleepGuard)? = nil
     ) {
         self.git = git
         self.worktrees = worktrees
@@ -54,6 +57,7 @@ package struct StoreServices: Sendable {
         self.environment = environment
         self.playAlert = playAlert
         self.shellIntegration = shellIntegration
+        self.sleepGuard = sleepGuard
     }
 }
 
