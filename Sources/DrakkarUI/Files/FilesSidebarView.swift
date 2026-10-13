@@ -71,6 +71,9 @@ package final class FilesSidebarView: FlippedView {
     // MARK: - Render
 
     private func render() {
+        let shownPath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
+        let revealing = shownPath != nil && shownPath != renderState.active
+        if revealing, let shownPath { store.expandParents(of: shownPath) }
         copyButton.title = store.name(of: store.copyPath)
         filter.selectedIndex = store.filter == .all ? 0 : 1
         let count = store.changeCount
@@ -109,6 +112,7 @@ package final class FilesSidebarView: FlippedView {
             renderState = state
             table.reloadData()
             focusEditingRow()
+            if revealing, let shownPath { revealRow(shownPath) }
         }
         needsLayout = true
     }
@@ -139,6 +143,22 @@ package final class FilesSidebarView: FlippedView {
         let active = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         let id = currentID(in: rows, active: active)
         return rows.first { $0.id == id }
+    }
+
+    /// Scrolls the file's row to the middle unless it is already fully visible.
+    private func revealRow(_ path: String) {
+        let index = items.firstIndex { item in
+            if case .row(let row) = item { return row.id == path }
+            return false
+        }
+        guard let index else { return }
+        let rect = table.rect(ofRow: index)
+        if scroll.contentView.documentVisibleRect.contains(rect) { return }
+        let visible = scroll.contentView.bounds.height
+        let maxY = max(0, table.bounds.height - visible)
+        let y = min(max(0, rect.midY - visible / 2), maxY)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     private func focusEditingRow() {

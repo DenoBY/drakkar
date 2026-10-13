@@ -258,6 +258,18 @@ package final class FilesStore {
         expanded[copyPath] = open
     }
 
+    /// Opens the folders above `path` so its row shows; Changes keeps its own folders.
+    package func expandParents(of path: String) {
+        guard filter == .all else { return }
+        var open = expanded[copyPath] ?? []
+        var folder = ""
+        for part in path.split(separator: "/").dropLast() {
+            folder += (folder.isEmpty ? "" : "/") + part
+            open.insert(folder)
+        }
+        if open != (expanded[copyPath] ?? []) { expanded[copyPath] = open }
+    }
+
     private func loadIgnored(_ folder: String, in copy: URL) async {
         guard listings[copy]?.ignoredContents[folder] == nil else { return }
         let url = copy.appending(path: folder, directoryHint: .isDirectory)
