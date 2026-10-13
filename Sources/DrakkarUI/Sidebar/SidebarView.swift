@@ -187,11 +187,13 @@ private final class ModeItem: Surface {
         typealias Dims = SidebarMetrics
         let iconSize = Dims.itemIcon
         icon.frame = NSRect(x: Dims.itemPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
-        let countWidth = max(Dims.countMinWidth, count.fittingWidth)
+        // Without a count the dot takes its place at the right edge instead of leaving a gap.
+        let hasCount = !count.stringValue.isEmpty
+        let countWidth = hasCount ? max(Dims.countMinWidth, count.fittingWidth) : 0
         place(count, x: bounds.width - Dims.itemPadding - countWidth, height: height, width: countWidth)
         let dotSize = Metrics.dotMedium
         dot.frame = NSRect(
-            x: bounds.width - Dims.itemPadding - countWidth - Dims.itemGap - dotSize,
+            x: bounds.width - Dims.itemPadding - countWidth - (hasCount ? Dims.itemGap : 0) - dotSize,
             y: (height - dotSize) / 2,
             width: dotSize,
             height: dotSize
