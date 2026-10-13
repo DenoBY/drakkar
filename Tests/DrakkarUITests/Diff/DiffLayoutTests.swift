@@ -93,36 +93,49 @@ func changeMapScale() {
     #expect(span.mapRect(documentHeight: 1000, mapHeight: 500, minimumHeight: 2) == 50...52)
 }
 
-@Test("Columns match the review board: code at 140, Final code at 88")
-func boardColumns() {
+@Test("Number columns are sized to the digits of the largest number, two at least")
+func digitSizedColumns() {
     let metrics = DiffMetrics()
+    let w = metrics.advance
+    let pad = metrics.numberPadding
+    let small = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 9)
+    #expect(small.oldNumberRight == 16 + (2 * w).rounded(.up))
     let diff = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 120)
-    #expect(diff.oldNumberRight == 60)
-    #expect(diff.newNumberRight == 112)
-    #expect(diff.signX == 120)
-    #expect(diff.codeX == 140)
-    let final = DiffColumns(metrics: metrics, mode: .final, maxNumber: 120)
-    #expect(final.oldNumberRight == nil)
-    #expect(final.newNumberRight == 60)
-    #expect(final.signX == 70)
-    #expect(final.codeX == 88)
+    let width = (3 * w).rounded(.up)
+    #expect(diff.oldNumberRight == 16 + width)
+    #expect(diff.newNumberRight == 16 + 2 * width + pad)
+    #expect(diff.signX == diff.newNumberRight + pad)
+    #expect(diff.codeX == diff.signX + metrics.signColumn)
+    let wide = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 1_000_000)
+    #expect(wide.codeX > diff.codeX)
 }
 
-@Test("Number columns widen for line numbers the board's width cannot fit")
-func wideNumbers() {
+@Test("An added file has no old number column, a deleted file no new one")
+func addedAndDeletedColumns() {
     let metrics = DiffMetrics()
-    let narrow = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 99_999)
-    let wide = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 1_000_000_000)
-    #expect(narrow.codeX == 140)
-    #expect(wide.codeX > narrow.codeX)
+    let both = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 19)
+    let added = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 19, hasOldNumbers: false)
+    #expect(added.oldNumberRight == nil)
+    #expect(added.newNumberRight == both.oldNumberRight)
+    #expect(added.codeX < both.codeX)
+    let deleted = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 19, hasNewNumbers: false)
+    #expect(deleted.oldNumberRight == both.oldNumberRight)
+    #expect(deleted.codeX == added.codeX)
+}
+
+@Test("Final has one number column sized to the digits")
+func finalColumns() {
+    let metrics = DiffMetrics()
+    let final = DiffColumns(metrics: metrics, mode: .final, maxNumber: 120)
+    #expect(final.oldNumberRight == nil)
+    #expect(final.newNumberRight == 16 + (3 * metrics.advance).rounded(.up))
 }
 
 @Test("One number column for the Commit dialog")
 func newOnlyColumns() {
     let columns = DiffColumns(metrics: DiffMetrics(numberColumns: .newOnly), mode: .changes, maxNumber: 9)
     #expect(columns.oldNumberRight == nil)
-    #expect(columns.newNumberRight == 60)
-    #expect(columns.codeX == 88)
+    #expect(columns.newNumberRight == 16 + (2 * DiffMetrics().advance).rounded(.up))
 }
 
 @Test("A tab takes the line on to the next multiple of four columns")

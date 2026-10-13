@@ -265,7 +265,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         guard let selection = shownSelection else { return 0 }
         let numbers = selection.diff.hunks.flatMap(\.lines).flatMap { [$0.oldNumber ?? 0, $0.newNumber ?? 0] }
         let maxNumber = max(numbers.max() ?? 1, selection.newFileLines?.count ?? 0)
-        let columns = DiffColumns(metrics: diffView.metrics, mode: diffView.mode, maxNumber: maxNumber)
+        let document = DiffDocument(diff: selection.diff, newFileLines: selection.newFileLines)
+        let columns = DiffColumns(
+            metrics: diffView.metrics,
+            mode: diffView.mode,
+            maxNumber: maxNumber,
+            hasOldNumbers: document.hasOldNumbers,
+            hasNewNumbers: document.hasNewNumbers
+        )
         return columns.codeX - (diffView.mode == .final ? ReviewMetrics.finalNoteShift : 0)
     }
 

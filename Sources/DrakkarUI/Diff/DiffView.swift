@@ -567,7 +567,13 @@ package final class DiffView: NSView {
             }
         }
         blockStarts = DiffRowBuilder.blockStarts(rows)
-        let columns = DiffColumns(metrics: metrics, mode: mode, maxNumber: maxNumber)
+        let columns = DiffColumns(
+            metrics: metrics,
+            mode: mode,
+            maxNumber: maxNumber,
+            hasOldNumbers: document?.hasOldNumbers ?? true,
+            hasNewNumbers: document?.hasNewNumbers ?? true
+        )
         content.rows = rows
         content.mode = mode
         content.columns = columns
