@@ -74,12 +74,12 @@ func scrollToFolded() {
     #expect(view.scroll(to: .new(51)))
 }
 
-@Test("Keys w, h and f switch modes and tell the delegate")
+@Test("Keys w, c and f switch modes and tell the delegate")
 func modeKeys() throws {
     let view = makeView()
     let recorder = ModeRecorder()
     view.delegate = recorder
-    for key in ["w", "h", "f", "f"] {
+    for key in ["w", "c", "f", "f"] {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown,

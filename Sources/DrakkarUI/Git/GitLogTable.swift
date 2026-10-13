@@ -27,6 +27,8 @@ enum LogTableMetrics {
     static let chipPadding: CGFloat = 6
     static let chipHeight: CGFloat = 18
     static let chipGap: CGFloat = 8
+    /// Least text width a chip keeps; a narrower room hides the chip instead of showing "…".
+    static let chipMinimumText: CGFloat = 30
 }
 
 /// A ref shown as a chip after a commit message: `main`, `origin & feature/x`, `v1.0`.
@@ -192,7 +194,8 @@ final class GitLogTable: NSView {
         let font = DesignTokens.Text.monoSmall.nsFont
         let textWidth = ceil((chip.text as NSString).size(withAttributes: [.font: font]).width)
         let width = min(textWidth + Dims.chipPadding * 2, maxX - x)
-        guard width > Dims.chipPadding * 2 else { return 0 }
+        // A chip squeezed down to a bare "…" says nothing: leave it out; the details panel lists the refs.
+        guard width >= min(textWidth, Dims.chipMinimumText) + Dims.chipPadding * 2 else { return 0 }
         let box = NSRect(x: x, y: row.minY + (row.height - Dims.chipHeight) / 2, width: width, height: Dims.chipHeight)
         let radius = DesignTokens.Radius.xs
         let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)

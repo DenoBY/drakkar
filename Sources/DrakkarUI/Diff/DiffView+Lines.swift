@@ -102,7 +102,7 @@ extension DiffView {
         showPicks()
     }
 
-    /// Asks the delegate for a note on the pick: one line or a range (Return, `c`).
+    /// Asks the delegate for a note on the pick: one line or a range (Return).
     package func askNote() {
         guard options.lines == .review, let pick else { return }
         if pick.rows.count > 1 {
@@ -259,7 +259,6 @@ extension DiffView {
         case " ": page(forward: true)
         case "}": jumpToNote(forward: true)
         case "{": jumpToNote(forward: false)
-        case "c" where options.lines == .review && flags.isEmpty: askNote()
         case "i" where options.lines == .review && flags.isEmpty: openInEditor()
         default: return handleCommandKey(event)
         }
