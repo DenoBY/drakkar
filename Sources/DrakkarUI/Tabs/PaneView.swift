@@ -86,7 +86,8 @@ package final class PaneView: Surface {
         } else {
             self.status.isHidden = true
         }
-        border = isFocused && (tab?.orderedPanes.count ?? 0) > 0 ? Theme.Color.accent : nil
+        // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
+        border = isFocused && (tab?.orderedPanes.count ?? 0) > 1 ? Theme.Color.accent : nil
         exitStrip.isHidden = pane.exit == nil
         if let exit = pane.exit { exitStrip.show(exit) }
         updateContent(project)
@@ -177,7 +178,7 @@ package final class PaneView: Surface {
         layoutHeader()
         let stripHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
         exitStrip.frame = NSRect(x: 0, y: bounds.height - stripHeight, width: bounds.width, height: stripHeight)
-        let inset: CGFloat = border == nil ? 0 : 1
+        let inset: CGFloat = 1
         content.frame = NSRect(
             x: inset,
             y: headerHeight,
