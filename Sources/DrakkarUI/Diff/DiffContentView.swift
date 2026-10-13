@@ -11,7 +11,11 @@ final class DiffContentView: NSView {
 
     let metrics: DiffMetrics
     let renderer: DiffLineRenderer
-    var rows: [DiffRow] = []
+    var rows: [DiffRow] = [] {
+        didSet {
+            foldIndices = rows.indices.filter { if case .fold = rows[$0] { true } else { false } }
+        }
+    }
     var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, topPadding: 0, bottomPadding: 0)
     var columns: DiffColumns
     var mode = DiffMode.changes
@@ -26,6 +30,11 @@ final class DiffContentView: NSView {
     /// Prepared code lines by row index; rows off screen are dropped when it grows past the limit.
     private var lineCache: [Int: DiffLineRenderer.Line] = [:]
     private static let lineCacheLimit = 2_000
+    /// Rows that are folds, redrawn when the visible part moves sideways.
+    private var foldIndices: [Int] = []
+    /// The visible part the fold labels were last centred in.
+    private var foldCentringRect = NSRect.zero
+    private weak var observedClip: NSClipView?
 
     init(metrics: DiffMetrics) {
         self.metrics = metrics
@@ -41,6 +50,32 @@ final class DiffContentView: NSView {
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        guard let clip = superview as? NSClipView, clip !== observedClip else { return }
+        observedClip = clip
+        // Selector-based observers are dropped automatically when the view goes away.
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(clipViewDidChange),
+                name: name,
+                object: clip
+            )
+        }
+    }
+
+    /// Redraws the fold rows when the visible part moves sideways or changes width: their text is
+    /// centred in it, and scrolling only draws the newly exposed strip.
+    @objc private func clipViewDidChange(_ notification: Notification) {
+        let visible = visibleRect
+        defer { foldCentringRect = visible }
+        guard visible.minX != foldCentringRect.minX || visible.width != foldCentringRect.width else { return }
+        for index in foldIndices {
+            setNeedsDisplay(NSRect(x: 0, y: layout.top(of: index), width: bounds.width, height: metrics.foldHeight))
+        }
+    }
 
     /// Drops prepared lines after rows, colours or highlights change.
     func invalidateLines() {
@@ -175,13 +210,24 @@ final class DiffContentView: NSView {
             string: fold.label,
             attributes: [.font: metrics.foldFont, .foregroundColor: color]
         )
+        // Dashes on both sides keep the label itself in the middle. The group is centred in the visible
+        // part, not the document, so it stays in view when a long line scrolls the diff sideways; a view
+        // too narrow for it keeps the left inset.
+        let visible = visibleRect
+        let dashesWidth = dashes.size().width
+        let gap = Theme.Space.s10
+        let groupWidth = dashesWidth + gap + label.size().width + gap + dashesWidth
+        let leftX = max(visible.minX + metrics.bannerInset, (visible.midX - groupWidth / 2).rounded())
+        let labelX = leftX + dashesWidth + gap
+        let rightX = leftX + groupWidth - dashesWidth
         // Centre by the glyphs, not by the line box: the dashes sit mid-way between ascender and
         // descender, the label's capitals around half the cap height above the baseline.
         let code = metrics.codeFont
         let fold = metrics.foldFont
-        dashes.draw(at: NSPoint(x: metrics.bannerInset, y: rect.midY - (code.ascender - code.descender) / 2))
-        let labelX = metrics.bannerInset + dashes.size().width + Theme.Space.s10
+        let dashesY = rect.midY - (code.ascender - code.descender) / 2
+        dashes.draw(at: NSPoint(x: leftX, y: dashesY))
         label.draw(at: NSPoint(x: labelX, y: rect.midY - (fold.ascender - fold.capHeight / 2)))
+        dashes.draw(at: NSPoint(x: rightX, y: dashesY))
     }
 
     private func drawPlaceholder() {
