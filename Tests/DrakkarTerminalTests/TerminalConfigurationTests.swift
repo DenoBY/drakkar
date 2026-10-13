@@ -1,0 +1,88 @@
+import DrakkarCore
+import DrakkarTerminal
+import Testing
+
+private func lines(_ settings: Settings = Settings()) -> [String] {
+    TerminalConfiguration(settings: settings).ghosttyConfig.split(separator: "\n").map(String.init)
+}
+
+@Test("Font, cursor, scrollback and copy-on-select come from Settings")
+func settingsValues() {
+    var settings = Settings()
+    settings.terminalFont = "Fira Code"
+    settings.terminalFontSize = 15
+    settings.cursor = .underline
+    settings.scrollbackLines = 2500
+    settings.copyOnSelect = true
+    let config = lines(settings)
+    #expect(config.contains("font-family = Fira Code"))
+    #expect(config.contains("font-size = 15.0"))
+    #expect(config.contains("cursor-style = underline"))
+    #expect(config.contains("scrollback-limit-lines = 2500"))
+    #expect(config.contains("copy-on-select = clipboard"))
+}
+
+@Test("Negative scrollback is clamped to zero and copy-on-select off is false")
+func defaultsAndClamping() {
+    var settings = Settings()
+    settings.scrollbackLines = -1
+    let config = lines(settings)
+    #expect(config.contains("scrollback-limit-lines = 0"))
+    #expect(config.contains("copy-on-select = false"))
+}
+
+@Test(
+    "Option key maps to macos-option-as-alt",
+    arguments: [
+        (Settings.OptionKey.symbols, "false"),
+        (.leftMeta, "left"),
+        (.bothMeta, "true"),
+    ]
+)
+func optionKey(option: Settings.OptionKey, expected: String) {
+    var settings = Settings()
+    settings.optionKey = option
+    #expect(lines(settings).contains("macos-option-as-alt = \(expected)"))
+}
+
+@Test("Colours and the 16-colour palette come from the design tokens")
+func colorsFromTokens() {
+    let config = lines()
+    let color = DesignTokens.Color.self
+    #expect(config.contains("background = \(color.termBackground.hexString)"))
+    #expect(config.contains("foreground = \(color.termForeground.hexString)"))
+    #expect(config.contains("cursor-color = \(color.termCursor.hexString)"))
+    #expect(config.contains("selection-background = \(color.termSelection.hexString)"))
+    let palette = config.filter { $0.hasPrefix("palette = ") }
+    #expect(palette.count == 16)
+    #expect(palette.first == "palette = 0=\(color.ansi0.hexString)")
+    #expect(palette.last == "palette = 15=\(color.ansi15.hexString)")
+}
+
+@Test("Ghostty's default keybindings are cleared before Drakkar's own")
+func keybindsClearedFirst() {
+    let keybinds = lines().filter { $0.hasPrefix("keybind = ") }
+    #expect(keybinds.first == "keybind = clear")
+    #expect(keybinds.count > 1)
+    #expect(!keybinds.contains { $0.contains("new_split") || $0.contains("new_tab") || $0.contains("close_surface") })
+}
+
+@Test("Shortcuts follow the physical key or the typed character")
+func keyPosition() {
+    var settings = Settings()
+    settings.shortcutsFollowKeyPosition = true
+    #expect(lines(settings).contains("keybind = super+key_c=copy_to_clipboard"))
+    #expect(lines(settings).contains("keybind = super+digit_0=reset_font_size"))
+    settings.shortcutsFollowKeyPosition = false
+    #expect(lines(settings).contains("keybind = super+c=copy_to_clipboard"))
+    #expect(lines(settings).contains("keybind = super+0=reset_font_size"))
+}
+
+@Test("Ghostty never prompts or reads the clipboard on its own")
+func appOwnedBehavior() {
+    let config = lines()
+    #expect(config.contains("confirm-close-surface = false"))
+    #expect(config.contains("clipboard-read = deny"))
+    #expect(config.contains("clipboard-paste-protection = false"))
+    #expect(!config.contains { $0.hasPrefix("config-file") })
+}

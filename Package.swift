@@ -43,6 +43,12 @@ let package = Package(
         .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore"], swiftSettings: strict),
         .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
         .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
+        .testTarget(
+            name: "DrakkarTerminalTests",
+            dependencies: ["DrakkarCore", "DrakkarTerminal"],
+            swiftSettings: mainActor
+        ),
+        .testTarget(name: "DrakkarUITests", dependencies: ["DrakkarUI"], swiftSettings: mainActor),
     ],
     swiftLanguageModes: [.v6]
 )
