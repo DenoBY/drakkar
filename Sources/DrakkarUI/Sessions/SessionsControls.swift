@@ -341,9 +341,12 @@ class Panel: NSView {
         if edges.contains(.bottom) {
             NSRect(x: 0, y: bounds.height - SessionLine.width, width: bounds.width, height: SessionLine.width).fill()
         }
-        if edges.contains(.left) { NSRect(x: 0, y: 0, width: SessionLine.width, height: bounds.height).fill() }
+        // Vertical lines stop at the horizontal ones, so a corner is not drawn twice.
+        let top = edges.contains(.top) ? SessionLine.width : 0
+        let sideHeight = max(bounds.height - top - (edges.contains(.bottom) ? SessionLine.width : 0), 0)
+        if edges.contains(.left) { NSRect(x: 0, y: top, width: SessionLine.width, height: sideHeight).fill() }
         if edges.contains(.right) {
-            NSRect(x: bounds.width - SessionLine.width, y: 0, width: SessionLine.width, height: bounds.height).fill()
+            NSRect(x: bounds.width - SessionLine.width, y: top, width: SessionLine.width, height: sideHeight).fill()
         }
     }
 }

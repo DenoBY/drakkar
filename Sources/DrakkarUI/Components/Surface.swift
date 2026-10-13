@@ -98,13 +98,17 @@ package class Surface: NSView {
     private func positionDividers() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // Vertical lines stop at the horizontal ones, so a corner is one 1-point pixel, not two.
+        let top: CGFloat = dividers.includes(.minY) ? 1 : 0
+        let bottom: CGFloat = dividers.includes(.maxY) ? 1 : 0
+        let sideHeight = max(bounds.height - top - bottom, 0)
         for line in layer?.sublayers ?? [] {
             // AppKit flips the layer geometry of a flipped view, so y = 0 is the top edge here too.
             switch line.name {
             case "top": line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
             case "bottom": line.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-            case "left": line.frame = CGRect(x: 0, y: 0, width: 1, height: bounds.height)
-            case "right": line.frame = CGRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height)
+            case "left": line.frame = CGRect(x: 0, y: top, width: 1, height: sideHeight)
+            case "right": line.frame = CGRect(x: bounds.width - 1, y: top, width: 1, height: sideHeight)
             default: break
             }
         }
