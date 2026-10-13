@@ -21,6 +21,11 @@ struct ReviewRepository: Sendable {
     var rollbacks: [RollbackCall] = []
     var added: [String] = []
     var trashed: [URL] = []
+    /// What every file of a working copy reads as.
+    var fileText = "one\ntwo\n"
+    /// Block rollbacks asked for, and how each ends.
+    var blockRollbacks: [BlockRollbackRequest] = []
+    var blockOutcome = BlockRollbackOutcome.rolledBack(staged: false)
     /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
     var untrackedDuringMerge: [String] = []
     var headsDuringMerge: [String: String] = [:]
@@ -216,7 +221,13 @@ struct ReviewHarness {
             services: ReviewServices(
                 github: ReviewGitHub(),
                 trash: { url in git.state.withLock { $0.trashed.append(url) } },
-                readFile: { _ in Data("one\ntwo\n".utf8) }
+                readFile: { _ in Data(git.state.withLock { $0.fileText }.utf8) },
+                rollBackBlocks: { request in
+                    git.state.withLock { state in
+                        state.blockRollbacks.append(request)
+                        return state.blockOutcome
+                    }
+                }
             )
         )
         let sent = self.sent

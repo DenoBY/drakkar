@@ -36,9 +36,7 @@ extension ReviewStore {
         let base = mainBranch
         let revision: String?
         do {
-            // A workspace goes back to where it left main: the left side of its review.
-            revision =
-                workspace.isMain ? "HEAD" : try await project.services.git.mergeBase(base, "HEAD", in: workspace.path)
+            revision = try await rollbackRevision(of: workspace)
         } catch {
             notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
             return
@@ -144,8 +142,16 @@ extension ReviewStore {
         await refreshAfterChange()
     }
 
+    /// What a rollback in `workspace` goes back to: `HEAD` of your branch, where a workspace left main
+    /// (the left side of its review); `nil` when the workspace has no commit in common with main.
+    func rollbackRevision(of workspace: WorkspaceModel) async throws -> String? {
+        if workspace.isMain { return "HEAD" }
+        guard let project else { return nil }
+        return try await project.services.git.mergeBase(mainBranch, "HEAD", in: workspace.path)
+    }
+
     /// Reads git again after an action changed the copy, as after a change made outside Drakkar.
-    private func refreshAfterChange() async {
+    func refreshAfterChange() async {
         await project?.refreshGit()
         if target != nil { reload() }
     }

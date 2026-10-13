@@ -2,23 +2,27 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// Services Review needs beyond the project's: GitHub, reading files of a working copy and moving
-/// them to the Trash.
+/// Services Review needs beyond the project's: GitHub, reading files of a working copy, moving
+/// them to the Trash and rolling back blocks of changes.
 package nonisolated struct ReviewServices: Sendable {
     package var github: any GitHubClient
     /// Moves a file of a working copy to the Trash.
     package var trash: @Sendable (URL) async throws -> Void
     /// Reads a file of a working copy, `nil` when there is none.
     package var readFile: @Sendable (URL) async throws -> Data?
+    /// Rolls blocks of changes of a file back: ``BlockRollbacker/rollBack(_:)``.
+    package var rollBackBlocks: @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
 
     package init(
         github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
-        readFile: @escaping @Sendable (URL) async throws -> Data?
+        readFile: @escaping @Sendable (URL) async throws -> Data?,
+        rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
     ) {
         self.github = github
         self.trash = trash
         self.readFile = readFile
+        self.rollBackBlocks = rollBackBlocks
     }
 }
 
@@ -383,4 +387,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     case merged(name: String, commits: Int, files: Int, workspaceDeleted: Bool, stash: String?)
     case failure(title: String, detail: String)
+    /// Blocks of changes went back: `Change rolled back`, `daemon/conn.py · lines 52–53 as in HEAD`.
+    case rolledBack(title: String, detail: String)
+    /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
+    case changedOnDisk(path: String)
 }

@@ -76,6 +76,8 @@ enum ReviewMetrics {
 
     /// The file header over the diff: `min-height: 38px`.
     static let fileHeaderHeight: CGFloat = 38
+    /// Space left of the diff's note column, room for the background of ↶ (ReviewHunkRollback).
+    static let diffNoteInset: CGFloat = Theme.Space.s4
 
     // MARK: - Notes
 

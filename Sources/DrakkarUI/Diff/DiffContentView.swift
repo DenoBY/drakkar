@@ -22,6 +22,10 @@ final class DiffContentView: NSView {
         case dragged
         case up
         case right
+        /// The mouse moved over the rows without a button down.
+        case moved
+        /// The mouse left the visible rows.
+        case exited
     }
 
     let metrics: DiffMetrics
@@ -36,6 +40,10 @@ final class DiffContentView: NSView {
     var mode = DiffMode.changes
     var syntaxColors = DiffSyntaxColors.none
     var noteLines: Set<DiffLineID> = []
+    /// A note line whose dot gives its place to ↶ while the mouse is over its one-line block.
+    var hiddenNoteLine: DiffLineID? {
+        didSet { if hiddenNoteLine != oldValue { needsDisplay = true } }
+    }
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
     /// Shown centred when there are no rows: a binary file, a deleted file in Final.
     var placeholder = ""
@@ -179,7 +187,7 @@ final class DiffContentView: NSView {
             Theme.Color.diffSelection.nsColor.setFill()
             NSRect(x: selectionX, y: top, width: bounds.width - selectionX, height: metrics.rowHeight).fill()
         }
-        if noteLines.contains(line.id) {
+        if noteLines.contains(line.id), line.id != hiddenNoteLine {
             drawCentered("●", color: Theme.Color.accent.nsColor, x: columns.noteX, width: metrics.noteColumn, top: top)
         }
         let numberColor = (isCursor || isPicked ? Theme.Color.textBody : Theme.Color.textFaint).nsColor
@@ -385,6 +393,26 @@ final class DiffContentView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         onMouse?(.right, event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onMouse?(.moved, event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onMouse?(.exited, event)
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
     }
 
     override func resetCursorRects() {

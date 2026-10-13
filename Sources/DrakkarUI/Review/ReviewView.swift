@@ -23,7 +23,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let header = ReviewHeader()
     private let fileList: ReviewFileList
     private let fileHeader = FileHeader()
-    private let diffView = DiffView(options: DiffView.Options(lines: .review))
+    private let diffView = DiffView(options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset))
     private let footer = ReviewFooter()
     private var empty: EmptyStateView?
     /// Title and message of `empty`.
@@ -118,6 +118,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
             noteViews = [:]
         }
+        diffView.rollsBackBlocks = store.rollsBackBlocks
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: files.isEmpty && !store.isLoading)
         reloadWhenChanged(project, target)
@@ -246,7 +247,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         guard let selection = shownSelection else { return 0 }
         let numbers = selection.diff.hunks.flatMap(\.lines).flatMap { [$0.oldNumber ?? 0, $0.newNumber ?? 0] }
         let maxNumber = max(numbers.max() ?? 1, selection.newFileLines?.count ?? 0)
-        let columns = DiffColumns(metrics: DiffMetrics(), mode: diffView.mode, maxNumber: maxNumber)
+        let columns = DiffColumns(metrics: diffView.metrics, mode: diffView.mode, maxNumber: maxNumber)
         return columns.codeX - (diffView.mode == .final ? ReviewMetrics.finalNoteShift : 0)
     }
 
@@ -297,6 +298,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
         guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
         return window?.makeFirstResponder(fileList) ?? false
+    }
+
+    func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {
+        Task { await store.rollBack(blocks) }
     }
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
