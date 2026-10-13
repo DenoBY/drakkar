@@ -1,0 +1,168 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// One match of Find in files.
+package struct SearchHit: Sendable, Hashable, Identifiable {
+    package var id: String { "\(path):\(line):\(range.location)" }
+    /// Path relative to the searched copy.
+    package var path: String
+    /// One-based line.
+    package var line: Int
+    /// The whole line.
+    package var text: String
+    /// UTF-16 range of the match in `text`.
+    package var range: NSRange
+}
+
+/// Where Find in files looks.
+package enum SearchScope: Sendable, Hashable {
+    /// Every file of the copy.
+    case project
+    /// One folder of the copy, relative to its root, without the trailing `/`.
+    case folder(String)
+}
+
+/// Find in files (⇧⌘F): the query, where it looks and what it found, in the active copy.
+@Observable
+package final class FileSearch {
+    package var query = TextQuery()
+    package var scope: SearchScope = .project
+    /// File name pattern such as `*.py`, `nil` for all files.
+    package var mask: String?
+    package internal(set) var hits: [SearchHit] = []
+    /// Number of files the hits are in.
+    package internal(set) var fileCount = 0
+    package internal(set) var isSearching = false
+    /// Git's error, such as a broken regular expression.
+    package internal(set) var error: String?
+    /// The copy the last search ran in.
+    package internal(set) var copy: URL?
+    /// True when the results stopped at the limit.
+    package internal(set) var isTruncated = false
+
+    @ObservationIgnored weak var store: FilesStore?
+    @ObservationIgnored private let files: any ProjectFiles
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// Lines git returns at most; a search past it is too broad to read anyway.
+    static let lineLimit = 2000
+
+    init(files: any ProjectFiles) {
+        self.files = files
+    }
+
+    /// The copy the search runs in: the active tab's, else the tree's.
+    package var searchedCopy: URL? {
+        store.map { $0.active?.copy ?? $0.copyPath }
+    }
+
+    /// Runs the search again after a short pause, as the query is typed.
+    package func schedule() {
+        task?.cancel()
+        task = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            await self?.run()
+        }
+    }
+
+    /// Searches now.
+    package func run() async {
+        guard let store, let copy = searchedCopy else { return }
+        let query = query
+        guard !query.text.isEmpty else {
+            clear(copy)
+            return
+        }
+        if query.isBroken {
+            clear(copy)
+            error = "Not a valid regular expression"
+            return
+        }
+        let folder: String? = if case .folder(let folder) = scope { folder } else { nil }
+        let request = TextSearchRequest(
+            pattern: query.text,
+            matchCase: query.matchCase,
+            wholeWords: query.wholeWords,
+            isRegex: query.isRegex,
+            folder: folder,
+            mask: mask
+        )
+        isSearching = true
+        defer { isSearching = false }
+        let lines: [GrepLine]
+        do {
+            lines = try await files.search(request, in: copy, isRepository: store.isRepository, limit: Self.lineLimit)
+        } catch is CancellationError {
+            return
+        } catch {
+            clear(copy)
+            self.error = FilesStore.describe(error)
+            return
+        }
+        // Re-check after await: a newer query may have started.
+        guard !Task.isCancelled, query == self.query else { return }
+        let found = Self.hits(in: lines, query: query)
+        self.copy = copy
+        error = nil
+        hits = found
+        isTruncated = lines.count >= Self.lineLimit
+        fileCount = Set(found.map(\.path)).count
+    }
+
+    private func clear(_ copy: URL) {
+        self.copy = copy
+        hits = []
+        fileCount = 0
+        error = nil
+        isTruncated = false
+    }
+
+    /// One hit per match: git finds the lines, the query finds the matches in each.
+    static func hits(in lines: [GrepLine], query: TextQuery) -> [SearchHit] {
+        guard let expression = query.expression else { return [] }
+        var hits: [SearchHit] = []
+        for line in lines {
+            let whole = NSRange(location: 0, length: (line.text as NSString).length)
+            for match in expression.matches(in: line.text, options: [], range: whole) where match.range.length > 0 {
+                hits.append(SearchHit(path: line.path, line: line.line, text: line.text, range: match.range))
+            }
+        }
+        return hits
+    }
+
+    /// Lines around a hit for the preview: the open tab's text if the file is open, else the disk.
+    ///
+    /// - Returns: The first line's number and the lines.
+    package func preview(of hit: SearchHit, around count: Int) async -> (first: Int, lines: [String]) {
+        guard let copy, let store else { return (hit.line, [hit.text]) }
+        let text: String
+        if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
+            text = open.buffer
+        } else if let data = try? await files.read(copy.appending(path: hit.path)),
+            let decoded = try? TextFormat.decode(data)
+        {
+            text = decoded.text
+        } else {
+            return (hit.line, [hit.text])
+        }
+        let all = FilesStore.lines(text)
+        let start = max(1, min(hit.line - 3, all.count - count + 1))
+        let end = min(all.count, start + count - 1)
+        guard start <= end else { return (hit.line, [hit.text]) }
+        return (start, Array(all[(start - 1)..<end]))
+    }
+
+    /// Opens a hit in the editor: ↵ in its tab or in place of the active one, ⌘↵ in a new tab.
+    package func open(_ hit: SearchHit, newTab: Bool) {
+        guard let store, let copy else { return }
+        store.open(
+            hit.path,
+            in: copy,
+            at: .line(hit.line, column: hit.range.location, length: hit.range.length),
+            mode: newTab ? .newTab : .replacingActive
+        )
+    }
+}

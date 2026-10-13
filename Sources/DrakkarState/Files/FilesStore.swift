@@ -1,0 +1,367 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// The Files mode of one project: the tree of one copy, editor tabs, Open file and Find in files.
+///
+/// A copy is the project's own checkout or a workspace worktree. The tree shows one copy at a
+/// time and follows the active editor tab; a tab is one file in one copy.
+@Observable
+package final class FilesStore {
+    /// What the tree knows about one copy.
+    package struct Listing: Sendable, Hashable {
+        package var files: [String] = []
+        package var ignored: [String] = []
+        package var marks: [String: GitMark] = [:]
+        /// Ignored folders read from disk after they were opened.
+        package var ignoredContents: [String: [FolderEntry]] = [:]
+        /// False until the first listing arrived.
+        package var isLoaded = false
+    }
+
+    /// The project the store belongs to; the store does not keep it alive.
+    package private(set) weak var project: ProjectStore?
+    /// Root of the copy the tree shows.
+    package internal(set) var copyPath: URL
+    /// `All | Changes`.
+    package var filter: TreeFilter = .all
+    package internal(set) var listings: [URL: Listing] = [:]
+    /// Open folders per copy, paths without the trailing `/`.
+    package internal(set) var expanded: [URL: Set<String>] = [:]
+    /// Editor tabs, left to right.
+    package internal(set) var tabs: [EditorDocument] = []
+    package internal(set) var activeID: UUID?
+    /// The tree row being renamed: a path in the shown copy.
+    package internal(set) var renaming: String?
+    /// The folder of the New file row in the shown copy, `""` for the root.
+    package internal(set) var newFileFolder: String?
+    /// The file or folder Delete… asks about.
+    package internal(set) var deleteRequest: DeleteRequest?
+    /// Find in files: query, scope and results.
+    package let search: FileSearch
+
+    @ObservationIgnored let services: StoreServices
+    @ObservationIgnored let filesServices: FilesServices
+    @ObservationIgnored var watchTask: Task<Void, Never>?
+    @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
+    @ObservationIgnored var languageServers: (any LanguageServerProvider)?
+    @ObservationIgnored var languageEventsTask: Task<Void, Never>?
+    @ObservationIgnored private var seededExpansion: Set<URL> = []
+    /// Places before each Go to definition; ``navigate(back:)`` walks them.
+    @ObservationIgnored var history: [EditorLocation] = []
+    @ObservationIgnored var historyIndex = 0
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "files")
+    /// Wait after the last change on disk before listing again: a checkout touches many files.
+    static let refreshDelay = Duration.milliseconds(250)
+
+    /// Creates the Files mode of `project`.
+    package init(project: ProjectStore, services: FilesServices) {
+        self.project = project
+        self.services = project.services
+        filesServices = services
+        copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
+        search = FileSearch(files: services.files)
+        search.store = self
+    }
+
+    isolated deinit {
+        watchTask?.cancel()
+        languageEventsTask?.cancel()
+        refreshTasks.values.forEach { $0.cancel() }
+    }
+
+    // MARK: - Copies
+
+    /// The copies the tree can show: the project's checkout, then its workspaces.
+    package var copies: [WorkspaceModel] {
+        guard let project else { return [] }
+        return [project.main] + project.workspaces
+    }
+
+    /// The name of a copy: the branch of the checkout, a workspace's name.
+    package func name(of copy: URL) -> String {
+        guard let project else { return copy.lastPathComponent }
+        if copy == project.main.path { return project.mainName }
+        return project.workspace(at: copy)?.name ?? copy.lastPathComponent
+    }
+
+    /// The agent that works in a copy (`claude`), `nil` when none runs there.
+    func agent(in copy: URL) -> String? {
+        guard let project, let workspace = project.workspace(at: copy) else { return nil }
+        let panes = project.tabs.filter { $0.workspacePath == workspace.path }.flatMap(\.orderedPanes)
+        return panes.contains { $0.kind == .claude } ? AgentKind.claude.rawValue : nil
+    }
+
+    /// True when the project is a git repository.
+    package var isRepository: Bool {
+        project?.repository.isGit ?? false
+    }
+
+    /// Lists every copy not listed yet, for Open file's All copies.
+    package func loadAllCopies() {
+        for copy in copies.map(\.path) where listings[copy]?.isLoaded != true {
+            Task { await refresh(copy) }
+        }
+    }
+
+    /// Shows another copy in the tree.
+    package func showCopy(_ copy: URL) {
+        copyPath = copy
+        Task { await refresh(copy) }
+    }
+
+    // MARK: - Lifecycle
+
+    /// Lists the shown copy and starts following changes on disk; called when the mode appears.
+    package func start() {
+        if let project, project.workspace(at: copyPath) == nil { copyPath = project.main.path }
+        if listings[copyPath]?.isLoaded != true { Task { await refresh(copyPath) } }
+        guard watchTask == nil, let project else { return }
+        // Workspaces live inside the project folder, so one stream covers every copy.
+        let changes = services.fileWatcher.changes(under: project.project.root, latency: .milliseconds(200))
+        watchTask = Task { [weak self] in
+            for await events in changes {
+                guard let self else { return }
+                self.handle(events)
+            }
+        }
+    }
+
+    private func handle(_ events: [FileEvent]) {
+        let paths = events.map { Self.normalized($0.path) }
+        for document in tabs {
+            let path = Self.normalized(document.url.path(percentEncoded: false))
+            if paths.contains(path) || events.contains(where: { $0.flags.contains(.mustRescan) }) {
+                Task { await checkDisk(document) }
+            }
+        }
+        for copy in listings.keys {
+            let root = Self.normalized(copy.path(percentEncoded: false))
+            if paths.contains(where: { $0.hasPrefix(root) }) { scheduleRefresh(copy) }
+        }
+    }
+
+    /// Paths as FSEvents reports them: symlinks resolved, `/private` kept, no trailing `/`.
+    static func normalized(_ path: String) -> String {
+        let resolved = URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
+        return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
+    }
+
+    private func scheduleRefresh(_ copy: URL) {
+        refreshTasks[copy]?.cancel()
+        refreshTasks[copy] = Task { [weak self] in
+            try? await Task.sleep(for: Self.refreshDelay)
+            guard !Task.isCancelled, let self else { return }
+            await self.refresh(copy)
+        }
+    }
+
+    /// Lists a copy's files and reads its git status.
+    package func refresh(_ copy: URL) async {
+        let isRepository = isRepository
+        async let listed = filesServices.files.list(in: copy, isRepository: isRepository)
+        async let status: StatusSnapshot? = isRepository ? services.git.status(in: copy) : nil
+        do {
+            let files = try await listed
+            let snapshot = try? await status
+            var listing = listings[copy] ?? Listing()
+            listing.files = files.files
+            listing.ignored = files.ignored
+            listing.marks = Self.marks(snapshot)
+            listing.isLoaded = true
+            if listings[copy] != listing { listings[copy] = listing }
+            seedExpansion(copy, listing: listing)
+        } catch {
+            Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
+            if listings[copy] == nil { listings[copy] = Listing(isLoaded: true) }
+        }
+        for document in tabs where document.copy == copy && document.content == .text {
+            await refreshChanges(document)
+        }
+    }
+
+    private static func marks(_ snapshot: StatusSnapshot?) -> [String: GitMark] {
+        guard let snapshot else { return [:] }
+        var marks: [String: GitMark] = [:]
+        for change in snapshot.changes where change.kind != .deleted {
+            marks[change.path] = GitMark(change.kind)
+        }
+        for path in snapshot.ignored { marks[path] = .ignored }
+        return marks
+    }
+
+    /// The first listing opens the folders that hold changes, as the board's tree does.
+    private func seedExpansion(_ copy: URL, listing: Listing) {
+        guard !seededExpansion.contains(copy) else { return }
+        seededExpansion.insert(copy)
+        let tree = FileTree(files: listing.files, marks: listing.marks)
+        expanded[copy, default: []].formUnion(tree.changedFolders())
+    }
+
+    // MARK: - Tree
+
+    /// Rows of the tree for the shown copy.
+    package var rows: [FileTreeRow] {
+        guard let listing = listings[copyPath] else { return [] }
+        let tree = FileTree(
+            files: listing.files,
+            ignored: listing.ignored,
+            ignoredContents: listing.ignoredContents,
+            marks: listing.marks
+        )
+        let hideNoise = project?.app?.settings.hideNoiseInFileTree ?? true
+        return tree.rows(filter: filter, expanded: expanded[copyPath] ?? [], hideNoise: hideNoise)
+    }
+
+    /// Number of changed files in the shown copy, for the Changes hint.
+    package var changeCount: Int {
+        listings[copyPath]?.marks.values.count { $0.isChange } ?? 0
+    }
+
+    /// Opens or closes a folder row.
+    package func toggle(_ row: FileTreeRow) {
+        guard row.isFolder else { return }
+        var open = expanded[copyPath] ?? []
+        if open.contains(row.path) {
+            open.remove(row.path)
+        } else {
+            open.insert(row.path)
+            if row.mark == .ignored { Task { await loadIgnored(row.path, in: copyPath) } }
+        }
+        expanded[copyPath] = open
+    }
+
+    private func loadIgnored(_ folder: String, in copy: URL) async {
+        guard listings[copy]?.ignoredContents[folder] == nil else { return }
+        let url = copy.appending(path: folder, directoryHint: .isDirectory)
+        guard let entries = try? await filesServices.files.entries(of: url) else { return }
+        listings[copy]?.ignoredContents[folder] = entries
+    }
+
+    // MARK: - Tabs
+
+    /// The tab shown in the editor.
+    package var active: EditorDocument? {
+        tabs.first { $0.id == activeID }
+    }
+
+    /// How a file opens.
+    package enum OpenMode: Sendable {
+        /// In its tab if one is open, else in a new tab.
+        case tab
+        /// Always a new tab, even when one is open.
+        case newTab
+        /// In its tab if one is open, else in place of the active tab.
+        case replacingActive
+    }
+
+    /// Opens a file of a copy in an editor tab and shows its copy in the tree.
+    ///
+    /// - Parameters:
+    ///   - path: Path relative to the copy's root.
+    ///   - copy: Root of the copy.
+    ///   - place: Where to put the caret, such as a search hit.
+    ///   - mode: Whether to reuse a tab.
+    @discardableResult
+    package func open(
+        _ path: String,
+        in copy: URL,
+        at place: TextReveal.Place? = nil,
+        mode: OpenMode = .tab
+    ) -> EditorDocument {
+        project?.show(.files)
+        let existing = tabs.first { $0.copy == copy && $0.path == path }
+        let document: EditorDocument
+        if let existing, mode != .newTab {
+            document = existing
+        } else {
+            document = EditorDocument(copy: copy, path: path)
+            // A tab with edits not on disk yet is never replaced: they would be lost with it.
+            if mode == .replacingActive, let active, !active.isDirty, active.conflict == nil,
+                let index = tabs.firstIndex(where: { $0 === active })
+            {
+                tabs[index] = document
+                close(active)
+            } else if let active, let index = tabs.firstIndex(where: { $0 === active }) {
+                tabs.insert(document, at: index + 1)
+            } else {
+                tabs.append(document)
+            }
+            Task { await load(document) }
+        }
+        activate(document)
+        if let place { document.show(place) }
+        return document
+    }
+
+    /// Opens an absolute file URL in the copy that contains it.
+    ///
+    /// - Returns: False when the file is outside the project.
+    @discardableResult
+    package func open(url: URL, at place: TextReveal.Place? = nil) -> Bool {
+        let path = Self.normalized(url.path(percentEncoded: false))
+        let containing = copies.map(\.path).sorted { $0.path.count > $1.path.count }.first { copy in
+            path.hasPrefix(Self.normalized(copy.path(percentEncoded: false)) + "/")
+        }
+        guard let copy = containing else { return false }
+        let relative = String(path.dropFirst(Self.normalized(copy.path(percentEncoded: false)).count + 1))
+        open(relative, in: copy, at: place)
+        return true
+    }
+
+    /// Shows a tab; the tree follows its copy.
+    package func activate(_ document: EditorDocument) {
+        activeID = document.id
+        if copyPath != document.copy { showCopy(document.copy) }
+    }
+
+    /// Closes a tab (⌘W); unsaved edits are saved first.
+    ///
+    /// A tab whose file the agent changed under unsaved edits stays open: the banner asks first.
+    package func closeTab(_ document: EditorDocument) {
+        if document.conflict != nil || document.merge != nil {
+            activate(document)
+            return
+        }
+        guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
+        if document.isDirty { Task { await save(document) } }
+        tabs.remove(at: index)
+        if activeID == document.id {
+            let next = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]
+            activeID = next?.id
+            if let next, next.copy != copyPath { showCopy(next.copy) }
+        }
+        close(document)
+    }
+
+    /// Closes the active tab.
+    package func closeActiveTab() {
+        if let active { closeTab(active) }
+    }
+
+    /// Shows the tab `offset` places from the active one.
+    package func selectTab(by offset: Int) {
+        guard !tabs.isEmpty else { return }
+        let index = tabs.firstIndex { $0.id == activeID } ?? 0
+        activate(tabs[(index + offset + tabs.count) % tabs.count])
+    }
+
+    private func close(_ document: EditorDocument) {
+        document.saveTask?.cancel()
+        Task { await closeLanguageServer(of: document) }
+    }
+}
+
+/// What Delete… in the tree asks about.
+package struct DeleteRequest: Sendable, Hashable {
+    /// Root of the copy.
+    package var copy: URL
+    /// Path relative to the copy; a folder's has no trailing `/`.
+    package var path: String
+    package var isFolder: Bool
+    /// True when a tab shows the file, or a file inside the folder.
+    package var closesTabs: Bool
+}
