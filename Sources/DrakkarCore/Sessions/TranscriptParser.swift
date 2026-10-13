@@ -145,7 +145,7 @@ private struct TranscriptBuilder {
             case "text":
                 let text = cleanText(block.text)
                 if isInterruption(text) {
-                    items.append(.notice(text: "Interrupted by user", isError: false))
+                    items.append(.interruption)
                 } else if !text.isEmpty {
                     items.append(record.isAPIError ? .notice(text: text, isError: true) : .answer(markdown: text))
                 }
@@ -182,7 +182,7 @@ private struct TranscriptBuilder {
             items.append(.prompt(text: prompt, date: TranscriptDate.parse(record.timestamp)))
         }
         if interrupted {
-            items.append(.notice(text: "Interrupted by user", isError: false))
+            items.append(.interruption)
         }
     }
 
@@ -251,7 +251,14 @@ private struct TranscriptBuilder {
         {
             let path = result?.filePath ?? call.argument
             items[index] = .edit(
-                FileEdit(id: id, path: path, hunks: patch.hunks, additions: patch.additions, deletions: patch.deletions)
+                FileEdit(
+                    id: id,
+                    tool: call.name,
+                    path: path,
+                    hunks: patch.hunks,
+                    additions: patch.additions,
+                    deletions: patch.deletions
+                )
             )
             return
         }
