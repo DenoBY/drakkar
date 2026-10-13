@@ -382,8 +382,8 @@ private struct HarnessHookServer: HookServer {
 }
 
 private struct HarnessSessions: SessionStore {
-    func sessions(in directories: [URL]) async -> [SessionSummary] { [] }
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }

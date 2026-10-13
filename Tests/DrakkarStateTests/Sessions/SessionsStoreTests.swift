@@ -16,10 +16,10 @@ final class ListedSessions: SessionStore, Sendable {
     /// Runs inside the next rename, before it returns, as other work would while the file is written.
     let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
-    func sessions(in directories: [URL]) async -> [SessionSummary] { summaries.withLock { $0 } }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
 
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
-        requestedFolders.withLock { $0.append(directories) }
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        requestedFolders.withLock { $0.append(scope.directories) }
         let current = summaries.withLock { $0 }
         return AsyncStream { $0.yield(current) }
     }
@@ -266,6 +266,16 @@ struct SessionsStoreTests {
         store.closeViewer()
         #expect(store.viewer == nil)
         store.pause()
+    }
+
+    @Test("The Sessions mode count leaves out sdk sessions")
+    func countWithoutSDK() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), entrypoint: "sdk-cli")]
+        }
+        let project = await harness.open()
+        #expect(await eventually { project.sessionCount == 1 })
     }
 
     @Test("Rename appends the title through the session store and shows it at once")

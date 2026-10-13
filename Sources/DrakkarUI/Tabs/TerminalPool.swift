@@ -37,7 +37,9 @@ package final class TerminalPool {
         let launch = TerminalLaunch(
             command: command.command,
             workingDirectory: command.directory,
-            environment: command.environment
+            environment: command.environment,
+            // The exit strip under a claude pane replaces libghostty's "Process exited" line.
+            exitNotice: pane.kind == .claude ? .app : .terminal
         )
         let view = TerminalView(app: app, launch: launch)
         view.onEvent = { [weak self, weak project, weak pane] event in
@@ -65,6 +67,8 @@ package final class TerminalPool {
         switch event {
         case .titleChanged(let title):
             pane.terminalTitle = title
+        case .gridSizeChanged(let size):
+            pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
         case .childExited(let code, _):
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:

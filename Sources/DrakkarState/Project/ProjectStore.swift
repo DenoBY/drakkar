@@ -27,7 +27,7 @@ package final class ProjectStore: Identifiable {
     package internal(set) var uncommittedCount = 0
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
-    /// Sessions of Claude Code that ran in the project, for the Sessions mode item.
+    /// Interactive sessions of Claude Code that ran in the project, for the Sessions mode item.
     package internal(set) var sessionCount = 0
 
     package var mode: WorkMode = .workspaces
@@ -62,6 +62,7 @@ package final class ProjectStore: Identifiable {
         self.services = services
         self.app = app
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
+        setupCommand = app?.preferences(for: project.root).setupCommand
     }
 
     isolated deinit {
@@ -70,10 +71,12 @@ package final class ProjectStore: Identifiable {
 
     // MARK: - Derived
 
-    /// Tabs in strip order: the main checkout's tabs, then each workspace's, in sidebar order.
+    /// Tabs in strip order: the main checkout's terminal tabs, then each workspace's in sidebar
+    /// order, then custom tabs such as Review in the order they opened.
     package var orderedTabs: [TabModel] {
-        let mainTabs = tabs.filter { $0.workspacePath == main.path }
-        let workspaceTabs = workspaces.flatMap { workspace in tabs.filter { $0.workspacePath == workspace.path } }
+        let workspaceTabs = workspaces.flatMap { workspace in
+            tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
+        }
         let known = Set(mainTabs.map(\.id) + workspaceTabs.map(\.id))
         return mainTabs + workspaceTabs + tabs.filter { !known.contains($0.id) }
     }
@@ -88,9 +91,12 @@ package final class ProjectStore: Identifiable {
         activeTabID.flatMap(tab(id:))
     }
 
-    /// Tabs of the main checkout, open or in the background.
+    /// Terminal tabs of the main checkout, open or in the background.
+    ///
+    /// Tabs another part of the app draws (a commit diff, Review) are not counted or listed under
+    /// YOUR BRANCH.
     package var mainTabs: [TabModel] {
-        tabs.filter { $0.workspacePath == main.path }
+        tabs.filter { $0.workspacePath == main.path && $0.content == .panes }
     }
 
     /// The tab with `id`, open or in the background.

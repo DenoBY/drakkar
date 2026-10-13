@@ -5,7 +5,8 @@ import DrakkarState
 /// The panes of one tab in splits, following the tab's pane tree.
 ///
 /// A split or a closed pane changes the existing `SplitView` in place, so divider positions stay;
-/// any other change of the tree builds the splits again.
+/// new ratios only move the dividers; any other change of the tree builds the splits again. Dragged
+/// dividers go back to the tree, which is saved with the tab.
 final class TabContentView: FlippedView {
     let tab: TabModel
     private weak var project: ProjectStore?
@@ -78,10 +79,24 @@ final class TabContentView: FlippedView {
             paneViews.removeAll()
             return
         }
-        if let old = builtTree, let splitView, applyIncrementally(from: old, to: tree, in: splitView) {
-            return
+        if let old = builtTree, let splitView {
+            if old.withRatios(tree.ratios) == tree {
+                applyRatios(of: tree, to: splitView)
+                return
+            }
+            if applyIncrementally(from: old, to: tree, in: splitView) { return }
         }
         rebuild(tree)
+    }
+
+    /// Moves the dividers to the tree's ratios, unless they are there already (the user dragged them).
+    private func applyRatios(of tree: PaneTree, to splitView: SplitView) {
+        let shown = splitView.ratios
+        let wanted = tree.ratios
+        let tolerance = 0.001
+        guard shown.count != wanted.count || zip(shown, wanted).contains(where: { abs($0 - $1) > tolerance })
+        else { return }
+        splitView.setRatios(wanted)
     }
 
     /// Applies one added or one removed pane to the existing splits; false when the change is bigger.
@@ -119,9 +134,14 @@ final class TabContentView: FlippedView {
         guard let first = paneView(tree.firstLeaf) else { return }
         let splitView = SplitView(pane: first)
         splitView.frame = bounds
+        splitView.onRatiosChange = { [weak self] ratios in
+            guard let self else { return }
+            self.project?.setSplitRatios(ratios, in: self.tab)
+        }
         addSubview(splitView)
         self.splitView = splitView
         build(tree, anchor: first, in: splitView)
+        splitView.setRatios(tree.ratios)
     }
 
     /// Splits `anchor`, which stands for the first leaf of `node`, until it holds the whole subtree.

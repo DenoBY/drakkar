@@ -2,18 +2,32 @@ import DrakkarCore
 import Foundation
 import os
 
+/// The folders whose Claude Code sessions a project lists.
+package struct SessionScope: Sendable, Hashable {
+    /// A project root and its worktrees.
+    package var directories: [URL]
+    /// Where the project keeps its workspaces, such as `<root>/.worktrees`; sessions of workspaces
+    /// removed from it are listed too. `nil` lists `directories` only.
+    package var workspacesFolder: URL?
+
+    package init(directories: [URL], workspacesFolder: URL? = nil) {
+        self.directories = directories
+        self.workspacesFolder = workspacesFolder
+    }
+}
+
 /// Claude Code sessions on disk: transcripts, the registry of running processes, renames.
 package protocol SessionStore: Sendable {
     /// Lists the sessions that ran in a project.
     ///
-    /// - Parameter directories: A project root and its worktrees.
+    /// - Parameter scope: A project root, its worktrees and the folder of its workspaces.
     /// - Returns: Summaries newest first; transcripts that say nothing about their folder are left out.
-    func sessions(in directories: [URL]) async -> [SessionSummary]
+    func sessions(in scope: SessionScope) async -> [SessionSummary]
 
-    /// Streams the summaries of `directories` now and after every change to their transcripts.
+    /// Streams the summaries of `scope` now and after every change to their transcripts.
     ///
     /// The stream ends when the iteration ends.
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]>
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]>
 
     /// Reads and parses a whole transcript.
     ///
@@ -38,6 +52,13 @@ package protocol SessionStore: Sendable {
     ///
     /// - Throws: `SessionStoreError.emptyTitle`, or `.writeFailed`.
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError)
+}
+
+extension SessionStore {
+    /// Lists the sessions that ran in `directories`, without those of removed workspaces.
+    package func sessions(in directories: [URL]) async -> [SessionSummary] {
+        await sessions(in: SessionScope(directories: directories))
+    }
 }
 
 /// A session file Drakkar could not read or write.
@@ -82,10 +103,10 @@ package actor ClaudeSessionStore: SessionStore {
 
     // MARK: - Index
 
-    package func sessions(in directories: [URL]) async -> [SessionSummary] {
+    package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, IndexEntry?)] = []
-        let folders = projectFolders(for: directories)
+        let folders = projectFolders(for: scope)
         let files = folders.flatMap(Self.transcripts)
         let present = Set(files.map(\.url))
         let names = Set(folders.map(\.lastPathComponent))
@@ -114,16 +135,19 @@ package actor ClaudeSessionStore: SessionStore {
         return summaries.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    package nonisolated func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
-        let names = Set(projectFolders(for: directories).map(\.lastPathComponent))
+    package nonisolated func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        let names = FolderNames(
+            names: Set(projectFolders(for: scope).map(\.lastPathComponent)),
+            prefixes: scope.workspacesFolder.map(home.projectFolderPrefixes) ?? []
+        )
         let root = Self.existingFolder(home.projects) ?? home.root
         let watcher = self.watcher
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let updates = Task {
-                continuation.yield(await self.sessions(in: directories))
+                continuation.yield(await self.sessions(in: scope))
                 for await batch in watcher.changes(under: root, latency: Self.watchLatency) {
                     guard batch.contains(where: { Self.touchesTranscripts($0, in: names) }) else { continue }
-                    continuation.yield(await self.sessions(in: directories))
+                    continuation.yield(await self.sessions(in: scope))
                 }
                 continuation.finish()
             }
@@ -131,16 +155,48 @@ package actor ClaudeSessionStore: SessionStore {
         }
     }
 
-    private nonisolated func projectFolders(for directories: [URL]) -> [URL] {
+    /// The transcript folders of the scope's directories, then those of its removed workspaces.
+    private nonisolated func projectFolders(for scope: SessionScope) -> [URL] {
         var folders: [URL] = []
-        for folder in directories.flatMap(home.projectFolders) where !folders.contains(folder) {
+        let removed = scope.workspacesFolder.map(workspaceFolders) ?? []
+        for folder in scope.directories.flatMap(home.projectFolders) + removed where !folders.contains(folder) {
             folders.append(folder)
         }
         return folders
     }
 
+    /// Transcript folders of sessions that ran in any workspace inside `workspacesFolder`, removed ones included.
+    private nonisolated func workspaceFolders(inside workspacesFolder: URL) -> [URL] {
+        let prefixes = home.projectFolderPrefixes(inside: workspacesFolder)
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(
+                at: home.projects,
+                includingPropertiesForKeys: [.isDirectoryKey]
+            )
+        } catch {
+            // No projects folder means no session ever ran; that is not an error.
+            return []
+        }
+        return folders.filter { folder in
+            let name = folder.lastPathComponent
+            return prefixes.contains { name.hasPrefix($0) }
+        }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Names of the transcript folders a stream follows: exact ones, and those of workspaces by prefix.
+    private struct FolderNames: Sendable {
+        var names: Set<String>
+        var prefixes: [String]
+
+        func contains(_ name: String) -> Bool {
+            names.contains(name) || prefixes.contains { name.hasPrefix($0) }
+        }
+    }
+
     /// True when `event` is about a transcript in one of the folders `names`, or asks for a rescan.
-    private static func touchesTranscripts(_ event: FileEvent, in names: Set<String>) -> Bool {
+    private static func touchesTranscripts(_ event: FileEvent, in names: FolderNames) -> Bool {
         if event.flags.contains(.mustRescan) {
             return true
         }

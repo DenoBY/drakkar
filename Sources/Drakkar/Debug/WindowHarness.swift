@@ -512,9 +512,9 @@ private struct DemoHookServer: HookServer {
 }
 
 private struct DemoSessions: SessionStore {
-    func sessions(in directories: [URL]) async -> [SessionSummary] { [] }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
 
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         AsyncStream { continuation in
             let summaries = (0..<16).map { index in
                 SessionSummary(
@@ -531,7 +531,7 @@ private struct DemoSessions: SessionStore {
                 )
             }
             continuation.yield(
-                directories.first?.lastPathComponent == "drakkar" ? summaries : Array(summaries.prefix(4))
+                scope.directories.first?.lastPathComponent == "drakkar" ? summaries : Array(summaries.prefix(4))
             )
         }
     }

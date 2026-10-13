@@ -128,6 +128,16 @@ extension ProjectStore {
     /// Keeps the setup script for the next New workspace form of this project.
     package func rememberSetupCommand(_ command: String?) {
         setupCommand = command
+        app?.remember(preferences)
+    }
+
+    /// What to keep about the project across launches: the setup script and the workspace names.
+    var preferences: ProjectPreferences {
+        var names: [String: String] = [:]
+        for workspace in workspaces {
+            if let name = workspace.displayName { names[PathKey.normalized(workspace.path)] = name }
+        }
+        return ProjectPreferences(root: project.root, setupCommand: setupCommand, workspaceNames: names)
     }
 
     /// Why `name` cannot be used for a new workspace, `nil` when it can.
