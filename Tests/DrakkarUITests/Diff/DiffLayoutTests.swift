@@ -124,3 +124,23 @@ func newOnlyColumns() {
     #expect(columns.newNumberRight == 60)
     #expect(columns.codeX == 88)
 }
+
+@Test("A tab takes the line on to the next multiple of four columns")
+func tabColumns() {
+    #expect(DiffColumns.columns(of: "") == 0)
+    #expect(DiffColumns.columns(of: "\tx") == 5)
+    #expect(DiffColumns.columns(of: "ab\tc") == 5)
+    #expect(DiffColumns.columns(of: "abcd\t") == 8)
+}
+
+@Test("The document is as wide as the view until its longest line is cut off")
+func documentWidth() {
+    let metrics = DiffMetrics()
+    let columns = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 120)
+    let fitting = Int(((800 - columns.codeX) / metrics.advance).rounded(.down))
+    #expect(columns.documentWidth(longestLine: 0, metrics: metrics, visibleWidth: 800) == 800)
+    #expect(columns.documentWidth(longestLine: fitting, metrics: metrics, visibleWidth: 800) == 800)
+    let cut = columns.documentWidth(longestLine: fitting + 1, metrics: metrics, visibleWidth: 800)
+    #expect(cut == columns.codeX + CGFloat(fitting + 1) * metrics.advance + metrics.trailingPadding)
+    #expect(cut > 800)
+}
