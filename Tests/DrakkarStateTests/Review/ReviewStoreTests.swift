@@ -209,24 +209,6 @@ struct ReviewStoreTests {
         #expect(review.target === project.main)
     }
 
-    @Test("Discard throws away only the picked files of the main checkout")
-    func discard() async throws {
-        var repository = ReviewRepository()
-        repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
-        let setup = try #require(await reviewed(repository, copy: "main"))
-        let harness = setup.harness
-        let review = setup.review
-        await review.beginDiscard()
-        guard case .discard(let facts) = review.dialog else {
-            Issue.record("expected the discard dialog")
-            return
-        }
-        #expect(facts.files.map(\.path) == ["a.py", "b.py"])
-        #expect(facts.head == "head-pr".replacingOccurrences(of: "pr", with: "project").prefix(7).description)
-        await review.runDiscard(["b.py"])
-        #expect(harness.git.state.withLock { $0.discarded } == ["b.py"])
-    }
-
     @Test("Push sends the branch under its session-title name and sets the upstream")
     func push() async throws {
         let setup = try #require(await reviewed())

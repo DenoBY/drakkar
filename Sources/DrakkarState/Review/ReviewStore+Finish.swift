@@ -368,53 +368,6 @@ extension ReviewStore {
         return true
     }
 
-    // MARK: - Discard
-
-    /// Opens the Discard dialog for the uncommitted changes of the main checkout.
-    package func beginDiscard() async {
-        guard let project else { return }
-        let main = project.main
-        do {
-            let git = project.services.git
-            let status = try await git.status(in: main.path)
-            var found = try await git.diff(.workingTree, paths: [], contextLines: 0, in: main.path)
-            let listed = Set(found.map(\.change.path))
-            for change in status.changes where !listed.contains(change.path) && !NoisePaths.isNoise(change.path) {
-                found.append(
-                    change.kind == .untracked
-                        ? await untrackedDiff(change.path, in: main.path).diff : FileDiff(change: change, hunks: [])
-                )
-            }
-            let files = ReviewTree.ordered(found.map(ReviewFile.init))
-            guard !files.isEmpty else {
-                notice = .failure(title: "Nothing to discard", detail: "\(mainBranch) has no uncommitted changes.")
-                return
-            }
-            show(
-                .discard(DiscardFacts(files: files, head: status.head.map { String($0.prefix(7)) }, branch: mainBranch))
-            )
-        } catch {
-            notice = .failure(title: "Discard not started", detail: ProjectStore.message(of: error))
-        }
-    }
-
-    /// Throws away the uncommitted changes of `paths` in the main checkout.
-    ///
-    /// Cannot be undone.
-    package func runDiscard(_ paths: [String]) async {
-        guard case .discard = dialog, let project, !paths.isEmpty, !isRunning else { return }
-        isRunning = true
-        defer { isRunning = false }
-        closeDialog()
-        do {
-            try await project.services.git.discard(paths: paths, in: project.project.root)
-        } catch {
-            notice = .failure(title: "Discard failed", detail: ProjectStore.message(of: error))
-        }
-        await project.refreshGit()
-        if target != nil { reload() }
-    }
-
     // MARK: - Push and pull request
 
     /// The name the branch has, or gets, on origin: its upstream, else the session title, else the workspace name.

@@ -2,14 +2,22 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// Services Review needs beyond the project's: GitHub and reading files of a working copy.
+/// Services Review needs beyond the project's: GitHub, reading files of a working copy and moving
+/// them to the Trash.
 package nonisolated struct ReviewServices: Sendable {
     package var github: any GitHubClient
+    /// Moves a file of a working copy to the Trash.
+    package var trash: @Sendable (URL) async throws -> Void
     /// Reads a file of a working copy, `nil` when there is none.
     package var readFile: @Sendable (URL) async throws -> Data?
 
-    package init(github: any GitHubClient, readFile: @escaping @Sendable (URL) async throws -> Data?) {
+    package init(
+        github: any GitHubClient,
+        trash: @escaping @Sendable (URL) async throws -> Void,
+        readFile: @escaping @Sendable (URL) async throws -> Data?
+    ) {
         self.github = github
+        self.trash = trash
         self.readFile = readFile
     }
 }
@@ -307,12 +315,31 @@ package struct DeleteFacts {
     package var tip: String?
 }
 
-/// What the Discard dialog shows: the uncommitted changes of the main checkout.
-package struct DiscardFacts {
+/// What the Rollback Changes dialog shows.
+package struct RollbackFacts {
+    package var workspace: WorkspaceModel
+    /// The copy's name in the title: your branch, or the workspace.
+    package var name: String
+    /// The files that can go back, untracked ones left out, in tree order.
     package var files: [ReviewFile]
-    /// Short hash of the last commit the files go back to.
+    /// Paths checked when the dialog opens.
+    package var checked: Set<String>
+    /// What the files go back to: `HEAD` for your branch, where the workspace left main for a workspace.
+    package var revision: String
+    /// Short hash of the last commit of your branch, `nil` for a workspace.
     package var head: String?
-    package var branch: String
+    /// The main branch: a workspace's files go back to how they are there.
+    package var base: String
+    /// Status of the workspace's agent while it works or waits: it may write the files again.
+    package var busyAgent: AgentStatus?
+}
+
+/// What the Delete… confirmation of CHANGED FILES shows.
+package struct TrashFacts {
+    package var workspace: WorkspaceModel
+    package var files: [ReviewFile]
+    /// The folder right-clicked, `nil` for a file or the whole list.
+    package var folder: String?
 }
 
 /// A branch a pull request can go into.
@@ -343,7 +370,8 @@ package enum ReviewDialog {
     case merge(MergeFacts)
     case conflict(ConflictFacts)
     case delete(DeleteFacts)
-    case discard(DiscardFacts)
+    case rollback(RollbackFacts)
+    case trash(TrashFacts)
     case pullRequest(PullRequestFacts)
 }
 
