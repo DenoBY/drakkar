@@ -147,15 +147,13 @@ private final class SessionsStatusBar: SessionsBarView {
 
     private func render() {
         let project = store.project
-        let branch = StatusText.make(
-            project.repository.isGit ? project.mainName : "no git",
-            mark: project.repository.isGit ? "⎇" : nil
-        )
+        // The title bar shows the main checkout's branch; the bar adds only what differs.
+        let branch: [NSAttributedString] = project.repository.isGit ? [] : [StatusText.make("no git")]
         guard let viewer = store.viewer else {
             let total = store.listed?.total ?? 0
             let sessions = total == 1 ? "1 session" : "\(total) sessions"
             show(
-                left: [branch, StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
+                left: branch + [StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
                 right: [StatusText.make("↑↓ select · ↵ view, or go to a live tab · Esc clear filters")]
             )
             return
@@ -166,8 +164,7 @@ private final class SessionsStatusBar: SessionsBarView {
             viewer.currentPrompt.map { "prompt \($0 + 1) of \(viewer.outline.count)" }
             ?? "\(viewer.outline.count) prompts"
         show(
-            left: [
-                StatusText.make(row.branch, mark: "⎇"),
+            left: (row.branch == project.mainName ? [] : [StatusText.make(row.branch, mark: "⎇")]) + [
                 StatusText.make("claude · session \(viewer.shortID)", mark: "✻", markColor: Theme.Color.accent),
                 StatusText.make(prompt),
             ],
