@@ -19,8 +19,6 @@ package protocol DiffViewDelegate: AnyObject {
     ///
     /// - Returns: True when the keyboard went elsewhere; false lets the key go on as usual.
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool
-    /// Called when the cursor, the selection or the keyboard focus changed: ``DiffView/pick`` may differ.
-    func diffViewPickDidChange(_ diffView: DiffView)
     /// Called after a copy, with the notice the view shows in the window to confirm it.
     func diffView(_ diffView: DiffView, didCopy title: String, detail: String)
 }
@@ -32,7 +30,6 @@ extension DiffViewDelegate {
     package func diffView(_ diffView: DiffView, openInEditorAt line: Int) {}
     package func diffView(_ diffView: DiffView, stepFileBy offset: Int) {}
     package func diffViewWantsToLeave(_ diffView: DiffView) -> Bool { false }
-    package func diffViewPickDidChange(_ diffView: DiffView) {}
     package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {}
 }
 

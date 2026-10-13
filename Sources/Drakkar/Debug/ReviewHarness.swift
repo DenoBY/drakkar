@@ -211,9 +211,10 @@ final class ReviewHarness {
         switch state {
         case "linemenu": diff.showLineMenu()
         case "copied":
-            // The notice fades in 3 s: copy again for a while so a screenshot finds it.
+            // The notice fades in 3 s: pick and copy again for a while so a screenshot finds it.
             Task { [weak diff] in
                 for _ in 0..<20 {
+                    diff?.selectLines(from: .old(46), to: .new(49))
                     diff?.copyReference()
                     try? await Task.sleep(for: .seconds(2))
                 }

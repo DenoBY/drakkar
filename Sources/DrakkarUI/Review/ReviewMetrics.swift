@@ -97,8 +97,6 @@ enum ReviewMetrics {
 
     /// The key hint under CHANGED FILES: `padding: 8px`, 6-point corners.
     static let treeHintPadding: CGFloat = 8
-    /// Gap between the caption of the reference and its chip in the file header.
-    static let referenceGap: CGFloat = 8
 
     // MARK: - Dialogs
 
