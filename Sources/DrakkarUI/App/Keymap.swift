@@ -26,8 +26,8 @@ package enum TreeCommand: String, CaseIterable, Sendable {
     /// The Settings › Keymap row of the command.
     package var command: KeyCommand {
         switch self {
-        case .copyPath: command("Copy path", "⇧⌘C", "copyTreePath:")
-        case .copyReference: command("Copy @path for agent", "⌥⇧⌘C", "copyTreeReference:")
+        case .copyPath: command("Copy path", "⌘C", "copyTreePath:")
+        case .copyReference: command("Copy @path for agent", "⇧⌘C", "copyTreeReference:")
         case .reveal: command("Reveal in Finder", "⌥⌘R", "revealTreeRow:")
         case .rename: command("Rename…", "⇧F6", "renameTreeRow:")
         case .delete: command("Delete…", "⌘⌫", "deleteTreeRow:")
@@ -214,7 +214,7 @@ package enum Keymap {
         keymap[command.id] ?? command.defaultKeys
     }
 
-    /// The shortcut of a tree command as its menu item shows it, as `⇧⌘C`.
+    /// The shortcut of a tree command as its menu item shows it, as `⌘C`.
     package static func keys(of command: TreeCommand, in keymap: [String: String]) -> String {
         Shortcut(keys(of: command.command, in: keymap))?.text ?? ""
     }
