@@ -220,12 +220,13 @@ struct ProjectStoreTests {
         #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
     }
 
-    @Test("Saved layout restores tabs, splits and the agent's session")
+    @Test("Saved layout restores tabs, splits with their sizes and the agent's session")
     func restore() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
         project.split(.sideBySide, kind: .shell, in: tab)
+        project.setSplitRatios([0.3], in: tab)
         guard let pane = tab.agentPane else { return }
         #expect(await eventually { pane.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
@@ -244,6 +245,7 @@ struct ProjectStoreTests {
         #expect(restored.tabs.count == 2)
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
+        #expect(agent?.tree?.ratios == [0.3])
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
     }
 }
@@ -326,6 +328,18 @@ struct PaneTreeTests {
         #expect(tree.removing(a) == .pane(b))
         #expect(PaneTree.pane(a).removing(a) == nil)
         #expect(tree.removing(UUID()) == tree)
+    }
+
+    @Test("Ratios read and replace splits depth-first; missing values keep the old ones")
+    func ratios() {
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        let tree = PaneTree.pane(a).inserting(b, beside: a, axis: .sideBySide).inserting(c, beside: a, axis: .stacked)
+        #expect(tree.ratios == [0.5, 0.5])
+        let resized = tree.withRatios([0.3, 0.7])
+        #expect(resized.ratios == [0.3, 0.7])
+        #expect(resized.leaves == tree.leaves)
+        #expect(tree.withRatios([0.25]).ratios == [0.25, 0.5])
+        #expect(PaneTree.pane(a).withRatios([0.1]) == .pane(a))
     }
 
     @Test("The suggested name after a failed one counts up")

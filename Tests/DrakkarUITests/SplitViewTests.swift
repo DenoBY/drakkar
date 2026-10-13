@@ -65,3 +65,19 @@ func removeLastAndUnknown() {
     splitView.remove(first)
     #expect(splitView.panes.isEmpty)
 }
+
+@Test("Ratios are read and set depth-first, outer split first")
+func ratios() {
+    let (splitView, first) = makeSplitView()
+    let right = NSView()
+    let below = NSView()
+    splitView.split(first, direction: .right, adding: right)
+    splitView.split(first, direction: .down, adding: below)
+    #expect(splitView.ratios.count == 2)
+    #expect(splitView.ratios.allSatisfy { abs($0 - 0.5) < 0.01 })
+    splitView.setRatios([0.25, 0.75])
+    let ratios = splitView.ratios
+    #expect(abs(ratios[0] - 0.25) < 0.01)
+    #expect(abs(ratios[1] - 0.75) < 0.01)
+    #expect(abs(first.frame.width - (splitView.bounds.width - 1) * 0.25) <= 1)
+}

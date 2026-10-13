@@ -327,6 +327,19 @@ extension ProjectStore {
         workspace.rename(trimmed == workspace.folderName ? nil : trimmed)
     }
 
+    /// Remembers where the user dragged a tab's dividers, so the splits keep their sizes after a restart.
+    ///
+    /// - Parameters:
+    ///   - ratios: Share of each split's first half, in ``PaneTree/ratios`` order.
+    ///   - tab: The tab whose splits were resized.
+    package func setSplitRatios(_ ratios: [Double], in tab: TabModel) {
+        guard let tree = tab.tree else { return }
+        let resized = tree.withRatios(ratios)
+        guard resized != tree else { return }
+        tab.tree = resized
+        app?.scheduleSave()
+    }
+
     /// Renames only the tab's title; the workspace keeps its name.
     package func rename(_ tab: TabModel, to title: String) {
         renaming = nil
