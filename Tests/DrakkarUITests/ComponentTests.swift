@@ -60,3 +60,32 @@ func oneScrim() {
     host.dismiss(second)
     #expect(dimmed() == [0])
 }
+
+@MainActor
+@Test("A menu search shows the matching rows in their groups and reuses the rows made for an earlier key")
+func menuSearchReusesRows() throws {
+    var group = MenuItem("Local")
+    group.isCollapsible = true
+    group.isCollapsed = true
+    var entries: [MenuEntry] = [.item(group)]
+    for name in ["feature/bots", "feature/billing", "fix/login"] {
+        var item = MenuItem(name)
+        item.indent = 16
+        entries.append(.item(item))
+    }
+    let menu = PopupMenu(entries, width: 320, searchPlaceholder: "Search branches")
+    let field = try #require(menu.subviews.compactMap { $0 as? NSTextField }.first)
+    let list = try #require(menu.subviews.compactMap { $0 as? NSScrollView }.first?.documentView)
+    func type(_ text: String) -> [NSView] {
+        field.stringValue = text
+        menu.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        return list.subviews.filter { !$0.isHidden }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+    #expect(type("").count == 1)
+    let feature = type("feat")
+    #expect(feature.count == 3)
+    let again = type("fea")
+    #expect(again.map(ObjectIdentifier.init) == feature.map(ObjectIdentifier.init))
+    #expect(type("login").count == 2)
+    #expect(type("").count == 1)
+}

@@ -133,6 +133,11 @@ package final class PopupMenu: Surface {
     private let scrollView = NSScrollView()
     private let list = FlippedView()
     private var rows: [MenuRowView] = []
+    /// Views made so far, by entry index.
+    ///
+    /// A search shows and hides them: making hundreds of branch rows again on every key held up
+    /// typing.
+    private var made: [Int: NSView] = [:]
     private var highlighted: Int?
     private var query = ""
     private var onClose: (() -> Void)?
@@ -247,53 +252,69 @@ package final class PopupMenu: Surface {
 
     private func buildRows(query: String) {
         self.query = query
-        rows.forEach { $0.removeFromSuperview() }
-        list.subviews.forEach { $0.removeFromSuperview() }
+        if let highlighted, highlighted < rows.count { rows[highlighted].isHighlighted = false }
         rows = []
         highlighted = nil
         let width = menuWidth - DesignTokens.Space.s6 * 2
         var y: CGFloat = 0
-        let filtering = !query.isEmpty
-        let parents = foldingParents()
-        let matches = filtering ? searchMatches(query, parents: parents) : []
-        for (index, entry) in entries.enumerated() {
-            switch entry {
+        let visible = visibleEntries(query: query)
+        for index in visible {
+            switch entries[index] {
             case .item(var item):
-                if filtering {
-                    guard matches.contains(index) else { continue }
-                    item.isCollapsed = false
-                } else if parents[index].contains(where: isCollapsed) {
-                    continue
-                }
-                addRow(item, entryIndex: index, frame: NSRect(x: 0, y: y, width: width, height: Metrics.menuRowHeight))
+                // A search shows every group open.
+                if !query.isEmpty { item.isCollapsed = false }
+                let row = rowView(item, entryIndex: index, width: width)
+                row.frame.origin = NSPoint(x: 0, y: y)
+                rows.append(row)
                 y += Metrics.menuRowHeight
             case .divider:
-                guard !filtering else { continue }
-                let line = Surface(background: Theme.Color.borderDivider)
                 let inset = MenuMetrics.dividerInset
+                let line = view(at: index) { Surface(background: Theme.Color.borderDivider) }
                 line.frame = NSRect(x: inset, y: y + MenuMetrics.dividerMargin, width: width - inset * 2, height: 1)
-                list.addSubview(line)
                 y += MenuMetrics.dividerMargin * 2 + 1
             case .header(let title, let glyph, let glyphColor, let icon, let trailing):
-                guard !filtering else { continue }
-                let header = MenuHeaderView(
-                    title: title,
-                    glyph: glyph,
-                    glyphColor: glyphColor,
-                    icon: icon,
-                    trailing: trailing
-                )
+                let header = view(at: index) {
+                    MenuHeaderView(title: title, glyph: glyph, glyphColor: glyphColor, icon: icon, trailing: trailing)
+                }
                 header.frame = NSRect(x: 0, y: y, width: width, height: Metrics.menuHeaderHeight)
-                list.addSubview(header)
                 y += Metrics.menuHeaderHeight
             }
+        }
+        let shown = Set(visible)
+        for (index, view) in made {
+            let isHidden = !shown.contains(index)
+            if view.isHidden != isHidden { view.isHidden = isHidden }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
     }
 
-    private func addRow(_ item: MenuItem, entryIndex: Int, frame: NSRect) {
+    /// The entries shown, top to bottom: while searching, the matching items and the groups and
+    /// folders they sit in; otherwise every entry outside a folded group.
+    private func visibleEntries(query: String) -> [Int] {
+        let parents = foldingParents()
+        guard !query.isEmpty else {
+            return entries.indices.filter { !parents[$0].contains(where: isCollapsed) }
+        }
+        let matches = searchMatches(query, parents: parents)
+        return entries.indices.filter { matches.contains($0) }
+    }
+
+    /// The view of a divider or header, made the first time it shows.
+    private func view(at index: Int, make: () -> NSView) -> NSView {
+        if let view = made[index] { return view }
+        let view = make()
+        made[index] = view
+        list.addSubview(view)
+        return view
+    }
+
+    /// The row of an item, made the first time it shows, and again when it folds or unfolds.
+    private func rowView(_ item: MenuItem, entryIndex: Int, width: CGFloat) -> MenuRowView {
+        if let row = made[entryIndex] as? MenuRowView, row.item.isCollapsed == item.isCollapsed { return row }
+        made[entryIndex]?.removeFromSuperview()
         let row = MenuRowView(item: item, entryIndex: entryIndex)
-        row.frame = frame
+        row.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.menuRowHeight)
+        made[entryIndex] = row
         row.onHover = { [weak self, weak row] in
             guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
             self.highlight(index)
@@ -303,7 +324,7 @@ package final class PopupMenu: Surface {
             self.pick(row)
         }
         list.addSubview(row)
-        rows.append(row)
+        return row
     }
 
     /// The entries a search shows: matching rows and every group and folder they sit in.
