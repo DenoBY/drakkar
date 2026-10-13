@@ -211,7 +211,7 @@ package final class BranchTitle: FlippedView {
 }
 
 /// A checkbox square: accent with a tick when checked, a dash when partly checked.
-final class TickBox: NSView {
+final class GitTickBox: NSView {
     var state: GroupCheck = .none {
         didSet { needsDisplay = true }
     }

@@ -407,7 +407,7 @@ private final class CheckRow: ClickableSurface {
     var onToggle: (() -> Void)?
     var onExpand: (() -> Void)?
     private let chevron: IconView
-    private let box = TickBox()
+    private let box = GitTickBox()
     private let icon: GitIconView
     private let title: TextLabel
     private let indent: CGFloat

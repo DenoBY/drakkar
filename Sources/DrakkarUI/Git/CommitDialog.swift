@@ -461,7 +461,7 @@ private final class CommitFileList: FlippedView {
 
 /// `☑ CHANGES 4`: checks or unchecks the whole group.
 private final class CommitGroupRow: ClickableSurface {
-    private let box = TickBox()
+    private let box = GitTickBox()
     private let label = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count: TextLabel
 
@@ -495,7 +495,7 @@ private final class CommitGroupRow: ClickableSurface {
 /// `☑ session.py daemon  +86`: the box puts the file in the commit, the rest shows its diff.
 private final class CommitFileRow: ClickableSurface {
     var onToggle: (() -> Void)?
-    private let box = TickBox()
+    private let box = GitTickBox()
     private let name: TextLabel
     private let folder: TextLabel
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
