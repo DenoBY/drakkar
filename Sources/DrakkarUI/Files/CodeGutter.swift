@@ -119,7 +119,10 @@ final class CodeGutter: NSRulerView {
                 change: changed[line + 1]
             )
             lastLine = line
-            lastBottom = y + frame.height
+            // The final empty line is a second line fragment inside the last paragraph's fragment,
+            // so the fragment is two lines high: the empty line starts where that line fragment does.
+            let extra = fragment.textLineFragments.count > 1 ? fragment.textLineFragments.last : nil
+            lastBottom = y + (extra?.typographicBounds.minY ?? FilesMetrics.codeLineHeight)
             return true
         }
         // The empty line after a final newline has no layout fragment of its own.
