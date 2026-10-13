@@ -10,6 +10,8 @@ private enum CommitMetrics {
     static let splitHeight: CGFloat = 300
     static let firstCommitSplitHeight: CGFloat = 240
     static let listWidth: CGFloat = 320
+    /// Space around the file tree: `padding: 6px`.
+    static let listInset: CGFloat = 6
     static let diffHeader: CGFloat = 30
     static let diffHeaderFont: Double = 11.5
     /// The message box: `padding: 12px 16px 0`, text inset `8px 10px`, 100 tall (72 for a first commit).
@@ -31,7 +33,7 @@ private enum CommitMetrics {
     static let errorTop: CGFloat = 6
 }
 
-/// The Commit window ⌘K: files with checkboxes, the selected file's diff, the message and Amend.
+/// The Commit window ⌘K: a tree of files with checkboxes, the selected file's diff, the message and Amend.
 @MainActor
 enum CommitDialog {
     /// Builds the window for a loaded store.
@@ -157,7 +159,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     var onRender: (() -> Void)?
     private let store: CommitStore
     private let split = Surface()
-    private let list: CommitFileList
+    private let list = CheckTree()
     private let listScroll = NSScrollView()
     private let diffPanel = Surface(background: Theme.Color.surfaceTerminal)
     private let diffHeader = Surface()
@@ -183,7 +185,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     init(store: CommitStore) {
         self.store = store
-        list = CommitFileList(store: store)
+        list.inset = CommitMetrics.listInset
+        list.onToggle = { [weak store] paths in store?.toggle(paths) }
+        list.onSelect = { [weak store] path in store?.select(path) }
         if let last = store.lastCommit {
             amend = Checkbox(
                 "Amend last commit",
@@ -195,6 +199,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             amend = nil
         }
         super.init(frame: .zero)
+        list.onResize = { [weak self] in self?.needsLayout = true }
         split.dividers = [.bottom]
         listScroll.drawsBackground = true
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
@@ -282,7 +287,14 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private var showsAmendNote: Bool { store.isAmending }
 
     private func render() {
-        list.reload()
+        list.show(
+            [
+                CheckTree.Section(title: "CHANGES", files: store.changes.map(ReviewFile.init)),
+                CheckTree.Section(title: "UNVERSIONED", files: store.unversioned.map(ReviewFile.init)),
+            ],
+            checked: store.checked,
+            selected: store.selectedPath
+        )
         if let file = store.selected {
             let folder = file.folder.isEmpty ? "" : file.folder + "/"
             let text = NSMutableAttributedString(
@@ -361,7 +373,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         let listWidth = CommitMetrics.listWidth
         listScroll.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: splitHeight)
         listEdgeView?.frame = NSRect(x: listWidth - 1, y: 0, width: 1, height: splitHeight)
-        list.layoutRows(width: listWidth - 1, minimumHeight: splitHeight)
+        list.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: max(splitHeight, list.fittingHeight))
         diffPanel.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: splitHeight)
         let header = CommitMetrics.diffHeader
         diffHeader.frame = NSRect(x: 0, y: 0, width: diffPanel.bounds.width, height: header)
@@ -423,163 +435,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         if store.error != nil {
             y += CommitMetrics.errorTop
             error.frame = NSRect(x: x, y: y, width: innerWidth, height: error.fittingHeight(width: innerWidth))
-        }
-    }
-}
-
-/// The CHANGES and UNVERSIONED groups of the Commit window.
-private final class CommitFileList: FlippedView {
-    private let store: CommitStore
-    private var rows: [NSView] = []
-    private var width: CGFloat = 0
-    private var minimumHeight: CGFloat = 0
-
-    /// Rows: `padding: 6px`, 28 tall, 8 above a later group, files indented 14.
-    private enum Dims {
-        static let padding: CGFloat = 6
-        static let groupGap: CGFloat = 8
-    }
-
-    init(store: CommitStore) {
-        self.store = store
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func reload() {
-        rows.forEach { $0.removeFromSuperview() }
-        rows = []
-        for unversioned in [false, true] {
-            let files = unversioned ? store.unversioned : store.changes
-            let title = unversioned ? "UNVERSIONED" : "CHANGES"
-            guard !files.isEmpty else { continue }
-            let group = CommitGroupRow(title: title, count: files.count, check: store.check(ofUnversioned: unversioned))
-            group.onClick = { [weak store] in store?.toggleGroup(unversioned: unversioned) }
-            rows.append(group)
-            for file in files {
-                let row = CommitFileRow(
-                    file: file,
-                    isChecked: !store.unchecked.contains(file.path),
-                    isSelected: store.selectedPath == file.path
-                )
-                row.onToggle = { [weak store] in store?.toggle(file.path) }
-                row.onClick = { [weak store] in store?.select(file.path) }
-                rows.append(row)
-            }
-        }
-        rows.forEach(addSubview)
-        layoutRows(width: width, minimumHeight: minimumHeight)
-    }
-
-    func layoutRows(width: CGFloat, minimumHeight: CGFloat) {
-        self.width = width
-        self.minimumHeight = minimumHeight
-        var y = Dims.padding
-        for (index, row) in rows.enumerated() {
-            if row is CommitGroupRow, index > 0 { y += Dims.groupGap }
-            row.frame = NSRect(x: Dims.padding, y: y, width: width - Dims.padding * 2, height: GitMetrics.fileRow)
-            y += GitMetrics.fileRow
-        }
-        frame = NSRect(x: 0, y: 0, width: width, height: max(minimumHeight, y + Dims.padding))
-    }
-}
-
-/// `☑ CHANGES 4`: checks or unchecks the whole group.
-private final class CommitGroupRow: ClickableSurface {
-    private let box = GitTickBox()
-    private let label = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-    private let count: TextLabel
-
-    init(title: String, count: Int, check: GroupCheck) {
-        self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        label.attributedStringValue = GitFormat.caps(title)
-        box.state = check
-        [box, label, self.count].forEach(addSubview)
-        setAccessibilityRole(.checkBox)
-        setAccessibilityLabel(title)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let side = GitMetrics.tickBox
-        var x = DesignTokens.Space.s8
-        box.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
-        x += side + DesignTokens.Space.s8
-        place(label, x: x, height: bounds.height, width: label.fittingWidth)
-        x += label.fittingWidth + DesignTokens.Space.s8 - DesignTokens.Space.s4
-        place(count, x: x, height: bounds.height, width: count.fittingWidth)
-    }
-}
-
-/// `☑ session.py daemon  +86`: the box puts the file in the commit, the rest shows its diff.
-private final class CommitFileRow: ClickableSurface {
-    var onToggle: (() -> Void)?
-    private let box = GitTickBox()
-    private let name: TextLabel
-    private let folder: TextLabel
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    /// File rows: `padding: 0 8px 0 14px`, name 6 points before its folder.
-    private static let leftPadding: CGFloat = 14
-
-    init(file: GitFileEntry, isChecked: Bool, isSelected: Bool) {
-        name = TextLabel(file.name, font: Typography.row, color: GitColors.kind(file.kind))
-        folder = TextLabel(
-            file.folder,
-            style: DesignTokens.Text.monoSmall,
-            color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted
-        )
-        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
-        box.state = isChecked ? .all : .none
-        counts.attributedStringValue = GitFormat.counts(
-            additions: file.additions,
-            deletions: file.deletions,
-            muted: isSelected,
-            font: DesignTokens.Text.monoSmall.nsFont
-        )
-        toolTip = file.oldPath.map { "\($0) → \(file.path)" } ?? file.path
-        [box, name, folder, counts].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let side = GitMetrics.tickBox
-        var x = Self.leftPadding
-        box.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
-        x += side + DesignTokens.Space.s8
-        let countsWidth = counts.fittingWidth
-        let right = bounds.width - DesignTokens.Space.s8
-        place(counts, x: right - countsWidth, height: bounds.height, width: countsWidth)
-        let room = right - countsWidth - DesignTokens.Space.s8 - x
-        let nameWidth = min(name.fittingWidth, room)
-        place(name, x: x, height: bounds.height, width: nameWidth)
-        x += nameWidth + DesignTokens.Space.s6 - DesignTokens.Space.s4
-        place(folder, x: x, height: bounds.height, width: max(0, min(folder.fittingWidth, right - countsWidth - x)))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
-        // The box and the space around it toggle; the rest of the row shows the diff.
-        if point.x < Self.leftPadding + GitMetrics.tickBox + DesignTokens.Space.s4 {
-            onToggle?()
-        } else {
-            onClick?()
         }
     }
 }

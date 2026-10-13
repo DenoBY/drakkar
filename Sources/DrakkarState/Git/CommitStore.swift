@@ -7,13 +7,6 @@ import os
 /// Logger of the Git screens' stores.
 let gitLog = Logger(subsystem: "dev.drakkar", category: "git")
 
-/// Whether every file of a group is in the commit.
-package enum GroupCheck: Sendable, Hashable {
-    case all
-    case some
-    case none
-}
-
 /// The Commit window: one copy's changes, the diff of one file, the message and Amend.
 @Observable
 package final class CommitStore {
@@ -32,8 +25,8 @@ package final class CommitStore {
     package private(set) var changes: [GitFileEntry] = []
     /// Files git does not track yet: UNVERSIONED.
     package private(set) var unversioned: [GitFileEntry] = []
-    /// Paths left out of the commit.
-    package private(set) var unchecked: Set<String> = []
+    /// Paths in the commit; they keep their boxes when another copy is picked and lists them too.
+    package private(set) var checked: Set<String> = []
     package private(set) var selectedPath: String?
     /// Diff of the selected file, `nil` while it loads.
     package private(set) var selectedDiff: FileDiff?
@@ -97,7 +90,7 @@ package final class CommitStore {
 
     /// Files in the commit, in list order.
     package var included: [GitFileEntry] {
-        (changes + unversioned).filter { !unchecked.contains($0.path) }
+        (changes + unversioned).filter { checked.contains($0.path) }
     }
 
     /// Lines added by the files in the commit.
@@ -114,14 +107,6 @@ package final class CommitStore {
     package var canCommit: Bool {
         phase == .ready && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!included.isEmpty || isAmending)
-    }
-
-    /// How many files of a group are checked.
-    package func check(ofUnversioned group: Bool) -> GroupCheck {
-        let files = group ? unversioned : changes
-        let checked = files.count { !unchecked.contains($0.path) }
-        if checked == 0 { return .none }
-        return checked == files.count ? .all : .some
     }
 
     // MARK: - Loading
@@ -163,6 +148,15 @@ package final class CommitStore {
         }
         // Re-check after await: another copy may have been picked meanwhile.
         guard copy === self.copy else { return }
+        let known = Set((changes + unversioned).map(\.path))
+        let paths = (read.changes + read.unversioned).map(\.path)
+        checked = FileChecks.carried(
+            checked,
+            known: known,
+            into: paths,
+            defaults: Set(checkEverything ? paths : read.changes.map(\.path))
+        )
+        let kept = selectedPath.flatMap { paths.contains($0) ? $0 : nil }
         changes = read.changes
         unversioned = read.unversioned
         isFirstCommit = read.isFirstCommit
@@ -174,12 +168,13 @@ package final class CommitStore {
         canPush = read.canPush
         error = read.error
         pendingWorkspace = pending
-        unchecked = checkEverything ? [] : Set(unversioned.map(\.path))
         selectedPath = nil
         selectedDiff = nil
         selectedLines = nil
         phase = .ready
-        if let first = (changes + unversioned).first { select(first.path) }
+        // The first file the tree shows: folders come before files at every level.
+        let first = [changes, unversioned].lazy.compactMap { ReviewTree.ordered($0.map(ReviewFile.init)).first }.first
+        if let path = kept ?? first?.path { select(path) }
     }
 
     /// What ``load()`` reads of one copy.
@@ -316,19 +311,10 @@ package final class CommitStore {
         selectedLines = entry.kind == .deleted ? [] : text.lines
     }
 
-    /// Puts a file in the commit or leaves it out.
-    package func toggle(_ path: String) {
-        if unchecked.contains(path) { unchecked.remove(path) } else { unchecked.insert(path) }
-    }
-
-    /// Checks every file of a group, or unchecks all when every one is checked.
-    package func toggleGroup(unversioned group: Bool) {
-        let paths = (group ? unversioned : changes).map(\.path)
-        if check(ofUnversioned: group) == .all {
-            unchecked.formUnion(paths)
-        } else {
-            unchecked.subtract(paths)
-        }
+    /// Puts files in the commit, or leaves them all out when every one is in: the box of a file,
+    /// a folder or a section.
+    package func toggle(_ paths: [String]) {
+        checked = FileChecks.toggled(paths, in: checked)
     }
 
     /// Turns Amend on or off; on brings the last commit's message into the field.

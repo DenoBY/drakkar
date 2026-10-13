@@ -164,37 +164,15 @@ private final class DimmableView: FlippedView {
 
 // MARK: - Tree
 
-/// The changed files of the Rollback dialog: CHANGES at the root, folders and files with check boxes.
-///
-/// A folder's box is ticked when every file inside is, dashed when some are. A click on a row or Space
-/// on the current one checks or clears it, with everything inside for a folder; the chevron folds.
+/// The changed files of the Rollback dialog: a ``CheckTree`` with CHANGES at the root, in a framed box
+/// that scrolls past its highest.
 final class RollbackTree: Surface, DialogBody {
-    /// Runs after the checked files changed.
+    /// Runs after the checked files or the shown rows changed.
     var onChange: (() -> Void)?
     private(set) var checked: Set<String>
     private let files: [ReviewFile]
-    private var collapsed: Set<String> = []
-    private var rows: [Row] = []
-    /// Index of the current row; shown once the keyboard moved it.
-    private var cursor: Int?
     private let scrollView = NSScrollView()
-    private let list = FlippedView()
-
-    /// A row: the CHANGES root, a folder, or a file.
-    private enum Row {
-        case root
-        case folder(path: String, name: String, depth: Int)
-        case file(ReviewFile, depth: Int)
-
-        /// The key of a folder for folding; the root's is empty.
-        var folderKey: String? {
-            switch self {
-            case .root: ""
-            case .folder(let path, _, _): path
-            case .file: nil
-            }
-        }
-    }
+    private let list = CheckTree()
 
     init(files: [ReviewFile], checked: Set<String>) {
         self.files = files
@@ -210,7 +188,17 @@ final class RollbackTree: Surface, DialogBody {
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = list
         addSubview(scrollView)
-        rebuild()
+        list.onToggle = { [weak self] paths in
+            guard let self else { return }
+            self.checked = FileChecks.toggled(paths, in: self.checked)
+            show()
+            onChange?()
+        }
+        list.onResize = { [weak self] in
+            self?.needsLayout = true
+            self?.onChange?()
+        }
+        show()
     }
 
     @available(*, unavailable)
@@ -218,261 +206,26 @@ final class RollbackTree: Surface, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
-    private var contentHeight: CGFloat {
-        let count = CGFloat(rows.count)
-        return count * ReviewMetrics.fileRowHeight + max(0, count - 1) * ReviewMetrics.fileRowGap
+    private func show() {
+        list.show([CheckTree.Section(title: "CHANGES", files: files)], checked: checked)
     }
 
     package func height(forWidth width: CGFloat) -> CGFloat {
-        min(contentHeight, ReviewMetrics.rollbackTreeMaxHeight) + ReviewMetrics.rollbackTreePadding * 2
+        min(list.fittingHeight, ReviewMetrics.rollbackTreeMaxHeight) + ReviewMetrics.rollbackTreePadding * 2
     }
 
     override package func layout() {
         super.layout()
         let padding = ReviewMetrics.rollbackTreePadding
         scrollView.frame = bounds.insetBy(dx: padding, dy: padding)
-        let width = scrollView.frame.width
-        if list.frame.width != width {
-            list.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)
-            for row in list.subviews { row.frame.size.width = width }
-        }
+        list.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: list.fittingHeight)
     }
 
-    /// Files inside `folder`, all of them for the root.
-    private func files(in folder: String) -> [ReviewFile] {
-        folder.isEmpty ? files : files.filter { $0.path.hasPrefix(folder + "/") }
-    }
-
-    private func state(of folder: String) -> TickBox.State {
-        let inside = files(in: folder)
-        let count = inside.count { checked.contains($0.path) }
-        return count == 0 ? .off : (count == inside.count ? .on : .mixed)
-    }
-
-    private func rebuild() {
-        rows = [.root]
-        if !collapsed.contains("") {
-            for row in ReviewTree.rows(files, collapsed: collapsed) {
-                switch row {
-                case .folder(let path, let name, let depth, _):
-                    rows.append(.folder(path: path, name: name, depth: depth + 1))
-                case .file(let file, let depth): rows.append(.file(file, depth: depth + 1))
-                }
-            }
-        }
-        list.subviews.forEach { $0.removeFromSuperview() }
-        let width = list.frame.width
-        var y: CGFloat = 0
-        for (index, row) in rows.enumerated() {
-            let view = makeRow(row, isCurrent: index == cursor)
-            view.frame = NSRect(x: 0, y: y, width: width, height: ReviewMetrics.fileRowHeight)
-            list.addSubview(view)
-            y += ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        }
-        list.frame.size.height = contentHeight
-    }
-
-    private func makeRow(_ row: Row, isCurrent: Bool) -> RollbackRow {
-        let mono = DesignTokens.Text.monoSmall
-        let view: RollbackRow
-        switch row {
-        case .root:
-            view = RollbackRow(
-                depth: 0,
-                isOpen: !collapsed.contains(""),
-                state: state(of: ""),
-                icon: nil,
-                name: DialogParts.caps("CHANGES"),
-                trailing: TextLabel(
-                    ReviewNaming.plural(files.count, "file", "files"),
-                    style: mono,
-                    color: Theme.Color.textMuted
-                )
-            )
-        case .folder(let path, let name, let depth):
-            view = RollbackRow(
-                depth: depth,
-                isOpen: !collapsed.contains(path),
-                state: state(of: path),
-                icon: .folder,
-                name: TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary),
-                trailing: TextLabel(
-                    ReviewNaming.plural(files(in: path).count, "file", "files"),
-                    style: mono,
-                    color: Theme.Color.textMuted
-                )
-            )
-        case .file(let file, let depth):
-            let counts =
-                file.isBinary
-                ? RichText().add("bin", mono.nsFont, Theme.Color.textMuted)
-                : RichText.counts(file.additions, file.deletions, font: mono.nsFont)
-            view = RollbackRow(
-                depth: depth,
-                isOpen: nil,
-                state: checked.contains(file.path) ? .on : .off,
-                icon: .file,
-                name: TextLabel(file.name, font: Typography.row, color: file.nameColor),
-                trailing: counts.label(),
-                stretchesName: true
-            )
-            view.toolTip = file.path
-        }
-        view.isCurrent = isCurrent
-        view.onToggle = { [weak self] in self?.toggle(row) }
-        view.onFold = { [weak self] in
-            guard let key = row.folderKey else { return }
-            self?.fold(key)
-        }
-        return view
-    }
-
-    private func toggle(_ row: Row) {
-        let paths: [String]
-        switch row {
-        case .root: paths = files.map(\.path)
-        case .folder(let path, _, _): paths = files(in: path).map(\.path)
-        case .file(let file, _): paths = [file.path]
-        }
-        if paths.allSatisfy(checked.contains) {
-            checked.subtract(paths)
-        } else {
-            checked.formUnion(paths)
-        }
-        rebuild()
-        onChange?()
-    }
-
-    private func fold(_ key: String) {
-        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
-        if let cursor, cursor >= rows.count { self.cursor = rows.count - 1 }
-        rebuild()
-        onChange?()
-    }
-
-    // MARK: - Keyboard
-
+    // The dialog focuses the box; the keys go to the tree inside.
     override package var acceptsFirstResponder: Bool { true }
 
     override package func keyDown(with event: NSEvent) {
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard modifiers.isEmpty else {
-            super.keyDown(with: event)
-            return
-        }
-        // Before the first key the cursor waits on the first checked file: what the dialog opened for.
-        let step = cursor == nil ? 0 : 1
-        let current = cursor ?? firstChecked
-        switch event.specialKey {
-        case .upArrow?: move(to: max(0, current - step))
-        case .downArrow?: move(to: min(rows.count - 1, current + step))
-        case .leftArrow?, .rightArrow?:
-            guard rows.indices.contains(current), let key = rows[current].folderKey else { return }
-            let isOpen = !collapsed.contains(key)
-            if (event.specialKey == .leftArrow) == isOpen { fold(key) }
-        default:
-            guard event.charactersIgnoringModifiers == " ", rows.indices.contains(current) else {
-                super.keyDown(with: event)
-                return
-            }
-            cursor = current
-            toggle(rows[current])
-        }
-    }
-
-    private var firstChecked: Int {
-        rows.firstIndex {
-            if case .file(let file, _) = $0 { return checked.contains(file.path) }
-            return false
-        } ?? 0
-    }
-
-    private func move(to index: Int) {
-        cursor = index
-        rebuild()
-        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
-        list.scrollToVisible(NSRect(x: 0, y: CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight))
-    }
-}
-
-/// A row of the Rollback tree: chevron, check box, icon, name and a note on the right.
-private final class RollbackRow: Surface {
-    var onToggle: (() -> Void)?
-    var onFold: (() -> Void)?
-    var isCurrent = false {
-        didSet { background = isCurrent ? Theme.Color.surfaceSelected : nil }
-    }
-    private let depth: Int
-    private let chevron: IconView?
-    private let box = TickBox()
-    private let icon: IconView?
-    private let name: TextLabel
-    private let trailing: TextLabel
-    private let stretchesName: Bool
-
-    /// Creates a row; `isOpen` is `nil` for a file, which has no chevron.
-    init(
-        depth: Int,
-        isOpen: Bool?,
-        state: TickBox.State,
-        icon: Icon?,
-        name: TextLabel,
-        trailing: TextLabel,
-        stretchesName: Bool = false
-    ) {
-        self.depth = depth
-        chevron = isOpen.map {
-            IconView($0 ? .chevronDown : .chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
-        }
-        self.icon = icon.map { IconView($0, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted) }
-        self.name = name
-        self.trailing = trailing
-        self.stretchesName = stretchesName
-        super.init(background: nil, cornerRadius: DesignTokens.Radius.sm)
-        box.state = state
-        showsPointingHand = true
-        [chevron, box, self.icon, name, trailing].compactMap(\.self).forEach(addSubview)
-        setAccessibilityRole(.checkBox)
-        setAccessibilityLabel(name.stringValue)
-        setAccessibilityValue(state == .on ? 1 : (state == .mixed ? 2 : 0))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = ReviewMetrics.fileRowPadding + CGFloat(depth) * ReviewMetrics.treeIndent
-        if let chevron { place(chevron, x: x, height: bounds.height) }
-        x += ReviewMetrics.chevron + gap
-        place(box, x: x, height: bounds.height, width: Metrics.checkboxSize)
-        x += Metrics.checkboxSize + gap
-        if let icon {
-            place(icon, x: x, height: bounds.height)
-            x += ReviewMetrics.folderIcon + gap
-        }
-        let trailingWidth = trailing.fittingWidth
-        let right = bounds.width - ReviewMetrics.fileRowPadding
-        let nameWidth = min(name.fittingWidth, max(0, right - trailingWidth - gap - x))
-        place(name, x: x, height: bounds.height, width: nameWidth)
-        let trailingX = stretchesName ? right - trailingWidth : x + nameWidth + gap
-        place(trailing, x: trailingX, height: bounds.height, width: trailingWidth)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if let chevron, point.x < chevron.frame.maxX + DesignTokens.Space.s6 / 2 {
-            onFold?()
-        } else {
-            onToggle?()
-        }
+        list.keyDown(with: event)
     }
 }
 

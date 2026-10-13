@@ -11,7 +11,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
-/// commit-workspace (in the first workspace), amend,
+/// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
 /// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-diff, log-filemenu, diff.
 @MainActor
@@ -94,6 +94,11 @@ final class GitHarness {
                 request: CommitRequest(copy: copy, allFiles: false, message: message) { _ in }
             )
             commit?.setAmending(state == "amend")
+            if state == "commit-tree", let commit {
+                // One changed file out and one untracked file in: dashed boxes on their folders.
+                commit.toggle(commit.selectedPath.map { [$0] } ?? [])
+                commit.toggle(Array(commit.unversioned.prefix(1).map(\.path)))
+            }
         case "push":
             await feature.showPush(project)
         case "update":

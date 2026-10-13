@@ -1,0 +1,354 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Changed files as a tree with check boxes: a caps root per section (CHANGES, UNVERSIONED), then
+/// compressed folders and files; Rollback Changes and the Commit window show it.
+///
+/// A folder's box is ticked when every file inside is, dashed when some are; ``FileChecks`` holds the
+/// rules and the owner the checked paths. Without ``onSelect`` a click on a row or Space on the
+/// current one checks or clears it. With it the box checks and the rest of a row picks it, a file
+/// for its diff. The chevron and ←→ fold.
+final class CheckTree: FlippedView {
+    /// A root row and the files under it.
+    struct Section: Equatable {
+        var title: String
+        var files: [ReviewFile]
+    }
+
+    /// Runs with the paths of the row whose box was clicked: one file, or every file inside.
+    var onToggle: (([String]) -> Void)?
+    /// Runs when the cursor reaches a file; `nil` makes a click anywhere on a row check it.
+    var onSelect: ((String) -> Void)?
+    /// Runs after folding changed the number of rows.
+    var onResize: (() -> Void)?
+    /// Space around the rows.
+    var inset: CGFloat = 0
+    private var sections: [Section] = []
+    private var checked: Set<String> = []
+    private var selected: String?
+    /// Keys of folded rows: ``Row/key``.
+    private var collapsed: Set<String> = []
+    private var rows: [Row] = []
+    /// Key of the current row; the selected file's until the keyboard or a click moves it.
+    private var cursor: String?
+
+    private enum Row {
+        case root(section: Int)
+        case folder(section: Int, path: String, name: String, depth: Int, fileCount: Int)
+        case file(ReviewFile, depth: Int)
+
+        /// What folding and the cursor keep; folders carry their section, file paths are unique.
+        var key: String {
+            switch self {
+            case .root(let section): "\(section):"
+            case .folder(let section, let path, _, _, _): "\(section):\(path)"
+            case .file(let file, _): "/" + file.path
+            }
+        }
+
+        var isFolder: Bool {
+            if case .file = self { return false }
+            return true
+        }
+
+        var depth: Int {
+            switch self {
+            case .root: 0
+            case .folder(_, _, _, let depth, _), .file(_, let depth): depth
+            }
+        }
+    }
+
+    /// Shows the files; the rows are built again only when something they show changed.
+    ///
+    /// - Parameters:
+    ///   - sections: The roots in order; empty ones are left out.
+    ///   - checked: Paths whose boxes are ticked.
+    ///   - selected: The file picked for its diff; the cursor goes to it when it changes.
+    func show(_ sections: [Section], checked: Set<String>, selected: String? = nil) {
+        guard sections != self.sections || checked != self.checked || selected != self.selected else { return }
+        if selected != self.selected { cursor = selected.map { "/" + $0 } }
+        self.sections = sections
+        self.checked = checked
+        self.selected = selected
+        rebuild()
+    }
+
+    private var step: CGFloat { ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap }
+
+    /// The height that shows every row.
+    var fittingHeight: CGFloat {
+        CGFloat(rows.count) * step - (rows.isEmpty ? 0 : ReviewMetrics.fileRowGap) + inset * 2
+    }
+
+    override func layout() {
+        super.layout()
+        for (index, view) in subviews.enumerated() {
+            view.frame = NSRect(
+                x: inset,
+                y: inset + CGFloat(index) * step,
+                width: bounds.width - inset * 2,
+                height: ReviewMetrics.fileRowHeight
+            )
+        }
+    }
+
+    /// Paths of the files under a row, the row's own for a file.
+    private func paths(of row: Row) -> [String] {
+        switch row {
+        case .root(let section): sections[section].files.map(\.path)
+        case .folder(let section, let path, _, _, _):
+            sections[section].files.map(\.path).filter { $0.hasPrefix(path + "/") }
+        case .file(let file, _): [file.path]
+        }
+    }
+
+    private func rebuild() {
+        let count = rows.count
+        rows = []
+        for (index, section) in sections.enumerated() where !section.files.isEmpty {
+            let root = Row.root(section: index)
+            rows.append(root)
+            guard !collapsed.contains(root.key) else { continue }
+            let folded = Set(
+                collapsed.compactMap { key in key.hasPrefix(root.key) ? String(key.dropFirst(root.key.count)) : nil }
+            )
+            for row in ReviewTree.rows(section.files, collapsed: folded) {
+                switch row {
+                case .folder(let path, let name, let depth, let fileCount):
+                    rows.append(.folder(section: index, path: path, name: name, depth: depth + 1, fileCount: fileCount))
+                case .file(let file, let depth):
+                    rows.append(.file(file, depth: depth + 1))
+                }
+            }
+        }
+        subviews.forEach { $0.removeFromSuperview() }
+        for row in rows { addSubview(makeRow(row)) }
+        needsLayout = true
+        if rows.count != count { onResize?() }
+    }
+
+    private func makeRow(_ row: Row) -> CheckTreeRow {
+        let mono = DesignTokens.Text.monoSmall
+        let view: CheckTreeRow
+        let box = Self.boxState(FileChecks.state(of: paths(of: row), checked: checked))
+        switch row {
+        case .root(let section):
+            view = CheckTreeRow(
+                depth: 0,
+                isOpen: !collapsed.contains(row.key),
+                state: box,
+                icon: nil,
+                name: DialogParts.caps(sections[section].title),
+                trailing: TextLabel(
+                    ReviewNaming.plural(sections[section].files.count, "file", "files"),
+                    style: mono,
+                    color: Theme.Color.textMuted
+                )
+            )
+        case .folder(_, _, let name, let depth, let fileCount):
+            view = CheckTreeRow(
+                depth: depth,
+                isOpen: !collapsed.contains(row.key),
+                state: box,
+                icon: .folder,
+                name: TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary),
+                trailing: TextLabel(
+                    ReviewNaming.plural(fileCount, "file", "files"),
+                    style: mono,
+                    color: Theme.Color.textMuted
+                )
+            )
+        case .file(let file, let depth):
+            let counts =
+                file.isBinary
+                ? RichText().add("bin", mono.nsFont, Theme.Color.textMuted)
+                : RichText.counts(file.additions, file.deletions, font: mono.nsFont)
+            view = CheckTreeRow(
+                depth: depth,
+                isOpen: nil,
+                state: box,
+                icon: .file,
+                name: TextLabel(file.name, font: Typography.row, color: file.nameColor),
+                trailing: counts.label(),
+                stretchesName: true
+            )
+            view.toolTip = file.oldPath.map { "\($0) → \(file.path)" } ?? file.path
+        }
+        view.isCurrent = row.key == cursor
+        view.onToggle = { [weak self] in self?.toggle(row) }
+        if row.isFolder { view.onFold = { [weak self] in self?.fold(row.key) } }
+        if onSelect != nil {
+            view.onPick = { [weak self] in
+                guard let self else { return }
+                window?.makeFirstResponder(self)
+                move(to: row)
+            }
+        }
+        return view
+    }
+
+    private static func boxState(_ check: GroupCheck) -> TickBox.State {
+        switch check {
+        case .all: .on
+        case .some: .mixed
+        case .none: .off
+        }
+    }
+
+    private func toggle(_ row: Row) {
+        onToggle?(paths(of: row))
+    }
+
+    private func fold(_ key: String) {
+        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
+        rebuild()
+    }
+
+    /// Puts the cursor on a row; a file shows its diff when the tree picks files.
+    private func move(to row: Row) {
+        cursor = row.key
+        if case .file(let file, _) = row, let onSelect {
+            selected = file.path
+            onSelect(file.path)
+        }
+        for (index, view) in subviews.enumerated() {
+            (view as? CheckTreeRow)?.isCurrent = rows.indices.contains(index) && rows[index].key == cursor
+        }
+        if let index = rows.firstIndex(where: { $0.key == cursor }) {
+            scrollToVisible(
+                NSRect(x: 0, y: inset + CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight)
+            )
+        }
+    }
+
+    // MARK: - Keyboard
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        var index = rows.firstIndex { $0.key == cursor }
+        if index == nil, onSelect == nil, event.treeKey != nil || event.charactersIgnoringModifiers == " " {
+            // Before the first key the cursor waits on the first checked file: what the dialog opened for.
+            let first = rows.firstIndex {
+                if case .file(let file, _) = $0 { return checked.contains(file.path) }
+                return false
+            }
+            index = first ?? 0
+            if event.treeKey == .up || event.treeKey == .down, let index, rows.indices.contains(index) {
+                move(to: rows[index])
+                return
+            }
+        }
+        if event.charactersIgnoringModifiers == " ",
+            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+        {
+            guard let index, rows.indices.contains(index) else { return }
+            cursor = rows[index].key
+            toggle(rows[index])
+            return
+        }
+        guard let key = event.treeKey else {
+            super.keyDown(with: event)
+            return
+        }
+        let nodes = rows.map {
+            TreeNode(depth: $0.depth, isFolder: $0.isFolder, isExpanded: !collapsed.contains($0.key))
+        }
+        switch TreeNavigation.step(key, from: index, in: nodes) {
+        case .move(let target): move(to: rows[target])
+        case .expand(let folder), .collapse(let folder):
+            cursor = rows[folder].key
+            fold(rows[folder].key)
+        case nil: break
+        }
+    }
+}
+
+/// A row of a ``CheckTree``: chevron, check box, icon, name and a note on the right.
+private final class CheckTreeRow: Surface {
+    var onToggle: (() -> Void)?
+    var onFold: (() -> Void)?
+    /// Runs on a click beside the box; `nil` makes such a click check the row.
+    var onPick: (() -> Void)?
+    var isCurrent = false {
+        didSet { background = isCurrent ? Theme.Color.surfaceSelected : nil }
+    }
+    private let depth: Int
+    private let chevron: IconView?
+    private let box = TickBox()
+    private let icon: IconView?
+    private let name: TextLabel
+    private let trailing: TextLabel
+    private let stretchesName: Bool
+
+    /// Creates a row; `isOpen` is `nil` for a file, which has no chevron.
+    init(
+        depth: Int,
+        isOpen: Bool?,
+        state: TickBox.State,
+        icon: Icon?,
+        name: TextLabel,
+        trailing: TextLabel,
+        stretchesName: Bool = false
+    ) {
+        self.depth = depth
+        chevron = isOpen.map {
+            IconView($0 ? .chevronDown : .chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
+        }
+        self.icon = icon.map { IconView($0, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted) }
+        self.name = name
+        self.trailing = trailing
+        self.stretchesName = stretchesName
+        super.init(background: nil, cornerRadius: DesignTokens.Radius.sm)
+        box.state = state
+        showsPointingHand = true
+        [chevron, box, self.icon, name, trailing].compactMap(\.self).forEach(addSubview)
+        setAccessibilityRole(.checkBox)
+        setAccessibilityLabel(name.stringValue)
+        setAccessibilityValue(state == .on ? 1 : (state == .mixed ? 2 : 0))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let gap = DesignTokens.Space.s6
+        var x = ReviewMetrics.fileRowPadding + CGFloat(depth) * ReviewMetrics.treeIndent
+        if let chevron { place(chevron, x: x, height: bounds.height) }
+        x += ReviewMetrics.chevron + gap
+        place(box, x: x, height: bounds.height, width: Metrics.checkboxSize)
+        x += Metrics.checkboxSize + gap
+        if let icon {
+            place(icon, x: x, height: bounds.height)
+            x += ReviewMetrics.folderIcon + gap
+        }
+        let trailingWidth = trailing.fittingWidth
+        let right = bounds.width - ReviewMetrics.fileRowPadding
+        let nameWidth = min(name.fittingWidth, max(0, right - trailingWidth - gap - x))
+        place(name, x: x, height: bounds.height, width: nameWidth)
+        let trailingX = stretchesName ? right - trailingWidth : x + nameWidth + gap
+        place(trailing, x: trailingX, height: bounds.height, width: trailingWidth)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let gap = DesignTokens.Space.s6 / 2
+        if let chevron, point.x < chevron.frame.maxX + gap {
+            onFold?()
+        } else if let onPick, point.x >= box.frame.maxX + gap {
+            // A double click on a folder folds it, as the chevron does.
+            if event.clickCount == 2, let onFold { onFold() } else { onPick() }
+        } else {
+            onToggle?()
+        }
+    }
+}
