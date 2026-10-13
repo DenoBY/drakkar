@@ -797,11 +797,6 @@ private final class CommitDetails: FlippedView {
     .wraps()
     private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
     private let filesLabel = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-    private let hint = TextLabel(
-        "Click a file to open its diff in a tab",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
     private var width: CGFloat = 0
     private var shown: Shown?
 
@@ -813,7 +808,7 @@ private final class CommitDetails: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [subject, meta, filesLabel, tree, hint].forEach(addSubview)
+        [subject, meta, filesLabel, tree].forEach(addSubview)
         tree.onResize = { [weak self] in
             guard let self else { return }
             self.resize(width: self.width)
@@ -863,9 +858,7 @@ private final class CommitDetails: FlippedView {
         let rowPadding = ReviewMetrics.fileRowPadding
         tree.resize(width: max(0, width - (x - rowPadding) - DesignTokens.Space.s6))
         tree.setFrameOrigin(NSPoint(x: x - rowPadding, y: y))
-        y += tree.frame.height + Dims.detailsGap
-        place(hint, x: x, top: y, height: Dims.subjectLine, width: inner)
-        y += Dims.subjectLine + Dims.detailsPadding.height
+        y += tree.frame.height + Dims.detailsPadding.height
         setFrameSize(NSSize(width: width, height: y))
     }
 }
