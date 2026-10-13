@@ -1,0 +1,66 @@
+import DrakkarCore
+import Testing
+
+struct WordDiffTests {
+    @Test("A renamed argument is the only changed word")
+    func singleWord() {
+        let ranges = WordDiff.changedRanges(old: "    let total = sum(items)", new: "    let total = sum(values)")
+        #expect(ranges.old == [20..<25])
+        #expect(ranges.new == [20..<26])
+    }
+
+    @Test("Adjacent changed tokens merge into one range")
+    func mergedRanges() {
+        let ranges = WordDiff.changedRanges(old: "call(a.b)", new: "call(x->y)")
+        #expect(ranges.old == [5..<8])
+        #expect(ranges.new == [5..<9])
+    }
+
+    @Test("Offsets count UTF-16 units, so emoji take two")
+    func utf16Offsets() {
+        let ranges = WordDiff.changedRanges(old: "say 👋 hello world", new: "say 👋 goodbye world")
+        #expect(ranges.old == [7..<12])
+        #expect(ranges.new == [7..<14])
+    }
+
+    @Test("Unrelated lines get no highlight")
+    func dissimilar() {
+        let ranges = WordDiff.changedRanges(old: "// Configure the session", new: "return(request)")
+        #expect(ranges.old.isEmpty)
+        #expect(ranges.new.isEmpty)
+    }
+
+    @Test("A highlight covering most of the code is dropped")
+    func tooMuchCoverage() {
+        let ranges = WordDiff.changedRanges(old: "foo(a)", new: "bar(b)")
+        #expect(ranges.old.isEmpty)
+        #expect(ranges.new.isEmpty)
+    }
+
+    @Test("Blank lines and identical lines have no ranges")
+    func blankAndIdentical() {
+        #expect(WordDiff.changedRanges(old: "   ", new: "  x  ").old.isEmpty)
+        let same = WordDiff.changedRanges(old: "same", new: "same")
+        #expect(same.old.isEmpty && same.new.isEmpty)
+    }
+
+    @Test("Removed and added runs pair by position; unpaired lines stay plain")
+    func applyPairsLines() {
+        var hunk = Hunk(
+            oldStart: 1,
+            oldCount: 3,
+            newStart: 1,
+            newCount: 2,
+            header: "",
+            lines: [
+                DiffLine(kind: .removed, text: "let a = 1", oldNumber: 1, newNumber: nil),
+                DiffLine(kind: .removed, text: "let b = 2", oldNumber: 2, newNumber: nil),
+                DiffLine(kind: .added, text: "let a = 10", oldNumber: nil, newNumber: 1),
+                DiffLine(kind: .context, text: "x", oldNumber: 3, newNumber: 2),
+                DiffLine(kind: .added, text: "let b = 20", oldNumber: nil, newNumber: 3),
+            ]
+        )
+        WordDiff.apply(to: &hunk)
+        #expect(hunk.lines.map(\.changedRanges) == [[8..<9], [], [8..<10], [], []])
+    }
+}
