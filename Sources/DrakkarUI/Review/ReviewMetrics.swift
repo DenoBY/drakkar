@@ -66,11 +66,6 @@ enum ReviewMetrics {
     static let targetHeaderHeight: CGFloat = 26
     static let targetDividerMargin: CGFloat = 4
     static let targetDividerInset: CGFloat = 6
-    /// The hint row: `padding: 8px 10px 4px; margin-top: 4px`, 12 between hints.
-    static let targetHintTop: CGFloat = 12
-    static let targetHintBottom: CGFloat = 4
-    static let targetHintHeight: CGFloat = 16
-    static let targetHintGap: CGFloat = 12
 
     // MARK: - Diff
 
