@@ -191,19 +191,30 @@ final class CodeGutter: NSRulerView {
     }
 }
 
-/// The strip right of the code: one mark per changed run, placed by line.
+/// The strip right of the code: one mark per changed run, placed like the code is laid out.
 package final class ChangeMapView: Surface {
-    /// Change kind by one-based line, kept with `changes` so drawing only looks it up.
-    private var changedByLine: [Int: LineChange.Kind] = [:]
+    /// A changed run with its stretch of the code view's document.
+    struct Span: Equatable {
+        var change: LineChange
+        var top: CGFloat
+        var bottom: CGFloat
+    }
+
     var changes: [LineChange] = [] {
         didSet {
             guard changes != oldValue else { return }
             rebuildMarks()
         }
     }
-    var lineCount = 1 {
-        didSet { needsLayout = true }
+    /// The runs in document coordinates, same order as `changes`.
+    var spans: [Span] = [] {
+        didSet { if spans != oldValue { needsLayout = true } }
     }
+    var documentHeight: CGFloat = 0 {
+        didSet { if documentHeight != oldValue { needsLayout = true } }
+    }
+    /// Called with the document y a click points at, and the run when the click is on its mark.
+    var onClick: ((CGFloat, LineChange?) -> Void)?
     private var marks: [(change: LineChange, view: Surface)] = []
 
     init() {
@@ -234,13 +245,39 @@ package final class ChangeMapView: Surface {
 
     override package func layout() {
         super.layout()
-        let total = CGFloat(max(lineCount, 1))
         let inset = FilesMetrics.changeMapInset
-        for (change, mark) in marks {
-            let top = CGFloat(change.lines.lowerBound - 1) / total * bounds.height
-            let height = max(CGFloat(change.lines.count) / total * bounds.height, DesignTokens.Space.s2)
-            mark.frame = NSRect(x: inset, y: top, width: bounds.width - inset * 2, height: height)
+        for (index, (change, mark)) in marks.enumerated() {
+            guard index < spans.count, spans[index].change == change else {
+                mark.isHidden = true
+                continue
+            }
+            mark.isHidden = false
+            let range = ChangeMapScale.range(
+                top: spans[index].top,
+                bottom: spans[index].bottom,
+                documentHeight: documentHeight,
+                mapHeight: bounds.height,
+                minimumHeight: DesignTokens.Space.s2
+            )
+            mark.frame = NSRect(
+                x: inset,
+                y: range.lowerBound,
+                width: bounds.width - inset * 2,
+                height: range.upperBound - range.lowerBound
+            )
         }
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override package func resetCursorRects() {
+        for (_, mark) in marks where !mark.isHidden { addPointingHand(over: mark.frame) }
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let hit = marks.first { !$0.view.isHidden && $0.view.frame.insetBy(dx: 0, dy: -2).contains(point) }
+        let y = ChangeMapScale.documentY(forMapY: point.y, documentHeight: documentHeight, mapHeight: bounds.height)
+        onClick?(y, hit?.change)
     }
 }
 

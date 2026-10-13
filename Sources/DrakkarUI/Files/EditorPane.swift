@@ -55,6 +55,14 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.commands = self
         codeView.indentUnit = document.format.indentUnit
         [scroll, changeMap].forEach(addSubview)
+        changeMap.onClick = { [weak self] y, change in self?.mapClicked(y: y, change: change) }
+        codeView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(codeViewResized),
+            name: NSView.frameDidChangeNotification,
+            object: codeView
+        )
         loop = ObservationLoop { [weak self] in self?.render() }
         NotificationCenter.default.addObserver(
             self,
@@ -86,6 +94,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let changes = document.changes?.lines ?? []
         if gutter.changes != changes { gutter.changes = changes }
         if changeMap.changes != changes { changeMap.changes = changes }
+        updateChangeMap()
         codeView.indentUnit = document.format.indentUnit
         updateSquiggles()
     }
@@ -111,7 +120,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         lines.rebuild(replacement.text)
         gutter.lines = lines
-        changeMap.lineCount = lines.lineCount
+        updateChangeMap()
         coloring.reset(storage, language: document.language)
         if loaded {
             let length = storage.length
@@ -170,6 +179,36 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.toolTip = nil
     }
 
+    @objc private func codeViewResized() {
+        updateChangeMap()
+    }
+
+    /// Places the change marks by the layout of the changed lines, so they follow the code.
+    private func updateChangeMap() {
+        guard loaded else { return }
+        changeMap.documentHeight = codeView.frame.height
+        changeMap.spans = changeMap.changes.map { change in
+            let first = codeView.lineBand(at: lines.offset(line: change.lines.lowerBound - 1, column: 0))
+            let top = first?.minY ?? 0
+            guard change.kind != .removed else { return ChangeMapView.Span(change: change, top: top, bottom: top) }
+            let last = codeView.lineBand(at: lines.offset(line: change.lines.upperBound - 1, column: 0))
+            return ChangeMapView.Span(change: change, top: top, bottom: last?.maxY ?? top)
+        }
+    }
+
+    /// Scrolls the code to the line a click on the map points at; a click on a mark also puts the caret there.
+    private func mapClicked(y: CGFloat, change: LineChange?) {
+        let visible = scroll.contentView.bounds
+        let limit = max(0, codeView.frame.height - visible.height)
+        let target = min(max(0, y - visible.height / 2), limit)
+        scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: target))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if let change {
+            let start = lines.offset(line: change.lines.lowerBound - 1, column: 0)
+            codeView.setSelectedRange(NSRange(location: start, length: 0))
+        }
+    }
+
     @objc private func scrolled() {
         language?.closePopups()
     }
@@ -180,6 +219,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
         changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
+        updateChangeMap()
     }
 
     /// Sizes the text view to the visible text area: never narrower or shorter, and no wider than
@@ -207,7 +247,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let text = storage.string
         lines.rebuild(text)
         gutter.lines = lines
-        changeMap.lineCount = lines.lineCount
+        updateChangeMap()
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
         coloring.apply(to: storage, language: document.language, edited: edited)
