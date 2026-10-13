@@ -29,8 +29,9 @@ enum ReviewMetrics {
     static let fileRowHeight: CGFloat = 26
     static let fileRowGap: CGFloat = 1
     static let fileRowPadding: CGFloat = 8
-    /// Files under a folder start at 30 points.
-    static let fileIndent: CGFloat = 30
+    /// Each level of the tree steps in as far as a level of the Files tree; a file's letter sits where a
+    /// folder's icon does, past the chevron's room.
+    static let treeIndent = FilesMetrics.treeIndent
     static let letterWidth: CGFloat = 12
     static let chevron: CGFloat = 10
     static let folderIcon: CGFloat = 14

@@ -78,27 +78,22 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     }
 }
 
-/// A row of the CHANGED FILES tree: a folder with its changed files under it, or a file.
+/// A row of the CHANGED FILES tree: a folder or a file, `depth` levels below the root.
 package nonisolated enum ReviewTreeRow: Sendable, Hashable {
-    case folder(path: String, fileCount: Int)
-    /// A file; `indented` when it sits under a folder row.
-    case file(ReviewFile, indented: Bool)
+    /// A folder; `path` is its full path and the key for collapsing it, `name` the shown name: a chain
+    /// of folders that each hold only the next folder is one row, `app/Domains`.
+    case folder(path: String, name: String, depth: Int, fileCount: Int)
+    case file(ReviewFile, depth: Int)
 }
 
-/// The tree of changed files: one row per folder (its full path), its files under it, root files last.
+/// The tree of changed files, nested by folder and compacted as in the compact view.
 package nonisolated enum ReviewTree {
-    /// Builds the rows, leaving out the files of folders in `collapsed`.
+    /// Builds the rows, folders before files at every level, leaving out what is inside folders in `collapsed`.
     package static func rows(_ files: [ReviewFile], collapsed: Set<String> = []) -> [ReviewTreeRow] {
-        let byFolder = Dictionary(grouping: files, by: \.folder)
+        let root = ReviewFolder(name: "", path: "")
+        for file in files { root.insert(file) }
         var rows: [ReviewTreeRow] = []
-        for folder in byFolder.keys.sorted() where !folder.isEmpty {
-            let inFolder = (byFolder[folder] ?? []).sorted { $0.name < $1.name }
-            rows.append(.folder(path: folder, fileCount: inFolder.count))
-            if !collapsed.contains(folder) {
-                rows += inFolder.map { .file($0, indented: true) }
-            }
-        }
-        rows += (byFolder[""] ?? []).sorted { $0.name < $1.name }.map { .file($0, indented: false) }
+        root.flatten(into: &rows, depth: 0, collapsed: collapsed)
         return rows
     }
 
@@ -108,6 +103,58 @@ package nonisolated enum ReviewTree {
             if case .file(let file, _) = $0 { return file }
             return nil
         }
+    }
+}
+
+/// A folder of the CHANGED FILES tree while the rows are built.
+private nonisolated final class ReviewFolder {
+    let name: String
+    let path: String
+    var folders: [String: ReviewFolder] = [:]
+    var files: [ReviewFile] = []
+
+    init(name: String, path: String) {
+        self.name = name
+        self.path = path
+    }
+
+    /// Changed files at any depth below.
+    var fileCount: Int {
+        files.count + folders.values.reduce(0) { $0 + $1.fileCount }
+    }
+
+    func insert(_ file: ReviewFile) {
+        var folder = self
+        for part in file.path.split(separator: "/").dropLast().map(String.init) {
+            let child =
+                folder.folders[part]
+                ?? ReviewFolder(name: part, path: folder.path.isEmpty ? part : folder.path + "/" + part)
+            folder.folders[part] = child
+            folder = child
+        }
+        folder.files.append(file)
+    }
+
+    func flatten(into rows: inout [ReviewTreeRow], depth: Int, collapsed: Set<String>) {
+        for child in folders.values.sorted(by: { Self.precedes($0.name, $1.name) }) {
+            var shown = child
+            var name = child.name
+            while shown.files.isEmpty, shown.folders.count == 1, let only = shown.folders.values.first {
+                shown = only
+                name += "/" + only.name
+            }
+            rows.append(.folder(path: shown.path, name: name, depth: depth, fileCount: shown.fileCount))
+            if !collapsed.contains(shown.path) {
+                shown.flatten(into: &rows, depth: depth + 1, collapsed: collapsed)
+            }
+        }
+        for file in files.sorted(by: { Self.precedes($0.name, $1.name) }) {
+            rows.append(.file(file, depth: depth))
+        }
+    }
+
+    private static func precedes(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.localizedStandardCompare(rhs) == .orderedAscending
     }
 }
 

@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The CHANGED FILES column: folders with their changed files, note counts and line counts.
+/// The CHANGED FILES column: a folder tree of the changed files, note counts and line counts.
 package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
@@ -50,6 +50,7 @@ package final class ReviewFileList: Surface {
         if shown == wanted { return }
         shown = wanted
         count.stringValue = "\(files.count)"
+        needsLayout = true
         rebuild()
     }
 
@@ -61,15 +62,22 @@ package final class ReviewFileList: Surface {
         for row in ReviewTree.rows(shown.files, collapsed: collapsed) {
             let view: NSView
             switch row {
-            case .folder(let path, let fileCount):
-                let notes = shown.files.filter { $0.folder == path }.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) }
-                let folder = FolderRow(path, count: fileCount, notes: notes, open: !collapsed.contains(path))
+            case .folder(let path, let name, let depth, let fileCount):
+                let inside = shown.files.filter { $0.path.hasPrefix(path + "/") }
+                let folder = FolderRow(
+                    path: path,
+                    name: name,
+                    depth: depth,
+                    count: fileCount,
+                    notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
+                    open: !collapsed.contains(path)
+                )
                 folder.onToggle = { [weak self] in self?.toggle(path) }
                 view = folder
-            case .file(let file, let indented):
+            case .file(let file, let depth):
                 let fileRow = FileRow(
                     file,
-                    indented: indented,
+                    depth: depth,
                     notes: shown.notes[file.path] ?? 0,
                     selected: file.path == shown.selected
                 )
@@ -103,29 +111,37 @@ package final class ReviewFileList: Surface {
     }
 }
 
-/// A folder row: chevron, folder icon, its path, notes and changed files in it.
+/// Where a row of `depth` starts: the chevron of a folder, the room for one in front of a file.
+private func rowStart(_ depth: Int) -> CGFloat {
+    ReviewMetrics.fileRowPadding + CGFloat(depth) * ReviewMetrics.treeIndent
+}
+
+/// A folder row: chevron, folder icon, its name, notes and changed files at any depth in it.
 private final class FolderRow: Surface {
     var onToggle: (() -> Void)?
+    private let depth: Int
     private let chevron: IconView
     private let icon = IconView(.folder, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let notes: TextLabel?
     private let count: TextLabel
 
-    init(_ path: String, count: Int, notes: Int, open: Bool) {
+    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool) {
+        self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
             size: ReviewMetrics.chevron,
             color: Theme.Color.textMuted
         )
-        name = TextLabel(path, font: ReviewType.folder, color: Theme.Color.textPrimary)
+        self.name = TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        [chevron, icon, name, self.count].forEach(addSubview)
+        [chevron, icon, self.name, self.count].forEach(addSubview)
         showsPointingHand = true
         if let notes = self.notes { addSubview(notes) }
+        toolTip = path
         setAccessibilityRole(.button)
         setAccessibilityLabel(path)
     }
@@ -138,7 +154,7 @@ private final class FolderRow: Surface {
     override func layout() {
         super.layout()
         let gap = DesignTokens.Space.s6
-        var x = ReviewMetrics.fileRowPadding
+        var x = rowStart(depth)
         place(chevron, x: x, height: bounds.height)
         x += ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
@@ -165,10 +181,10 @@ private final class FileRow: Surface {
     private let name: TextLabel
     private let notes: TextLabel?
     private let stat: TextLabel
-    private let indented: Bool
+    private let depth: Int
 
-    init(_ file: ReviewFile, indented: Bool, notes: Int, selected: Bool) {
-        self.indented = indented
+    init(_ file: ReviewFile, depth: Int, notes: Int, selected: Bool) {
+        self.depth = depth
         letter = TextLabel(file.letter, font: ReviewType.letter, color: Self.letterColor(file.kind))
         name = TextLabel(file.name, font: Typography.row, color: Theme.Color.textPrimary)
         self.notes =
@@ -207,7 +223,7 @@ private final class FileRow: Surface {
     override func layout() {
         super.layout()
         let gap = DesignTokens.Space.s8
-        var x = indented ? ReviewMetrics.fileIndent : ReviewMetrics.fileRowPadding
+        var x = rowStart(depth) + ReviewMetrics.chevron + DesignTokens.Space.s6
         place(letter, x: x, height: bounds.height, width: ReviewMetrics.letterWidth)
         x += ReviewMetrics.letterWidth + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding - stat.fittingWidth
