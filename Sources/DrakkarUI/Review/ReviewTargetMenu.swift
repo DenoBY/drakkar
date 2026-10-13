@@ -77,19 +77,7 @@ final class ReviewTargetMenu: Surface {
             header("WORKSPACES")
             project.workspaces.forEach(row)
         }
-        let line = Surface(background: Theme.Color.borderDivider)
-        line.frame = NSRect(x: padding, y: y + Dims.targetDividerMargin, width: width, height: 1)
-        addSubview(line)
-        y += Dims.targetHintTop
-        var x = padding + Dims.targetRowLeft
-        for hint in ["↑↓ pick", "↵ review", "Esc close"] {
-            let label = TextLabel(hint, style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-            let hintWidth = label.fittingWidth
-            label.frame = NSRect(x: x, y: y, width: hintWidth, height: Dims.targetHintHeight)
-            addSubview(label)
-            x += hintWidth + Dims.targetHintGap
-        }
-        y += Dims.targetHintHeight + Dims.targetHintBottom + padding
+        y += padding
         contentHeight = y
         highlight(rows.firstIndex { $0.isCurrent } ?? 0)
     }
