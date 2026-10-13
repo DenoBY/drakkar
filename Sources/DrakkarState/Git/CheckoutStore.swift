@@ -1,0 +1,219 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// A match in Checkout tag or revision.
+package struct CheckoutTarget: Sendable, Hashable, Identifiable {
+    package enum Kind: Sendable, Hashable {
+        case tag
+        case local
+        case remote
+        /// A local branch checked out in a workspace: git cannot check it out twice.
+        case inWorkspace(String)
+        case commit
+    }
+
+    package var id: String { "\(kind)-\(name)" }
+    /// Tag, branch or short hash.
+    package var name: String
+    /// What to pass to git: the full hash for a commit.
+    package var revision: String
+    package var kind: Kind
+    /// The subject of the commit it points to.
+    package var subject: String
+    /// Short hash, `local`, `remote` or a date, shown on the right.
+    package var date: Date?
+
+    /// False for branches in a workspace.
+    package var isAvailable: Bool {
+        if case .inWorkspace = kind { return false }
+        return true
+    }
+}
+
+/// A group of matches: TAGS, BRANCHES, RECENT COMMITS.
+package struct CheckoutGroup: Sendable, Hashable {
+    package var title: String
+    package var targets: [CheckoutTarget]
+}
+
+/// Checkout tag or revision…: one field over tags, branches and commits.
+@Observable
+package final class CheckoutStore {
+    package let project: ProjectStore
+    package var query = "" {
+        didSet { refilter() }
+    }
+    package private(set) var groups: [CheckoutGroup] = []
+    package private(set) var selectedID: String?
+    package private(set) var isLoading = true
+    package private(set) var isCheckingOut = false
+    package private(set) var error: String?
+
+    @ObservationIgnored private var targets: [CheckoutTarget] = []
+    @ObservationIgnored private var commits: [CheckoutTarget] = []
+
+    /// Commits searched by message or hash.
+    private static let commitLimit = 1000
+    /// Commits listed while the field is empty.
+    private static let recentCount = 4
+
+    /// Creates the window's model; ``load()`` fills it.
+    package init(project: ProjectStore) {
+        self.project = project
+    }
+
+    /// Every match that can be picked, top to bottom.
+    package var available: [CheckoutTarget] {
+        groups.flatMap(\.targets).filter(\.isAvailable)
+    }
+
+    /// The highlighted match.
+    package var selected: CheckoutTarget? {
+        available.first { $0.id == selectedID }
+    }
+
+    /// Number of matches that can be picked, shown while typing.
+    package var matchCount: Int { available.count }
+
+    /// Reads tags, branches and recent commits.
+    package func load() async {
+        let root = project.project.root
+        let git = project.services.git
+        do {
+            let refs = try await git.refs(in: root)
+            let log = try await git.log(LogQuery(scope: .all, limit: Self.commitLimit), in: root)
+            let subjects = Dictionary(log.map { ($0.hash, $0.subject) }, uniquingKeysWith: { first, _ in first })
+            let inWorkspace = Dictionary(
+                project.workspaces.compactMap { workspace in workspace.branch.map { ($0, workspace.name) } },
+                uniquingKeysWith: { first, _ in first }
+            )
+            targets = Self.targets(from: refs, subjects: subjects, inWorkspace: inWorkspace)
+            commits = log.map { commit in
+                CheckoutTarget(
+                    name: GitText.short(commit.hash),
+                    revision: commit.hash,
+                    kind: .commit,
+                    subject: commit.subject,
+                    date: commit.date
+                )
+            }
+        } catch {
+            self.error = ProjectStore.message(of: error)
+        }
+        isLoading = false
+        refilter()
+    }
+
+    /// Tags, then branches other than the current one and its upstream.
+    package static func targets(
+        from refs: [BranchRef],
+        subjects: [String: String],
+        inWorkspace: [String: String]
+    ) -> [CheckoutTarget] {
+        let current = refs.first { $0.isCurrent && $0.kind == .local }
+        let hidden = Set([current?.name, current?.upstream].compactMap(\.self))
+        var tags: [CheckoutTarget] = []
+        var branches: [CheckoutTarget] = []
+        for ref in refs where !(ref.kind != .tag && hidden.contains(ref.name)) {
+            let subject = subjects[ref.target] ?? ""
+            switch ref.kind {
+            case .tag:
+                tags.append(
+                    CheckoutTarget(name: ref.name, revision: ref.name, kind: .tag, subject: subject, date: ref.date)
+                )
+            case .local:
+                let kind: CheckoutTarget.Kind = inWorkspace[ref.name].map { .inWorkspace($0) } ?? .local
+                branches.append(CheckoutTarget(name: ref.name, revision: ref.name, kind: kind, subject: subject))
+            case .remote:
+                branches.append(CheckoutTarget(name: ref.name, revision: ref.name, kind: .remote, subject: subject))
+            case .head:
+                continue
+            }
+        }
+        // Newest tags first, as people look for the latest release.
+        tags.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        return tags + branches
+    }
+
+    private func refilter() {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        func matches(_ target: CheckoutTarget) -> Bool {
+            needle.isEmpty || target.name.lowercased().contains(needle) || target.subject.lowercased().contains(needle)
+                || (target.kind == .commit && target.revision.hasPrefix(needle))
+        }
+        let shownCommits =
+            needle.isEmpty ? Array(commits.prefix(Self.recentCount)) : commits.filter(matches)
+        groups = [
+            CheckoutGroup(title: "TAGS", targets: targets.filter { $0.kind == .tag && matches($0) }),
+            CheckoutGroup(title: "BRANCHES", targets: targets.filter { $0.kind != .tag && matches($0) }),
+            CheckoutGroup(title: needle.isEmpty ? "RECENT COMMITS" : "COMMITS", targets: shownCommits),
+        ].filter { !$0.targets.isEmpty }
+        if selected == nil { selectedID = available.first?.id }
+    }
+
+    /// Highlights a match.
+    package func select(_ target: CheckoutTarget) {
+        guard target.isAvailable else { return }
+        selectedID = target.id
+    }
+
+    /// Moves the highlight down (`1`) or up (`-1`).
+    package func moveSelection(by offset: Int) {
+        let list = available
+        guard !list.isEmpty else { return }
+        let index = list.firstIndex { $0.id == selectedID } ?? 0
+        selectedID = list[max(0, min(list.count - 1, index + offset))].id
+    }
+
+    /// Checks out the highlighted match in the main checkout.
+    ///
+    /// A tag or commit leaves HEAD detached; a remote branch becomes a local one that tracks it,
+    /// or switches to the local one of the same name when there is one.
+    /// - Returns: The notice to show, `nil` when git refused and ``error`` says why.
+    package func checkout() async -> GitActionReport? {
+        guard let target = selected, !isCheckingOut else { return nil }
+        isCheckingOut = true
+        error = nil
+        let root = project.project.root
+        let git = project.services.git
+        let report: GitActionReport
+        do {
+            switch target.kind {
+            case .remote:
+                let local = GitText.splitUpstream(target.name).branch
+                let refs = try await git.refs(in: root)
+                if refs.contains(where: { $0.kind == .local && $0.name == local }) {
+                    try await git.checkout(local, track: false, in: root)
+                    report = GitActionReport(
+                        title: "Switched to \(local)",
+                        detail: "The local branch of \(target.name)"
+                    )
+                } else {
+                    try await git.checkout(target.name, track: true, in: root)
+                    report = GitActionReport(title: "Checked out \(local)", detail: "Tracks \(target.name)")
+                }
+            case .local:
+                try await git.checkout(target.revision, track: false, in: root)
+                report = GitActionReport(title: "Switched to \(target.name)", detail: "Your main checkout")
+            case .tag, .commit:
+                try await git.checkout(target.revision, track: false, in: root)
+                report = GitActionReport(
+                    title: "Checked out \(target.name)",
+                    detail: "Detached HEAD · New branch… keeps commits made here"
+                )
+            case .inWorkspace:
+                isCheckingOut = false
+                return nil
+            }
+        } catch {
+            self.error = ProjectStore.message(of: error)
+            isCheckingOut = false
+            return nil
+        }
+        await project.refreshGit()
+        isCheckingOut = false
+        return report
+    }
+}

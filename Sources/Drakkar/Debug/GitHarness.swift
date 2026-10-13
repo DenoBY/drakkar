@@ -1,0 +1,124 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+
+/// The project window on a real demo repository with the Git screens open, for comparing
+/// screenshots with `Commit.dc.html`, `BranchActions.dc.html` and `CommitDiff.dc.html`.
+///
+/// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
+/// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit, amend,
+/// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
+/// checkout-query, log, log-filtered, log-branch, diff.
+@MainActor
+final class GitHarness {
+    private let store: AppStore
+    private let coordinator: WindowCoordinator
+    private let feature: GitFeature
+    private let hooks = WindowHooks()
+    private let state: String
+    private let root: URL
+
+    init(terminalApp: TerminalApp) {
+        let environment = ProcessInfo.processInfo.environment
+        root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-git-demo")
+        state = environment["DRAKKAR_HARNESS_STATE"] ?? "commit"
+        let folder = AppSupportFolder(
+            url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-git-support")
+        )
+        let runner = SystemProcessRunner()
+        let git = CLIGitClient(runner: runner)
+        let watcher = SystemFileWatcher()
+        store = AppStore(
+            services: StoreServices(
+                git: git,
+                worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+                claudeLocator: LoginShellClaudeLocator(runner: runner),
+                hookServer: LocalHookServer(),
+                sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+                settings: FileSettingsStore(folder: folder),
+                appState: FileAppStateStore(folder: folder),
+                notifier: UserNotifier(),
+                fileWatcher: watcher,
+                files: SystemFileProbe(),
+                writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
+            )
+        )
+        feature = GitFeature(reads: CLIGitReads(runner: runner))
+        feature.install(in: hooks)
+        coordinator = WindowCoordinator(store: store, pool: TerminalPool(app: terminalApp, store: store), hooks: hooks)
+    }
+
+    /// Opens the window and returns the harness, which the caller keeps alive.
+    func shown() -> GitHarness {
+        coordinator.start()
+        Task { await build() }
+        return self
+    }
+
+    private func build() async {
+        await store.start(launchDirectory: nil)
+        if state.hasPrefix("firstcommit") {
+            let notes = await store.open(root.appending(path: "notes", directoryHint: .isDirectory))
+            await settle()
+            await firstCommit(notes)
+            return
+        }
+        let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory))
+        await settle()
+        await apply(state, to: project)
+    }
+
+    private func settle() async {
+        try? await Task.sleep(for: .milliseconds(800))
+    }
+
+    private func apply(_ state: String, to project: ProjectStore) async {
+        switch state {
+        case "commit", "amend":
+            let message =
+                "feat(daemon): own one pty per session\n\nTabs reattach after the app restarts; the daemon keeps\n"
+                + "the shells and replays their output."
+            let commit = await feature.showCommit(
+                project,
+                request: CommitRequest(allFiles: false, message: message) { _ in }
+            )
+            if state == "amend" { commit?.setAmending(true) }
+        default:
+            break
+        }
+    }
+
+    /// New workspace in a repository without commits, then Commit all files… as its dialog does.
+    private func firstCommit(_ project: ProjectStore) async {
+        await project.newWorkspace(agent: .shell)
+        await settle()
+        hooks.commit?(
+            project,
+            CommitRequest(allFiles: true, message: "Initial commit") { committed in
+                Task { @MainActor in
+                    if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                }
+            }
+        )
+        guard state == "firstcommit-run" else { return }
+        await settle()
+        press(prefix: "Commit ")
+    }
+
+    /// Presses the first button of the key window whose title starts with `prefix`.
+    private func press(prefix: String) {
+        guard let content = NSApp.windows.first(where: \.isVisible)?.contentView else { return }
+        var stack: [NSView] = [content]
+        while let view = stack.popLast() {
+            if let button = view as? ChromeButton, button.title.hasPrefix(prefix), button.isEnabled {
+                _ = button.accessibilityPerformPress()
+                return
+            }
+            stack += view.subviews
+        }
+    }
+}

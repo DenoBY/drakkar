@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var badge: ObservationLoop?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
+    /// Commit, branch actions, the Git log and commit diffs.
+    private let git = GitFeature(reads: CLIGitReads(runner: SystemProcessRunner()))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let resources = Self.ghosttyResources() else {
@@ -40,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
+        git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         hooks.openSettings = { _ in
