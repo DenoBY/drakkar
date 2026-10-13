@@ -117,6 +117,11 @@ package final class ReviewFileList: Surface {
                     self?.toggle(path)
                     self?.takeFocus()
                 }
+                folder.onSelect = { [weak self] in
+                    self?.cursor = path
+                    self?.rebuild()
+                    self?.takeFocus()
+                }
                 view = folder
             case .file(let file, let depth):
                 let fileRow = FileRow(
@@ -377,6 +382,7 @@ private class TreeRow: Surface {
 /// A folder row: chevron, folder icon, its name, notes and changed files at any depth in it.
 private final class FolderRow: TreeRow {
     var onToggle: (() -> Void)?
+    var onSelect: (() -> Void)?
     private let depth: Int
     private let chevron: IconView
     private let icon = IconView(.folder, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
@@ -432,7 +438,15 @@ private final class FolderRow: TreeRow {
             rightMouseDown(with: event)
             return
         }
-        onToggle?()
+        // As in the Files tree: a click selects, the chevron or a double click toggles.
+        if event.clickCount >= 2 || isOnChevron(event) { onToggle?() } else { onSelect?() }
+    }
+
+    private func isOnChevron(_ event: NSEvent) -> Bool {
+        let x = convert(event.locationInWindow, from: nil).x
+        let start = rowStart(depth)
+        let slop = DesignTokens.Space.s6
+        return x >= start - slop && x <= start + ReviewMetrics.chevron + slop
     }
 }
 
