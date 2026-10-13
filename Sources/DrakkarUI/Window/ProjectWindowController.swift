@@ -29,12 +29,25 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     package var onOpenFolder: (() -> Void)?
 
     /// Creates the window for `model`.
-    package init(model: WindowModel, store: AppStore, pool: TerminalPool, hooks: WindowHooks) {
+    ///
+    /// - Parameters:
+    ///   - model: The window's projects.
+    ///   - store: The app state.
+    ///   - pool: Terminals of the panes.
+    ///   - hooks: Actions other parts of the app provide.
+    ///   - projectList: The Welcome list, for the project picker under "+".
+    package init(
+        model: WindowModel,
+        store: AppStore,
+        pool: TerminalPool,
+        hooks: WindowHooks,
+        projectList: WelcomeStore? = nil
+    ) {
         self.model = model
         self.store = store
         self.pool = pool
         self.hooks = hooks
-        titleBar = TitleBarView(window: model, store: store, hooks: hooks)
+        titleBar = TitleBarView(window: model, store: store, hooks: hooks, projectList: projectList)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: WindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -215,6 +228,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             return
         }
         projectView?.workspacesArea.tabStrip.showNewTabMenu()
+    }
+
+    /// Opens the project picker under "+" in the title bar (⇧⌘O).
+    @objc package func openProjectPicker(_ sender: Any?) {
+        titleBar.showProjectPicker()
     }
 
     /// Opens a shell tab in the main checkout.

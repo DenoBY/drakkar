@@ -116,7 +116,7 @@ package enum MenuEntry {
 ///
 /// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it. Arrow keys
 /// move the highlight and Return picks it.
-package final class PopupMenu: Surface {
+package final class PopupMenu: Surface, OverlayMenu {
     /// Where the menu sits relative to its anchor.
     package enum Placement {
         /// Under the anchor, left edges aligned.
@@ -498,7 +498,7 @@ extension PopupMenu: NSTextFieldDelegate {
 }
 
 /// One clickable row of a menu.
-private final class MenuRowView: Surface {
+final class MenuRowView: Surface {
     let item: MenuItem
     /// Where the item sits in the menu's entries.
     let entryIndex: Int
@@ -627,7 +627,7 @@ private final class MenuRowView: Surface {
 }
 
 /// The caps header of a menu.
-private final class MenuHeaderView: FlippedView {
+final class MenuHeaderView: FlippedView {
     private let title: TextLabel
     private let glyph: TextLabel?
     private let icon: IconView?

@@ -231,7 +231,7 @@ package final class WelcomeStore {
         return nil
     }
 
-    private func projectRow(_ project: Project) -> WelcomeProjectRow {
+    func projectRow(_ project: Project) -> WelcomeProjectRow {
         let key = PathKey.normalized(project.root)
         let open = app.project(at: project.root)
         let tabs =

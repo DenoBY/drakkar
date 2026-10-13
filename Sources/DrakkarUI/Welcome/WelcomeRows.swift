@@ -259,8 +259,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let row: WelcomeProjectRow
     private weak var actions: (any WelcomeRowActions)?
     private let chevronView: IconView
-    private let tile: Surface
-    private let initials: TextLabel
+    private let tile: ProjectTile
     private let name: TextLabel
     private let path: TextLabel
     private let chips: [WelcomeDotChip]
@@ -280,13 +279,11 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         self.row = row
         self.actions = actions
         chevronView = chevron(row.isExpanded)
-        tile = Surface(background: WelcomeTiles.color(row.tint), cornerRadius: DesignTokens.Radius.sm)
-        initials = TextLabel(
-            row.initials,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
-            color: Theme.Color.backdrop
+        tile = ProjectTile(
+            initials: row.initials,
+            tint: row.tint,
+            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         )
-        initials.alignment = .center
         name = TextLabel(row.name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         path = TextLabel(row.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         chips = Self.chips(for: row)
@@ -320,7 +317,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
             hints = nil
         }
         super.init(cornerRadius: WelcomeMetrics.projectRadius)
-        tile.addSubview(initials)
         [chevronView, tile, name, path, tabCount, when, more, open].forEach(addSubview)
         chips.forEach(addSubview)
         if row.isExpanded {
@@ -408,7 +404,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         chevronView.frame = NSRect(x: x, y: (header - side) / 2, width: side, height: side)
         x += side + gap
         tile.frame = NSRect(x: x, y: (header - Dims.tile) / 2, width: Dims.tile, height: Dims.tile)
-        tile.place(initials, x: 0, height: Dims.tile, width: Dims.tile)
         x += Dims.tile + gap
 
         var right = bounds.width - DesignTokens.Space.s8

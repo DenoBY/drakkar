@@ -12,10 +12,12 @@ import Foundation
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
-/// gitlog-files, gitlog-nosidebar, resized, resized-files.
+/// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
+/// picker-long.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
+    private let welcome: WelcomeStore
     private let coordinator: WindowCoordinator
     private let demo: DemoServices
     private let state: String
@@ -28,8 +30,9 @@ final class WindowHarness {
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
         demo = DemoServices(root: root, claude: claude)
         store = AppStore(services: demo.services)
+        welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         let pool = TerminalPool(app: terminalApp, store: store)
-        coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks())
+        coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks(), projectList: welcome)
     }
 
     func show() {
@@ -74,7 +77,54 @@ final class WindowHarness {
         await settle()
         injectStatus(drakkar)
         await settle()
+        if state.hasPrefix("picker") {
+            await showPicker(drakkar)
+            return
+        }
         await apply(state, to: drakkar)
+    }
+
+    // MARK: - Project picker
+
+    /// Projects of the Welcome list that are not open, in their groups, as `ProjectPicker.dc.html` lists them.
+    private static let recentProjects: [(path: String, group: String?)] = [
+        ("ml", nil), (".config/kitty-config", nil), ("clients/landing", "Clients"), ("clients/shop-web", "Clients"),
+    ]
+    /// More of them for the long list that scrolls.
+    private static let moreRecentProjects = [
+        "api-gateway", "billing", "dotfiles", "infra", "mobile-app", "notes-site", "scripts", "website",
+    ]
+
+    /// The picker under "+": shop-api open in a second window, recent projects on Welcome.
+    private func showPicker(_ drakkar: ProjectStore) async {
+        guard let window = store.window(of: drakkar) else { return }
+        let more = state == "picker-long" ? Self.moreRecentProjects.map { ($0, String?.none) } : []
+        for (folder, group) in more + Self.recentProjects {
+            try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
+            let project = await store.open(path(folder), in: window)
+            store.closeProject(project)
+            if let group { store.moveKnownProject(project.project.root, toGroup: group) }
+        }
+        try? FileManager.default.createDirectory(at: path("clients/shop-api"), withIntermediateDirectories: true)
+        let shop = await store.open(path("clients/shop-api"), in: window)
+        store.moveKnownProject(shop.project.root, toGroup: "Clients")
+        let frame = window.frame.map { WindowGeometry(x: $0.x + 80, y: $0.y - 80, width: $0.width, height: $0.height) }
+        store.detach(shop, frame: frame)
+        store.select(drakkar)
+        await settle()
+        guard let nsWindow = NSApp.windows.first(where: { $0.title == "drakkar" }),
+            let controller = nsWindow.windowController as? ProjectWindowController
+        else { return }
+        controller.openProjectPicker(nil)
+        await settle()
+        switch state {
+        case "picker-search": typeName("clients", in: nsWindow)
+        case "picker-empty": typeName("zebra", in: nsWindow)
+        case "picker-long":
+            let list = views(of: NSScrollView.self, in: nsWindow.contentView).last
+            if let document = list?.documentView { document.scroll(NSPoint(x: 0, y: document.frame.height)) }
+        default: break
+        }
     }
 
     private func fillDrakkar(_ project: ProjectStore) async {
@@ -500,6 +550,25 @@ private actor DemoWorktrees: WorktreeManager {
     }
 
     func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {}
+}
+
+/// When the agents last worked in the recent projects, for their ages in the picker.
+private struct DemoFinder: ClaudeProjectFinder {
+    let root: URL
+
+    func projects() async -> [ClaudeProject] {
+        let ages: [(String, Double)] = [
+            ("clients/shop-web", 5 * 86_400), ("clients/landing", 14 * 86_400), (".config/kitty-config", 7 * 86_400),
+            ("ml", 3 * 3600),
+        ]
+        return ages.map { folder, age in
+            ClaudeProject(
+                folder: root.appending(path: folder, directoryHint: .isDirectory),
+                sessions: 1,
+                lastActivity: Date(timeIntervalSinceNow: -age)
+            )
+        }
+    }
 }
 
 private actor DemoLocator: ClaudeLocator {

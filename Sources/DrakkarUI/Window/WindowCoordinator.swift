@@ -8,6 +8,7 @@ package final class WindowCoordinator {
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks
+    private let projectList: WelcomeStore?
     private var controllers: [UUID: ProjectWindowController] = [:]
     private var showsWelcome = false
     /// Welcome and the first run, shown while no project window is open.
@@ -15,10 +16,18 @@ package final class WindowCoordinator {
     private var loop: ObservationLoop?
 
     /// Creates the coordinator; call ``start()`` once the app is launched.
-    package init(store: AppStore, pool: TerminalPool, hooks: WindowHooks) {
+    ///
+    /// - Parameters:
+    ///   - store: The app state.
+    ///   - pool: Terminals of the panes.
+    ///   - hooks: Actions other parts of the app provide.
+    ///   - projectList: The Welcome list, for the project picker under "+" of every window; without
+    ///     it "+" opens the folder panel.
+    package init(store: AppStore, pool: TerminalPool, hooks: WindowHooks, projectList: WelcomeStore? = nil) {
         self.store = store
         self.pool = pool
         self.hooks = hooks
+        self.projectList = projectList
     }
 
     /// Starts following the store's windows.
@@ -59,7 +68,13 @@ package final class WindowCoordinator {
             controller.close()
         }
         for model in windows where controllers[model.id] == nil {
-            let controller = ProjectWindowController(model: model, store: store, pool: pool, hooks: hooks)
+            let controller = ProjectWindowController(
+                model: model,
+                store: store,
+                pool: pool,
+                hooks: hooks,
+                projectList: projectList
+            )
             controller.onOpenFolder = { [weak self, weak model] in self?.openFolder(in: model) }
             controllers[model.id] = controller
             controller.showWindow(nil)
