@@ -13,9 +13,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
     private var screens: AppScreens?
-    private var updates: UpdateStore?
+    private var updates: UpdateChecker?
+    private var review: ReviewCoordinator?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
+    /// Commit, branch actions, the Git log and commit diffs.
+    private let git = GitFeature(
+        services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         BundledFonts.register()
@@ -43,10 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
+        git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        let updates = UpdateStore(
+        let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
+        review.install(in: hooks)
+        self.review = review
+        let updates = UpdateChecker(
             feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
             currentVersion: Self.version,
             app: store
@@ -171,6 +180,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let path = url.path(percentEncoded: false)
         let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
+    }
+
+    private static func makeReviewServices() -> ReviewServices {
+        ReviewServices(github: CLIGitHubClient(runner: SystemProcessRunner()), readFile: readFile)
+    }
+
+    /// Contents of a file in a working copy, `nil` when there is none; read off the main actor.
+    @concurrent nonisolated static func readFile(_ url: URL) async throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
+        return try Data(contentsOf: url)
     }
 
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not

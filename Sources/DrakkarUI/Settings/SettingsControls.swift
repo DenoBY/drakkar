@@ -86,7 +86,7 @@ extension EnvironmentValues {
 }
 
 /// A stroked icon from SVG path data on the 24-point grid.
-struct PathIcon: Shape {
+struct SettingsIcon: Shape {
     private let shape: Path
 
     @MainActor
@@ -100,7 +100,7 @@ struct PathIcon: Shape {
     }
 }
 
-extension PathIcon {
+extension SettingsIcon {
     @MainActor
     func icon(size: CGFloat, color: Color, lineWidth: CGFloat = Metrics.iconStroke) -> some View {
         stroke(color, style: StrokeStyle(lineWidth: lineWidth * size / 24, lineCap: .round, lineJoin: .round))
@@ -109,7 +109,7 @@ extension PathIcon {
 }
 
 /// The box look of fields: terminal surface, control border, 6-point corners.
-struct FieldBackground: ViewModifier {
+struct SettingsFieldBackground: ViewModifier {
     var highlighted = false
 
     func body(content: Content) -> some View {
@@ -126,7 +126,7 @@ struct FieldBackground: ViewModifier {
 }
 
 /// A search field: magnifier, placeholder, an optional `⌘F` on the right.
-struct SearchBox: View {
+struct SettingsSearchField: View {
     @Binding var text: String
     var placeholder: String
     var shortcut: String?
@@ -135,7 +135,7 @@ struct SearchBox: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            PathIcon(data: Icon.search.pathData)
+            SettingsIcon(data: Icon.search.pathData)
                 .icon(
                     size: SettingsMetrics.searchIcon,
                     color: Theme.Color.textMuted.color,
@@ -152,12 +152,12 @@ struct SearchBox: View {
         }
         .padding(.horizontal, DesignTokens.Space.s8)
         .frame(height: SettingsMetrics.searchHeight)
-        .modifier(FieldBackground())
+        .modifier(SettingsFieldBackground())
     }
 }
 
 /// A switch with its sentence; the whole line toggles.
-struct SwitchLine: View {
+struct SettingsSwitch: View {
     var text: String
     var isOn: Bool
     var toggle: () -> Void
@@ -185,8 +185,8 @@ struct SwitchLine: View {
     }
 }
 
-/// One choice of a ``Segmented`` control.
-struct SegmentOption: Identifiable {
+/// One choice of a ``SettingsSegmented`` control.
+struct SettingsSegment: Identifiable {
     var id: String
     var label: String
     var mark: String?
@@ -194,8 +194,8 @@ struct SegmentOption: Identifiable {
 }
 
 /// A segmented control: the chosen segment pressed-grey in a dark track.
-struct Segmented: View {
-    var options: [SegmentOption]
+struct SettingsSegmented: View {
+    var options: [SettingsSegment]
     var selected: String
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -234,23 +234,23 @@ struct Segmented: View {
     }
 }
 
-/// One choice of a ``SelectField``.
-struct SelectOption: Identifiable {
+/// One choice of a ``SettingsSelect``.
+struct SettingsOption: Identifiable {
     var id: String
     var label: String
     var note: String?
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
-struct SelectField: View {
-    var options: [SelectOption]
+struct SettingsSelect: View {
+    var options: [SettingsOption]
     var selected: String
     var footnote: String?
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
 
-    private var current: SelectOption? {
+    private var current: SettingsOption? {
         options.first { $0.id == selected } ?? options.first
     }
 
@@ -267,7 +267,7 @@ struct SelectField: View {
                 if let note = current?.note {
                     Text(note).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                 }
-                PathIcon(data: Icon.chevronDown.pathData)
+                SettingsIcon(data: Icon.chevronDown.pathData)
                     .icon(
                         size: SettingsMetrics.selectChevron,
                         color: Theme.Color.textMuted.color,
@@ -276,7 +276,7 @@ struct SelectField: View {
             }
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(width: SettingsMetrics.selectWidth, height: DesignTokens.Size.control)
-            .modifier(FieldBackground(highlighted: isOpen))
+            .modifier(SettingsFieldBackground(highlighted: isOpen))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -298,7 +298,7 @@ struct SelectField: View {
                             pick(option.id)
                         } label: {
                             HStack(spacing: DesignTokens.Space.s8) {
-                                PathIcon(data: "m5 12 5 5 9-10")
+                                SettingsIcon(data: "m5 12 5 5 9-10")
                                     .icon(
                                         size: SettingsMetrics.selectTick,
                                         color: isOn ? Theme.Color.accentText.color : .clear,
@@ -349,7 +349,7 @@ struct SelectField: View {
 }
 
 /// A bordered button, as Choose….
-struct SecondaryButton: View {
+struct SettingsButton: View {
     var title: String
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -371,7 +371,7 @@ struct SecondaryButton: View {
 }
 
 /// A text action in the accent colour.
-struct LinkButton: View {
+struct SettingsLink: View {
     var title: String
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -385,7 +385,7 @@ struct LinkButton: View {
 }
 
 /// A mono text field that saves on Return and when it loses focus.
-struct CommitField: View {
+struct SettingsTextField: View {
     var value: String
     var placeholder: String
     var width: CGFloat?
@@ -404,7 +404,7 @@ struct CommitField: View {
             .frame(height: DesignTokens.Size.control)
             .frame(width: width)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .modifier(FieldBackground())
+            .modifier(SettingsFieldBackground())
             .onAppear { text = value }
             .onChange(of: value) { _, new in if !focused { text = new } }
             .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }
@@ -413,7 +413,7 @@ struct CommitField: View {
 }
 
 /// `− 13 px +`: a size between `range`.
-struct SizeStepper: View {
+struct SettingsStepper: View {
     var value: Double
     var range: ClosedRange<Double>
     var change: (Double) -> Void

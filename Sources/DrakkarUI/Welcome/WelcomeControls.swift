@@ -4,7 +4,7 @@ import DrakkarCore
 /// Open folder on Welcome: accent fill, folder icon, semibold title and a dark shortcut.
 ///
 /// ``ChromeButton`` draws shortcuts muted, which does not read on the accent fill.
-final class OpenFolderButton: NSControl {
+final class WelcomeOpenButton: NSControl {
     var onPress: (() -> Void)?
     private let title: String
     private let shortcut: String?
@@ -99,7 +99,7 @@ final class OpenFolderButton: NSControl {
 }
 
 /// A row that knows when the mouse is over it, to show buttons that appear on hover.
-package class HoverRow: Surface {
+package class WelcomeHoverRow: Surface {
     /// True while the mouse is over the row.
     private(set) var isHovered = false {
         didSet { if oldValue != isHovered { hoverChanged() } }
@@ -202,7 +202,7 @@ package final class WelcomeSearchField: Surface {
 }
 
 /// A name field in a list row: accent border, ↵ saves, Esc cancels, its text selected on open.
-package final class RowNameField: Surface, NSTextFieldDelegate {
+package final class WelcomeNameField: Surface, NSTextFieldDelegate {
     let field = NSTextField()
     var onCommit: ((String) -> Void)?
     var onCancel: (() -> Void)?
@@ -286,7 +286,7 @@ package final class RowNameField: Surface, NSTextFieldDelegate {
 }
 
 /// `↵ rename · esc cancel`: the two mono links next to a name field.
-final class EditHints: FlippedView {
+final class WelcomeEditHints: FlippedView {
     private let commit: ChromeButton
     private let dot = TextLabel("·", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let cancel = ChromeButton("esc cancel", style: .link)
@@ -324,7 +324,7 @@ final class EditHints: FlippedView {
 }
 
 /// A dot with a word: `● 1 needs you`, `○ idle`, as the chips of a project row.
-final class DotChip: FlippedView {
+final class WelcomeDotChip: FlippedView {
     private let dot: StatusDotView
     private let label: TextLabel
 

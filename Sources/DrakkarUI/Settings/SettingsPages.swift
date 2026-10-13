@@ -33,9 +33,14 @@ struct SettingsRootView: View {
 
     private var nav: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            SearchBox(text: $model.query, placeholder: "Search settings", shortcut: "⌘F", focus: $searchFocused)
-                .help("Finds settings on every page: matching sections stay in the list, matching rows are highlighted")
-                .padding(.bottom, DesignTokens.Space.s8)
+            SettingsSearchField(
+                text: $model.query,
+                placeholder: "Search settings",
+                shortcut: "⌘F",
+                focus: $searchFocused
+            )
+            .help("Finds settings on every page: matching sections stay in the list, matching rows are highlighted")
+            .padding(.bottom, DesignTokens.Space.s8)
             ForEach(model.visiblePages) { page in
                 NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
                     model.show(page)
@@ -60,7 +65,7 @@ private struct NavItem: View {
     var body: some View {
         Button(action: pick) {
             HStack(spacing: DesignTokens.Space.s10) {
-                PathIcon(data: page.icon).icon(size: SettingsMetrics.navIcon, color: foreground)
+                SettingsIcon(data: page.icon).icon(size: SettingsMetrics.navIcon, color: foreground)
                 Text(page.title).font(fonts.body).foregroundStyle(foreground)
                 Spacer(minLength: 0)
                 if let count {
@@ -190,7 +195,7 @@ struct SettingsPageView: View {
         set: @escaping (inout DrakkarCore.Settings, Bool) -> Void
     ) -> some View {
         SettingsRow(label: label, hint: hint, hintIndent: SettingsMetrics.switchHintIndent, highlighted: lit(id)) {
-            SwitchLine(text: text, isOn: value) { model.update { set(&$0, !value) } }
+            SettingsSwitch(text: text, isOn: value) { model.update { set(&$0, !value) } }
         }
     }
 
@@ -210,13 +215,13 @@ struct SettingsPageView: View {
                         : "Each project still opens with the tabs it had when you closed it.",
                     highlighted: lit("start")
                 ) {
-                    Segmented(
+                    SettingsSegmented(
                         options: [
-                            SegmentOption(
+                            SettingsSegment(
                                 id: DrakkarCore.Settings.StartBehavior.reopen.rawValue,
                                 label: "Reopen projects and tabs"
                             ),
-                            SegmentOption(
+                            SettingsSegment(
                                 id: DrakkarCore.Settings.StartBehavior.welcome.rawValue,
                                 label: "Show Welcome"
                             ),
@@ -244,7 +249,7 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "UPDATES") {
                 SettingsRow(label: "Updates", highlighted: lit("updates")) {
-                    SwitchLine(text: "Check for updates automatically", isOn: settings.checkForUpdates) {
+                    SettingsSwitch(text: "Check for updates automatically", isOn: settings.checkForUpdates) {
                         let enable = !settings.checkForUpdates
                         model.update { $0.checkForUpdates = enable }
                         if enable { Task { await model.updates.check() } }
@@ -265,8 +270,8 @@ struct SettingsPageView: View {
                     hint: "Darcula is the only theme for now. It colours the interface and the terminal.",
                     highlighted: lit("theme")
                 ) {
-                    SelectField(
-                        options: [SelectOption(id: "darcula", label: "Darcula", note: "dark")],
+                    SettingsSelect(
+                        options: [SettingsOption(id: "darcula", label: "Darcula", note: "dark")],
                         selected: "darcula",
                         footnote: "More themes later",
                         isOpen: menuBinding("theme")
@@ -281,14 +286,14 @@ struct SettingsPageView: View {
                     hint: "Geist. This window for now.",
                     highlighted: lit("uiSize")
                 ) {
-                    SizeStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
+                    SettingsStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
                         model.update { $0.interfaceFontSize = size }
                     }
                 }
                 SettingsRow(label: "Terminal font", hint: "Monospaced fonts on this Mac.", highlighted: lit("font")) {
-                    SelectField(
+                    SettingsSelect(
                         options: model.monospacedFonts.map {
-                            SelectOption(id: $0, label: $0, note: $0 == DesignTokens.Font.mono ? "bundled" : nil)
+                            SettingsOption(id: $0, label: $0, note: $0 == DesignTokens.Font.mono ? "bundled" : nil)
                         },
                         selected: settings.terminalFont,
                         isOpen: menuBinding("font")
@@ -300,7 +305,7 @@ struct SettingsPageView: View {
                     hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
                     highlighted: lit("termSize")
                 ) {
-                    SizeStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in
+                    SettingsStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in
                         model.update { $0.terminalFontSize = size }
                     }
                 }
@@ -321,9 +326,9 @@ struct SettingsPageView: View {
                 hint: "For new tabs and panes. Agents start inside it.",
                 highlighted: lit("shell")
             ) {
-                SelectField(
-                    options: [SelectOption(id: "", label: "Login shell", note: model.loginShell)]
-                        + model.shells.map { SelectOption(id: $0, label: $0) },
+                SettingsSelect(
+                    options: [SettingsOption(id: "", label: "Login shell", note: model.loginShell)]
+                        + model.shells.map { SettingsOption(id: $0, label: $0) },
                     selected: settings.shell ?? "",
                     isOpen: menuBinding("shell")
                 ) { shell in model.update { $0.shell = shell.isEmpty ? nil : shell } }
@@ -331,7 +336,7 @@ struct SettingsPageView: View {
             .zIndex(model.openMenu == "shell" ? 1 : 0)
             SettingsRow(label: "Scrollback", hint: "Older lines are dropped.", highlighted: lit("scrollback")) {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    CommitField(
+                    SettingsTextField(
                         value: "\(settings.scrollbackLines)",
                         placeholder: "",
                         width: SettingsMetrics.scrollbackWidth
@@ -343,20 +348,20 @@ struct SettingsPageView: View {
                 }
             }
             SettingsRow(label: "Cursor", highlighted: lit("cursor")) {
-                Segmented(
+                SettingsSegmented(
                     options: [
-                        SegmentOption(id: "block", label: "Block"), SegmentOption(id: "bar", label: "Bar"),
-                        SegmentOption(id: "underline", label: "Underline"),
+                        SettingsSegment(id: "block", label: "Block"), SettingsSegment(id: "bar", label: "Bar"),
+                        SettingsSegment(id: "underline", label: "Underline"),
                     ],
                     selected: settings.cursor.rawValue
                 ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
             }
             SettingsRow(label: "Option key", hint: optionHint, highlighted: lit("option")) {
-                Segmented(
+                SettingsSegmented(
                     options: [
-                        SegmentOption(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
-                        SegmentOption(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
-                        SegmentOption(id: DrakkarCore.Settings.OptionKey.bothMeta.rawValue, label: "Both are Meta"),
+                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
+                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
+                        SettingsSegment(id: DrakkarCore.Settings.OptionKey.bothMeta.rawValue, label: "Both are Meta"),
                     ],
                     selected: settings.optionKey.rawValue
                 ) { id in model.update { $0.optionKey = DrakkarCore.Settings.OptionKey(rawValue: id) ?? .symbols } }
@@ -433,11 +438,13 @@ struct SettingsPageView: View {
                     highlighted: lit("worktrees")
                 ) {
                     HStack(spacing: DesignTokens.Space.s8) {
-                        CommitField(value: settings.worktreesFolder, placeholder: ".worktrees", width: nil) { text in
-                            let folder = text.trimmingCharacters(in: .whitespaces)
-                            model.update { $0.worktreesFolder = folder.isEmpty ? ".worktrees" : folder }
-                        }
-                        SecondaryButton(title: "Choose…") { chooseWorktreesFolder() }
+                        SettingsTextField(
+                            value: settings.worktreesFolder,
+                            placeholder: ".worktrees",
+                            width: nil,
+                            commit: saveWorktreesFolder
+                        )
+                        SettingsButton(title: "Choose…") { chooseWorktreesFolder() }
                     }
                     .frame(maxWidth: SettingsMetrics.pathWidth)
                 }
@@ -448,7 +455,7 @@ struct SettingsPageView: View {
                         + "stand apart from yours. Empty: plain fix-reattach.",
                     highlighted: lit("prefix")
                 ) {
-                    CommitField(
+                    SettingsTextField(
                         value: settings.branchPrefix,
                         placeholder: "none",
                         width: SettingsMetrics.prefixWidth,
@@ -480,10 +487,13 @@ struct SettingsPageView: View {
                         : "The file as it will be after merge, changes marked in the gutter.",
                     highlighted: lit("review")
                 ) {
-                    Segmented(
+                    SettingsSegmented(
                         options: [
-                            SegmentOption(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
-                            SegmentOption(id: DrakkarCore.Settings.ReviewOpenMode.final.rawValue, label: "Final code"),
+                            SettingsSegment(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
+                            SettingsSegment(
+                                id: DrakkarCore.Settings.ReviewOpenMode.final.rawValue,
+                                label: "Final code"
+                            ),
                         ],
                         selected: settings.reviewOpenMode.rawValue
                     ) { id in
@@ -506,6 +516,11 @@ struct SettingsPageView: View {
         settings.fetchIntervalMinutes > 0 ? settings.fetchIntervalMinutes : Self.defaultFetchMinutes
     }
 
+    private func saveWorktreesFolder(_ text: String) {
+        let folder = text.trimmingCharacters(in: .whitespaces)
+        model.update { $0.worktreesFolder = folder.isEmpty ? ".worktrees" : folder }
+    }
+
     private func savePrefix(_ text: String) {
         model.update { $0.branchPrefix = text.trimmingCharacters(in: .whitespaces) }
     }
@@ -526,7 +541,7 @@ struct SettingsPageView: View {
 
 /// `Drakkar 0.1.0 · up to date`, or the newer release with its link.
 private struct UpdateStatus: View {
-    var updates: UpdateStore
+    var updates: UpdateChecker
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
@@ -534,9 +549,9 @@ private struct UpdateStatus: View {
             Text(text).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
             switch updates.state {
             case .available(let release):
-                LinkButton(title: "Download") { NSWorkspace.shared.open(release.page) }
+                SettingsLink(title: "Download") { NSWorkspace.shared.open(release.page) }
             case .failed, .unknown:
-                LinkButton(title: "Check now") { Task { await updates.check() } }
+                SettingsLink(title: "Check now") { Task { await updates.check() } }
             case .checking, .upToDate:
                 EmptyView()
             }
@@ -570,8 +585,8 @@ private struct ClaudePathField: View {
                     .truncationMode(.middle)
                     .padding(.horizontal, DesignTokens.Space.s10)
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.control, alignment: .leading)
-                    .modifier(FieldBackground())
-                SecondaryButton(title: "Choose…") { choose() }
+                    .modifier(SettingsFieldBackground())
+                SettingsButton(title: "Choose…") { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
             status
@@ -595,7 +610,7 @@ private struct ClaudePathField: View {
                     meta: model.settings.claudePath == nil ? "on your login shell PATH" : "chosen here"
                 )
                 if model.settings.claudePath != nil {
-                    LinkButton(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                    SettingsLink(title: "Use the one on PATH") { model.useClaude(at: nil) }
                 }
             }
         case .missing(let configured):
@@ -605,13 +620,13 @@ private struct ClaudePathField: View {
                     text: configured == nil ? "Not found" : "Not found at this path",
                     color: Theme.Color.statusError
                 )
-                LinkButton(title: "How to install") {
+                SettingsLink(title: "How to install") {
                     if let guide = AppLinks.claudeInstall {
                         NSWorkspace.shared.open(guide)
                     }
                 }
                 if configured != nil {
-                    LinkButton(title: "Use the one on PATH") { model.useClaude(at: nil) }
+                    SettingsLink(title: "Use the one on PATH") { model.useClaude(at: nil) }
                 }
             }
         case nil:

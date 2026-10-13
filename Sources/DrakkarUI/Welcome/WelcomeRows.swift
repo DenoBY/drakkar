@@ -19,7 +19,7 @@ extension WelcomeListRow {
 protocol WelcomeRowActions: AnyObject {
     func toggleGroup(_ name: String)
     func groupMenu(_ row: WelcomeGroupRow, at point: NSPoint?, anchor: NSView)
-    func commitGroupRename(_ name: String, field: RowNameField)
+    func commitGroupRename(_ name: String, field: WelcomeNameField)
     func commitNewGroup(_ name: String)
     func cancelEditing()
     func toggleProject(_ root: URL)
@@ -47,17 +47,17 @@ private func countLabel(_ count: Int) -> String {
 // MARK: - Group header
 
 /// A group header: chevron, folder, name, project count, and `N needs you` while folded.
-package final class GroupHeaderView: HoverRow, WelcomeListRow {
+package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
     private let row: WelcomeGroupRow
     private weak var actions: (any WelcomeRowActions)?
     private let chevronView: IconView
     private let folder = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let count: TextLabel
-    private let waiting: DotChip?
+    private let waiting: WelcomeDotChip?
     private let more = moreButton()
-    private let field: RowNameField?
-    private let hints: EditHints?
+    private let field: WelcomeNameField?
+    private let hints: WelcomeEditHints?
     var menuOpen = false {
         didSet { updateLook() }
     }
@@ -74,15 +74,15 @@ package final class GroupHeaderView: HoverRow, WelcomeListRow {
         count = TextLabel(countLabel(row.projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         waiting =
             row.isCollapsed && row.needsYou > 0
-            ? DotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting) : nil
+            ? WelcomeDotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting) : nil
         if row.isRenaming {
-            let field = RowNameField(
+            let field = WelcomeNameField(
                 text: row.name,
                 placeholder: "Group name",
                 font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size)
             )
             self.field = field
-            hints = EditHints(
+            hints = WelcomeEditHints(
                 action: "rename",
                 onCommit: { [weak field] in field?.commit() },
                 onCancel: { [weak field] in field?.cancel() }
@@ -190,20 +190,20 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
     private weak var actions: (any WelcomeRowActions)?
     private let chevronView = chevron(true)
     private let folder = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
-    private let field: RowNameField
+    private let field: WelcomeNameField
     private let count: TextLabel
-    private let hints: EditHints
+    private let hints: WelcomeEditHints
 
     init(projects: Int, actions: any WelcomeRowActions) {
         self.actions = actions
-        let field = RowNameField(
+        let field = WelcomeNameField(
             text: "",
             placeholder: "Group name",
             font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size)
         )
         self.field = field
         count = TextLabel(countLabel(projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-        hints = EditHints(
+        hints = WelcomeEditHints(
             action: "create",
             onCommit: { [weak field] in field?.commit() },
             onCancel: { [weak field] in field?.cancel() }
@@ -255,7 +255,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
 // MARK: - Project
 
 /// A project: tile, name and path, agent chips, `…` and Open; unfolded, the tabs it opens with.
-package final class ProjectRowView: HoverRow, WelcomeListRow {
+package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let row: WelcomeProjectRow
     private weak var actions: (any WelcomeRowActions)?
     private let chevronView: IconView
@@ -263,15 +263,15 @@ package final class ProjectRowView: HoverRow, WelcomeListRow {
     private let initials: TextLabel
     private let name: TextLabel
     private let path: TextLabel
-    private let chips: [DotChip]
+    private let chips: [WelcomeDotChip]
     private let tabCount: TextLabel
     private let when: TextLabel
     private let more = moreButton()
     private let open = ChromeButton("Open", style: .secondary)
     private let note: TextLabel
     private let tabs: [TabLineView]
-    private let field: RowNameField?
-    private let hints: EditHints?
+    private let field: WelcomeNameField?
+    private let hints: WelcomeEditHints?
     var menuOpen = false {
         didSet { updateLook() }
     }
@@ -304,13 +304,13 @@ package final class ProjectRowView: HoverRow, WelcomeListRow {
         note = TextLabel(row.restoreNote, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         tabs = row.isExpanded ? row.tabs.map(TabLineView.init) : []
         if row.isRenaming {
-            let field = RowNameField(
+            let field = WelcomeNameField(
                 text: row.name,
                 placeholder: "Project name",
                 font: DesignTokens.Text.bodyStrong.nsFont
             )
             self.field = field
-            hints = EditHints(
+            hints = WelcomeEditHints(
                 action: "rename",
                 onCommit: { [weak field] in field?.commit() },
                 onCancel: { [weak field] in field?.cancel() }
@@ -365,15 +365,15 @@ package final class ProjectRowView: HoverRow, WelcomeListRow {
     }
 
     /// `● 1 needs you`, `● 2 working`, or `○ idle`.
-    private static func chips(for row: WelcomeProjectRow) -> [DotChip] {
-        var chips: [DotChip] = []
+    private static func chips(for row: WelcomeProjectRow) -> [WelcomeDotChip] {
+        var chips: [WelcomeDotChip] = []
         if row.needsYou > 0 {
-            chips.append(DotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting))
+            chips.append(WelcomeDotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting))
         }
         if row.working > 0 {
-            chips.append(DotChip(.working, text: "\(row.working) working", color: Theme.Color.textBody))
+            chips.append(WelcomeDotChip(.working, text: "\(row.working) working", color: Theme.Color.textBody))
         }
-        if chips.isEmpty { chips.append(DotChip(.idle, text: "idle", color: Theme.Color.textMuted)) }
+        if chips.isEmpty { chips.append(WelcomeDotChip(.idle, text: "idle", color: Theme.Color.textMuted)) }
         return chips
     }
 

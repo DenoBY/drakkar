@@ -9,11 +9,11 @@ package final class WelcomeSidebar: Surface {
     private let mark = MarkView()
     private let name = TextLabel("Drakkar", style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
     private let version: TextLabel
-    private let projects = NavRow(
+    private let projects = WelcomeNavRow(
         icon: PathIconView(Icon.folder.pathData, size: WelcomeMetrics.navIcon, color: Theme.Color.textPrimary),
         title: "Projects"
     )
-    private let settings = NavRow(
+    private let settings = WelcomeNavRow(
         icon: PathIconView(WelcomeIcon.gear, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
         title: "Settings"
     )
@@ -69,7 +69,7 @@ package final class WelcomeSidebar: Surface {
 }
 
 /// An item of the Welcome sidebar: icon, title, a mono note on the right.
-package final class NavRow: HoverRow {
+package final class WelcomeNavRow: WelcomeHoverRow {
     let trailing = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     var gap = WelcomeMetrics.navPadding
     var isSelected = false {

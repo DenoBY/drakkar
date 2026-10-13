@@ -1,0 +1,332 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes shared by the Git screens, from `Commit.dc.html`, `BranchActions.dc.html` and
+/// `CommitDiff.dc.html`.
+enum GitMetrics {
+    /// The branch icon in titles: 13 points, 6 before the name.
+    static let titleIcon: CGFloat = 13
+    /// Rows of file lists: 28 points.
+    static let fileRow: CGFloat = 28
+    /// The tick box of file lists, drawn like the form checkbox.
+    static let tickBox: CGFloat = 14
+    /// Tick inside the box, as fractions of the box (the form checkbox's tick).
+    static let tickStart = CGPoint(x: 0.25, y: 0.52)
+    static let tickCorner = CGPoint(x: 0.43, y: 0.32)
+    static let tickEnd = CGPoint(x: 0.76, y: 0.70)
+    static let tickWidth: CGFloat = 1.8
+    /// The dash of a partly checked group.
+    static let dashInset: CGFloat = 0.27
+    /// Small icons of chips and links.
+    static let smallIcon: CGFloat = 12
+    /// Letter spacing of caps labels, in em.
+    static let capsTracking: CGFloat = 0.1
+}
+
+/// Colours of file kinds and graph lanes.
+enum GitColors {
+    /// The colour a file name or kind letter takes: new green, changed blue, untracked red.
+    static func kind(_ kind: FileChangeKind) -> RGBA {
+        switch kind {
+        case .added, .copied: Theme.Color.statusDone
+        case .modified, .renamed: Theme.Color.statusWorking
+        case .untracked, .conflicted: Theme.Color.statusError
+        case .deleted: Theme.Color.textMuted
+        }
+    }
+
+    /// The kind letter of the Git log and the commit diff tab: `A`, `M`, `D`.
+    static func letter(_ kind: FileChangeKind) -> String {
+        switch kind {
+        case .added: "A"
+        case .modified: "M"
+        case .deleted: "D"
+        case .renamed: "R"
+        case .copied: "C"
+        case .untracked: "U"
+        case .conflicted: "!"
+        }
+    }
+
+    /// The word for a file kind in diff headers: `new file`, `modified`.
+    static func word(_ kind: FileChangeKind) -> String {
+        switch kind {
+        case .added: "new file"
+        case .modified: "modified"
+        case .deleted: "deleted"
+        case .renamed: "renamed"
+        case .copied: "copied"
+        case .untracked: "not in git yet"
+        case .conflicted: "conflicted"
+        }
+    }
+
+    /// Colours of graph lanes: the trunk blue, the first branch purple, then the other status hues.
+    static let lanes: [RGBA] = [
+        Theme.Color.statusWorking, Theme.Color.statusRemote, Theme.Color.statusDone, Theme.Color.statusWaiting,
+        Theme.Color.accentText, Theme.Color.ansi6, Theme.Color.statusError,
+    ]
+
+    static func lane(_ index: Int) -> RGBA {
+        lanes[index % lanes.count]
+    }
+}
+
+/// Dates and counts as the Git boards write them.
+enum GitFormat {
+    /// `Today 17:01`, `Yesterday 09:12`, `11.10.26, 20:53`.
+    static func date(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if calendar.isDate(date, inSameDayAs: now) { return "Today \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+            calendar.isDate(date, inSameDayAs: yesterday)
+        {
+            return "Yesterday \(time)"
+        }
+        return "\(day(date, calendar: calendar)), \(time)"
+    }
+
+    /// `11.10.26`, or `11.10` without the year; the boards write days this way whatever the locale.
+    static func day(_ date: Date, withYear: Bool = true, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.day, .month, .year], from: date)
+        let day = String(format: "%02d.%02d", parts.day ?? 0, parts.month ?? 0)
+        return withYear ? day + String(format: ".%02d", (parts.year ?? 0) % 100) : day
+    }
+
+    /// `+12 −4` in green and red; `muted` uses body text, as on a selected row.
+    static func counts(additions: Int?, deletions: Int?, muted: Bool = false, font: NSFont) -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        let add = muted ? Theme.Color.textBody : Theme.Color.statusDone
+        let del = muted ? Theme.Color.textBody : Theme.Color.statusError
+        if let additions, additions > 0 || (deletions ?? 0) == 0 {
+            text.append(
+                NSAttributedString(string: "+\(additions)", attributes: [.font: font, .foregroundColor: add.nsColor])
+            )
+        }
+        if let deletions, deletions > 0 {
+            let prefix = text.length > 0 ? " " : ""
+            text.append(
+                NSAttributedString(
+                    string: "\(prefix)−\(deletions)",
+                    attributes: [.font: font, .foregroundColor: del.nsColor]
+                )
+            )
+        }
+        if additions == nil && deletions == nil {
+            text.append(
+                NSAttributedString(
+                    string: "binary",
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
+            )
+        }
+        return text
+    }
+
+    /// An uppercase panel label with the boards' letter spacing.
+    static func caps(_ text: String, color: RGBA = Theme.Color.textMuted) -> NSAttributedString {
+        let style = DesignTokens.Text.labelCaps
+        return NSAttributedString(
+            string: text,
+            attributes: [
+                .font: style.nsFont, .foregroundColor: color.nsColor, .kern: style.size * GitMetrics.capsTracking,
+            ]
+        )
+    }
+
+    /// Text in one font and colour.
+    static func text(_ string: String, _ font: NSFont, _ color: RGBA) -> NSAttributedString {
+        NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color.nsColor])
+    }
+}
+
+/// `⎇ main → origin/main  4 files · +128 −34` after a dialog title.
+package final class BranchTitle: FlippedView {
+    private let icon = IconView(.branch, size: GitMetrics.titleIcon, color: Theme.Color.statusRemote)
+    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let trailing = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+
+    /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:trailingSummary:)``.
+    package init() {
+        super.init(frame: .zero)
+        [icon, name, summary, trailing].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the branch, an optional arrow and target, a summary and a note at the right edge.
+    func show(
+        branch: String,
+        arrow: String? = nil,
+        target: String? = nil,
+        summary: NSAttributedString? = nil,
+        trailing: String? = nil,
+        trailingSummary: NSAttributedString? = nil
+    ) {
+        let font = Typography.monoRow
+        let text = NSMutableAttributedString(attributedString: GitFormat.text(branch, font, Theme.Color.textPrimary))
+        if let arrow, let target {
+            text.append(GitFormat.text(arrow, font, Theme.Color.textMuted))
+            text.append(GitFormat.text(target, font, Theme.Color.textPrimary))
+        }
+        name.attributedStringValue = text
+        self.summary.attributedStringValue = summary ?? NSAttributedString()
+        if let trailingSummary {
+            self.trailing.attributedStringValue = trailingSummary
+        } else {
+            self.trailing.stringValue = trailing ?? ""
+        }
+        needsLayout = true
+    }
+
+    /// As wide as the dialog lets it be, so the trailing note reaches the right edge.
+    override package var fittingSize: NSSize {
+        NSSize(width: .greatestFiniteMagnitude, height: DesignTokens.Size.control)
+    }
+
+    override package func layout() {
+        super.layout()
+        let height = bounds.height
+        icon.frame = NSRect(
+            x: 0,
+            y: (height - GitMetrics.titleIcon) / 2,
+            width: GitMetrics.titleIcon,
+            height: GitMetrics.titleIcon
+        )
+        var x = GitMetrics.titleIcon + DesignTokens.Space.s6
+        place(name, x: x, height: height, width: name.fittingWidth)
+        x += name.fittingWidth + DesignTokens.Space.s10 - DesignTokens.Space.s4
+        // The dialog lets the accessory run 6 points past its right inset.
+        let right = bounds.width - DesignTokens.Space.s6
+        let trailingWidth = trailing.stringValue.isEmpty ? 0 : trailing.fittingWidth
+        if trailingWidth > 0 { place(trailing, x: right - trailingWidth, height: height, width: trailingWidth) }
+        place(summary, x: x, height: height, width: max(0, min(summary.fittingWidth, right - trailingWidth - x)))
+    }
+}
+
+/// A checkbox square: accent with a tick when checked, a dash when partly checked.
+final class GitTickBox: NSView {
+    var state: GroupCheck = .none {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = DesignTokens.Radius.xs
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        guard state != .none else {
+            Theme.Color.borderControl.nsColor.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            return
+        }
+        Theme.Color.accent.nsColor.setFill()
+        path.fill()
+        let mark = NSBezierPath()
+        if state == .all {
+            // Flipped view: the tick's fractions are measured from the top here.
+            mark.move(
+                to: NSPoint(x: bounds.width * GitMetrics.tickStart.x, y: bounds.height * (1 - GitMetrics.tickStart.y))
+            )
+            mark.line(
+                to: NSPoint(x: bounds.width * GitMetrics.tickCorner.x, y: bounds.height * (1 - GitMetrics.tickCorner.y))
+            )
+            mark.line(
+                to: NSPoint(x: bounds.width * GitMetrics.tickEnd.x, y: bounds.height * (1 - GitMetrics.tickEnd.y))
+            )
+        } else {
+            mark.move(to: NSPoint(x: bounds.width * GitMetrics.dashInset, y: bounds.midY))
+            mark.line(to: NSPoint(x: bounds.width * (1 - GitMetrics.dashInset), y: bounds.midY))
+        }
+        mark.lineWidth = GitMetrics.tickWidth
+        mark.lineCapStyle = .round
+        mark.lineJoinStyle = .round
+        Theme.Color.backdrop.nsColor.setStroke()
+        mark.stroke()
+    }
+}
+
+/// A clickable row or panel; the base of the Git screens' list rows.
+package class ClickableSurface: Surface {
+    /// Runs on a click that ends inside.
+    var onClick: (() -> Void)?
+
+    override package func mouseDown(with event: NSEvent) {}
+
+    override package func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+
+    override package func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return onClick != nil
+    }
+}
+
+/// Text with an icon before or after it, as `‹ Prev file` and `Next file ›`; muted when off.
+package final class TextIconButton: ClickableSurface {
+    private let label: TextLabel
+    private let icon: GitIconView
+    private let iconFirst: Bool
+    var isEnabled = true {
+        didSet {
+            label.color = isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted
+            icon.color = label.color
+        }
+    }
+
+    init(_ title: String, icon: GitIcon, iconFirst: Bool) {
+        label = TextLabel(title, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+        self.icon = GitIconView(icon, color: Theme.Color.textPrimary)
+        self.iconFirst = iconFirst
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        addSubview(label)
+        addSubview(self.icon)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat {
+        DesignTokens.Space.s8 * 2 + label.fittingWidth + DesignTokens.Space.s4 + GitMetrics.smallIcon
+    }
+
+    override package func layout() {
+        super.layout()
+        let size = GitMetrics.smallIcon
+        let iconY = (bounds.height - size) / 2
+        if iconFirst {
+            icon.frame = NSRect(x: DesignTokens.Space.s8, y: iconY, width: size, height: size)
+            place(
+                label,
+                x: DesignTokens.Space.s8 + size + DesignTokens.Space.s4,
+                height: bounds.height,
+                width: label.fittingWidth
+            )
+        } else {
+            place(label, x: DesignTokens.Space.s8, height: bounds.height, width: label.fittingWidth)
+            icon.frame = NSRect(
+                x: DesignTokens.Space.s8 + label.fittingWidth + DesignTokens.Space.s4,
+                y: iconY,
+                width: size,
+                height: size
+            )
+        }
+    }
+
+    override package func mouseUp(with event: NSEvent) {
+        guard isEnabled else { return }
+        super.mouseUp(with: event)
+    }
+}

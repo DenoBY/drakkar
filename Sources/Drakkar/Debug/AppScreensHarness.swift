@@ -49,7 +49,7 @@ final class AppScreensHarness {
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
-        let updates = UpdateStore(
+        let updates = UpdateChecker(
             feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
             currentVersion: "0.1.0",
             app: store

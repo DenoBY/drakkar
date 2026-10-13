@@ -21,7 +21,7 @@ struct KeymapPage: View {
                     .padding(.top, SettingsMetrics.labelTop)
                     .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                    SwitchLine(
+                    SettingsSwitch(
                         text: "Shortcuts follow the key, not the letter",
                         isOn: model.settings.shortcutsFollowKeyPosition
                     ) {
@@ -35,7 +35,7 @@ struct KeymapPage: View {
                 }
             }
             VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                SearchBox(
+                SettingsSearchField(
                     text: $model.keymapQuery,
                     placeholder: "Search actions or shortcuts",
                     shortcut: nil,

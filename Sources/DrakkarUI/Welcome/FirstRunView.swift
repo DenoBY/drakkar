@@ -30,7 +30,7 @@ package final class FirstRunView: FlippedView {
     private let content = FlippedView()
     private let mark = MarkView()
     private let warning = ClaudeWarning()
-    private let openButton = OpenFolderButton(title: "Open folder…", shortcut: "⌘O")
+    private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: "⌘O")
     private let heading = TextLabel(
         "Found in Claude Code",
         style: DesignTokens.Text.heading,
@@ -249,7 +249,7 @@ private final class ClaudeWarning: Surface {
 }
 
 /// A folder found in Claude Code: the whole row opens it; Open shows on hover.
-private final class FoundRow: HoverRow {
+private final class FoundRow: WelcomeHoverRow {
     var onOpen: (() -> Void)?
     private let icon = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
     private let name: TextLabel

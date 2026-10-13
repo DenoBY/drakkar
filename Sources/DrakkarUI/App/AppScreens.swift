@@ -15,7 +15,7 @@ private enum QuitMetrics {
 /// notice, About, and settings that apply to the whole app (terminal, shortcuts).
 package final class AppScreens {
     private let store: AppStore
-    private let updates: UpdateStore
+    private let updates: UpdateChecker
     private let terminalApp: TerminalApp
     /// State of the Settings window, kept while it is closed.
     package let settingsModel: SettingsModel
@@ -35,8 +35,13 @@ package final class AppScreens {
     ///   - terminalApp: Gets the terminal settings whenever they change.
     ///   - settingsPath: The settings file as shown in the Settings window.
     ///   - version: The app version.
-    package init(store: AppStore, updates: UpdateStore, terminalApp: TerminalApp, settingsPath: String, version: String)
-    {
+    package init(
+        store: AppStore,
+        updates: UpdateChecker,
+        terminalApp: TerminalApp,
+        settingsPath: String,
+        version: String
+    ) {
         self.store = store
         self.updates = updates
         self.terminalApp = terminalApp

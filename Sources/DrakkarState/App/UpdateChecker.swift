@@ -72,7 +72,7 @@ package enum UpdateState: Sendable, Hashable {
 
 /// Checks GitHub Releases for a newer Drakkar when Settings › Updates allows it.
 @Observable
-package final class UpdateStore {
+package final class UpdateChecker {
     /// Version of the running app, from the bundle.
     package let currentVersion: String
     package private(set) var state: UpdateState = .unknown

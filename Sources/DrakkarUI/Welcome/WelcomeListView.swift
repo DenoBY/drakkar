@@ -8,7 +8,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private let welcome: WelcomeStore
     private let bar = Surface()
     private let search = WelcomeSearchField(placeholder: "Search projects")
-    private let openButton = OpenFolderButton(title: "Open folder", shortcut: nil)
+    private let openButton = WelcomeOpenButton(title: "Open folder", shortcut: nil)
     private let scroll = NSScrollView()
     private let list = FlippedView()
     private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -149,7 +149,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         welcome.commitRename(name)
     }
 
-    func commitGroupRename(_ name: String, field: RowNameField) {
+    func commitGroupRename(_ name: String, field: WelcomeNameField) {
         guard !welcome.commitRenameGroup(name) else { return }
         // Empty or taken: the field stays open with a red border.
         field.border = Theme.Color.statusError

@@ -142,7 +142,7 @@ package final class SettingsModel {
     private(set) var claude: ClaudeCheck?
 
     @ObservationIgnored let app: AppStore
-    @ObservationIgnored let updates: UpdateStore
+    @ObservationIgnored let updates: UpdateChecker
     /// Where the settings are saved, for the status bar.
     @ObservationIgnored let settingsPath: String
     @ObservationIgnored let monospacedFonts: [String]
@@ -161,7 +161,7 @@ package final class SettingsModel {
     ///   - app: Settings are read from and saved through it.
     ///   - updates: The update check, for Settings › General.
     ///   - settingsPath: The settings file, shown at the bottom.
-    package init(app: AppStore, updates: UpdateStore, settingsPath: String) {
+    package init(app: AppStore, updates: UpdateChecker, settingsPath: String) {
         self.app = app
         self.updates = updates
         self.settingsPath = settingsPath
