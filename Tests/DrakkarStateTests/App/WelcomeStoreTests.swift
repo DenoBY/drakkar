@@ -1,0 +1,168 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+struct FakeFinder: ClaudeProjectFinder {
+    var found: [ClaudeProject] = []
+    func projects() async -> [ClaudeProject] { found }
+}
+
+@MainActor
+@Suite("Welcome")
+struct WelcomeStoreTests {
+    private func project(_ path: String) -> URL {
+        URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    @Test("Groups come first in their order, then ungrouped projects; a folded group hides its projects")
+    func groupedRows() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [
+            Project(root: project("/p/a")), Project(root: project("/p/b"), group: "Clients"),
+            Project(root: project("/p/c"), group: "Work"),
+        ]
+        store.groups = [ProjectGroup(name: "Work"), ProjectGroup(name: "Clients")]
+        let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
+        #expect(names(welcome.rows) == ["[Work]", "c", "[Clients]", "b", "a"])
+        welcome.toggleGroup("Work")
+        #expect(names(welcome.rows) == ["[Work]", "[Clients]", "b", "a"])
+        welcome.query = "c"
+        #expect(names(welcome.rows) == ["[Work]", "c"])
+    }
+
+    @Test("Deleting a group moves its projects to the top level; renaming refuses a taken name")
+    func groupEdits() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        let name = store.addGroup("  ", moving: project("/p/a"))
+        #expect(name == "New group")
+        #expect(store.addGroup("New group") == "New group 2")
+        #expect(!store.renameGroup("New group", to: "New group 2"))
+        #expect(store.renameGroup("New group", to: "Clients"))
+        #expect(store.knownProject(at: project("/p/a"))?.group == "Clients")
+        store.deleteGroup("Clients")
+        #expect(store.knownProject(at: project("/p/a"))?.group == nil)
+        #expect(store.groupNames == ["New group 2"])
+    }
+
+    @Test("New group… from a project shows the name field with the project inside, then files it there")
+    func newGroupFromProject() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [Project(root: project("/p/a")), Project(root: project("/p/b"))]
+        let welcome = WelcomeStore(app: store, finder: FakeFinder(), home: project("/Users/me"))
+        welcome.beginNewGroup(.project(project("/p/b")))
+        #expect(names(welcome.rows) == ["+1", "b", "a"])
+        welcome.commitNewGroup("Side")
+        #expect(names(welcome.rows) == ["[Side]", "b", "a"])
+    }
+
+    @Test("Opening a project keeps the name and group it has on Welcome")
+    func openKeepsWelcomeEntry() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [Project(root: harness.root, name: "renamed", group: "Work")]
+        await store.open(harness.root)
+        #expect(store.knownProjects.count == 1)
+        #expect(store.knownProjects.first?.name == "renamed")
+        #expect(store.knownProjects.first?.group == "Work")
+    }
+
+    @Test("Closing a window keeps its tabs for Welcome; opening the project brings them back")
+    func closedTabsComeBack() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.newTab(.shell)
+        let window = try #require(harness.store.windows.first)
+        harness.store.closeWindow(window)
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
+        guard case .project(let row) = welcome.rows.first else {
+            Issue.record("expected a project row")
+            return
+        }
+        #expect(row.tabs.count == 2)
+        #expect(row.restoreNote == "Opens with the tabs it had when you closed it")
+        let reopened = await harness.store.open(harness.root)
+        #expect(reopened.tabs.count == 2)
+        #expect(harness.store.savedLayout(for: harness.root) == nil)
+    }
+
+    @Test("Tabs of a closed project are saved and listed again on the next launch, also with Show Welcome")
+    func closedTabsSurviveRelaunch() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.newTab(.shell)
+        let window = try #require(harness.store.windows.first)
+        harness.store.closeWindow(window)
+        let saved = harness.store.snapshot()
+        #expect(saved.closedProjects.count == 1)
+        harness.appState.saved.withLock { $0 = saved }
+        harness.settings.current.withLock { $0.onStart = .welcome }
+        let relaunched = AppStore(services: harness.store.services)
+        await relaunched.start(launchDirectory: nil)
+        #expect(relaunched.windows.isEmpty)
+        let layout = try #require(relaunched.savedLayout(for: harness.root))
+        #expect(layout.workspaces.flatMap(\.tabs).count == 2)
+        let reopened = await relaunched.open(harness.root)
+        #expect(reopened.tabs.count == 2)
+    }
+
+    @Test("Found folders skip home and listed projects; paths show ~ for home")
+    func foundFolders() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let home = project("/Users/me")
+        harness.store.knownProjects = [Project(root: project("/Users/me/known"))]
+        let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
+            ClaudeProject(folder: project($0), sessions: 1, lastActivity: Date())
+        }
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: home)
+        await welcome.refresh()
+        #expect(welcome.found.map(\.folder.lastPathComponent) == ["new"])
+        #expect(welcome.displayPath("/Users/me/new") == "~/new")
+        #expect(!welcome.claudeMissing)
+        harness.locator.missing.withLock { $0 = true }
+        await welcome.checkClaude()
+        #expect(welcome.claudeMissing)
+    }
+
+    @Test("Initials take the first letters of up to two words")
+    func initials() {
+        #expect(WelcomeStore.initials(of: "kitty-config") == "KC")
+        #expect(WelcomeStore.initials(of: "drakkar") == "D")
+        #expect(WelcomeStore.initials(of: "shop_api_v2") == "SA")
+    }
+
+    @Test("Quitting asks only while a claude agent works or waits, and only when the setting is on")
+    func quitConfirmation() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        #expect(!harness.store.shouldConfirmQuit)
+        project.newTab(.claude)
+        let pane = try #require(project.tabs.last?.agentPane)
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(harness.store.busyAgents.map(\.status) == [.working])
+        #expect(harness.store.shouldConfirmQuit)
+        await harness.store.stopAskingBeforeQuit()
+        #expect(!harness.store.shouldConfirmQuit)
+    }
+
+    private func names(_ rows: [WelcomeRow]) -> [String] {
+        rows.map { row in
+            switch row {
+            case .group(let group): "[\(group.name)]"
+            case .newGroup(let count): "+\(count)"
+            case .project(let project): project.name
+            }
+        }
+    }
+}

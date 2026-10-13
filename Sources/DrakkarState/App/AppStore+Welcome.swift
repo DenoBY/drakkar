@@ -1,0 +1,222 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// An agent that would be interrupted by quitting: it works or waits for an answer.
+package struct BusyAgent: Sendable, Hashable {
+    /// Project name as the project tab shows it.
+    package var project: String
+    /// Tab title, such as the workspace or session name.
+    package var tab: String
+    package var status: AgentStatus
+}
+
+/// Whether `claude` can be started, for Welcome and Settings › Agents.
+package enum ClaudeCheck: Sendable, Hashable {
+    case found(path: String)
+    /// Not on the login shell's `PATH`; `configuredPath` is the path from Settings when that one is wrong.
+    case missing(configuredPath: String?)
+}
+
+// MARK: - Welcome list
+
+extension AppStore {
+    /// The Welcome entry of the project rooted at `root`.
+    package func knownProject(at root: URL) -> Project? {
+        let key = PathKey.normalized(root)
+        return knownProjects.first { PathKey.normalized($0.root) == key }
+    }
+
+    /// Group names in display order: the saved groups, then any only a project still names.
+    package var groupNames: [String] {
+        var names = groups.map(\.name)
+        for name in knownProjects.compactMap(\.group) where !names.contains(name) {
+            names.append(name)
+        }
+        return names
+    }
+
+    /// True when the group is folded on Welcome.
+    package func isGroupCollapsed(_ name: String) -> Bool {
+        groups.first { $0.name == name }?.isCollapsed ?? false
+    }
+
+    /// Renames a project in the Welcome list only; the folder and open tabs keep their names.
+    package func renameKnownProject(_ root: URL, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        updateKnownProject(root) { $0.name = name }
+    }
+
+    /// Puts a project in a group, `nil` for the top level of the list.
+    package func moveKnownProject(_ root: URL, toGroup group: String?) {
+        if let group { ensureGroup(group) }
+        updateKnownProject(root) { $0.group = group }
+    }
+
+    /// Drops a project from the Welcome list; files and sessions stay where they are.
+    package func removeKnownProject(_ root: URL) {
+        let key = PathKey.normalized(root)
+        knownProjects.removeAll { PathKey.normalized($0.root) == key }
+        _ = takeSavedLayout(for: root)
+        scheduleSave()
+    }
+
+    /// Adds a group, with `root` in it when given.
+    ///
+    /// - Returns: The name used: `name` trimmed, `New group` when empty, with a number when taken.
+    @discardableResult
+    package func addGroup(_ name: String, moving root: URL? = nil) -> String {
+        let unique = uniqueGroupName(name)
+        groups.append(ProjectGroup(name: unique))
+        if let root {
+            updateKnownProject(root) { $0.group = unique }
+        } else {
+            scheduleSave()
+        }
+        return unique
+    }
+
+    /// Renames a group and moves its projects along; a name another group has is refused.
+    ///
+    /// - Returns: False when the new name is empty or taken.
+    @discardableResult
+    package func renameGroup(_ name: String, to newName: String) -> Bool {
+        let newName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty else { return false }
+        if newName == name { return true }
+        guard !groupNames.contains(newName) else { return false }
+        ensureGroup(name)
+        if let index = groups.firstIndex(where: { $0.name == name }) { groups[index].name = newName }
+        for index in knownProjects.indices where knownProjects[index].group == name {
+            knownProjects[index].group = newName
+        }
+        scheduleSave()
+        return true
+    }
+
+    /// Deletes a group; its projects move to the top level of the list.
+    package func deleteGroup(_ name: String) {
+        groups.removeAll { $0.name == name }
+        for index in knownProjects.indices where knownProjects[index].group == name {
+            knownProjects[index].group = nil
+        }
+        scheduleSave()
+    }
+
+    /// Folds or unfolds a group on Welcome.
+    package func setGroup(_ name: String, collapsed: Bool) {
+        ensureGroup(name)
+        guard let index = groups.firstIndex(where: { $0.name == name }), groups[index].isCollapsed != collapsed else {
+            return
+        }
+        groups[index].isCollapsed = collapsed
+        scheduleSave()
+    }
+
+    /// Projects of a group, in list order; `nil` for the ungrouped ones.
+    package func knownProjects(inGroup group: String?) -> [Project] {
+        knownProjects.filter { $0.group == group }
+    }
+
+    private func updateKnownProject(_ root: URL, _ change: (inout Project) -> Void) {
+        let key = PathKey.normalized(root)
+        guard let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return }
+        change(&knownProjects[index])
+        scheduleSave()
+    }
+
+    private func ensureGroup(_ name: String) {
+        guard !groups.contains(where: { $0.name == name }) else { return }
+        groups.append(ProjectGroup(name: name))
+    }
+
+    private func uniqueGroupName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? "New group" : trimmed
+        let taken = Set(groupNames)
+        guard taken.contains(base) else { return base }
+        var number = 2
+        while taken.contains("\(base) \(number)") { number += 1 }
+        return "\(base) \(number)"
+    }
+}
+
+// MARK: - Tabs of closed projects
+
+extension AppStore {
+    /// The saved tabs of a project that is not open.
+    package func savedLayout(for root: URL) -> ProjectLayout? {
+        let key = PathKey.normalized(root)
+        return savedLayouts.first { PathKey.normalized($0.key) == key }?.value
+    }
+
+    /// Removes and returns the saved tabs of `root`, as the project opens.
+    func takeSavedLayout(for root: URL) -> ProjectLayout? {
+        let key = PathKey.normalized(root)
+        guard let entry = savedLayouts.first(where: { PathKey.normalized($0.key) == key }) else { return nil }
+        savedLayouts[entry.key] = nil
+        return entry.value
+    }
+
+    /// Keeps the tabs of a project that is closing, so Welcome lists them and opening brings them back.
+    func keepLayout(of project: ProjectStore) {
+        let layout = project.layout()
+        _ = takeSavedLayout(for: layout.root)
+        guard !layout.workspaces.isEmpty else { return }
+        savedLayouts[layout.root] = layout
+    }
+
+    /// Keeps the tabs of saved windows that are not reopened (On start › Show Welcome).
+    func keepLayouts(of windows: [WindowLayout]) {
+        keepLayouts(windows.flatMap(\.projects))
+    }
+
+    /// Keeps the saved tabs of closed projects, as read from the saved state.
+    func keepLayouts(_ layouts: [ProjectLayout]) {
+        for layout in layouts where !layout.workspaces.isEmpty {
+            _ = takeSavedLayout(for: layout.root)
+            savedLayouts[layout.root] = layout
+        }
+    }
+}
+
+// MARK: - Quit
+
+extension AppStore {
+    /// Agents that work or wait for an answer, project by project, for the quit confirmation.
+    package var busyAgents: [BusyAgent] {
+        projects.flatMap { project in
+            project.tabs.flatMap { tab in
+                tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }.map { pane in
+                    BusyAgent(project: project.project.name, tab: project.title(of: tab), status: pane.displayStatus)
+                }
+            }
+        }
+    }
+
+    /// True when quitting should ask first: the setting is on and an agent is busy.
+    package var shouldConfirmQuit: Bool {
+        settings.askBeforeQuitWhileWorking && !busyAgents.isEmpty
+    }
+
+    /// Stops asking before quitting ("Don't ask again" in the quit confirmation).
+    package func stopAskingBeforeQuit() async {
+        var updated = settings
+        updated.askBeforeQuitWhileWorking = false
+        await saveSettings(updated)
+    }
+
+    /// Where `claude` is, with the path from Settings when one is set.
+    package func locateClaude() async -> ClaudeCheck {
+        switch await services.claudeLocator.locate(configuredPath: settings.claudePath) {
+        case .found(let executable): .found(path: executable.path(percentEncoded: false))
+        case .notFound(let configuredPath): .missing(configuredPath: configuredPath)
+        }
+    }
+
+    /// True when a folder exists at `url`.
+    package func folderExists(_ url: URL) -> Bool {
+        services.files.kind(of: url) == .folder
+    }
+}

@@ -1,0 +1,86 @@
+import AppKit
+import DrakkarCore
+import SwiftUI
+
+/// The Settings window (⌘,): its own window, every change applied at once, no OK or Cancel.
+package final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    private let model: SettingsModel
+    private let titleBar = AppTitleBar(title: "Settings")
+    private let statusBar = AppStatusBar()
+    private let content: NSHostingView<SettingsRootView>
+
+    /// Creates the window for `model`.
+    package init(model: SettingsModel) {
+        self.model = model
+        content = NSHostingView(rootView: SettingsRootView(model: model))
+        content.sizingOptions = []
+        let window = AppWindow.make(
+            size: SettingsMetrics.windowSize,
+            minSize: SettingsMetrics.minimumSize,
+            title: "Settings"
+        )
+        super.init(window: window)
+        window.delegate = self
+        statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: model.settingsPath)
+        let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
+        window.contentView = root
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the window on `page`, or on the page it had.
+    package func present(page: SettingsPage?) {
+        if let page { model.show(page) }
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    package func windowDidResize(_ notification: Notification) {
+        titleBar.positionTrafficLights()
+    }
+
+    package func windowDidExitFullScreen(_ notification: Notification) {
+        titleBar.positionTrafficLights()
+    }
+
+    package func windowDidResignKey(_ notification: Notification) {
+        model.recording = nil
+    }
+
+    package func windowWillClose(_ notification: Notification) {
+        model.openMenu = nil
+        model.recording = nil
+    }
+}
+
+/// Title bar on top, the SwiftUI page in the middle, the status bar at the bottom.
+private final class SettingsRootLayout: FlippedView {
+    private let titleBar: NSView
+    private let content: NSView
+    private let statusBar: NSView
+
+    init(titleBar: NSView, content: NSView, statusBar: NSView) {
+        self.titleBar = titleBar
+        self.content = content
+        self.statusBar = statusBar
+        super.init(frame: .zero)
+        [content, statusBar, titleBar].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let top = DesignTokens.Size.titlebar
+        let bottom = AppChromeMetrics.statusBarHeight
+        titleBar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
+        statusBar.frame = NSRect(x: 0, y: bounds.height - bottom, width: bounds.width, height: bottom)
+        content.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top - bottom))
+    }
+}

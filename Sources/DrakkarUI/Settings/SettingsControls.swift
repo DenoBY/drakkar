@@ -1,0 +1,479 @@
+import AppKit
+import DrakkarCore
+import SwiftUI
+
+/// Sizes of the Settings window, read off `Settings.dc.html` (1100×760).
+enum SettingsMetrics {
+    static let windowSize = NSSize(width: 1100, height: 760)
+    static let minimumSize = NSSize(width: 860, height: 520)
+    /// The page list: 232 wide, `padding: 12px`, items 32 tall with `gap: 2px`.
+    static let navWidth: CGFloat = 232
+    static let navItemHeight: CGFloat = 32
+    static let navItemPadding: CGFloat = 10
+    static let navIcon: CGFloat = 15
+    /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
+    static let searchHeight: CGFloat = 28
+    static let searchIcon: CGFloat = 13
+    static let fieldFont: Double = 12.5
+    /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
+    static let pageInsets = EdgeInsets(top: 20, leading: 28, bottom: 28, trailing: 28)
+    static let leadWidth: CGFloat = 640
+    /// A row: 184-point label column, `column-gap: 16px`; the label sits 5 points down.
+    static let labelWidth: CGFloat = 184
+    static let labelTop: CGFloat = 5
+    static let hintWidth: CGFloat = 560
+    /// The switch: 28×16 track, 12-point knob; its sentence 10 points after; hints under it 38 in.
+    static let switchSize = CGSize(width: 28, height: 16)
+    static let knob: CGFloat = 12
+    static let switchHintIndent: CGFloat = 38
+    /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
+    static let segmentHeight: CGFloat = 24
+    static let segmentRadius: CGFloat = 5
+    static let selectWidth: CGFloat = 260
+    static let selectChevron: CGFloat = 10
+    static let selectTick: CGFloat = 12
+    static let menuMaxHeight: CGFloat = 320
+    /// The note under a dropdown's options lines up with their labels.
+    static let menuNoteIndent: CGFloat = 30
+    static let pathWidth: CGFloat = 480
+    /// Text fields: Scrollback 110 wide, Branch prefix 160.
+    static let scrollbackWidth: CGFloat = 110
+    static let prefixWidth: CGFloat = 160
+    /// The steppers' ranges: interface 12–15, terminal 10–18 points.
+    static let interfaceSizes: ClosedRange<Double> = 12...15
+    static let terminalSizes: ClosedRange<Double> = 10...18
+    /// The size stepper: 28-point buttons around a 52-point value.
+    static let stepperButton: CGFloat = 28
+    static let stepperValue: CGFloat = 52
+    /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`.
+    static let previewWidth: CGFloat = 520
+    static let previewLineHeight: CGFloat = 1.55
+    /// Keymap rows 28 tall, group rows 26.
+    static let keyGroupHeight: CGFloat = 26
+}
+
+extension RGBA {
+    /// The token as a SwiftUI colour.
+    var color: Color { Color(nsColor: nsColor) }
+}
+
+/// Fonts of the Settings window, scaled by Appearance › Interface font size.
+struct SettingsFonts {
+    var scale: Double
+
+    func font(_ style: TextStyle, size: Double? = nil) -> Font {
+        Font(style.resized(to: (size ?? style.size) * scale))
+    }
+
+    var body: Font { font(DesignTokens.Text.body) }
+    var small: Font { font(DesignTokens.Text.small) }
+    var field: Font { font(DesignTokens.Text.body, size: SettingsMetrics.fieldFont) }
+    var mono: Font { font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.small.size) }
+    var monoSmall: Font { font(DesignTokens.Text.monoSmall) }
+    var caps: Font { font(DesignTokens.Text.labelCaps) }
+    var title: Font { font(DesignTokens.Text.title) }
+}
+
+private struct SettingsFontsKey: EnvironmentKey {
+    static let defaultValue = SettingsFonts(scale: 1)
+}
+
+extension EnvironmentValues {
+    var settingsFonts: SettingsFonts {
+        get { self[SettingsFontsKey.self] }
+        set { self[SettingsFontsKey.self] = newValue }
+    }
+}
+
+/// A stroked icon from SVG path data on the 24-point grid.
+struct SettingsIcon: Shape {
+    private let shape: Path
+
+    @MainActor
+    init(data: String) {
+        shape = Path(SVGPath.path(data))
+    }
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 24
+        return shape.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
+    }
+}
+
+extension SettingsIcon {
+    @MainActor
+    func icon(size: CGFloat, color: Color, lineWidth: CGFloat = Metrics.iconStroke) -> some View {
+        stroke(color, style: StrokeStyle(lineWidth: lineWidth * size / 24, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+    }
+}
+
+/// The box look of fields: terminal surface, control border, 6-point corners.
+struct SettingsFieldBackground: ViewModifier {
+    var highlighted = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill((highlighted ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal).color)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .strokeBorder(Theme.Color.borderControl.color, lineWidth: 1)
+            )
+    }
+}
+
+/// A search field: magnifier, placeholder, an optional `⌘F` on the right.
+struct SettingsSearchField: View {
+    @Binding var text: String
+    var placeholder: String
+    var shortcut: String?
+    var focus: FocusState<Bool>.Binding
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            SettingsIcon(data: Icon.search.pathData)
+                .icon(
+                    size: SettingsMetrics.searchIcon,
+                    color: Theme.Color.textMuted.color,
+                    lineWidth: Icon.search.strokeWidth
+                )
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.Color.textMuted.color))
+                .textFieldStyle(.plain)
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .focused(focus)
+            if let shortcut {
+                Text(shortcut).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+            }
+        }
+        .padding(.horizontal, DesignTokens.Space.s8)
+        .frame(height: SettingsMetrics.searchHeight)
+        .modifier(SettingsFieldBackground())
+    }
+}
+
+/// A switch with its sentence; the whole line toggles.
+struct SettingsSwitch: View {
+    var text: String
+    var isOn: Bool
+    var toggle: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: DesignTokens.Space.s10) {
+                ZStack(alignment: isOn ? .trailing : .leading) {
+                    Capsule().fill((isOn ? Theme.Color.accent : Theme.Color.surfacePressed).color)
+                    Circle()
+                        .fill((isOn ? Theme.Color.textPrimary : Theme.Color.textMuted).color)
+                        .frame(width: SettingsMetrics.knob, height: SettingsMetrics.knob)
+                        .padding(DesignTokens.Space.s2)
+                }
+                .frame(width: SettingsMetrics.switchSize.width, height: SettingsMetrics.switchSize.height)
+                Text(text).font(fonts.body).foregroundStyle(Theme.Color.textBody.color)
+            }
+            .frame(minHeight: DesignTokens.Size.control)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(isOn ? "on" : "off")
+    }
+}
+
+/// One choice of a ``SettingsSegmented`` control.
+struct SettingsSegment: Identifiable {
+    var id: String
+    var label: String
+    var mark: String?
+    var markColor: RGBA = Theme.Color.textMuted
+}
+
+/// A segmented control: the chosen segment pressed-grey in a dark track.
+struct SettingsSegmented: View {
+    var options: [SettingsSegment]
+    var selected: String
+    var pick: (String) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s2) {
+            ForEach(options) { option in
+                let isOn = option.id == selected
+                Button {
+                    pick(option.id)
+                } label: {
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        if let mark = option.mark {
+                            Text(mark).foregroundStyle(option.markColor.color)
+                        }
+                        Text(option.label).foregroundStyle(
+                            (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
+                        )
+                    }
+                    .font(fonts.field)
+                    .padding(.horizontal, DesignTokens.Space.s10)
+                    .frame(height: SettingsMetrics.segmentHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
+                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(1)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color))
+    }
+}
+
+/// One choice of a ``SettingsSelect``.
+struct SettingsOption: Identifiable {
+    var id: String
+    var label: String
+    var note: String?
+}
+
+/// A dropdown field; its list opens under it, like the branch menu.
+struct SettingsSelect: View {
+    var options: [SettingsOption]
+    var selected: String
+    var footnote: String?
+    @Binding var isOpen: Bool
+    var pick: (String) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    private var current: SettingsOption? {
+        options.first { $0.id == selected } ?? options.first
+    }
+
+    var body: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            HStack(spacing: DesignTokens.Space.s8) {
+                Text(current?.label ?? "")
+                    .font(fonts.body)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let note = current?.note {
+                    Text(note).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                }
+                SettingsIcon(data: Icon.chevronDown.pathData)
+                    .icon(
+                        size: SettingsMetrics.selectChevron,
+                        color: Theme.Color.textMuted.color,
+                        lineWidth: Icon.chevronDown.strokeWidth
+                    )
+            }
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(width: SettingsMetrics.selectWidth, height: DesignTokens.Size.control)
+            .modifier(SettingsFieldBackground(highlighted: isOpen))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topLeading) {
+            if isOpen {
+                list.offset(y: DesignTokens.Size.control + DesignTokens.Space.s4)
+            }
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(options) { option in
+                        let isOn = option.id == current?.id
+                        Button {
+                            isOpen = false
+                            pick(option.id)
+                        } label: {
+                            HStack(spacing: DesignTokens.Space.s8) {
+                                SettingsIcon(data: "m5 12 5 5 9-10")
+                                    .icon(
+                                        size: SettingsMetrics.selectTick,
+                                        color: isOn ? Theme.Color.accentText.color : .clear,
+                                        lineWidth: Icon.chevronDown.strokeWidth
+                                    )
+                                Text(option.label).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                if let note = option.note {
+                                    Text(note)
+                                        .font(fonts.monoSmall)
+                                        .foregroundStyle((isOn ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                                }
+                            }
+                            .padding(.horizontal, DesignTokens.Space.s8)
+                            .frame(height: Metrics.menuRowHeight)
+                            .background(
+                                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                    .fill(isOn ? Theme.Color.surfaceSelected.color : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(height: min(SettingsMetrics.menuMaxHeight, Metrics.menuRowHeight * CGFloat(options.count)))
+            if let footnote {
+                Text(footnote)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .padding(
+                        EdgeInsets(
+                            top: DesignTokens.Space.s6,
+                            leading: SettingsMetrics.menuNoteIndent,
+                            bottom: DesignTokens.Space.s2,
+                            trailing: DesignTokens.Space.s8
+                        )
+                    )
+            }
+        }
+        .padding(DesignTokens.Space.s6)
+        .frame(width: SettingsMetrics.selectWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+    }
+}
+
+/// A bordered button, as Choose….
+struct SettingsButton: View {
+    var title: String
+    var action: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .padding(.horizontal, DesignTokens.Space.s12)
+                .frame(height: DesignTokens.Size.control)
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A text action in the accent colour.
+struct SettingsLink: View {
+    var title: String
+    var action: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A mono text field that saves on Return and when it loses focus.
+struct SettingsTextField: View {
+    var value: String
+    var placeholder: String
+    var width: CGFloat?
+    var commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.Color.textMuted.color))
+            .textFieldStyle(.plain)
+            .font(fonts.mono)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .focused($focused)
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(height: DesignTokens.Size.control)
+            .frame(width: width)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+            .modifier(SettingsFieldBackground())
+            .onAppear { text = value }
+            .onChange(of: value) { _, new in if !focused { text = new } }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }
+            .onSubmit { commit(text) }
+    }
+}
+
+/// `− 13 px +`: a size between `range`.
+struct SettingsStepper: View {
+    var value: Double
+    var range: ClosedRange<Double>
+    var change: (Double) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step("−", to: value - 1, enabled: value > range.lowerBound)
+            Text("\(Int(value)) px")
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .frame(minWidth: SettingsMetrics.stepperValue, maxHeight: .infinity)
+                .background(Theme.Color.surfaceTerminal.color)
+                .overlay(alignment: .leading) { Theme.Color.borderControl.color.frame(width: 1) }
+                .overlay(alignment: .trailing) { Theme.Color.borderControl.color.frame(width: 1) }
+            step("+", to: value + 1, enabled: value < range.upperBound)
+        }
+        .frame(height: DesignTokens.Size.control)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color))
+    }
+
+    private func step(_ label: String, to target: Double, enabled: Bool) -> some View {
+        Button {
+            change(min(range.upperBound, max(range.lowerBound, target)))
+        } label: {
+            Text(label)
+                .font(fonts.body)
+                .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textFaint).color)
+                .frame(width: SettingsMetrics.stepperButton, height: DesignTokens.Size.control)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}
+
+/// A status line under a field: `● Found  2.1.4`.
+struct SettingsStatusLine: View {
+    var dot: DotStyle
+    var text: String
+    var color: RGBA
+    var meta: String?
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            Group {
+                if let fill = dot.fill {
+                    Circle().fill(fill.color)
+                } else {
+                    Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
+                }
+            }
+            .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
+            Text(text).font(fonts.small).foregroundStyle(color.color)
+            if let meta {
+                Text(meta).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+}

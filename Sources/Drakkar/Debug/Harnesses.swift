@@ -4,35 +4,36 @@ import os
 
 /// Debug windows that show one component alone: `DRAKKAR_HARNESS=<name> Drakkar.app/Contents/MacOS/Drakkar`.
 ///
-/// Each UI task adds its harness in its own file and one `case` here.
+/// Each UI task adds its harness in its own file and one entry in ``builders``.
 enum Harnesses {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     /// Keeps harness windows and their controllers alive.
     private static var open: [AnyObject] = []
 
+    /// Harness builders by name; each returns the object to keep alive, `nil` when it failed to open.
+    private static let builders: [String: (TerminalApp) -> AnyObject?] = [
+        "terminal": { app in
+            let spike = TerminalSpike(app: app)
+            spike.show()
+            return spike
+        },
+        "window": { app in
+            let window = WindowHarness(terminalApp: app)
+            window.show()
+            return window
+        },
+        "transcript": { _ in TranscriptHarness.open() },
+        "diff": { _ in DiffHarness.open() },
+        "files": { app in FilesHarness.open(terminalApp: app) },
+        "git": { app in GitHarness(terminalApp: app).shown() },
+        "review": { app in ReviewHarness.open(terminalApp: app) },
+        "sessions": { app in SessionsHarness(terminalApp: app).shown() },
+        "app": { app in AppScreensHarness(terminalApp: app).shown() },
+    ]
+
     /// Shows the harness named `name`; returns false when there is no such harness.
     static func show(_ name: String, terminalApp: TerminalApp) -> Bool {
-        let harness: AnyObject?
-        switch name {
-        case "transcript":
-            harness = TranscriptHarness.open()
-        case "terminal":
-            let spike = TerminalSpike(app: terminalApp)
-            spike.show()
-            harness = spike
-        case "window":
-            let window = WindowHarness(terminalApp: terminalApp)
-            window.show()
-            harness = window
-        case "diff": harness = DiffHarness.open()
-        case "files": harness = FilesHarness.open(terminalApp: terminalApp)
-        case "git": harness = GitHarness(terminalApp: terminalApp).shown()
-        case "review": harness = ReviewHarness.open(terminalApp: terminalApp)
-        case "sessions": harness = SessionsHarness(terminalApp: terminalApp).shown()
-        default:
-            harness = nil
-        }
-        guard let harness else {
+        guard let harness = builders[name]?(terminalApp) else {
             log.error("No harness named \(name, privacy: .public)")
             return false
         }

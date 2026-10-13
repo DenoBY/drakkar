@@ -13,7 +13,7 @@ enum MainMenu {
             submenu(
                 "Drakkar",
                 [
-                    item("About Drakkar", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                    item("About Drakkar", #selector(AppDelegate.showAbout(_:))),
                     .separator(),
                     item("Settings…", #selector(AppDelegate.openSettings(_:)), ","),
                     .separator(),

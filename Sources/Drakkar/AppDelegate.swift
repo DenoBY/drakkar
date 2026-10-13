@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
     private var filesProvider: FilesWorkAreaProvider?
+    private var screens: AppScreens?
+    private var updates: UpdateChecker?
     private var review: ReviewCoordinator?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
@@ -22,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
             return
@@ -54,24 +57,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
         self.review = review
-        hooks.openSettings = { _ in
-            // Settings is a later task; the file is the place to change them until then.
-            NSWorkspace.shared.open(folder.file("settings.json"))
-        }
+        let updates = UpdateChecker(
+            feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
+            currentVersion: Self.version,
+            app: store
+        )
+        let screens = AppScreens(
+            store: store,
+            updates: updates,
+            terminalApp: terminalApp,
+            settingsPath: Self.displayPath(folder.file("settings.json")),
+            version: Self.version
+        )
+        hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
+        coordinator.welcome = WelcomeWindowController(
+            welcome: WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome())),
+            version: Self.version,
+            openFolder: { [weak coordinator] in coordinator?.openFolder() },
+            openSettings: { [weak screens] in screens?.openSettings(page: nil) }
+        )
         self.store = store
         self.coordinator = coordinator
+        self.screens = screens
+        self.updates = updates
         coordinator.start()
         followDockBadge(store)
         let launchDirectory = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
         Task {
             await store.start(launchDirectory: launchDirectory)
-            // Terminal fonts and behaviour follow Settings once they are loaded.
-            do {
-                try terminalApp.update(configuration: TerminalConfiguration(settings: store.settings))
-            } catch {
-                Logger(subsystem: "dev.drakkar", category: "terminal")
-                    .error("Terminal settings not applied: \(String(describing: error), privacy: .public)")
-            }
+            // Terminal fonts, behaviour and shortcuts follow Settings once they are loaded.
+            screens.start()
+            updates.start()
         }
         NSApp.activate()
     }
@@ -90,21 +106,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store else { return .terminateNow }
-        Task {
+        guard store != nil else { return .terminateNow }
+        let decision =
+            screens?.confirmQuit { [weak self] quit in
+                if quit {
+                    self?.finish(sender)
+                } else {
+                    sender.reply(toApplicationShouldTerminate: false)
+                }
+            } ?? .quit
+        switch decision {
+        case .stay:
+            return .terminateCancel
+        case .quit:
+            finish(sender)
+            return .terminateLater
+        case .asking:
+            return .terminateLater
+        }
+    }
+
+    /// Saves editor tabs and the state, then lets the app quit.
+    private func finish(_ sender: NSApplication) {
+        Task { [store, filesProvider, updates] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
                 return
             }
-            await store.shutdown()
+            updates?.stop()
+            await store?.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
-        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, store?.windows.isEmpty == true { coordinator?.openFolder() }
+        if !flag, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         return true
     }
 
@@ -116,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings(_ sender: Any?) {
         hooks.openSettings?(nil)
+    }
+
+    @objc func showAbout(_ sender: Any?) {
+        screens?.showAbout()
     }
 
     // MARK: - Composition
@@ -154,6 +195,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
         )
+    }
+
+    /// The version stamped by `Scripts/package_app.sh`; `0.0.0` in `swift run`.
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// `url` with `~` for the home folder, as Settings shows the settings file.
+    private static func displayPath(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
     private static func makeReviewServices() -> ReviewServices {

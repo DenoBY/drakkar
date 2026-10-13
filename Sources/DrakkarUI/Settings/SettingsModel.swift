@@ -1,0 +1,272 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import Observation
+
+/// A page of the Settings window.
+package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
+    case general, appearance, terminal, agents, git, keymap
+
+    package var id: String { rawValue }
+
+    /// Title in the list and over the page.
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .appearance: "Appearance"
+        case .terminal: "Terminal"
+        case .agents: "Agents"
+        case .git: "Workspaces & Git"
+        case .keymap: "Keymap"
+        }
+    }
+
+    /// Icon path of the list item, from `Settings.dc.html`.
+    var icon: String {
+        switch self {
+        case .general: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"
+        case .appearance: "M4 7V4h16v3M9 20h6M12 4v16"
+        case .terminal: "m4 17 6-6-6-6M12 19h8"
+        case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
+        case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
+        }
+    }
+}
+
+/// A row of a settings page, as the search sees it.
+struct SettingsEntry: Hashable {
+    var page: SettingsPage
+    /// Stable key the page uses to highlight the row.
+    var id: String
+    /// Words the search looks through: label, sentence, hint, options.
+    var words: [String]
+}
+
+/// Every searchable row, page by page, in the words the pages show.
+enum SettingsCatalog {
+    static let entries: [SettingsEntry] =
+        [
+            SettingsEntry(
+                page: .general,
+                id: "start",
+                words: ["On start", "Reopen projects and tabs", "Show Welcome", "startup"]
+            ),
+            SettingsEntry(page: .general, id: "quit", words: ["Quit", "Ask before quitting while agents are working"]),
+            SettingsEntry(
+                page: .general,
+                id: "pane",
+                words: ["Close pane", "Ask before ⌘W closes a pane with a running program"]
+            ),
+            SettingsEntry(
+                page: .general,
+                id: "updates",
+                words: ["Updates", "Check for updates automatically", "version"]
+            ),
+            SettingsEntry(page: .appearance, id: "theme", words: ["Theme", "Darcula", "colours", "dark"]),
+            SettingsEntry(page: .appearance, id: "uiSize", words: ["Interface font size", "Geist", "fonts"]),
+            SettingsEntry(
+                page: .appearance,
+                id: "font",
+                words: ["Terminal font", "Monospaced fonts", "JetBrains Mono"]
+            ),
+            SettingsEntry(page: .appearance, id: "termSize", words: ["Terminal font size", "fonts"]),
+            SettingsEntry(page: .terminal, id: "shell", words: ["Shell", "Login shell", "zsh", "bash", "fish"]),
+            SettingsEntry(page: .terminal, id: "scrollback", words: ["Scrollback", "lines per pane"]),
+            SettingsEntry(page: .terminal, id: "cursor", words: ["Cursor", "Block", "Bar", "Underline"]),
+            SettingsEntry(page: .terminal, id: "option", words: ["Option key", "Meta", "Alt", "⌥"]),
+            SettingsEntry(page: .terminal, id: "copy", words: ["Copy on select", "clipboard"]),
+            SettingsEntry(page: .agents, id: "claude", words: ["claude", "Programs", "PATH", "Choose"]),
+            SettingsEntry(
+                page: .agents,
+                id: "notifyWait",
+                words: ["Notify", "notifications", "When an agent needs you"]
+            ),
+            SettingsEntry(
+                page: .agents,
+                id: "notifyDone",
+                words: ["Notify", "notifications", "When an agent finishes"]
+            ),
+            SettingsEntry(
+                page: .agents,
+                id: "dock",
+                words: ["Dock", "badge", "Count agents that need you on the Dock icon"]
+            ),
+            SettingsEntry(page: .git, id: "worktrees", words: ["Worktrees folder", "workspaces", ".worktrees"]),
+            SettingsEntry(page: .git, id: "prefix", words: ["Branch prefix", "worktree-", "branch"]),
+            SettingsEntry(
+                page: .git,
+                id: "deleteBranch",
+                words: ["Delete workspace", "Also delete its branch when it is merged"]
+            ),
+            SettingsEntry(page: .git, id: "fetch", words: ["Fetch", "Fetch from remotes", "git"]),
+            SettingsEntry(page: .git, id: "review", words: ["Open files as", "Diff", "Final code", "review"]),
+            SettingsEntry(
+                page: .git,
+                id: "noise",
+                words: ["File tree", "Hide .idea, node_modules, __pycache__ and other noise"]
+            ),
+            SettingsEntry(
+                page: .keymap,
+                id: "layout",
+                words: ["Keyboard layout", "Shortcuts follow the key, not the letter"]
+            ),
+        ]
+        + Keymap.commands.map {
+            SettingsEntry(page: .keymap, id: "key." + $0.id, words: [$0.name, $0.defaultKeys, "shortcut"])
+        }
+
+    /// Entries whose words contain `query`, ignoring case; every entry for an empty query.
+    static func matches(_ query: String) -> [SettingsEntry] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return entries }
+        return entries.filter { entry in entry.words.contains { $0.localizedCaseInsensitiveContains(needle) } }
+    }
+}
+
+/// State of the Settings window: page, search, open dropdown, the shortcut being recorded.
+@Observable
+package final class SettingsModel {
+    package var page: SettingsPage = .general
+    /// Text in the search field over the page list.
+    package var query = "" {
+        didSet { followSearch() }
+    }
+    /// Text in the search field over the shortcuts.
+    var keymapQuery = ""
+    /// The dropdown that is open, by row id.
+    package var openMenu: String?
+    /// The command waiting for its new shortcut.
+    package var recording: String?
+    /// Where `claude` is, once looked up.
+    private(set) var claude: ClaudeCheck?
+
+    @ObservationIgnored let app: AppStore
+    @ObservationIgnored let updates: UpdateChecker
+    /// Where the settings are saved, for the status bar.
+    @ObservationIgnored let settingsPath: String
+    @ObservationIgnored let monospacedFonts: [String]
+    @ObservationIgnored let shells: [String]
+    /// The login shell from the environment.
+    @ObservationIgnored let loginShell: String
+
+    private static let knownShells = [
+        "/bin/zsh", "/bin/bash", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish",
+        "/opt/homebrew/bin/nu",
+    ]
+
+    /// Creates the model.
+    ///
+    /// - Parameters:
+    ///   - app: Settings are read from and saved through it.
+    ///   - updates: The update check, for Settings › General.
+    ///   - settingsPath: The settings file, shown at the bottom.
+    package init(app: AppStore, updates: UpdateChecker, settingsPath: String) {
+        self.app = app
+        self.updates = updates
+        self.settingsPath = settingsPath
+        loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        shells = Self.knownShells.filter { FileManager.default.isExecutableFile(atPath: $0) }
+        let families = Set(
+            NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.compactMap {
+                NSFont(name: $0, size: DesignTokens.Text.body.size)?.familyName
+            } ?? []
+        )
+        // Fonts whose names start with a dot are the system's private ones.
+        let others = families.filter { !$0.hasPrefix(".") && $0 != DesignTokens.Font.mono }.sorted()
+        monospacedFonts = [DesignTokens.Font.mono] + others
+    }
+
+    var settings: Settings { app.settings }
+
+    /// Changes the settings and saves them; every listener gets them at once.
+    func update(_ change: (inout Settings) -> Void) {
+        var updated = app.settings
+        change(&updated)
+        guard updated != app.settings else { return }
+        Task { await app.saveSettings(updated) }
+    }
+
+    /// Looks up `claude` again, for the Agents page.
+    func checkClaude() {
+        Task {
+            let check = await app.locateClaude()
+            claude = check
+        }
+    }
+
+    /// Uses the `claude` the user picked, or the one on `PATH` for `nil`.
+    func useClaude(at path: String?) {
+        Task {
+            if let path {
+                await app.useClaude(at: path)
+            } else {
+                var updated = app.settings
+                updated.claudePath = nil
+                await app.saveSettings(updated)
+            }
+            claude = await app.locateClaude()
+        }
+    }
+
+    // MARK: - Search
+
+    /// Pages in the list: all of them, or the ones with a match while searching.
+    var visiblePages: [SettingsPage] {
+        let pages = Set(SettingsCatalog.matches(query).map(\.page))
+        return SettingsPage.allCases.filter { pages.contains($0) }
+    }
+
+    /// Matches on `page` while searching, `nil` without a search.
+    func matchCount(on page: SettingsPage) -> Int? {
+        guard isSearching else { return nil }
+        return SettingsCatalog.matches(query).count { $0.page == page }
+    }
+
+    var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// True when the row matches the search, to highlight it.
+    func isHighlighted(_ id: String) -> Bool {
+        isSearching && SettingsCatalog.matches(query).contains { $0.id == id }
+    }
+
+    /// Shows a page with matches when the one shown has none.
+    private func followSearch() {
+        let pages = visiblePages
+        if let first = pages.first, !pages.contains(page) { page = first }
+    }
+
+    /// Switches the page and closes what was open on the old one.
+    func show(_ page: SettingsPage) {
+        self.page = page
+        openMenu = nil
+        recording = nil
+    }
+
+    // MARK: - Shortcuts
+
+    /// The commands of the Keymap list that match its search, by name or shortcut.
+    var keymapCommands: [KeyCommand] {
+        let needle = keymapQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return Keymap.commands }
+        return Keymap.commands.filter { command in
+            command.name.localizedCaseInsensitiveContains(needle)
+                || Keymap.keys(of: command, in: settings.keymap).localizedCaseInsensitiveContains(needle)
+        }
+    }
+
+    /// Gives `command` a new shortcut; its default one is stored as no change.
+    func assign(_ shortcut: Shortcut, to command: KeyCommand) {
+        recording = nil
+        let keys = shortcut.text
+        update { settings in
+            if keys == Shortcut(command.defaultKeys)?.text {
+                settings.keymap[command.id] = nil
+            } else {
+                settings.keymap[command.id] = keys
+            }
+        }
+    }
+}

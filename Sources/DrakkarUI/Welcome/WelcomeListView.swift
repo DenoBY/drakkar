@@ -1,0 +1,333 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Welcome with projects: the search bar with Open folder, then groups and projects.
+package final class WelcomeListView: FlippedView, WelcomeRowActions {
+    var onOpenFolder: (() -> Void)?
+    private let welcome: WelcomeStore
+    private let bar = Surface()
+    private let search = WelcomeSearchField(placeholder: "Search projects")
+    private let openButton = WelcomeOpenButton(title: "Open folder", shortcut: nil)
+    private let scroll = NSScrollView()
+    private let list = FlippedView()
+    private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []
+    private var openMenuRow: NSView?
+    private var loop: ObservationLoop?
+
+    init(welcome: WelcomeStore) {
+        self.welcome = welcome
+        super.init(frame: .zero)
+        bar.dividers = [.bottom]
+        search.field.delegate = self
+        openButton.toolTip = "Opens the macOS folder picker; the chosen folder opens as a project (⌘O)"
+        openButton.onPress = { [weak self] in self?.onOpenFolder?() }
+        [search, openButton].forEach(bar.addSubview)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = list
+        list.addSubview(noMatch)
+        [scroll, bar].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Puts the cursor in the search field (⌘F).
+    func focusSearch() {
+        window?.makeFirstResponder(search.field)
+    }
+
+    private func render() {
+        let wanted = welcome.rows
+        rows.forEach { $0.view.removeFromSuperview() }
+        openMenuRow = nil
+        rows = wanted.map { row in
+            let view: any WelcomeListRow =
+                switch row {
+                case .group(let group): GroupHeaderView(group, actions: self)
+                case .newGroup(let count): NewGroupView(projects: count, actions: self)
+                case .project(let project): ProjectRowView(project, actions: self)
+                }
+            list.addSubview(view)
+            return (row, view)
+        }
+        if search.field.stringValue != welcome.query { search.field.stringValue = welcome.query }
+        let query = welcome.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        noMatch.stringValue = "No projects match “\(query)”."
+        noMatch.isHidden = !(rows.isEmpty && !query.isEmpty)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        // A name field that just opened takes the keyboard.
+        DispatchQueue.main.async { [weak self] in
+            self?.rows.forEach { $0.view.focusField() }
+        }
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = WelcomeMetrics
+        let barHeight = Dims.barPadding.height * 2 + Dims.primaryHeight + 1
+        bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let buttonWidth = openButton.intrinsicContentSize.width
+        let inset = Dims.barPadding.width
+        openButton.frame = NSRect(
+            x: bounds.width - inset - buttonWidth,
+            y: Dims.barPadding.height,
+            width: buttonWidth,
+            height: Dims.primaryHeight
+        )
+        search.frame = NSRect(
+            x: inset,
+            y: Dims.barPadding.height,
+            width: max(0, openButton.frame.minX - DesignTokens.Space.s8 - inset),
+            height: Dims.primaryHeight
+        )
+        scroll.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
+        layoutList(width: scroll.frame.width)
+    }
+
+    private func layoutList(width: CGFloat) {
+        typealias Dims = WelcomeMetrics
+        let insets = Dims.listInsets
+        let inner = width - insets.left - insets.right
+        var y = insets.top
+        // Projects listed under the name field of a new group belong to it.
+        var underNewGroup = 0
+        for (row, view) in rows {
+            var indent: CGFloat = 0
+            switch row {
+            case .newGroup(let count):
+                underNewGroup = count
+            case .project(let project):
+                if project.group != nil || underNewGroup > 0 { indent = Dims.groupIndent }
+                underNewGroup = max(0, underNewGroup - 1)
+            case .group:
+                underNewGroup = 0
+            }
+            let height = view.height(forWidth: inner - indent)
+            view.frame = NSRect(x: insets.left + indent, y: y, width: inner - indent, height: height)
+            y += height
+        }
+        if !noMatch.isHidden {
+            let lineHeight = DesignTokens.Text.small.lineHeight
+            list.place(noMatch, x: insets.left + Dims.rowPadding, top: y, height: lineHeight, width: inner)
+            y += lineHeight
+        }
+        list.frame = NSRect(x: 0, y: 0, width: width, height: max(y + insets.bottom, scroll.frame.height))
+    }
+
+    // MARK: - Row actions
+
+    func toggleGroup(_ name: String) {
+        welcome.toggleGroup(name)
+    }
+
+    func toggleProject(_ root: URL) {
+        welcome.toggleExpanded(root)
+    }
+
+    func openProject(_ root: URL) {
+        Task { await welcome.open(root) }
+    }
+
+    func cancelEditing() {
+        welcome.cancelEditing()
+    }
+
+    func commitNewGroup(_ name: String) {
+        welcome.commitNewGroup(name)
+    }
+
+    func commitProjectRename(_ name: String) {
+        welcome.commitRename(name)
+    }
+
+    func commitGroupRename(_ name: String, field: WelcomeNameField) {
+        guard !welcome.commitRenameGroup(name) else { return }
+        // Empty or taken: the field stays open with a red border.
+        field.border = Theme.Color.statusError
+        field.reopen()
+    }
+
+    func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
+        guard let window else { return }
+        let move: () -> Void = { [weak self] in self?.moveMenu(row, at: point, anchor: anchor) }
+        let rename: () -> Void = { [weak self] in self?.welcome.beginRename(row.root) }
+        let reveal: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([row.root]) }
+        let remove: () -> Void = { [weak self] in self?.welcome.app.removeKnownProject(row.root) }
+        let entries: [MenuEntry] = [
+            .item(item("Move to group", icon: .folder, more: true, action: move)),
+            .item(
+                item(
+                    "Rename…",
+                    icon: .pencil,
+                    hint: "Renames it in this list; the folder stays as it is",
+                    action: rename
+                )
+            ),
+            .item(item("Reveal in Finder", icon: .reveal, action: reveal)),
+            .divider,
+            .item(
+                item(
+                    "Remove from list",
+                    icon: .close,
+                    hint: "Files and sessions stay where they are; Open folder brings it back",
+                    action: remove
+                )
+            ),
+        ]
+        show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: point, anchor: anchor)
+    }
+
+    private func moveMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
+        guard let window else { return }
+        var entries: [MenuEntry] = welcome.app.groupNames.map { name in
+            var entry = item(name) { [weak self] in self?.welcome.app.moveKnownProject(row.root, toGroup: name) }
+            if row.group == name {
+                entry.glyph = "✓"
+                entry.iconColor = Theme.Color.accent
+            }
+            return .item(entry)
+        }
+        if !entries.isEmpty { entries.append(.divider) }
+        if row.group != nil {
+            entries.append(
+                .item(
+                    item("No group", icon: .minus, hint: "Back to the top level of the list") { [weak self] in
+                        self?.welcome.app.moveKnownProject(row.root, toGroup: nil)
+                    }
+                )
+            )
+        }
+        entries.append(
+            .item(
+                item("New group…", icon: .plus, hint: "Name it in the list") { [weak self] in
+                    self?.welcome.beginNewGroup(.project(row.root))
+                }
+            )
+        )
+        entries.insert(.header("Move to group"), at: 0)
+        show(PopupMenu(entries, width: WelcomeMetrics.submenuWidth), in: window, at: point, anchor: anchor)
+    }
+
+    func groupMenu(_ row: WelcomeGroupRow, at point: NSPoint?, anchor: NSView) {
+        guard let window else { return }
+        let entries: [MenuEntry] = [
+            .item(
+                item("New group…", icon: .plus, hint: "Name it in the list") { [weak self] in
+                    self?.welcome.beginNewGroup(.empty)
+                }
+            ),
+            .item(
+                item("Rename group…", icon: .pencil, hint: "The name turns into a field in the list") { [weak self] in
+                    self?.welcome.beginRenameGroup(row.name)
+                }
+            ),
+            .divider,
+            .item(
+                destructive(
+                    "Delete group…",
+                    hint:
+                        "Removes the group; its \(row.projects == 1 ? "project moves" : "projects move") to the top level"
+                ) { [weak self] in self?.deleteGroup(row) }
+            ),
+        ]
+        show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: point, anchor: anchor)
+    }
+
+    private func deleteGroup(_ row: WelcomeGroupRow) {
+        guard row.projects > 0, let window else {
+            welcome.app.deleteGroup(row.name)
+            return
+        }
+        let count = row.projects == 1 ? "Its project moves" : "Its \(row.projects) projects move"
+        let body = TextDialogBody([
+            TextLabel(
+                "\(count) to the top level of the list. Files and sessions stay where they are.",
+                style: DesignTokens.Text.body,
+                color: Theme.Color.textBody
+            )
+            .wraps()
+        ])
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let delete = ChromeButton("Delete group", style: .destructive)
+        let dialog = DialogView(
+            title: "Delete group \(row.name)?",
+            width: WelcomeMetrics.dialogWidth,
+            body: body,
+            hint: "↵ delete · Esc cancel",
+            buttons: [cancel, delete]
+        )
+        let close: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak self, weak dialog] in
+            dialog?.close()
+            self?.welcome.app.deleteGroup(row.name)
+        }
+        cancel.onPress = close
+        dialog.onCancel = close
+        delete.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
+    }
+
+    private func show(_ menu: PopupMenu, in window: NSWindow, at point: NSPoint?, anchor: NSView) {
+        let row = anchor.superview
+        setMenuOpen(row, true)
+        let onClose: () -> Void = { [weak self, weak row] in self?.setMenuOpen(row, false) }
+        if let point {
+            menu.show(in: window, anchor: nil, placement: .at(point), onClose: onClose)
+        } else {
+            menu.show(
+                in: window,
+                anchor: anchor.convert(anchor.bounds, to: nil),
+                placement: .belowTrailing,
+                onClose: onClose
+            )
+        }
+    }
+
+    private func setMenuOpen(_ row: NSView?, _ open: Bool) {
+        (row as? ProjectRowView)?.menuOpen = open
+        (row as? GroupHeaderView)?.menuOpen = open
+    }
+
+    private func item(
+        _ title: String,
+        icon: Icon? = nil,
+        hint: String? = nil,
+        more: Bool = false,
+        action: @escaping () -> Void
+    )
+        -> MenuItem
+    {
+        var item = MenuItem(title, icon: icon, hint: hint, action: action)
+        item.showsMore = more
+        return item
+    }
+
+    private func destructive(_ title: String, hint: String, action: @escaping () -> Void) -> MenuItem {
+        var item = MenuItem(title, icon: .trash, hint: hint, action: action)
+        item.isDestructive = true
+        return item
+    }
+}
+
+extension WelcomeListView: NSTextFieldDelegate {
+    package func controlTextDidChange(_ notification: Notification) {
+        welcome.query = search.field.stringValue
+    }
+
+    package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        search.field.stringValue = ""
+        welcome.query = ""
+        return true
+    }
+}
