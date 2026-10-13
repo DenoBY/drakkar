@@ -533,55 +533,75 @@ enum BranchMenu {
         let locals = refs.filter { $0.kind == .local }
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             .filter { inWorkspace[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
-        func branchRow(_ ref: BranchRef, depth: Int, note: String?, title: String? = nil) -> MenuEntry {
-            let name = title ?? ref.name
-            let favourite = ref.kind == .local && ["main", "master"].contains(name)
-            var item = MenuItem(name, icon: favourite ? .star : .branch) { [weak project] in
+        func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
+            let favourite = ref.kind == .local && ["main", "master"].contains(ref.name)
+            var item = MenuItem(title, icon: favourite ? .star : .branch) { [weak project] in
                 guard let project else { return }
                 hooks.branchActions?(project, ref)
             }
+            item.searchText = ref.name
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
             item.iconColor = favourite ? Theme.Color.statusWaiting : Theme.Color.statusRemote
             item.iconFill = ref.isCurrent ? Theme.Color.statusWaiting : nil
-            item.isSelected = ref.isCurrent && depth == 1 && note == ref.upstream
+            item.isSelected = ref.isCurrent && inRecent
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
                 item.note = "in workspace \(workspace)"
                 item.noteColor = Theme.Color.statusWaiting
                 item.isEnabled = false
                 item.hint = "Checked out in a workspace; open its tab instead"
             } else {
-                item.note = note
+                item.note = inRecent ? ref.upstream : nil
                 item.showsMore = true
             }
             return .item(item)
         }
-        func group(_ title: String, depth: Int, icon: Icon = .chevronDown) {
-            var item = MenuItem(title, icon: icon)
-            item.isGroup = icon == .chevronDown
+        // Groups and folders fold on a click; a folder's chevron takes a column before its icon.
+        func group(_ title: String, depth: Int, folder: Bool = false, collapsed: Bool = false) {
+            var item = MenuItem(title, icon: folder ? .folder : nil)
+            item.isGroup = !folder
+            item.isCollapsible = true
+            item.isCollapsed = collapsed
+            item.showsDisclosure = true
             item.iconColor = Theme.Color.textMuted
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
             entries.append(.item(item))
         }
+        // Branches named with slashes go into folders, as in the IDE: `feature/bots` is `bots` in
+        // `feature`. Folders come first, each in the order its first branch comes.
+        func tree(_ branches: [(ref: BranchRef, name: Substring)], depth: Int, inRecent: Bool = false) {
+            var folders: [Substring] = []
+            var nested: [Substring: [(ref: BranchRef, name: Substring)]] = [:]
+            var leaves: [(ref: BranchRef, name: Substring)] = []
+            for branch in branches {
+                guard let slash = branch.name.firstIndex(of: "/") else {
+                    leaves.append(branch)
+                    continue
+                }
+                let folder = branch.name[..<slash]
+                if nested[folder] == nil { folders.append(folder) }
+                nested[folder, default: []].append((branch.ref, branch.name[branch.name.index(after: slash)...]))
+            }
+            for folder in folders {
+                group(String(folder), depth: depth, folder: true)
+                tree(nested[folder] ?? [], depth: depth + 2, inRecent: inRecent)
+            }
+            for leaf in leaves {
+                entries.append(branchRow(leaf.ref, depth: depth, title: String(leaf.name), inRecent: inRecent))
+            }
+        }
         if !recent.isEmpty {
             group("Recent", depth: 0)
-            for ref in recent { entries.append(branchRow(ref, depth: 1, note: ref.upstream)) }
+            tree(recent.map { ($0, Substring($0.name)) }, depth: 1, inRecent: true)
         }
         if !locals.isEmpty {
             group("Local", depth: 0)
-            for ref in locals { entries.append(branchRow(ref, depth: 1, note: nil)) }
+            tree(locals.map { ($0, Substring($0.name)) }, depth: 1)
         }
         let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
         if !remotes.isEmpty {
-            group("Remote", depth: 0)
-            let byRemote = Dictionary(grouping: remotes) { String($0.name.prefix { $0 != "/" }) }
-            for remote in byRemote.keys.sorted() {
-                group(remote, depth: 1, icon: .folder)
-                for ref in byRemote[remote] ?? [] {
-                    entries.append(
-                        branchRow(ref, depth: 2, note: nil, title: String(ref.name.dropFirst(remote.count + 1)))
-                    )
-                }
-            }
+            group("Remote", depth: 0, collapsed: true)
+            // `origin/feature/bots` is `feature/bots` in the `origin` folder.
+            tree(remotes.map { ($0, Substring($0.name)) }, depth: 1)
         }
         return entries
     }

@@ -64,6 +64,15 @@ package struct MenuItem {
     package var isGroup = false
     /// Extra left padding for nested rows.
     package var indent: CGFloat = 0
+    /// A click folds or unfolds the rows nested under it, and the menu stays open.
+    ///
+    /// Nested rows are the next rows with a larger indent, up to a divider or header.
+    package var isCollapsible = false
+    package var isCollapsed = false
+    /// A chevron before the icon that shows whether the row is folded, for groups and folders.
+    package var showsDisclosure = false
+    /// Text the search matches instead of the title, such as `feature/bots` for a row titled `bots`.
+    package var searchText: String?
     /// Title in mono, as branch names are.
     package var monoTitle = false
     /// A key that picks the item while the menu is open, such as `1`.
@@ -125,6 +134,7 @@ package final class PopupMenu: Surface {
     private let list = FlippedView()
     private var rows: [MenuRowView] = []
     private var highlighted: Int?
+    private var query = ""
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
 
@@ -192,11 +202,8 @@ package final class PopupMenu: Surface {
         host.dismissMenus()
         self.host = host
         self.onClose = onClose
-        let padding = DesignTokens.Space.s6
-        let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
-        let listHeight = list.frame.height
         let available = host.bounds.height - DesignTokens.Space.s16 * 2
-        let height = min(listHeight + padding * 2 + searchHeight, available)
+        let height = min(contentHeight, available)
         var origin: NSPoint
         switch placement {
         case .belowLeading:
@@ -221,6 +228,12 @@ package final class PopupMenu: Surface {
         )
     }
 
+    /// The height that shows every row: the list, the search row and the padding.
+    private var contentHeight: CGFloat {
+        let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
+        return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight
+    }
+
     /// Closes the menu without choosing.
     package func close() {
         guard let host else { return }
@@ -233,6 +246,7 @@ package final class PopupMenu: Surface {
     // MARK: - Rows
 
     private func buildRows(query: String) {
+        self.query = query
         rows.forEach { $0.removeFromSuperview() }
         list.subviews.forEach { $0.removeFromSuperview() }
         rows = []
@@ -240,19 +254,18 @@ package final class PopupMenu: Surface {
         let width = menuWidth - DesignTokens.Space.s6 * 2
         var y: CGFloat = 0
         let filtering = !query.isEmpty
-        for entry in entries {
+        let parents = foldingParents()
+        let matches = filtering ? searchMatches(query, parents: parents) : []
+        for (index, entry) in entries.enumerated() {
             switch entry {
-            case .item(let item):
-                if filtering, !item.title.localizedCaseInsensitiveContains(query) { continue }
-                let row = MenuRowView(item: item, filtering: filtering)
-                row.frame = NSRect(x: 0, y: y, width: width, height: Metrics.menuRowHeight)
-                row.onHover = { [weak self, weak row] in
-                    guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
-                    self.highlight(index)
+            case .item(var item):
+                if filtering {
+                    guard matches.contains(index) else { continue }
+                    item.isCollapsed = false
+                } else if parents[index].contains(where: isCollapsed) {
+                    continue
                 }
-                row.onPick = { [weak self] in self?.pick(item) }
-                list.addSubview(row)
-                rows.append(row)
+                addRow(item, entryIndex: index, frame: NSRect(x: 0, y: y, width: width, height: Metrics.menuRowHeight))
                 y += Metrics.menuRowHeight
             case .divider:
                 guard !filtering else { continue }
@@ -276,6 +289,70 @@ package final class PopupMenu: Surface {
             }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
+    }
+
+    private func addRow(_ item: MenuItem, entryIndex: Int, frame: NSRect) {
+        let row = MenuRowView(item: item, entryIndex: entryIndex)
+        row.frame = frame
+        row.onHover = { [weak self, weak row] in
+            guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
+            self.highlight(index)
+        }
+        row.onPick = { [weak self, weak row] in
+            guard let self, let row else { return }
+            self.pick(row)
+        }
+        list.addSubview(row)
+        rows.append(row)
+    }
+
+    /// The entries a search shows: matching rows and every group and folder they sit in.
+    private func searchMatches(_ query: String, parents: [[Int]]) -> Set<Int> {
+        var matches = Set<Int>()
+        for (index, entry) in entries.enumerated() {
+            guard case .item(let item) = entry, !item.isCollapsible,
+                (item.searchText ?? item.title).localizedCaseInsensitiveContains(query)
+            else { continue }
+            matches.insert(index)
+            matches.formUnion(parents[index])
+        }
+        return matches
+    }
+
+    /// For each entry, the foldable rows it is nested under: earlier rows with a smaller indent,
+    /// back to the last divider or header.
+    private func foldingParents() -> [[Int]] {
+        var result: [[Int]] = []
+        var open: [(index: Int, indent: CGFloat)] = []
+        for (index, entry) in entries.enumerated() {
+            guard case .item(let item) = entry else {
+                open = []
+                result.append([])
+                continue
+            }
+            while let last = open.last, last.indent >= item.indent { open.removeLast() }
+            result.append(open.map(\.index))
+            if item.isCollapsible { open.append((index, item.indent)) }
+        }
+        return result
+    }
+
+    private func isCollapsed(_ index: Int) -> Bool {
+        guard case .item(let item) = entries[index] else { return false }
+        return item.isCollapsed
+    }
+
+    /// Folds or unfolds a group, keeping it highlighted and the menu's top where it is.
+    private func toggle(_ index: Int) {
+        guard case .item(var item) = entries[index] else { return }
+        item.isCollapsed.toggle()
+        entries[index] = .item(item)
+        buildRows(query: query)
+        if let host {
+            let height = min(contentHeight, host.bounds.height - DesignTokens.Space.s8 - frame.minY)
+            setFrameSize(NSSize(width: menuWidth, height: height))
+        }
+        highlight(rows.firstIndex { $0.entryIndex == index })
     }
 
     override package func layout() {
@@ -316,8 +393,14 @@ package final class PopupMenu: Surface {
         }
     }
 
-    private func pick(_ item: MenuItem) {
+    private func pick(_ row: MenuRowView) {
+        let item = row.item
         guard item.isEnabled else { return }
+        if item.isCollapsible {
+            // A search shows every group open; folding there would hide nothing.
+            if query.isEmpty { toggle(row.entryIndex) }
+            return
+        }
         close()
         item.action?()
     }
@@ -334,9 +417,9 @@ package final class PopupMenu: Surface {
 
     @objc private func searchSubmitted() {
         if let highlighted, highlighted < rows.count {
-            pick(rows[highlighted].item)
+            pick(rows[highlighted])
         } else if let first = rows.first(where: { $0.item.isEnabled }) {
-            pick(first.item)
+            pick(first)
         }
     }
 
@@ -366,7 +449,7 @@ package final class PopupMenu: Surface {
             guard searchField == nil, let character = event.charactersIgnoringModifiers?.first,
                 let row = rows.first(where: { $0.item.accessKey == character })
             else { return false }
-            pick(row.item)
+            pick(row)
         }
         return true
     }
@@ -396,18 +479,30 @@ extension PopupMenu: NSTextFieldDelegate {
 /// One clickable row of a menu.
 private final class MenuRowView: Surface {
     let item: MenuItem
+    /// Where the item sits in the menu's entries.
+    let entryIndex: Int
     var onHover: (() -> Void)?
     var onPick: (() -> Void)?
     var isHighlighted = false {
         didSet { background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil }
     }
+    private let disclosure: IconView?
     private let iconView: NSView?
     private let title: TextLabel
     private let note: TextLabel?
     private let more: TextLabel?
 
-    init(item: MenuItem, filtering: Bool) {
+    init(item: MenuItem, entryIndex: Int) {
         self.item = item
+        self.entryIndex = entryIndex
+        disclosure =
+            item.showsDisclosure
+            ? IconView(
+                item.isCollapsed ? .chevronRight : .chevronDown,
+                size: MenuMetrics.icon,
+                color: Theme.Color.textMuted
+            )
+            : nil
         let foreground =
             item.isDestructive
             ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
@@ -438,7 +533,7 @@ private final class MenuRowView: Surface {
         more = item.showsMore ? TextLabel("›", style: DesignTokens.Text.body, color: Theme.Color.textMuted) : nil
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [iconView, title, note, more].compactMap(\.self).forEach(addSubview)
+        [disclosure, iconView, title, note, more].compactMap(\.self).forEach(addSubview)
         background = item.isSelected ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
     }
@@ -452,6 +547,12 @@ private final class MenuRowView: Surface {
         super.layout()
         let height = bounds.height
         var x = DesignTokens.Space.s8 + item.indent
+        if let disclosure {
+            let side = MenuMetrics.iconColumn
+            disclosure.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            x += side
+            if iconView == nil { x += DesignTokens.Space.s8 }
+        }
         if let iconView {
             let side = MenuMetrics.iconColumn
             iconView.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
@@ -460,7 +561,7 @@ private final class MenuRowView: Surface {
                 label.frame = NSRect(x: x, y: (height - labelHeight) / 2, width: side, height: labelHeight)
             }
         }
-        x += MenuMetrics.iconColumn + DesignTokens.Space.s8
+        if iconView != nil { x += MenuMetrics.iconColumn + DesignTokens.Space.s8 }
         var right = bounds.width - DesignTokens.Space.s8
         if let more {
             place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
@@ -477,9 +578,19 @@ private final class MenuRowView: Surface {
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+                owner: self
+            )
         )
         super.updateTrackingAreas()
+    }
+
+    // The click catcher under the menu shows the arrow over the whole window, and overlapping cursor
+    // rects leave the winner undefined; a cursor update goes to the view on top, which is the row.
+    override func cursorUpdate(with event: NSEvent) {
+        (item.isEnabled ? NSCursor.pointingHand : NSCursor.arrow).set()
     }
 
     override func mouseEntered(with event: NSEvent) {
