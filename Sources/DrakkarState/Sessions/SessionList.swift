@@ -2,7 +2,7 @@ import DrakkarCore
 import Foundation
 
 /// Which sessions the Branch filter of the Sessions list keeps.
-package enum SessionBranchFilter: Sendable, Hashable, CaseIterable {
+package nonisolated enum SessionBranchFilter: Sendable, Hashable, CaseIterable {
     /// Every session.
     case all
     /// Sessions in the project's own checkout.
@@ -12,7 +12,7 @@ package enum SessionBranchFilter: Sendable, Hashable, CaseIterable {
 }
 
 /// The filters row of the Sessions list; every filter applies at once.
-package struct SessionFilter: Sendable, Hashable {
+package nonisolated struct SessionFilter: Sendable, Hashable {
     /// Text looked up in the title (which may be the first prompt) and the branch, ignoring case.
     package var text = ""
     package var branch = SessionBranchFilter.all
@@ -41,7 +41,7 @@ package struct SessionFilter: Sendable, Hashable {
 }
 
 /// Where a session ran, from its working directory.
-package enum SessionPlace: Sendable, Hashable {
+package nonisolated enum SessionPlace: Sendable, Hashable {
     /// The project's own checkout, or a folder inside it.
     case main
     /// An agent workspace that still exists.
@@ -61,7 +61,7 @@ package enum SessionPlace: Sendable, Hashable {
 }
 
 /// Whether a session runs now, and where.
-package enum SessionLiveness: Sendable, Hashable {
+package nonisolated enum SessionLiveness: Sendable, Hashable {
     case ended
     /// In a pane of a Drakkar tab: Go to tab opens it.
     case inTab(tabID: UUID, paneID: UUID, status: AgentStatus)
@@ -83,7 +83,7 @@ package enum SessionLiveness: Sendable, Hashable {
 }
 
 /// One row of the Sessions list.
-package struct SessionRow: Sendable, Hashable, Identifiable {
+package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
     package var summary: SessionSummary
     package var place: SessionPlace
     package var liveness: SessionLiveness
@@ -110,7 +110,7 @@ package struct SessionRow: Sendable, Hashable, Identifiable {
 }
 
 /// A day heading of the Sessions list and its rows.
-package struct SessionGroup: Sendable, Hashable, Identifiable {
+package nonisolated struct SessionGroup: Sendable, Hashable, Identifiable {
     package var day: SessionDay
     package var rows: [SessionRow]
 
@@ -118,7 +118,7 @@ package struct SessionGroup: Sendable, Hashable, Identifiable {
 }
 
 /// Day headings of the Sessions list, newest first.
-package enum SessionDay: Sendable, Hashable, CaseIterable {
+package nonisolated enum SessionDay: Sendable, Hashable, CaseIterable {
     case today
     case yesterday
     /// The five days before yesterday.
@@ -137,7 +137,7 @@ package enum SessionDay: Sendable, Hashable, CaseIterable {
 }
 
 /// What the Sessions list shows for a set of summaries and filters.
-package struct SessionListing: Sendable, Hashable {
+package nonisolated struct SessionListing: Sendable, Hashable {
     /// Rows that pass the filters, by day.
     package var groups: [SessionGroup]
     /// Rows the filters looked at: every session, without sdk ones unless they are shown.
@@ -191,7 +191,7 @@ package struct SessionListing: Sendable, Hashable {
 }
 
 /// Dates of the Sessions screens, in the board's 24-hour, English style whatever the locale.
-package enum SessionDates {
+package nonisolated enum SessionDates {
     private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     /// Days before yesterday that still count as this week.
@@ -262,5 +262,40 @@ package enum SessionDates {
             return "\(startText) – \(time(end, calendar: calendar))"
         }
         return "\(startText) – \(endText)"
+    }
+}
+
+extension SessionListing {
+    /// Builds the listing off the main actor, then the time column of the rows it lists.
+    ///
+    /// - Parameters:
+    ///   - rows: Every session with its place and liveness; the time column is filled here.
+    ///   - filter: The filters row.
+    ///   - now: The current time, which decides the day headings and the times.
+    ///   - calendar: Calendar and time zone of the headings and the times.
+    /// - Returns: The listing; partial when the task is cancelled, as a newer change does.
+    @concurrent
+    package static func make(_ rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) async
+        -> SessionListing
+    {
+        SessionListing(rows: rows, filter: filter, now: now, calendar: calendar).timed(now: now, calendar: calendar)
+    }
+
+    /// The listing with the time column of every listed row: only those, a filter leaves few.
+    nonisolated func timed(now: Date, calendar: Calendar) -> SessionListing {
+        var listing = self
+        for group in listing.groups.indices {
+            for index in listing.groups[group].rows.indices {
+                if Task.isCancelled { return listing }
+                let row = listing.groups[group].rows[index]
+                listing.groups[group].rows[index].when = SessionDates.when(
+                    row.summary.updatedAt,
+                    isBusy: row.liveness.status?.isBusy ?? false,
+                    now: now,
+                    calendar: calendar
+                )
+            }
+        }
+        return listing
     }
 }

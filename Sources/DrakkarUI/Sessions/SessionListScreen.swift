@@ -55,7 +55,8 @@ final class SessionListScreen: Panel {
 
     private func render() {
         let project = store.project
-        let listing = store.listing()
+        // Worked out off the main actor; nothing to show until the first one is ready.
+        guard let listing = store.listed else { return }
         let rows = listing.rows
         let selected = store.selectedRow(in: rows)
         filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
@@ -73,7 +74,7 @@ final class SessionListScreen: Panel {
     // MARK: - Keys
 
     private func handle(_ key: SessionFiltersBar.ListKey) {
-        let rows = store.listing().rows
+        let rows = store.listed?.rows ?? []
         switch key {
         case .up: store.moveSelection(by: -1, in: rows)
         case .down: store.moveSelection(by: 1, in: rows)
@@ -83,7 +84,7 @@ final class SessionListScreen: Panel {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        let rows = store.listing().rows
+        let rows = store.listed?.rows ?? []
         switch event.keyCode {
         case SessionKey.upArrow:
             store.moveSelection(by: -1, in: rows)
