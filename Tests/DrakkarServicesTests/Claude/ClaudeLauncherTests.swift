@@ -1,0 +1,104 @@
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Claude launcher")
+struct ClaudeLauncherTests {
+    private let claude = URL(filePath: "/Users/dev/.local/bin/claude")
+    private let directory = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
+    private let settingsFile = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-hooks.json")
+    private let sessionID = UUID(uuidString: "5F0C2A8E-1B7D-4C3E-9A61-0D2F4E8B7C11") ?? UUID()
+    private let forkID = UUID(uuidString: "0A1B2C3D-4E5F-4061-8293-A4B5C6D7E8F9") ?? UUID()
+
+    private func launcher(environment: [String: String] = [:]) throws -> ClaudeLauncher {
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        return ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            environment: environment
+        )
+    }
+
+    private func launch(_ start: ClaudeStart) throws -> ClaudeLaunch {
+        try launcher().launch(start, claude: claude, agentID: "pane-3", in: directory)
+    }
+
+    @Test("A new session gets the chosen id and the hook settings")
+    func newSession() throws {
+        let launch = try launch(.new(sessionID: sessionID))
+        #expect(
+            launch.arguments == [
+                "--session-id", "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11", "--settings",
+                settingsFile.path(percentEncoded: false),
+            ]
+        )
+        #expect(launch.sessionID == "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11")
+        #expect(launch.workingDirectory == directory)
+        #expect(launch.executable == claude)
+    }
+
+    @Test("Resume passes --settings again")
+    func resume() throws {
+        let launch = try launch(.resume(sessionID: "abc"))
+        #expect(launch.arguments == ["--resume", "abc", "--settings", settingsFile.path(percentEncoded: false)])
+        #expect(launch.sessionID == "abc")
+    }
+
+    @Test("A fork resumes the original under a new id Drakkar knows in advance")
+    func fork() throws {
+        let launch = try launch(.fork(sessionID: "abc", newSessionID: forkID))
+        #expect(
+            launch.arguments == [
+                "--resume", "abc", "--fork-session", "--session-id", "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9",
+                "--settings", settingsFile.path(percentEncoded: false),
+            ]
+        )
+        #expect(launch.sessionID == "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
+    }
+
+    @Test("Continue has no session id until a hook reports it")
+    func continueLast() throws {
+        let launch = try launch(.continueLast)
+        #expect(launch.arguments == ["--continue", "--settings", settingsFile.path(percentEncoded: false)])
+        #expect(launch.sessionID == nil)
+    }
+
+    @Test("The environment carries the pane id, the token and the hook URL")
+    func environment() throws {
+        #expect(
+            try launch(.continueLast).environment == [
+                "DRAKKAR_AGENT_ID": "pane-3",
+                "DRAKKAR_TOKEN": "t0k",
+                "DRAKKAR_HOOK_URL": "http://127.0.0.1:50000/hook",
+                "NO_PROXY": "127.0.0.1,localhost",
+                "no_proxy": "127.0.0.1,localhost",
+            ]
+        )
+    }
+
+    @Test("Loopback joins the user's proxy exceptions so hooks never go through a proxy")
+    func proxyExceptions() throws {
+        let launcher = try launcher(environment: ["NO_PROXY": "corp.example, localhost", "no_proxy": ".internal"])
+        let environment = launcher.launch(.continueLast, claude: claude, agentID: "p", in: directory).environment
+        #expect(environment["NO_PROXY"] == "corp.example,localhost,.internal,127.0.0.1")
+        #expect(environment["no_proxy"] == environment["NO_PROXY"])
+    }
+
+    @Test("The command line quotes paths with spaces")
+    func commandLine() throws {
+        let launch = try launch(.resume(sessionID: "abc"))
+        #expect(
+            launch.commandLine
+                == "/Users/dev/.local/bin/claude --resume abc --settings '/Users/dev/Library/Application Support/Drakkar/claude-hooks.json'"
+        )
+    }
+
+    @Test("Shell quoting keeps single quotes and leaves safe words alone")
+    func shellQuote() {
+        #expect(ShellQuote.word("plain-word_1.2") == "plain-word_1.2")
+        #expect(ShellQuote.word("") == "''")
+        #expect(ShellQuote.word("it's") == #"'it'\''s'"#)
+        #expect(ShellQuote.word("$HOME") == "'$HOME'")
+    }
+}
