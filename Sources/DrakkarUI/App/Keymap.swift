@@ -206,18 +206,7 @@ package enum Keymap {
         KeyCommand(id: "push", name: "Push…", group: "GIT", defaultKeys: "⇧⌘K", selector: "pushBranch:"),
         KeyCommand(id: "update", name: "Update project", group: "GIT", defaultKeys: "⌥⌘T", selector: "updateProject:"),
         KeyCommand(id: "newBranch", name: "New branch…", group: "GIT", defaultKeys: "⌥⌘N", selector: "newBranch:"),
-        // ⌘D is Split right and a plain F types into the filter, so ⌥⇧F.
-        KeyCommand(
-            id: favouriteSessionID,
-            name: "Toggle favourite session",
-            group: "SESSIONS",
-            defaultKeys: "⌥⇧F",
-            selector: "toggleFavouriteSession:"
-        ),
     ]
-
-    /// Id of the command that stars or unstars a session.
-    package static let favouriteSessionID = "favouriteSession"
 
     /// The shortcut of `command`: the user's from `keymap`, or the default.
     package static func keys(of command: KeyCommand, in keymap: [String: String]) -> String {

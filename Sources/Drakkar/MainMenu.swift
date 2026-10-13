@@ -80,9 +80,7 @@ enum MainMenu {
                     .separator(),
                     item(
                         "Add to Favourites",
-                        #selector(SessionMenuCommands.toggleFavouriteSession(_:)),
-                        "f",
-                        [.option, .shift]
+                        #selector(SessionMenuCommands.toggleFavouriteSession(_:))
                     ),
                     .separator(),
                     item("Hide Sidebar", #selector(ProjectWindowController.toggleProjectSidebar(_:)), "b"),

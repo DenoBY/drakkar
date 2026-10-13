@@ -2,10 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The menu command of favourite sessions, for the app menu's item and its shortcut (⌥⇧F).
+/// The menu command of favourite sessions, for the app menu's item (it has no shortcut).
 ///
 /// The Sessions mode answers it while it has the keyboard: a terminal or the editor never sees
-/// the item enabled, so the shortcut reaches them as typing.
+/// the item enabled.
 @MainActor
 @objc package protocol SessionMenuCommands {
     /// Stars or unstars the session open on the Session screen, or the selected row of the list.
@@ -36,32 +36,24 @@ enum FavouriteStar {
         context.restoreGState()
     }
 
-    /// The menu item that stars or unstars a session, with the shortcut of the keymap.
+    /// The menu item that stars or unstars a session.
     static func menuTitle(isFavourite: Bool) -> String {
         isFavourite ? "Remove from favourites" : "Add to favourites"
-    }
-
-    /// The shortcut of ``SessionMenuCommands/toggleFavouriteSession(_:)``, as `⌥⇧F`.
-    static func keys(in keymap: [String: String]) -> String {
-        guard let command = Keymap.commands.first(where: { $0.id == Keymap.favouriteSessionID }) else { return "" }
-        return Shortcut(Keymap.keys(of: command, in: keymap))?.text ?? ""
     }
 }
 
 /// The 22-point ★ toggle after the title of the Session screen.
 ///
-/// It is the one control of the path bar, so it carries a tooltip with its shortcut.
+/// It is the one control of the path bar, so it carries a tooltip.
 final class FavouriteButton: NSControl {
     var onPress: (() -> Void)?
     private var isFavourite = false
-    private var keys = ""
     private var hovering = false
 
-    func show(isFavourite: Bool, keys: String) {
-        guard isFavourite != self.isFavourite || keys != self.keys || toolTip == nil else { return }
+    func show(isFavourite: Bool) {
+        guard isFavourite != self.isFavourite || toolTip == nil else { return }
         self.isFavourite = isFavourite
-        self.keys = keys
-        toolTip = "\(FavouriteStar.menuTitle(isFavourite: isFavourite)) (\(keys))"
+        toolTip = FavouriteStar.menuTitle(isFavourite: isFavourite)
         needsDisplay = true
     }
 
