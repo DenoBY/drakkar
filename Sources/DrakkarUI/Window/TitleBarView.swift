@@ -223,9 +223,36 @@ package final class TitleBarView: Surface {
         store.detach(project, frame: frame)
     }
 
-    /// Closes one project of the window the way closing the window closes all of them: editor tabs
-    /// are saved or the user decides about them first, then its terminals stop.
+    /// Closes one project of the window: busy agents and editor tabs not yet saved are asked about
+    /// first, then its terminals stop.
     private func close(_ project: ProjectStore) {
+        let agents = store.busyAgents(in: project)
+        guard !agents.isEmpty, let window else {
+            closeAfterEditors(project)
+            return
+        }
+        let confirmation = BusyAgentsDialog(
+            title: "Close \(project.project.name)?",
+            consequence: "Closing stops them; their sessions can be resumed later.",
+            agents: agents,
+            action: "Close"
+        )
+        let dialog = confirmation.dialog
+        let cancel: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak self, weak dialog, weak project] in
+            dialog?.close()
+            guard let self, let project else { return }
+            self.closeAfterEditors(project)
+        }
+        confirmation.cancel.onPress = cancel
+        dialog.onCancel = cancel
+        confirmation.confirm.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
+    }
+
+    /// Settles the project's editor tabs as a window close does, then closes the project.
+    private func closeAfterEditors(_ project: ProjectStore) {
         guard let beforeClose = hooks.beforeClose else {
             store.closeProject(project)
             return
