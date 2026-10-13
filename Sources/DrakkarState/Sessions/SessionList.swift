@@ -5,7 +5,7 @@ import Foundation
 package nonisolated enum SessionBranchFilter: Sendable, Hashable, CaseIterable {
     /// Every session.
     case all
-    /// Sessions in the project's own checkout.
+    /// Sessions in the project's own checkout on the branch it has now.
     case main
     /// Sessions in agent workspaces, removed ones included.
     case workspaces
@@ -159,9 +159,12 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     /// - Parameters:
     ///   - rows: Every session of the project with its place and liveness, in any order.
     ///   - filter: The filters row.
+    ///   - mainBranch: The branch of the project's own checkout, `nil` without git. The checkout
+    ///     changes branches, so ``SessionBranchFilter/main`` leaves out sessions that ran there on
+    ///     another one.
     ///   - now: The current time, which decides the day headings.
     ///   - calendar: Calendar and time zone of the headings.
-    package init(rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) {
+    package init(rows: [SessionRow], filter: SessionFilter, mainBranch: String?, now: Date, calendar: Calendar) {
         let sorted = rows.sorted { $0.summary.updatedAt > $1.summary.updatedAt }
         let pool = sorted.filter { filter.showsSDK || !$0.summary.isSDK }
         let query = filter.query.lowercased()
@@ -172,7 +175,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
             let matchesBranch =
                 switch filter.branch {
                 case .all: true
-                case .main: row.place == .main
+                case .main: row.place == .main && (mainBranch == nil || row.summary.branch == mainBranch)
                 case .workspaces: row.place.isWorkspace
                 }
             return matchesText && matchesBranch && (!filter.liveOnly || row.liveness.isLive)
@@ -271,14 +274,20 @@ extension SessionListing {
     /// - Parameters:
     ///   - rows: Every session with its place and liveness; the time column is filled here.
     ///   - filter: The filters row.
+    ///   - mainBranch: The branch of the project's own checkout, `nil` without git.
     ///   - now: The current time, which decides the day headings and the times.
     ///   - calendar: Calendar and time zone of the headings and the times.
     /// - Returns: The listing; partial when the task is cancelled, as a newer change does.
     @concurrent
-    package static func make(_ rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) async
-        -> SessionListing
-    {
-        SessionListing(rows: rows, filter: filter, now: now, calendar: calendar).timed(now: now, calendar: calendar)
+    package static func make(
+        _ rows: [SessionRow],
+        filter: SessionFilter,
+        mainBranch: String?,
+        now: Date,
+        calendar: Calendar
+    ) async -> SessionListing {
+        SessionListing(rows: rows, filter: filter, mainBranch: mainBranch, now: now, calendar: calendar)
+            .timed(now: now, calendar: calendar)
     }
 
     /// The listing with the time column of every listed row: only those, a filter leaves few.

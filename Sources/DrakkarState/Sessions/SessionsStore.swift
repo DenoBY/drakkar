@@ -125,7 +125,13 @@ package final class SessionsStore {
     ///
     /// The screens show ``listed`` instead, which is worked out off the main actor.
     package func listing(now: Date = Date(), calendar: Calendar = .current) -> SessionListing {
-        let listing = SessionListing(rows: untimedRows(), filter: filter, now: now, calendar: calendar)
+        let listing = SessionListing(
+            rows: untimedRows(),
+            filter: filter,
+            mainBranch: mainBranch,
+            now: now,
+            calendar: calendar
+        )
         return listing.timed(now: now, calendar: calendar)
     }
 
@@ -136,18 +142,29 @@ package final class SessionsStore {
     /// up typing in the filter. A newer change cancels the work for an older one.
     private func followListing(generation: Int) {
         guard isFollowing, generation == followGeneration else { return }
-        let (rows, filter) = withObservationTracking {
-            (untimedRows(), self.filter)
+        let (rows, filter, mainBranch) = withObservationTracking {
+            (untimedRows(), self.filter, self.mainBranch)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followListing(generation: generation) }
         }
         listingTask?.cancel()
         listingTask = Task { [weak self] in
-            let listing = await SessionListing.make(rows, filter: filter, now: Date(), calendar: .current)
+            let listing = await SessionListing.make(
+                rows,
+                filter: filter,
+                mainBranch: mainBranch,
+                now: Date(),
+                calendar: .current
+            )
             // Re-check after await: a newer change or a pause may have come meanwhile.
             guard !Task.isCancelled, let self, generation == self.followGeneration else { return }
             self.listed = listing
         }
+    }
+
+    /// The branch of the project's own checkout, `nil` without git.
+    private var mainBranch: String? {
+        project.repository.isGit ? project.mainName : nil
     }
 
     /// Every session with where it ran and whether it runs, without the time column.

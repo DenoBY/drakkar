@@ -95,7 +95,13 @@ struct SearchBenchmarks {
             )
         }
         Self.measure("Sessions filter 'billing 1', 3000 sessions", steps: 20) {
-            _ = SessionListing(rows: rows, filter: SessionFilter(text: "billing 1"), now: now, calendar: .current)
+            _ = SessionListing(
+                rows: rows,
+                filter: SessionFilter(text: "billing 1"),
+                mainBranch: "main",
+                now: now,
+                calendar: .current
+            )
         }
     }
 

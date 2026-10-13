@@ -11,8 +11,9 @@ import Foundation
 ///
 /// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
 /// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
-/// `live` (the waiting session selected), `query` (`ghostty`), `empty`, `session` (the Session
-/// screen at prompt 2), `find` (with `attach` found), `unfold`, `continue` (Continue pressed).
+/// `live` (the waiting session selected), `query` (`ghostty`), `branch` (the `main` segment
+/// picked), `empty`, `session` (the Session screen at prompt 2), `find` (with `attach` found),
+/// `unfold`, `continue` (Continue pressed).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -65,7 +66,17 @@ final class SessionsHarness {
         let isDemo = realRoot == nil
         if isDemo { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
         Task {
-            if isDemo { try? await git.initRepository(at: root) }
+            if isDemo {
+                try? await git.initRepository(at: root)
+                // The board's checkout is on main, whatever init.defaultBranch says.
+                _ = try? await runner.run(
+                    ProcessRequest(
+                        executable: "git",
+                        arguments: ["symbolic-ref", "HEAD", "refs/heads/main"],
+                        currentDirectory: root
+                    )
+                )
+            }
             await self.build()
         }
     }
@@ -94,9 +105,10 @@ final class SessionsHarness {
         case "rename": press("Rename", in: window)
         case "continue": press("Continue", in: window)
         case "query": type("ghostty", in: window)
+        case "branch": click(.radioButton, "main", in: window)
         case "empty":
             type("zzz", in: window)
-            pressToggle("Live only", in: window)
+            click(.checkBox, "Live only", in: window)
         case "session", "find", "unfold":
             await openSession(in: window)
         default: break
@@ -129,10 +141,10 @@ final class SessionsHarness {
             .accessibilityPerformPress()
     }
 
-    private func pressToggle(_ title: String, in window: NSWindow) {
+    private func click(_ role: NSAccessibility.Role, _ title: String, in window: NSWindow) {
         guard
             let toggle = views(of: NSView.self, in: window.contentView).first(where: {
-                $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == title
+                $0.accessibilityRole() == role && $0.accessibilityLabel() == title
             }),
             let event = mouseEvent(at: NSPoint(x: toggle.bounds.midX, y: toggle.bounds.midY), in: toggle)
         else { return }

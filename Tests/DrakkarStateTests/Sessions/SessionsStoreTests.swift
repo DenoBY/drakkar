@@ -56,10 +56,10 @@ private struct SessionsHarness {
     let files = FakeFiles()
     let root: URL
 
-    init(workspaces: [String] = []) {
+    init(workspaces: [String] = [], branch: String = "main") {
         root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(root, .folder)
-        let git = FakeGit(root: root, repository: FakeRepository(workspaces: workspaces))
+        let git = FakeGit(root: root, repository: FakeRepository(branch: branch, workspaces: workspaces))
         store = AppStore(
             services: StoreServices(
                 git: git,
@@ -139,11 +139,17 @@ struct SessionListingTests {
             row(summary("tool", hoursAgo: 2, entrypoint: "sdk-cli")),
             row(summary("live", hoursAgo: 0.1), live: true),
         ]
-        let listing = SessionListing(rows: rows, filter: SessionFilter(), now: now, calendar: utc)
+        let listing = SessionListing(rows: rows, filter: SessionFilter(), mainBranch: "main", now: now, calendar: utc)
         #expect(listing.groups.map(\.day) == [.today, .yesterday, .thisWeek, .earlier])
         #expect(listing.rows.map(\.id) == ["live", "today", "yesterday", "week", "old"])
         #expect((listing.total, listing.live, listing.sdk, listing.searched) == (5, 1, 1, 5))
-        let withSDK = SessionListing(rows: rows, filter: SessionFilter(showsSDK: true), now: now, calendar: utc)
+        let withSDK = SessionListing(
+            rows: rows,
+            filter: SessionFilter(showsSDK: true),
+            mainBranch: "main",
+            now: now,
+            calendar: utc
+        )
         #expect(withSDK.rows.map(\.id).contains("tool"))
         #expect(withSDK.searched == 6)
     }
@@ -158,16 +164,36 @@ struct SessionListingTests {
                 place: .workspace(name: "ws-1", path: URL(filePath: "/w")),
                 live: true
             ),
+            row(summary("d", title: "Tool", branch: "main", hoursAgo: 2, entrypoint: "sdk-cli")),
         ]
         func ids(_ filter: SessionFilter) -> [String] {
-            SessionListing(rows: rows, filter: filter, now: now, calendar: utc).rows.map(\.id)
+            SessionListing(rows: rows, filter: filter, mainBranch: "main", now: now, calendar: utc).rows.map(\.id)
         }
         #expect(ids(SessionFilter(text: " GHOSTTY ")) == ["a", "b"])
+        #expect(ids(SessionFilter(text: "WORKTREE")) == ["c"])
         #expect(ids(SessionFilter(branch: .main)) == ["a"])
         #expect(ids(SessionFilter(branch: .workspaces)) == ["b", "c"])
         #expect(ids(SessionFilter(liveOnly: true)) == ["c"])
+        #expect(ids(SessionFilter(branch: .main, showsSDK: true)) == ["a", "d"])
+        #expect(ids(SessionFilter(text: "ghostty", branch: .workspaces)) == ["b"])
         #expect(SessionFilter(text: "x").narrows)
         #expect(!SessionFilter(showsSDK: true).narrows)
+    }
+
+    @Test("The branch filter keeps sessions of the checkout's current branch, not every session that ran in it")
+    func currentBranchOnly() {
+        let rows = [
+            row(summary("tokens", branch: "feature/ai-tokens")),
+            row(summary("makeover", branch: "feature/ai-makeover", hoursAgo: 2)),
+            row(summary("main", branch: "main", hoursAgo: 3)),
+            row(summary("unknown", branch: nil, hoursAgo: 4)),
+        ]
+        let filter = SessionFilter(branch: .main)
+        let git = SessionListing(rows: rows, filter: filter, mainBranch: "feature/ai-tokens", now: now, calendar: utc)
+        #expect(git.rows.map(\.id) == ["tokens"])
+        #expect(git.searched == 4)
+        let noGit = SessionListing(rows: rows, filter: filter, mainBranch: nil, now: now, calendar: utc)
+        #expect(noGit.rows.count == 4)
     }
 
     @Test("Times read like the board: now while live, the time, the weekday, the date")
@@ -303,6 +329,38 @@ struct SessionsStoreTests {
         }
         let project = await harness.open()
         #expect(await eventually { project.sessionCount == 1 })
+    }
+
+    @Test("Picking the checkout's branch narrows 19 of 19 to its sessions, workspaces apart")
+    func pickCurrentBranch() async {
+        let harness = SessionsHarness(workspaces: ["ws-1"], branch: "feature/ai-tokens")
+        let branches = ["feature/ai-tokens", "main", "feature/ai-makeover"]
+        harness.sessions.summaries.withLock {
+            $0 = (0..<17).map { index in
+                summary("s\(index)", in: harness.folder(""), branch: branches[index % 3], hoursAgo: Double(index + 1))
+            }
+            $0 += [
+                summary("ws-a", in: harness.folder(".worktrees/ws-1"), branch: "worktree-ws-1", hoursAgo: 30),
+                summary("ws-b", in: harness.folder(".worktrees/ws-2"), branch: "feature/ai-tokens", hoursAgo: 31),
+            ]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.summaries.count == 19 && project.mainName == "feature/ai-tokens" })
+        let all = store.listing()
+        #expect((all.rows.count, all.searched) == (19, 19))
+
+        store.filter.branch = .main
+        let mine = store.listing()
+        #expect((mine.rows.count, mine.searched) == (6, 19))
+        #expect(mine.rows.allSatisfy { $0.summary.branch == "feature/ai-tokens" && $0.place == .main })
+        // The screen shows the listing worked out off the main actor.
+        #expect(await eventually { (store.listed?.rows.count, store.listed?.searched) == (6, 19) })
+
+        store.filter.branch = .workspaces
+        #expect(store.listing().rows.map(\.id) == ["ws-a", "ws-b"])
+        store.pause()
     }
 
     @Test("Rename appends the title through the session store and shows it at once")
