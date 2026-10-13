@@ -25,6 +25,7 @@ enum Harnesses {
             window.show()
             harness = window
         case "diff": harness = DiffHarness.open()
+        case "review": harness = ReviewHarness.open(terminalApp: terminalApp)
         case "sessions": harness = SessionsHarness(terminalApp: terminalApp).shown()
         default:
             harness = nil

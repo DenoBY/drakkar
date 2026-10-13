@@ -163,8 +163,10 @@ package final class ProjectStore: Identifiable {
         }
         guard tab.isOpen else { return "No tab open · click to open" }
         guard let pane = tab.agentPane ?? tab.orderedPanes.first else { return "" }
-        if pane.kind == .shell { return "shell" }
-        return "claude · \(pane.statusWord)"
+        if pane.kind == .shell { return workspace.isMerged ? "shell · merged" : "shell" }
+        guard workspace.isMerged else { return "claude · \(pane.statusWord)" }
+        // A finished agent's word gives way to "merged"; a busy one keeps it.
+        return pane.displayStatus.isBusy ? "claude · \(pane.statusWord) · merged" : "claude · merged"
     }
 
     /// The status of a workspace row.

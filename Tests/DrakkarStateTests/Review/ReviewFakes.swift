@@ -1,0 +1,231 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+
+@testable import DrakkarState
+
+/// What the Review fakes answer: changed files, commits, the merge outcome, what was asked of them.
+struct ReviewRepository: Sendable {
+    var workspaces: [String] = ["fix"]
+    var diffs: [FileDiff] = []
+    var untracked: [String] = []
+    var commits: [Commit] = []
+    var upstream: String?
+    var mergeOutcome = MergeOutcome.merged(head: "merged", uncommitted: .nothingToRestore)
+    var heads: [String: String] = [:]
+    var refs: [BranchRef] = []
+    var pushes: [PushRequest] = []
+    var merges: [(branch: String, strategy: MergeStrategy)] = []
+    var removed: [(path: URL, branch: BranchDeletion)] = []
+    var discarded: [String] = []
+    /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
+    var untrackedDuringMerge: [String] = []
+    var headsDuringMerge: [String: String] = [:]
+    /// Commits of the branch still outside main after the merge.
+    var commitsAfterMerge: [Commit]?
+}
+
+/// Git for Review tests: one project at `root` with workspaces in `.worktrees`.
+final class ReviewGit: GitClient, Sendable {
+    let state: Mutex<ReviewRepository>
+    let root: URL
+
+    init(root: URL, state: ReviewRepository) {
+        self.root = root
+        self.state = Mutex(state)
+    }
+
+    func repositoryRoot(containing folder: URL) async throws -> URL? { root }
+    func initRepository(at folder: URL) async throws {}
+    func hasCommits(in repository: URL) async throws -> Bool { true }
+    func gitPath(_ path: String, in repository: URL) async throws -> URL { root.appending(path: ".git/\(path)") }
+
+    func status(in repository: URL) async throws -> StatusSnapshot {
+        let state = self.state.withLock { $0 }
+        let isMain = repository.lastPathComponent == root.lastPathComponent
+        let branch = isMain ? "main" : "worktree-\(repository.lastPathComponent)"
+        let changes = state.untracked.map { FileChange(path: $0, kind: .untracked) }
+        return StatusSnapshot(
+            branch: branch,
+            head: state.heads[repository.lastPathComponent] ?? "head-\(repository.lastPathComponent)",
+            upstream: isMain ? "origin/main" : state.upstream,
+            changes: changes
+        )
+    }
+
+    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
+        state.withLock { $0.diffs }
+    }
+
+    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        state.withLock { $0.diffs }.map {
+            let file = ReviewFile($0)
+            return DiffStat(path: file.path, additions: file.additions, deletions: file.deletions)
+        }
+    }
+
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { state.withLock { $0.commits } }
+    func refs(in repository: URL) async throws -> [BranchRef] { state.withLock { $0.refs } }
+
+    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        Data("a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n".utf8)
+    }
+
+    func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String { "c" }
+    func discard(paths: [String], in repository: URL) async throws { state.withLock { $0.discarded += paths } }
+    func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
+    func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
+    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
+    func fetch(in repository: URL) async throws {}
+    func pull(_ mode: PullMode, in repository: URL) async throws {}
+    func push(_ request: PushRequest, in repository: URL) async throws { state.withLock { $0.pushes.append(request) } }
+
+    func remoteURL(name: String, in repository: URL) async throws -> String? {
+        name == "origin" ? "git@github.com:o/r.git" : nil
+    }
+
+    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
+        MergeTreeResult(tree: "tree", conflictedPaths: [])
+    }
+
+    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        state.withLock {
+            $0.merges.append((branch, strategy))
+            if case .merged = $0.mergeOutcome {
+                $0.untracked += $0.untrackedDuringMerge
+                $0.heads.merge($0.headsDuringMerge) { _, new in new }
+                if let after = $0.commitsAfterMerge { $0.commits = after }
+            }
+            return $0.mergeOutcome
+        }
+    }
+
+    func worktrees(in repository: URL) async throws -> [Worktree] { [] }
+    func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {}
+}
+
+/// Workspaces of the ``ReviewGit`` project; removing one drops it from the list.
+final class ReviewWorktrees: WorktreeManager, Sendable {
+    let git: ReviewGit
+
+    init(git: ReviewGit) {
+        self.git = git
+    }
+
+    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String { "ws-9" }
+
+    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+        throw WorktreeError.needsFirstCommit
+    }
+
+    func workspaces(in project: URL) async throws -> [Workspace] {
+        let names = git.state.withLock { $0.workspaces }
+        return [Workspace(name: "main", path: project, branch: "main", isMain: true)]
+            + names.map {
+                Workspace(
+                    name: $0,
+                    path: project.appending(path: ".worktrees/\($0)", directoryHint: .isDirectory),
+                    branch: "worktree-\($0)",
+                    isMain: false
+                )
+            }
+    }
+
+    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {
+        git.state.withLock { state in
+            state.removed.append((workspace, branch))
+            state.workspaces.removeAll { $0 == workspace.lastPathComponent }
+        }
+    }
+}
+
+/// `gh` that is ready and opens pull request #7.
+struct ReviewGitHub: GitHubClient {
+    func availability(in repository: URL) async throws -> GitHubAvailability { .ready }
+
+    func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
+        PullRequest(
+            number: 7,
+            url: URL(string: "https://github.com/o/r/pull/7") ?? URL(filePath: "/"),
+            title: draft.title,
+            state: .open,
+            isDraft: draft.isDraft,
+            base: draft.base,
+            head: draft.head
+        )
+    }
+
+    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? { nil }
+}
+
+/// A project on the Review fakes, with its review store.
+@MainActor
+struct ReviewHarness {
+    let store: AppStore
+    let git: ReviewGit
+    let center: ReviewCenter
+    let root: URL
+    /// Text sent to agents, in order.
+    let sent = SentText()
+
+    init(_ repository: ReviewRepository = ReviewRepository()) {
+        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        let files = FakeFiles()
+        files.add(root, .folder)
+        git = ReviewGit(root: root, state: repository)
+        store = AppStore(
+            services: StoreServices(
+                git: git,
+                worktrees: ReviewWorktrees(git: git),
+                claudeLocator: FakeLocator(),
+                hookServer: FakeHookServer(),
+                sessions: FakeSessions(),
+                settings: FakeSettings(),
+                appState: FakeAppState(),
+                notifier: FakeNotifier(),
+                fileWatcher: FakeWatcher(),
+                files: files,
+                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                environment: [:]
+            )
+        )
+        center = ReviewCenter(
+            services: ReviewServices(github: ReviewGitHub()) { _ in Data("one\ntwo\n".utf8) }
+        )
+        let sent = self.sent
+        center.sendToAgent = { _, _, text in
+            sent.items.withLock { $0.append(text) }
+            return true
+        }
+    }
+
+    /// Opens the project and returns it with its review.
+    func open() async -> (ProjectStore, ReviewStore) {
+        await store.start(launchDirectory: nil)
+        let project = await store.open(root)
+        return (project, center.store(for: project))
+    }
+}
+
+/// A modified file with one changed line: `old` became `new` at line 2.
+func modifiedDiff(_ path: String) -> FileDiff {
+    let lines = [
+        DiffLine(kind: .context, text: "one", oldNumber: 1, newNumber: 1),
+        DiffLine(kind: .removed, text: "old", oldNumber: 2, newNumber: nil),
+        DiffLine(kind: .added, text: "new", oldNumber: nil, newNumber: 2),
+    ]
+    let hunk = Hunk(oldStart: 1, oldCount: 2, newStart: 1, newCount: 2, header: "", lines: lines)
+    return FileDiff(change: FileChange(path: path, kind: .modified), hunks: [hunk])
+}
+
+func commit(_ hash: String, _ subject: String) -> Commit {
+    Commit(hash: hash, parents: [], author: "a", email: "e", date: Date(timeIntervalSince1970: 0), subject: subject)
+}
+
+/// Text typed into agents' prompts.
+final class SentText: Sendable {
+    let items = Mutex<[String]>([])
+}
