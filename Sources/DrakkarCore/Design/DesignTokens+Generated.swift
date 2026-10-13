@@ -27,7 +27,7 @@ extension DesignTokens {
         package static let textPrimary = RGBA(hex: 0xE6EAEE)
         /// Interface text by default. 9.4:1 on surface-terminal.
         package static let textBody = RGBA(hex: 0xCDD3DA)
-        /// Terminal foreground (ANSI default fg) and code. 6.9:1 on surface-terminal.
+        /// Code and editor text (not the terminal pane: that is term-foreground). 6.9:1 on surface-terminal.
         package static let textTerminal = RGBA(hex: 0xA9B7C6)
         /// Meta: paths, counts, timestamps, captions. 5.4:1 on surface-terminal, 4.8:1 on surface-chrome; fails on surface-selected (3.8:1).
         package static let textMuted = RGBA(hex: 0x9AA0A6)
@@ -99,8 +99,8 @@ extension DesignTokens {
         package static let syntaxComment = RGBA(hex: 0x808080)
         /// libghostty background.
         package static let termBackground = RGBA(hex: 0x2B2B2B)
-        /// libghostty foreground.
-        package static let termForeground = RGBA(hex: 0xA9B7C6)
+        /// libghostty foreground: terminal pane default text, brighter than text-terminal for readability. 9.7:1 on surface-terminal.
+        package static let termForeground = RGBA(hex: 0xCFD6DE)
         /// libghostty cursor.
         package static let termCursor = RGBA(hex: 0xCDD3DA)
         /// libghostty selection background.
@@ -119,10 +119,10 @@ extension DesignTokens {
         package static let ansi5 = RGBA(hex: 0xB08FC2)
         /// ANSI 6 cyan.
         package static let ansi6 = RGBA(hex: 0x4FB0AE)
-        /// ANSI 7 white; same as text-terminal.
+        /// ANSI 7 white; same as text-terminal (SGR 37 only; the default fg is term-foreground).
         package static let ansi7 = RGBA(hex: 0xA9B7C6)
-        /// ANSI 8 bright black.
-        package static let ansi8 = RGBA(hex: 0x5F6368)
+        /// ANSI 8 bright black: Claude Code hints and prompts. 3.5:1 on surface-terminal.
+        package static let ansi8 = RGBA(hex: 0x7A8087)
         /// ANSI 9 bright red.
         package static let ansi9 = RGBA(hex: 0xF28B82)
         /// ANSI 10 bright green.
@@ -226,6 +226,6 @@ extension DesignTokens {
         /// libghostty minimum-contrast; 1 is off. Ghostty turns any text below the ratio pure white, so grey hints would glare.
         package static let minContrast: Double = 1
         /// libghostty faint-opacity: alpha of SGR 2 (faint) text, which Claude Code uses for hints and tool results.
-        package static let faintOpacity: Double = 0.5
+        package static let faintOpacity: Double = 0.7
     }
 }
