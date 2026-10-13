@@ -171,14 +171,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         return text.isEmpty ? nil : text
     }
 
-    private var isTaken: Bool {
-        guard let typedName, let project else { return false }
-        return project.isWorkspaceNameTaken(typedName)
+    /// What is wrong with the typed name; an empty field means the next `ws-N`.
+    private var nameProblem: WorkspaceNameProblem? {
+        guard let typedName, let project else { return nil }
+        return project.nameProblem(typedName)
     }
 
-    /// The request, or `nil` while the name is taken.
+    /// The request, or `nil` while the name cannot be used.
     func request() -> (AgentKind, NewWorkspaceRequest)? {
-        guard !isTaken else { return nil }
+        guard nameProblem == nil else { return nil }
         let setup = setupField.field.stringValue.trimmingCharacters(in: .whitespaces)
         let request = NewWorkspaceRequest(
             name: typedName,
@@ -207,13 +208,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         nameNotes.stringValue =
             (agent == .claude ? "The tab shows the session’s title once claude names it.\n" : "")
             + "Rename later: the branch follows, the folder stays."
-        let taken = isTaken
-        nameField.isInvalid = taken
-        [branchHint, folderHint, nameNotes].forEach { $0.isHidden = taken }
-        [takenDot, takenText, openTaken, useFree].forEach { $0.isHidden = !taken }
-        if taken, let typedName {
-            takenText.stringValue = "Taken: workspace \(typedName) already exists"
-            useFree.title = "Use \(project.freeName(basedOn: typedName))"
+        let problem = nameProblem
+        let taken = problem == .taken
+        nameField.isInvalid = problem != nil
+        [branchHint, folderHint, nameNotes].forEach { $0.isHidden = problem != nil }
+        [takenDot, takenText].forEach { $0.isHidden = problem == nil }
+        [openTaken, useFree].forEach { $0.isHidden = !taken }
+        if let problem, let typedName {
+            takenText.stringValue = taken ? "Taken: workspace \(typedName) already exists" : problem.message
+            if taken { useFree.title = "Use \(project.freeName(basedOn: typedName))" }
         }
         advanced.icon = advancedOpen ? .chevronDown : .chevronRight
         let copied =
@@ -332,7 +335,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         y += 16 + 6
         set(nameField, NSRect(x: inset, y: y, width: inner, height: DesignTokens.Size.field))
         y += DesignTokens.Size.field + 6
-        if isTaken {
+        if nameProblem != nil {
             set(takenDot, NSRect(x: inset, y: y + 5, width: 7, height: 7))
             let textWidth = takenText.fittingWidth
             set(takenText, NSRect(x: inset + 13, y: y, width: textWidth, height: 16))

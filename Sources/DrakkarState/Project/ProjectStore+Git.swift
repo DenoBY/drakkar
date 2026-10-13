@@ -40,8 +40,12 @@ extension ProjectStore {
             let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
             main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
             guard case .git(true) = repository else { return }
+            let generation = workspaceGeneration
             let found = try await services.worktrees.workspaces(in: root)
-            adopt(found.filter(isWorkspaceFolder))
+            // A list read before a workspace was created would drop it again, and its tab with it.
+            if creatingWorkspace == nil, generation == workspaceGeneration {
+                adopt(found.filter(isWorkspaceFolder))
+            }
             let base = main.branch ?? "HEAD"
             for workspace in workspaces {
                 let stats: [DiffStat]
@@ -61,14 +65,14 @@ extension ProjectStore {
         }
     }
 
-    /// True for a worktree in the project's workspaces folder (`<root>/.worktrees/<name>`).
+    /// True for a worktree inside the project's workspaces folder (`<root>/.worktrees/…`).
     ///
     /// Other worktrees of the repository, and the checkout the project was opened from when that is
     /// itself a worktree, are not workspaces of this project.
     func isWorkspaceFolder(_ workspace: Workspace) -> Bool {
-        let folder = app?.settings.worktreesFolder ?? ".worktrees"
+        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
         let parent = PathKey.normalized(project.root.appending(path: folder, directoryHint: .isDirectory))
-        return PathKey.normalized(workspace.path.deletingLastPathComponent()) == parent
+        return PathKey.normalized(workspace.path).hasPrefix(parent + "/")
     }
 
     /// Updates the workspace list from git's worktrees, keeping known models and their names.
@@ -161,23 +165,6 @@ extension ProjectStore {
         repository = .git(hasCommits: false)
         await refreshGit()
         notice = .gitInitialized(branch: main.branch ?? "main")
-    }
-
-    /// Commits every file of the main checkout, as the first commit of a new repository.
-    ///
-    /// Used when the Commit window is not available; it commits what `git status` lists.
-    package func commitAllFiles(message: String) async -> Bool {
-        do {
-            let status = try await services.git.status(in: project.root)
-            let paths = status.changes.map(\.path)
-            guard !paths.isEmpty else { return false }
-            _ = try await services.git.commit(message: message, paths: paths, amend: false, in: project.root)
-        } catch {
-            notice = .failure(title: "Commit failed", detail: Self.message(of: error))
-            return false
-        }
-        await refreshRepository()
-        return true
     }
 
     /// Local and remote branches and tags, for the branch menu and the New workspace form.

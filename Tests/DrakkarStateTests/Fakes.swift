@@ -87,6 +87,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     let git: FakeGit
     let failNext = Mutex(false)
     let createdOptions = Mutex<[WorkspaceOptions]>([])
+    /// Runs once after the list is read and before it is returned, to make it stale.
+    let beforeList = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
     init(git: FakeGit) {
         self.git = git
@@ -116,6 +118,11 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func workspaces(in project: URL) async throws -> [Workspace] {
         let names = git.repository.withLock { $0.workspaces }
+        let hook = beforeList.withLock { hook in
+            defer { hook = nil }
+            return hook
+        }
+        if let hook { await hook() }
         // A worktree outside the workspaces folder is not a workspace of the project.
         let elsewhere = Workspace(name: "other", path: URL(filePath: "/elsewhere/other/"), branch: "x", isMain: false)
         return [Workspace(name: "main", path: project, branch: "main", isMain: true), elsewhere]
@@ -192,6 +199,19 @@ final class FakeNotifier: Notifier, Sendable {
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
 }
 
+/// Files and folders that exist, by normalized path.
+final class FakeFiles: FileProbe, Sendable {
+    private let known = Mutex<[String: FileKind]>([:])
+
+    func add(_ url: URL, _ kind: FileKind) {
+        known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
+    }
+
+    func kind(of url: URL) -> FileKind? {
+        known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    }
+}
+
 struct FakeWatcher: FileWatcher {
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> { AsyncStream { _ in } }
 
@@ -210,11 +230,12 @@ struct Harness {
     let notifier = FakeNotifier()
     let appState = FakeAppState()
     let settings = FakeSettings()
+    let files = FakeFiles()
     let root: URL
 
     init(repository: FakeRepository = FakeRepository()) {
-        root = FileManager.default.temporaryDirectory.appending(path: "drakkar-state-\(UUID().uuidString)/project")
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        files.add(root, .folder)
         git = FakeGit(root: root, repository: repository)
         worktrees = FakeWorktrees(git: git)
         store = AppStore(
@@ -228,6 +249,7 @@ struct Harness {
                 appState: appState,
                 notifier: notifier,
                 fileWatcher: FakeWatcher(),
+                files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
                 environment: [:]
             )

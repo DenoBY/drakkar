@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appState: FileAppStateStore(folder: folder),
             notifier: UserNotifier(),
             fileWatcher: watcher,
+            files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
         )
     }

@@ -121,7 +121,9 @@ package final class AppStore {
             let file = try services.writeHookSettings(endpoint)
             return ClaudeLauncher(endpoint: endpoint, settingsFile: file, environment: services.environment)
         } catch {
-            log.error("Hook server failed to start: \(String(describing: error), privacy: .public)")
+            log.error(
+                "Hook server failed to start: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)"
+            )
             return nil
         }
     }
@@ -210,7 +212,7 @@ package final class AppStore {
     /// Forgets a window the user closed; its projects close with their terminals.
     package func closeWindow(_ window: WindowModel) {
         guard windows.contains(where: { $0 === window }) else { return }
-        // Saved first, so the closed window's projects stay on Welcome but not as open windows.
+        // The projects stay in the Welcome list; the next save leaves this window out.
         for project in window.projects { project.close() }
         windows.removeAll { $0 === window }
         scheduleSave()
@@ -508,8 +510,7 @@ package final class AppStore {
         defer { restoring = false }
         for windowLayout in state.windows {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
-            for projectLayout in windowLayout.projects
-            where FileManager.default.fileExists(atPath: projectLayout.root.path(percentEncoded: false)) {
+            for projectLayout in windowLayout.projects where services.files.kind(of: projectLayout.root) == .folder {
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
                 window.projects.append(store)
                 await store.load()

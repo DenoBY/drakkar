@@ -280,6 +280,7 @@ private final class DemoServices: Sendable {
             appState: DemoAppState(),
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
+            files: SystemFileProbe(),
             writeHookSettings: { _ in URL(filePath: "/dev/null") }
         )
     }

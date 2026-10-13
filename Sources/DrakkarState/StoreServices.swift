@@ -13,6 +13,8 @@ package struct StoreServices: Sendable {
     package var appState: any AppStateStore
     package var notifier: any Notifier
     package var fileWatcher: any FileWatcher
+    /// Tells whether files and folders exist.
+    package var files: any FileProbe
     /// Writes the `claude --settings` hook file for an endpoint and returns its path.
     package var writeHookSettings: @Sendable (HookEndpoint) throws -> URL
     /// Environment the panes inherit, for the proxy exceptions of the launcher.
@@ -28,6 +30,7 @@ package struct StoreServices: Sendable {
         appState: any AppStateStore,
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
+        files: any FileProbe,
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
@@ -40,9 +43,22 @@ package struct StoreServices: Sendable {
         self.appState = appState
         self.notifier = notifier
         self.fileWatcher = fileWatcher
+        self.files = files
         self.writeHookSettings = writeHookSettings
         self.environment = environment
     }
+}
+
+/// What is at a path on disk.
+package enum FileKind: Sendable, Hashable {
+    case file
+    case folder
+}
+
+/// Looks at the file system for the stores, so tests can replace it.
+package protocol FileProbe: Sendable {
+    /// What is at `url`, `nil` when nothing is there.
+    func kind(of url: URL) -> FileKind?
 }
 
 /// Whether the project folder is a git repository.

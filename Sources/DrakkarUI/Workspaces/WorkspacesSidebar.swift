@@ -173,8 +173,9 @@ package final class WorkspacesSidebar: FlippedView {
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
         }
 
-        creatingRow.isHidden = project.creatingWorkspace == nil
-        if let pending = project.creatingWorkspace {
+        // The name is not known until the next free ws-N comes back.
+        creatingRow.isHidden = project.creatingWorkspace?.name.isEmpty ?? true
+        if let pending = project.creatingWorkspace, !pending.name.isEmpty {
             creatingRow.show(
                 WorkspaceRowContent(
                     name: pending.name,
@@ -249,14 +250,7 @@ package final class WorkspacesSidebar: FlippedView {
         card.onRetry = { Task { @MainActor [weak project] in await project?.retryWorkspaceWithSuggestedName() } }
         card.onShowFolder = { [weak project] in
             guard let project else { return }
-            let folder = project.project.root.appending(
-                path: project.app?.settings.worktreesFolder ?? ".worktrees",
-                directoryHint: .isDirectory
-            )
-            let target =
-                FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
-                ? folder : project.project.root
-            NSWorkspace.shared.activateFileViewerSelecting([target])
+            NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
         }
         addSubview(card)
         return card

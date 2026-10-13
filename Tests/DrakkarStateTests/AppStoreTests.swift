@@ -42,7 +42,8 @@ struct ProjectStoreTests {
             return
         }
         #expect(agent == .claude)
-        #expect(await project.commitAllFiles(message: "Initial commit"))
+        // The Commit window made the first commit.
+        harness.git.repository.withLock { $0.hasCommits = true }
         await project.firstCommitDone()
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
     }
@@ -244,6 +245,67 @@ struct ProjectStoreTests {
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
+    }
+}
+
+@MainActor
+@Suite("Workspace names and races")
+struct WorkspaceRaceTests {
+    @Test("Names follow the branch rules of git and never contain a slash")
+    func names() {
+        #expect(WorkspaceName.problem(with: "ws-4", branchPrefix: "worktree-") == nil)
+        #expect(WorkspaceName.problem(with: "fix_reattach.2", branchPrefix: "worktree-") == nil)
+        #expect(WorkspaceName.problem(with: "  ", branchPrefix: "worktree-") == .empty)
+        #expect(WorkspaceName.problem(with: "feat/login", branchPrefix: "worktree-") == .slash)
+        for bad in ["a b", "a..b", "a~1", "x^", "a:b", "a?", "a*", "a[b", "a\\b", "a.lock", "a.", "a@{1}"] {
+            #expect(WorkspaceName.problem(with: bad, branchPrefix: "worktree-") == .invalidBranch, "\(bad)")
+        }
+        #expect(WorkspaceName.problem(with: "x", branchPrefix: "-") == .invalidBranch)
+    }
+
+    @Test("A name with a slash is refused before git runs")
+    func slashRefused() async {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.newWorkspace(agent: .claude, request: NewWorkspaceRequest(name: "feat/login"))
+        #expect(project.workspaces.isEmpty)
+        #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
+        #expect(project.creatingWorkspace == nil)
+        guard case .failure = project.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(project.nameProblem("feat/login") == .slash)
+    }
+
+    @Test("A worktree in a subfolder of .worktrees is still a workspace, so its tab is not closed")
+    func nestedWorkspace() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["feat/login"]))
+        let project = await harness.open()
+        #expect(project.workspaces.map(\.folderName) == ["login"])
+    }
+
+    @Test("Two ⌘N in a row make one workspace, not two on the same ws-N")
+    func doubleNew() async {
+        let harness = Harness()
+        let project = await harness.open()
+        async let first: Void = project.newWorkspace(agent: .claude)
+        async let second: Void = project.newWorkspace(agent: .claude)
+        _ = await (first, second)
+        #expect(harness.worktrees.createdOptions.withLock { $0.map(\.name) } == ["ws-1"])
+        #expect(project.workspaces.count == 1)
+    }
+
+    @Test("A git refresh that read the list before a workspace was created does not drop it")
+    func staleRefresh() async {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.worktrees.beforeList.withLock { hook in
+            hook = { await project.newWorkspace(agent: .shell) }
+        }
+        await project.refreshGit()
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
+        #expect(project.tab(for: project.workspaces[0]) != nil)
     }
 }
 

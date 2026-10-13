@@ -80,18 +80,18 @@ enum ProjectDialogs {
             hint: "↵ commit all files · Esc cancel",
             buttons: [cancel, commit]
         )
+        // The Commit window comes from another part of the app; without it nothing is committed.
+        commit.isEnabled = hooks.commit != nil
         let runCommit = { [weak project] in
-            guard let project else { return }
-            let finish: @MainActor (Bool) -> Void = { committed in
-                Task { @MainActor in
-                    if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+            guard let project, let commitHook = hooks.commit else { return }
+            commitHook(
+                project,
+                CommitRequest(allFiles: true, message: "Initial commit") { committed in
+                    Task { @MainActor in
+                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                    }
                 }
-            }
-            if let commitHook = hooks.commit {
-                commitHook(project, CommitRequest(allFiles: true, message: "Initial commit") { finish($0) })
-            } else {
-                Task { @MainActor in finish(await project.commitAllFiles(message: "Initial commit")) }
-            }
+            )
         }
         cancel.onPress = { [weak project] in project?.cancelFirstCommit() }
         commit.onPress = runCommit

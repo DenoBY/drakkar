@@ -121,7 +121,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 dot: .done,
                 title: "Initialized git in \(project.project.name)",
                 detail: "Branch \(branch) · nothing committed yet",
-                actionTitle: "Commit…"
+                actionTitle: hooks.commit == nil ? nil : "Commit…"
             ) { [weak self, weak project] in
                 guard let self, let project else { return }
                 self.commit(project, allFiles: true)
@@ -135,11 +135,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func commit(_ project: ProjectStore, allFiles: Bool) {
-        if let commitHook = hooks.commit {
-            commitHook(project, CommitRequest(allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in })
-        } else if allFiles {
-            Task { _ = await project.commitAllFiles(message: "Initial commit") }
-        }
+        hooks.commit?(project, CommitRequest(allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in })
     }
 
     private func showNewWorkspaceDialog(for project: ProjectStore) {

@@ -17,6 +17,12 @@ extension ProjectStore {
             dialog = .firstCommit(agent: agent, request: request)
             return
         }
+        if let chosen = request.name, let problem = nameProblem(chosen) {
+            notice = .failure(title: "Workspace not created", detail: "\(chosen): \(problem.message)")
+            return
+        }
+        // Claimed before the first await, so a second ⌘N waits for this one instead of taking the same ws-N.
+        creatingWorkspace = PendingWorkspace(name: request.name ?? "", agent: agent)
         var options = WorkspaceOptions(
             name: request.name,
             base: request.base ?? main.branch ?? "HEAD",
@@ -32,6 +38,7 @@ extension ProjectStore {
             do {
                 name = try await services.worktrees.nextFreeName(in: project.root, layout: layout)
             } catch {
+                creatingWorkspace = nil
                 notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
                 return
             }
@@ -40,8 +47,9 @@ extension ProjectStore {
         creatingWorkspace = PendingWorkspace(name: name, agent: agent)
         do {
             let created = try await services.worktrees.create(options, in: project.root, layout: layout)
-            creatingWorkspace = nil
+            workspaceGeneration += 1
             adopt(workspaces.map(asWorkspace) + [created.workspace])
+            creatingWorkspace = nil
             if let workspace = workspaces.first(where: {
                 PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path)
             }) {
@@ -99,16 +107,33 @@ extension ProjectStore {
     package func untrackedCopyCandidates() -> [String] {
         let names = [".env", ".env.local", ".envrc", ".venv"]
         return names.compactMap { name in
-            var isDirectory: ObjCBool = false
-            let path = project.root.appending(path: name).path(percentEncoded: false)
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
-            return isDirectory.boolValue ? name + "/" : name
+            switch services.files.kind(of: project.root.appending(path: name)) {
+            case .file: name
+            case .folder: name + "/"
+            case nil: nil
+            }
         }
+    }
+
+    /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
+    package func workspacesFolderToReveal() -> URL {
+        let folder = project.root.appending(
+            path: app?.settings.worktreesFolder ?? WorktreeLayout().folder,
+            directoryHint: .isDirectory
+        )
+        return services.files.kind(of: folder) == .folder ? folder : project.root
     }
 
     /// Keeps the setup script for the next New workspace form of this project.
     package func rememberSetupCommand(_ command: String?) {
         setupCommand = command
+    }
+
+    /// Why `name` cannot be used for a new workspace, `nil` when it can.
+    package func nameProblem(_ name: String) -> WorkspaceNameProblem? {
+        let prefix = app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
+        if let problem = WorkspaceName.problem(with: name, branchPrefix: prefix) { return problem }
+        return isWorkspaceNameTaken(name.trimmingCharacters(in: .whitespaces)) ? .taken : nil
     }
 
     /// True when a workspace already uses `name` as its folder or its display name.

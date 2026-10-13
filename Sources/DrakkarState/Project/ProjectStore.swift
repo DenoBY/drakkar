@@ -52,6 +52,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     @ObservationIgnored var refreshAgain = false
     @ObservationIgnored var closedMainTabs: [PaneLayout] = []
+    /// Changes when a workspace is created, so a git refresh started before knows its list is old.
+    @ObservationIgnored var workspaceGeneration = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
