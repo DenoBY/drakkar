@@ -7,7 +7,7 @@ package protocol DiffViewDelegate: AnyObject {
     /// Called when the user clicks a line number, or presses Return or `c` on one line: the place to
     /// start a note.
     func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine)
-    /// Called when `a` or `v` switched the mode, so a header control can follow.
+    /// Called when a mode key switched the mode, so a header control can follow.
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode)
     /// Called when Return or `c` asks for one note on several picked rows.
     func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick)
@@ -50,7 +50,7 @@ package struct DiffTextMatch: Sendable, Hashable {
 
 /// A read-only view of one file diff: Whole file, Changes and Final, as on the Git board.
 ///
-/// Keys while focused: `a` switches Whole file and Changes, `v` Final and back, `[` and `]`
+/// Keys while focused: `w` Whole file, `h` Changes, `f` Final and back (`a` toggles Whole file and Changes), `[` and `]`
 /// go to the previous and next change, Return opens the first fold on screen. Clicking a
 /// line number calls the delegate; views placed below lines (notes) scroll with the rows.
 ///
@@ -490,8 +490,10 @@ package final class DiffView: NSView {
             return true
         }
         switch event.shortcutCharacters {
+        case "w": switchMode(to: .wholeFile)
+        case "h": switchMode(to: .changes)
+        case "f": switchMode(to: mode == .final ? .changes : .final)
         case "a": switchMode(to: mode == .changes ? .wholeFile : .changes)
-        case "v": switchMode(to: mode == .final ? .changes : .final)
         case "]": goToChange(forward: true)
         case "[": goToChange(forward: false)
         default: return false
