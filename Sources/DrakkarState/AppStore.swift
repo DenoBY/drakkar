@@ -63,6 +63,8 @@ package final class AppStore {
     package internal(set) var pendingNotifications = 0
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
+    /// Tab identifier → the pane that raised its latest notification, focused on a click.
+    @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
     package var isActive = true {
         didSet { visibilityChanged() }
@@ -423,15 +425,26 @@ package final class AppStore {
         return project.activeTabID == tab.id
     }
 
-    private func notify(_ kind: AgentNotification.Kind, project: ProjectStore, tab: TabModel, pane: PaneModel) {
+    private func notify(
+        _ kind: AgentNotification.Kind,
+        project: ProjectStore,
+        tab: TabModel,
+        pane: PaneModel
+    ) {
         guard !isVisible(tab, in: project) else { return }
         let place = "\(project.project.name) · \(project.title(of: tab))"
-        let body =
-            kind == .needsYou
-            ? "claude needs you" + (pane.statusDetail.map { " · \($0)" } ?? "")
-            : "claude finished"
+        let body = Self.notificationBody(kind, detail: pane.statusDetail)
+        notifiedPanes[tab.id.uuidString] = pane.id
         let notification = AgentNotification(kind: kind, tabID: tab.id.uuidString, title: place, body: body)
         Task { [services] in await services.notifier.post(notification) }
+    }
+
+    /// The second line of a notification.
+    package static func notificationBody(_ kind: AgentNotification.Kind, detail: String?) -> String {
+        switch kind {
+        case .needsYou: "Waiting for your confirmation" + (detail.map { " · \($0)" } ?? "")
+        case .finished: "Finished"
+        }
     }
 
     /// Clears the notification of the tab the user now sees.
@@ -473,6 +486,7 @@ package final class AppStore {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
             project.activate(tab)
+            if let paneID = notifiedPanes[id], tab.panes[paneID] != nil { tab.focusedPaneID = paneID }
             return
         }
     }

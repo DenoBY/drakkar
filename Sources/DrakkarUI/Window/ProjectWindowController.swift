@@ -112,6 +112,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         updateDialog(selected)
         showNotice(selected)
         if store.windowToFocus == model.id {
+            if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+            NSApp.activate()
             window?.makeKeyAndOrderFront(nil)
             store.focusHandled()
         }

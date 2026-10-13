@@ -182,6 +182,34 @@ struct ProjectStoreTests {
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .needsYou)
     }
 
+    @Test("Notification bodies are plain text")
+    func bodyText() {
+        #expect(AppStore.notificationBody(.finished, detail: nil) == "Finished")
+        #expect(AppStore.notificationBody(.needsYou, detail: "Bash") == "Waiting for your confirmation · Bash")
+        #expect(AppStore.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
+    }
+
+    @Test("A finished agent is notified; a click focuses its pane")
+    func finishedAndClick() async {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        guard let pane = tab.agentPane else { return }
+        harness.store.isActive = false
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
+        #expect(harness.notifier.posted.withLock { $0.first?.body } == "Finished")
+        project.mode = .review
+        tab.focusedPaneID = nil
+        harness.store.showTab(id: tab.id.uuidString)
+        #expect(project.mode == .workspaces)
+        #expect(project.activeTabID == tab.id)
+        #expect(tab.focusedPaneID == pane.id)
+        #expect(harness.store.windowToFocus != nil)
+    }
+
     @Test("Without claude the pane says not found; choosing one starts it")
     func claudeNotFound() async {
         let harness = Harness()

@@ -69,11 +69,14 @@ package actor UserNotifier: Notifier {
     private var pending: [String: Int] = [:]
     private var posts = 0
     private var listeners: [UUID: AsyncStream<Int>.Continuation] = [:]
+    /// Plays the alert sound; the app layer supplies it, `UNNotificationSound` finds only bundled sounds.
+    private let playSound: @Sendable () -> Void
 
     /// Creates a notifier; the notification center is touched only from `requestAuthorization()` on.
     ///
     /// `UNUserNotificationCenter.current()` traps in a process without an app bundle, such as tests.
-    package init() {
+    package init(playSound: @escaping @Sendable () -> Void = {}) {
+        self.playSound = playSound
         let (stream, continuation) = AsyncStream.makeStream(of: String.self)
         activations = stream
         delegate = NotificationDelegate(activations: continuation)
@@ -106,6 +109,7 @@ package actor UserNotifier: Notifier {
             )
             return
         }
+        playSound()
         posts += 1
         pending[notification.tabID] = posts
         publishCount()
@@ -180,7 +184,6 @@ package actor UserNotifier: Notifier {
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.body = notification.body
-        content.sound = .default
         content.threadIdentifier = notification.tabID
         content.userInfo = [
             AgentNotification.tabKey: notification.tabID,
@@ -213,6 +216,6 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        [.banner, .list]
     }
 }
