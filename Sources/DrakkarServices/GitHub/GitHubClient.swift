@@ -30,6 +30,7 @@ package struct PullRequestDraft: Sendable, Hashable {
 
 /// A pull request on GitHub.
 package struct PullRequest: Sendable, Hashable, Decodable {
+    /// Whether the pull request is still open, closed unmerged, or merged.
     package enum State: String, Sendable, Hashable, Decodable {
         case open = "OPEN"
         case closed = "CLOSED"
@@ -77,7 +78,8 @@ package enum GitHubError: Error, Sendable, Hashable {
 /// Pull requests through the GitHub command line `gh`.
 package protocol GitHubClient: Sendable {
     /// Returns whether `gh` is installed and signed in.
-    func availability(in repository: URL) async -> GitHubAvailability
+    /// - Throws: `CancellationError` only; a check that cannot run reports `.signedOut`.
+    func availability(in repository: URL) async throws -> GitHubAvailability
 
     /// Opens a pull request; the head branch must already be pushed.
     func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest

@@ -116,6 +116,31 @@ struct GitMergeTests {
         #expect(repo.read("feature.txt") == "my own untracked copy\n")
     }
 
+    @Test("Changes stash push skips leave the user's own stash alone")
+    func userStashSurvives() async throws {
+        let (repo, _) = try await workspace()
+        let library = try await TempRepository()
+        try library.write("lib.txt", "lib\n")
+        try await library.commitAll("library")
+        try await repo.git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.url.path(), "lib")
+        try await repo.commitAll("add submodule")
+        try repo.write("shared.txt", "user's stashed work\n")
+        try await repo.git("stash", "push", "--quiet", "-m", "user")
+        let userStash = try await repo.git("rev-parse", "refs/stash")
+        try repo.write("lib/lib.txt", "dirty submodule\n")
+
+        let outcome = try await git.merge("worktree-ws-1", strategy: .mergeCommit(message: nil), in: repo.url)
+        guard case .merged(_, let uncommitted) = outcome else {
+            Issue.record("Expected a merge, got \(outcome)")
+            return
+        }
+        #expect(uncommitted == .nothingToRestore)
+        #expect(try await repo.git("rev-parse", "refs/stash") == userStash)
+        #expect(try await repo.git("stash", "list", "--format=%s").hasSuffix("user"))
+        #expect(repo.read("shared.txt") == "line\n")
+        #expect(repo.read("lib/lib.txt") == "dirty submodule\n")
+    }
+
     @Test("Merging needs a branch checked out")
     func detached() async throws {
         let (repo, _) = try await workspace()

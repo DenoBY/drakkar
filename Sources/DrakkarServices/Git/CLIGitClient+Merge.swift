@@ -81,28 +81,34 @@ extension CLIGitClient {
         // An untracked file where the branch brings a file of that name blocks the restore.
         let untracked = Set(status.changes.filter { $0.kind == .untracked }.map(\.path))
         guard !untracked.isEmpty else { return nil }
-        let incoming = try await git(
-            ["diff", "--name-only", "-z", "--no-ext-diff", "HEAD", mergedTree],
-            in: repository
-        )
-        let clash = GitOutput.fields(incoming.stdout, separator: 0).filter(untracked.contains)
+        let incoming = try await git(["diff"] + GitOutput.numstatArguments + ["HEAD", mergedTree], in: repository)
+        let clash = GitParser.numstat(incoming.stdoutText).map(\.path).filter(untracked.contains)
         return clash.isEmpty ? nil : clash
     }
 
     /// Moves every uncommitted change, untracked files included, into a stash entry.
-    /// - Returns: The stash commit.
-    private func stashUncommitted(before branch: String, in repository: URL) async throws -> String {
+    /// - Returns: The new stash commit, `nil` when git stashed nothing.
+    private func stashUncommitted(before branch: String, in repository: URL) async throws -> String? {
+        let previous = try await stashTop(in: repository)
         try await git(
             ["stash", "push", "--include-untracked", "--quiet", "--message", "Drakkar: before merging \(branch)"],
             in: repository
         )
-        return Self.trimmed(try await git(["rev-parse", "refs/stash"], in: repository))
+        // `stash push` exits 0 without a new entry when every change is one it skips
+        // (a dirty submodule, a nested repository); refs/stash is then the user's own stash.
+        let current = try await stashTop(in: repository)
+        return current != previous ? current : nil
+    }
+
+    /// Returns the commit of `stash@{0}`, `nil` when the stash is empty.
+    private func stashTop(in repository: URL) async throws -> String? {
+        let top = try await git(["rev-parse", "--verify", "--quiet", "refs/stash"], in: repository, accepting: [0, 1])
+        return top.succeeded ? Self.trimmed(top) : nil
     }
 
     private func restore(_ stash: String, in repository: URL) async throws -> UncommittedRestore {
         // Something else may have stashed meanwhile; then ours is not stash@{0} and pop would take theirs.
-        let top = try await git(["rev-parse", "--verify", "--quiet", "refs/stash"], in: repository, accepting: [0, 1])
-        guard Self.trimmed(top) == stash else { return .keptInStash(commit: stash) }
+        guard try await stashTop(in: repository) == stash else { return .keptInStash(commit: stash) }
         let pop = try await git(["stash", "pop", "--index", "--quiet"], in: repository, accepting: [0, 1])
         return pop.succeeded ? .restored : .keptInStash(commit: stash)
     }

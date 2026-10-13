@@ -46,24 +46,35 @@ package struct GitWorktreeManager: WorktreeManager {
         } else {
             name = try await nextFreeName(in: project, layout: layout)
         }
+        let copied = try options.copiedPaths.map(Self.relativeInsideProject)
         let folder = project.appending(path: layout.folder, directoryHint: .isDirectory)
         let path = folder.appending(path: name, directoryHint: .isDirectory)
         let branch = layout.branchPrefix + name
 
         try await excludeFromStatus(layout.folder, in: project)
         try await gitCall { try await git.addWorktree(at: path, newBranch: branch, base: options.base, in: project) }
-        let missing = try copy(options.copiedPaths, from: project, to: path)
-        var setup: ProcessResult?
+        // From here on the workspace exists: failures go into the result, never into a throw.
+        var created = CreatedWorkspace(workspace: Workspace(name: name, path: path, branch: branch, isMain: false))
+        copy(copied, from: project, to: path, into: &created)
         if let command = options.setupCommand, !command.isEmpty {
-            setup = try await runner.run(
-                ProcessRequest(executable: shell, arguments: ["-l", "-c", command], currentDirectory: path)
-            )
+            created.setup = await runSetup(command, in: path)
         }
-        return CreatedWorkspace(
-            workspace: Workspace(name: name, path: path, branch: branch, isMain: false),
-            missingPaths: missing,
-            setup: setup
-        )
+        return created
+    }
+
+    private func runSetup(_ command: String, in workspace: URL) async -> SetupOutcome {
+        let request = ProcessRequest(executable: shell, arguments: ["-l", "-c", command], currentDirectory: workspace)
+        do {
+            return .finished(try await runner.run(request))
+        } catch is CancellationError {
+            return .cancelled
+        } catch let ProcessError.launchFailed(_, reason) {
+            return .couldNotStart(reason: reason)
+        } catch ProcessError.executableNotFound(let executable) {
+            return .couldNotStart(reason: "\(executable) was not found.")
+        } catch {
+            return .couldNotStart(reason: error.localizedDescription)
+        }
     }
 
     package func workspaces(in project: URL) async throws -> [Workspace] {
@@ -141,19 +152,23 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Copies `paths` from the project into the workspace and returns the ones that do not exist.
-    private func copy(_ paths: [String], from project: URL, to workspace: URL) throws -> [String] {
+    /// Returns `path` relative to the project, or throws when it is empty or climbs out with `..`.
+    private static func relativeInsideProject(_ path: String) throws -> String {
+        let relative = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !relative.isEmpty, !relative.split(separator: "/").contains("..") else {
+            throw WorktreeError.fileOperationFailed(path: path, reason: "The path must stay inside the project.")
+        }
+        return relative
+    }
+
+    /// Copies `paths` from the project into the workspace, recording missing and failed ones in `created`.
+    private func copy(_ paths: [String], from project: URL, to workspace: URL, into created: inout CreatedWorkspace) {
         let fileManager = FileManager.default
-        var missing: [String] = []
         for path in paths {
-            let relative = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !relative.isEmpty, !relative.split(separator: "/").contains("..") else {
-                throw WorktreeError.fileOperationFailed(path: path, reason: "The path must stay inside the project.")
-            }
-            let source = project.appending(path: relative)
-            let destination = workspace.appending(path: relative)
+            let source = project.appending(path: path)
+            let destination = workspace.appending(path: path)
             guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else {
-                missing.append(path)
+                created.missingPaths.append(path)
                 continue
             }
             // A tracked file is already checked out; the copy must not overwrite it.
@@ -165,10 +180,9 @@ package struct GitWorktreeManager: WorktreeManager {
                 )
                 try fileManager.copyItem(at: source, to: destination)
             } catch {
-                throw WorktreeError.fileOperationFailed(path: path, reason: error.localizedDescription)
+                created.failedCopies.append(FailedCopy(path: path, reason: error.localizedDescription))
             }
         }
-        return missing
     }
 
     private func gitCall<T>(_ body: () async throws -> T) async throws -> T {

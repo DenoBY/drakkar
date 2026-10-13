@@ -17,14 +17,18 @@ package struct CLIGitHubClient: GitHubClient {
         self.executable = executable
     }
 
-    package func availability(in repository: URL) async -> GitHubAvailability {
+    package func availability(in repository: URL) async throws -> GitHubAvailability {
         do {
             let result = try await runner.run(request(Self.authStatusArguments, in: repository))
             return result.succeeded ? .ready : .signedOut
         } catch ProcessError.executableNotFound {
             return .notInstalled
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            Self.log.error("gh auth status: \(String(describing: error), privacy: .public)")
+            Self.log.error(
+                "gh auth status could not run: \(String(describing: type(of: error)), privacy: .public) \(error)"
+            )
             return .signedOut
         }
     }

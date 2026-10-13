@@ -42,7 +42,12 @@ struct WorktreeManagerTests {
         let path = repo.url.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         #expect(created.workspace == Workspace(name: "ws-1", path: path, branch: "worktree-ws-1", isMain: false))
         #expect(created.missingPaths == ["missing.txt"])
-        #expect(created.setup?.succeeded == true)
+        guard case .finished(let setup) = created.setup else {
+            Issue.record("Expected the setup to run, got \(String(describing: created.setup))")
+            return
+        }
+        #expect(setup.succeeded)
+        #expect(created.failedCopies.isEmpty)
         #expect(repo.read(".env", in: path) == "SECRET=1\n")
         #expect(repo.exists(".venv/bin/python", in: path))
         #expect(repo.read("setup.txt", in: path) == "ready\n")
@@ -54,6 +59,37 @@ struct WorktreeManagerTests {
         _ = try await manager.create(WorkspaceOptions(), in: repo.url, layout: layout)
         let exclude = try #require(repo.read(".git/info/exclude"))
         #expect(exclude.components(separatedBy: "\n").filter { $0 == "/.worktrees/" }.count == 1)
+    }
+
+    @Test("A setup shell that cannot start is reported with the created workspace")
+    func setupCannotStart() async throws {
+        let repo = try await project()
+        let broken = GitWorktreeManager(
+            git: TempRepository.client,
+            runner: TempRepository.runner,
+            shell: "/nonexistent/drakkar-shell"
+        )
+        let created = try await broken.create(WorkspaceOptions(setupCommand: "true"), in: repo.url, layout: layout)
+        #expect(created.setup == .couldNotStart(reason: "/nonexistent/drakkar-shell was not found."))
+        #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
+    }
+
+    @Test("Cancelling during setup stops the command and still returns the workspace")
+    func setupCancelled() async throws {
+        let repo = try await project()
+        let started = ContinuousClock.now
+        let options = WorkspaceOptions(setupCommand: "touch started; sleep 20")
+        let project = repo.url
+        let task = Task { [manager, layout] in try await manager.create(options, in: project, layout: layout) }
+        let marker = repo.url.appending(path: ".worktrees/ws-1/started")
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path()) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        task.cancel()
+        let created = try await task.value
+        #expect(created.setup == .cancelled)
+        #expect(created.workspace.name == "ws-1")
+        #expect(ContinuousClock.now - started < .seconds(10))
     }
 
     @Test("Create refuses a project without commits and a taken name")

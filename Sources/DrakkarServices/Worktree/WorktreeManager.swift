@@ -38,17 +38,49 @@ package struct WorkspaceOptions: Sendable, Hashable {
     }
 }
 
+/// A file or folder that could not be copied into a new workspace.
+package struct FailedCopy: Sendable, Hashable {
+    package var path: String
+    package var reason: String
+
+    package init(path: String, reason: String) {
+        self.path = path
+        self.reason = reason
+    }
+}
+
+/// How the setup command of a new workspace ended.
+package enum SetupOutcome: Sendable, Hashable {
+    /// The command ran; its status may still be non-zero.
+    case finished(ProcessResult)
+    /// The creating task was cancelled and the command was stopped.
+    case cancelled
+    /// The shell could not be started.
+    case couldNotStart(reason: String)
+}
+
 /// A workspace that was just created.
+///
+/// Copy and setup problems are reported here: the worktree already exists by then,
+/// and the caller has to know about it.
 package struct CreatedWorkspace: Sendable, Hashable {
     package var workspace: Workspace
     /// Copied paths that were missing in the project and skipped.
     package var missingPaths: [String]
-    /// Output of the setup command, `nil` when there was none; a failed setup does not undo the workspace.
-    package var setup: ProcessResult?
+    /// Copied paths that exist but could not be copied.
+    package var failedCopies: [FailedCopy]
+    /// How the setup command ended, `nil` when there was none.
+    package var setup: SetupOutcome?
 
-    package init(workspace: Workspace, missingPaths: [String] = [], setup: ProcessResult? = nil) {
+    package init(
+        workspace: Workspace,
+        missingPaths: [String] = [],
+        failedCopies: [FailedCopy] = [],
+        setup: SetupOutcome? = nil
+    ) {
         self.workspace = workspace
         self.missingPaths = missingPaths
+        self.failedCopies = failedCopies
         self.setup = setup
     }
 }
@@ -81,6 +113,8 @@ package protocol WorktreeManager: Sendable {
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
     /// The worktree folder is added to `.git/info/exclude` so it never shows up as untracked.
+    /// Cancelling the task during setup stops the setup command and still returns the workspace.
+    /// - Throws: `WorktreeError` when no worktree was created.
     func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace
 
     /// Returns the main checkout first, then every worktree.

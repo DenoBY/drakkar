@@ -72,14 +72,22 @@ struct GitHubClientTests {
     }
 
     @Test("Availability: not installed, signed out, ready")
-    func availability() async {
+    func availability() async throws {
         let missing = FakeProcessRunner { _ in throw ProcessError.executableNotFound("gh") }
-        #expect(await CLIGitHubClient(runner: missing).availability(in: repository) == .notInstalled)
+        #expect(try await CLIGitHubClient(runner: missing).availability(in: repository) == .notInstalled)
         let signedOut = FakeProcessRunner { _ in ProcessResult(status: 1) }
-        #expect(await CLIGitHubClient(runner: signedOut).availability(in: repository) == .signedOut)
+        #expect(try await CLIGitHubClient(runner: signedOut).availability(in: repository) == .signedOut)
         let ready = FakeProcessRunner()
-        #expect(await CLIGitHubClient(runner: ready).availability(in: repository) == .ready)
+        #expect(try await CLIGitHubClient(runner: ready).availability(in: repository) == .ready)
         #expect(ready.requests.first?.arguments == CLIGitHubClient.authStatusArguments)
+    }
+
+    @Test("Cancellation is not mistaken for being signed out")
+    func availabilityCancelled() async {
+        let cancelled = FakeProcessRunner { _ in throw CancellationError() }
+        await #expect(throws: CancellationError.self) {
+            try await CLIGitHubClient(runner: cancelled).availability(in: repository)
+        }
     }
 
     @Test("Exit status 4 means gh needs to sign in; other failures carry stderr")

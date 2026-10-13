@@ -17,16 +17,6 @@ package enum GitError: Error, Sendable, Hashable {
     case commandFailed(command: String, status: Int32, message: String)
 }
 
-/// Why the remote turned down a push.
-package enum PushRejection: Sendable, Hashable {
-    /// The remote branch has commits the local one lacks: update first.
-    case needsUpdate
-    /// `--force-with-lease` found the remote branch moved since the last fetch.
-    case staleLease
-    /// A hook or branch protection on the remote refused it.
-    case remote(reason: String)
-}
-
 /// What a diff compares.
 package enum DiffTarget: Sendable, Hashable {
     /// Working tree (staged and unstaged) against HEAD; untracked files are not included.
@@ -82,42 +72,6 @@ package struct LogQuery: Sendable, Hashable {
         self.paths = paths
         self.limit = limit
         self.skip = skip
-    }
-}
-
-/// A local branch, remote branch or tag from `git for-each-ref`.
-package struct BranchRef: Sendable, Hashable {
-    /// Short name: `main`, `origin/main`, `v1.0`.
-    package var name: String
-    /// Full name: `refs/heads/main`.
-    package var fullName: String
-    /// `.local`, `.remote` or `.tag`.
-    package var kind: Ref.Kind
-    /// Commit the ref points to (peeled for annotated tags).
-    package var target: String
-    /// Short upstream name of a local branch, such as `origin/main`.
-    package var upstream: String?
-    /// True for the branch checked out in this working copy.
-    package var isCurrent: Bool
-    /// Commit date of `target`.
-    package var date: Date?
-
-    package init(
-        name: String,
-        fullName: String,
-        kind: Ref.Kind,
-        target: String,
-        upstream: String? = nil,
-        isCurrent: Bool = false,
-        date: Date? = nil
-    ) {
-        self.name = name
-        self.fullName = fullName
-        self.kind = kind
-        self.target = target
-        self.upstream = upstream
-        self.isCurrent = isCurrent
-        self.date = date
     }
 }
 

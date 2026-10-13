@@ -68,8 +68,9 @@ package struct SystemProcessRunner: ProcessRunner {
                 Self.write(input, to: stdin.fileHandleForWriting)
             }
             if let timeout = request.timeout {
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) {
-                    run.timeOut(grace: request.terminationGrace)
+                // Weak: a finished run must not stay in memory until a long timeout fires.
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
+                    run?.timeOut(grace: request.terminationGrace)
                 }
             }
         }
@@ -185,8 +186,9 @@ private final class RunningProcess: Sendable {
         guard isRunning else { return }
         process.terminate()
         let pid = process.processIdentifier
-        DispatchQueue.global().asyncAfter(deadline: .now() + grace.timeInterval) { [self] in
-            if isRunning {
+        // A process still running keeps `self` alive through its termination handler.
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace.timeInterval) { [weak self] in
+            if self?.isRunning == true {
                 kill(pid, SIGKILL)
             }
         }

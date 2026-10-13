@@ -184,7 +184,7 @@ package struct CLIGitClient: GitClient {
     }
 
     package func refs(in repository: URL) async throws -> [BranchRef] {
-        GitOutput.refs(try await git(GitOutput.refsArguments, in: repository).stdout)
+        GitParser.branchRefs(try await git(GitParser.branchRefArguments, in: repository).stdoutText)
     }
 
     package func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
@@ -279,7 +279,7 @@ package struct CLIGitClient: GitClient {
             timeout: Self.networkTimeout,
             accepting: [0, 1]
         )
-        if let rejection = GitOutput.pushRejection(result.stdout) {
+        if let rejection = GitParser.pushRejection(result.stdoutText) {
             throw GitError.pushRejected(rejection)
         }
         guard result.succeeded else {
