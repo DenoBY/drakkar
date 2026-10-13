@@ -13,6 +13,8 @@ protocol EditorPaneOwner: AnyObject {
     func paneCancelled()
     /// The text changed: matches of the find bar move.
     func paneTextChanged()
+    /// Open in Review from the editor's menu: Review on the copy the file belongs to.
+    func paneWantsReview(of copy: URL)
 }
 
 /// One editor tab's view: the code with its gutter, and the change map.
@@ -297,5 +299,26 @@ extension EditorPane: CodeTextViewCommands {
 
     func codeViewNextPlaceholder() -> Bool {
         language?.nextPlaceholder() ?? false
+    }
+
+    func codeViewMenuWillOpen() -> CodeMenuContext {
+        language?.closePopups()
+        let review: CodeMenuContext.Review
+        if !store.isRepository {
+            review = .unavailable
+        } else if let changes = document.changes, changes.isNew || changes.additions + changes.deletions > 0 {
+            review = .changed
+        } else {
+            review = .unchanged
+        }
+        return CodeMenuContext(
+            hasDefinition: store.languageFeatures(of: document)?.hasDefinition == true,
+            review: review,
+            path: store.absolutePath(document.path, in: document.copy)
+        )
+    }
+
+    func codeViewOpenInReview() {
+        owner?.paneWantsReview(of: document.copy)
     }
 }

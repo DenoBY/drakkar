@@ -23,6 +23,28 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewRequestCompletion()
     /// ⇥ while a snippet's placeholders are active; true when it moved.
     func codeViewNextPlaceholder() -> Bool
+    /// The context menu is opening: what it offers for the file.
+    func codeViewMenuWillOpen() -> CodeMenuContext
+    /// Open in Review from the context menu.
+    func codeViewOpenInReview()
+}
+
+/// The file side of the editor's context menu: what only the pane knows.
+struct CodeMenuContext {
+    /// Open in Review, by how the file stands in git.
+    enum Review {
+        /// Not a git repository: the menu has no such item.
+        case unavailable
+        /// Shown but disabled: nothing to review in this file.
+        case unchanged
+        case changed
+    }
+
+    /// The file's language server finds definitions.
+    var hasDefinition = false
+    var review = Review.unavailable
+    /// Absolute path of the file, for Copy path.
+    var path: String
 }
 
 /// The editor's menu commands, for the app menu's Save and Find items.
@@ -87,6 +109,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         isAutomaticLinkDetectionEnabled = false
         isAutomaticDataDetectionEnabled = false
         isAutomaticTextCompletionEnabled = false
+        writingToolsBehavior = .none
         smartInsertDeleteEnabled = false
         drawsBackground = false
         backgroundColor = Theme.Color.surfaceTerminal.nsColor
@@ -362,6 +385,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     override func mouseDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .control {
+            rightMouseDown(with: event)
+            return
+        }
         if flags == .option {
             let point = convert(event.locationInWindow, from: nil)
             let offset = characterIndexForInsertion(at: point)
@@ -375,5 +402,94 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(visibleRect, cursor: .iBeam)
+    }
+
+    // MARK: - Context menu
+
+    // The system's text menu (Share, Spelling, Speech, Writing Tools, AutoFill, Services) is no use
+    // in code: neither the default menu nor the one AppKit builds per event exists here.
+    override static var defaultMenu: NSMenu? { nil }
+
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let offset = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        let selection = selectedRange()
+        // A click outside the selection moves the caret there, so Go to definition acts on the
+        // clicked word; inside, Cut and Copy keep the selection.
+        if selection.length == 0 || !NSLocationInRange(offset, selection) {
+            setSelectedRange(NSRange(location: offset, length: 0))
+        }
+        showContextMenu(at: event.locationInWindow)
+    }
+
+    // VoiceOver's Show menu (VO-⇧-M) gets the same menu, under the caret.
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let caret = caretRect else { return false }
+        showContextMenu(at: convert(NSPoint(x: caret.minX, y: caret.maxY), to: nil))
+        return true
+    }
+
+    /// Shows the editor's menu at a window point.
+    func showContextMenu(at windowPoint: NSPoint) {
+        guard let window else { return }
+        window.makeFirstResponder(self)
+        let menu = PopupMenu(contextMenuEntries(), width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(windowPoint))
+    }
+
+    /// Rows of the context menu: editing, finding, then the file.
+    func contextMenuEntries() -> [MenuEntry] {
+        let context = commands?.codeViewMenuWillOpen()
+        let hasSelection = selectedRange().length > 0
+        let canPaste = NSPasteboard.general.canReadObject(forClasses: [NSString.self], options: nil)
+        var entries: [MenuEntry] = [
+            menuItem("Cut", key: "⌘X", isEnabled: isEditable && hasSelection) { $0.cut(nil) },
+            menuItem("Copy", key: "⌘C", isEnabled: hasSelection) { $0.copy(nil) },
+            menuItem("Paste", key: "⌘V", isEnabled: isEditable && canPaste) { $0.paste(nil) },
+            .divider,
+        ]
+        if context?.hasDefinition == true {
+            entries.append(
+                menuItem("Go to definition", key: "⌘B") {
+                    $0.commands?.codeViewGoToDefinition(at: $0.selectedRange().location)
+                }
+            )
+        }
+        entries += [
+            menuItem("Find…", key: "⌘F") { $0.commands?.codeViewFind(replace: false) },
+            menuItem("Replace…", key: "⌥⌘F", isEnabled: isEditable) { $0.commands?.codeViewFind(replace: true) },
+        ]
+        guard let context else { return entries }
+        entries.append(.divider)
+        if context.review != .unavailable {
+            let changed = context.review == .changed
+            let hint = changed ? nil : "No changes in this file"
+            entries.append(
+                menuItem("Open in Review", key: "⌘R", hint: hint, isEnabled: changed) {
+                    $0.commands?.codeViewOpenInReview()
+                }
+            )
+        }
+        let path = context.path
+        let copyPath = MenuItem("Copy path", hint: path) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(path, forType: .string)
+        }
+        entries.append(.item(copyPath))
+        return entries
+    }
+
+    /// A menu row that runs `action` on this view, if it is still there.
+    private func menuItem(
+        _ title: String,
+        key: String,
+        hint: String? = nil,
+        isEnabled: Bool = true,
+        action: @escaping (CodeTextView) -> Void
+    ) -> MenuEntry {
+        var item = MenuItem(title, key: key, hint: hint) { [weak self] in self.map(action) }
+        item.isEnabled = isEnabled
+        return .item(item)
     }
 }

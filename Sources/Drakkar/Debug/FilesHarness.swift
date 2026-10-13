@@ -11,7 +11,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, replace,
-/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
+/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
 /// window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -99,6 +99,10 @@ final class FilesHarness {
             window.setFrame(frame, display: true)
         }
         window.makeKeyAndOrderFront(nil)
+        if state == "editormenu" {
+            await openEditorMenu(in: window)
+            return
+        }
         await apply(files: files, project: project, window: window)
     }
 
@@ -193,6 +197,21 @@ final class FilesHarness {
         // Again from the code: the find bar keeps the typed query and shows its matches.
         window.makeFirstResponder(code)
         NSApp.sendAction(action, to: code, from: nil)
+    }
+
+    /// Selects a word on line 4 and opens the editor's menu as VoiceOver's Show menu does, there
+    /// being no click to make.
+    private func openEditorMenu(in window: NSWindow) async {
+        await settle(3)
+        guard let code = codeView(in: window.contentView) as? NSTextView else { return }
+        window.makeFirstResponder(code)
+        let text = code.string as NSString
+        var start = 0
+        for _ in 0..<3 { start = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0))) }
+        let letter = text.rangeOfCharacter(from: .letters, range: NSRange(location: start, length: text.length - start))
+        code.setSelectedRange(NSRange(location: letter.location == NSNotFound ? start : letter.location, length: 0))
+        code.selectWord(nil)
+        _ = code.accessibilityPerformShowMenu()
     }
 
     /// Types into the buffer and saves into a folder that refuses writing, as a full disk or a
