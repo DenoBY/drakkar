@@ -6,8 +6,8 @@ import Testing
 @testable import DrakkarState
 
 struct FakeFinder: ClaudeProjectFinder {
-    var found: [FoundProject] = []
-    func projects() async -> [FoundProject] { found }
+    var found: [ClaudeProject] = []
+    func projects() async -> [ClaudeProject] { found }
 }
 
 @MainActor
@@ -96,6 +96,26 @@ struct WelcomeStoreTests {
         #expect(harness.store.savedLayout(for: harness.root) == nil)
     }
 
+    @Test("Tabs of a closed project are saved and listed again on the next launch, also with Show Welcome")
+    func closedTabsSurviveRelaunch() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.newTab(.shell)
+        let window = try #require(harness.store.windows.first)
+        harness.store.closeWindow(window)
+        let saved = harness.store.snapshot()
+        #expect(saved.closedProjects.count == 1)
+        harness.appState.saved.withLock { $0 = saved }
+        harness.settings.current.withLock { $0.onStart = .welcome }
+        let relaunched = AppStore(services: harness.store.services)
+        await relaunched.start(launchDirectory: nil)
+        #expect(relaunched.windows.isEmpty)
+        let layout = try #require(relaunched.savedLayout(for: harness.root))
+        #expect(layout.workspaces.flatMap(\.tabs).count == 2)
+        let reopened = await relaunched.open(harness.root)
+        #expect(reopened.tabs.count == 2)
+    }
+
     @Test("Found folders skip home and listed projects; paths show ~ for home")
     func foundFolders() async {
         let harness = Harness()
@@ -103,7 +123,7 @@ struct WelcomeStoreTests {
         let home = project("/Users/me")
         harness.store.knownProjects = [Project(root: project("/Users/me/known"))]
         let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
-            FoundProject(folder: project($0), sessions: 1, lastActivity: Date())
+            ClaudeProject(folder: project($0), sessions: 1, lastActivity: Date())
         }
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: home)
         await welcome.refresh()

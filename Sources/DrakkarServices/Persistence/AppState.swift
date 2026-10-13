@@ -5,8 +5,8 @@ import Foundation
 package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout; a file from a newer Drakkar is not read.
     ///
-    /// Version 2 added `projectPreferences`; older files load without it.
-    package static let currentVersion = 2
+    /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
+    package static let currentVersion = 3
 
     package var version = Self.currentVersion
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
@@ -17,21 +17,25 @@ package struct AppState: Sendable, Hashable, Codable {
     package var windows: [WindowLayout]
     /// What Drakkar keeps about each project, open or not.
     package var projectPreferences: [ProjectPreferences]
+    /// Tabs of projects that are not open in a window; they come back when the project opens.
+    package var closedProjects: [ProjectLayout]
 
     private enum CodingKeys: String, CodingKey {
-        case version, projects, groups, windows, projectPreferences
+        case version, projects, groups, windows, projectPreferences, closedProjects
     }
 
     package init(
         projects: [Project] = [],
         groups: [ProjectGroup] = [],
         windows: [WindowLayout] = [],
-        projectPreferences: [ProjectPreferences] = []
+        projectPreferences: [ProjectPreferences] = [],
+        closedProjects: [ProjectLayout] = []
     ) {
         self.projects = projects
         self.groups = groups
         self.windows = windows
         self.projectPreferences = projectPreferences
+        self.closedProjects = closedProjects
     }
 
     package init(from decoder: any Decoder) throws {
@@ -41,6 +45,7 @@ package struct AppState: Sendable, Hashable, Codable {
         groups = try container.decode([ProjectGroup].self, forKey: .groups)
         windows = try container.decode([WindowLayout].self, forKey: .windows)
         projectPreferences = try container.decodeIfPresent([ProjectPreferences].self, forKey: .projectPreferences) ?? []
+        closedProjects = try container.decodeIfPresent([ProjectLayout].self, forKey: .closedProjects) ?? []
     }
 }
 

@@ -76,7 +76,7 @@ struct AppStateStoreTests {
         #expect(panes.map(\.sessionID) == ["s-1", nil, "s-2"])
 
         let text = try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
-        #expect(text.contains(#""version" : 2"#))
+        #expect(text.contains(#""version" : 3"#))
     }
 
     @Test("Setup scripts and workspace names survive a save and load")
@@ -95,6 +95,19 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(folder: app).load() == state)
     }
 
+    @Test("Tabs of closed projects survive a save and load")
+    func closedProjects() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.closedProjects = state.windows[0].projects
+        state.windows = []
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.closedProjects == state.closedProjects)
+        #expect(loaded.windows.isEmpty)
+    }
+
     @Test("A version 1 file, without project preferences, still loads")
     func versionOne() async throws {
         let folder = try TempFolder()
@@ -110,6 +123,7 @@ struct AppStateStoreTests {
         #expect(loaded.projects.map(\.name) == ["notes"])
         #expect(loaded.windows.count == 1)
         #expect(loaded.projectPreferences.isEmpty)
+        #expect(loaded.closedProjects.isEmpty)
     }
 
     @Test("A file from a newer Drakkar is refused, not overwritten by defaults")

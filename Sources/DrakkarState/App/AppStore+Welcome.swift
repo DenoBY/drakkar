@@ -169,7 +169,12 @@ extension AppStore {
 
     /// Keeps the tabs of saved windows that are not reopened (On start › Show Welcome).
     func keepLayouts(of windows: [WindowLayout]) {
-        for layout in windows.flatMap(\.projects) where !layout.workspaces.isEmpty {
+        keepLayouts(windows.flatMap(\.projects))
+    }
+
+    /// Keeps the saved tabs of closed projects, as read from the saved state.
+    func keepLayouts(_ layouts: [ProjectLayout]) {
+        for layout in layouts where !layout.workspaces.isEmpty {
             _ = takeSavedLayout(for: layout.root)
             savedLayouts[layout.root] = layout
         }
