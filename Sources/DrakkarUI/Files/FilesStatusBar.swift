@@ -67,16 +67,7 @@ package final class FilesStatusBar: Surface {
         let view: NoticeView
         switch document.languageStatus {
         case .notInstalled(let name, let message):
-            let command = message.components(separatedBy: "run: ").last ?? message
-            view = NoticeView(
-                dot: .waiting,
-                title: "\(name) is not installed",
-                detail: message,
-                actionTitle: "Copy command"
-            ) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-            }
+            view = .serverNotInstalled(name, message: message)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
         default:

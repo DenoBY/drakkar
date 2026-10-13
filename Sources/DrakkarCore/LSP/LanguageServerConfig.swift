@@ -27,6 +27,17 @@ package enum LanguageServerInstall: Sendable, Hashable, Codable {
         }
     }
 
+    /// The install whose instruction ends a ``LanguageServerSpec/notInstalledMessage``; `nil` when
+    /// the message names none.
+    package init?(notInstalledMessage message: String) {
+        guard let colon = message.range(of: ": ", options: .backwards) else { return nil }
+        let instruction = String(message[colon.upperBound...])
+        let last = String(instruction.split(separator: " ").last ?? "")
+        guard let install = [Self.brew(last), .npm(last), .xcode].first(where: { $0.instruction == instruction })
+        else { return nil }
+        self = install
+    }
+
     /// The recipe as written in `lsp.json`: `brew <formula>`, `npm <package>` or `xcode`.
     package var recipe: String {
         switch self {

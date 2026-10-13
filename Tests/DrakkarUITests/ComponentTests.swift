@@ -89,3 +89,30 @@ func menuSearchReusesRows() throws {
     #expect(type("login").count == 2)
     #expect(type("").count == 1)
 }
+
+@MainActor
+@Test("A notice's link stays inside the card: after a short detail, under a long one that wraps")
+func noticeLinkInside() throws {
+    let width = Metrics.noticeWidth
+    func arranged(_ detail: String) throws -> (link: NSRect, detail: NSRect) {
+        let notice = NoticeView(
+            dot: .waiting,
+            title: "gopls is not installed",
+            detail: detail,
+            actionTitle: "Copy command"
+        )
+        notice.frame = NSRect(x: 0, y: 0, width: width, height: notice.fittingHeight(width: width))
+        notice.layout()
+        let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
+        let link = try #require(buttons.first { $0.title == "Copy command" })
+        let label = try #require(notice.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == detail })
+        #expect(link.frame.maxX <= width && link.frame.maxY <= notice.frame.height)
+        #expect(label.frame.maxX <= width && label.frame.maxY <= notice.frame.height)
+        return (link.frame, label.frame)
+    }
+    let short = try arranged("Install it with brew install gopls")
+    #expect(short.link.minX > short.detail.maxX && short.link.minY < short.detail.maxY)
+    let long = try arranged("It ships with Xcode. Install the command line tools with xcode-select --install")
+    #expect(long.detail.height > short.detail.height)
+    #expect(long.link.minY >= long.detail.maxY && long.link.minX < long.detail.minX + 4)
+}
