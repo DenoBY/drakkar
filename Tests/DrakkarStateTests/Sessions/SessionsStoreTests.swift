@@ -166,14 +166,14 @@ struct SessionListingTests {
     @Test("Times read like the board: now while live, the time, the weekday, the date")
     func dates() {
         let calendar = utc
-        #expect(SessionDates.when(now, isLive: true, now: now, calendar: calendar) == "now")
+        #expect(SessionDates.when(now, isBusy: true, now: now, calendar: calendar) == "now")
         #expect(
-            SessionDates.when(now.addingTimeInterval(-3600), isLive: false, now: now, calendar: calendar) == "13:00"
+            SessionDates.when(now.addingTimeInterval(-3600), isBusy: false, now: now, calendar: calendar) == "13:00"
         )
         let fourDays = now.addingTimeInterval(-4 * 86_400)
-        #expect(SessionDates.when(fourDays, isLive: false, now: now, calendar: calendar) == "Fri 14:00")
+        #expect(SessionDates.when(fourDays, isBusy: false, now: now, calendar: calendar) == "Fri 14:00")
         let lastYear = now.addingTimeInterval(-400 * 86_400)
-        #expect(SessionDates.when(lastYear, isLive: false, now: now, calendar: calendar) == "8 Sep 2025")
+        #expect(SessionDates.when(lastYear, isBusy: false, now: now, calendar: calendar) == "8 Sep 2025")
         #expect(SessionDates.ago(now.addingTimeInterval(-7200), now: now, calendar: calendar) == "2h ago")
         #expect(SessionDates.ago(now.addingTimeInterval(-30), now: now, calendar: calendar) == "just now")
         #expect(

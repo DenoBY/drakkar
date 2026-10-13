@@ -213,10 +213,10 @@ package enum SessionDates {
         }
     }
 
-    /// The last column of a row: `now` while live, the time today and yesterday, the weekday this
-    /// week, the date before that.
-    package static func when(_ date: Date, isLive: Bool, now: Date, calendar: Calendar) -> String {
-        if isLive { return "now" }
+    /// The last column of a row: `now` while the agent works or waits, the time today and
+    /// yesterday, the weekday this week, the date before that.
+    package static func when(_ date: Date, isBusy: Bool, now: Date, calendar: Calendar) -> String {
+        if isBusy { return "now" }
         switch day(of: date, now: now, calendar: calendar) {
         case .today, .yesterday:
             return time(date, calendar: calendar)

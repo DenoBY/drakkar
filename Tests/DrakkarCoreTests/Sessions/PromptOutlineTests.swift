@@ -37,12 +37,8 @@ struct PromptOutlineTests {
         ])
         #expect(outline.map(\.text) == ["Plan it", "Go", "Why?", "Add a test", "Commit it", "Look around", "Hello?"])
         #expect(outline.first?.date == date)
-        #expect(
-            outline.map(\.result) == [
-                "plan", "2 files", "answer", "interrupted", "1 commit", "1 tool call · error", "no answer",
-            ]
-        )
-        #expect(outline.map(\.isProblem) == [false, false, false, true, false, true, false])
+        #expect(outline.map(\.result) == ["plan", "2 files", "answer", "", "1 commit", "1 tool call", "no answer"])
+        #expect(outline.map(\.problem) == [nil, nil, nil, "interrupted", nil, "error", nil])
     }
 
     @Test("Items before the first prompt belong to no prompt")

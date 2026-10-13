@@ -107,15 +107,7 @@ package final class SessionsStore {
 
     /// Rows of the list as the filters leave them, by day.
     package func listing(now: Date = Date(), calendar: Calendar = .current) -> SessionListing {
-        let rows = summaries.map { summary in
-            let liveness = project.liveness(of: summary.id, live: liveSessions)
-            return SessionRow(
-                summary: summary,
-                place: project.place(of: summary),
-                liveness: liveness,
-                when: SessionDates.when(summary.updatedAt, isLive: liveness.isLive, now: now, calendar: calendar)
-            )
-        }
+        let rows = summaries.map { row(of: $0, now: now, calendar: calendar) }
         return SessionListing(rows: rows, filter: filter, now: now, calendar: calendar)
     }
 
@@ -223,14 +215,15 @@ package final class SessionsStore {
         viewer = nil
     }
 
-    /// The row of the session on the Session screen, for its liveness and actions.
+    /// The row of a session: where it ran, whether it runs, its time.
     package func row(of session: SessionSummary, now: Date = Date(), calendar: Calendar = .current) -> SessionRow {
         let liveness = project.liveness(of: session.id, live: liveSessions)
+        let isBusy = liveness.status?.isBusy ?? false
         return SessionRow(
             summary: session,
             place: project.place(of: session),
             liveness: liveness,
-            when: SessionDates.when(session.updatedAt, isLive: liveness.isLive, now: now, calendar: calendar)
+            when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar)
         )
     }
 }

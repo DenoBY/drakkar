@@ -4,16 +4,16 @@ import Foundation
 package struct PromptOutline: Sendable, Hashable {
     package var text: String
     package var date: Date?
-    /// What the turn did, such as `2 files · 1 commit`, `answer`, `plan` or `interrupted`.
+    /// What the turn did, such as `2 files · 1 commit`, `answer` or `plan`; empty when interrupted.
     package var result: String
-    /// True when the turn was interrupted or ended in an error: the result is shown in red.
-    package var isProblem: Bool
+    /// What went wrong, shown in red after the result: `interrupted` or `error`.
+    package var problem: String?
 
-    package init(text: String, date: Date?, result: String, isProblem: Bool) {
+    package init(text: String, date: Date?, result: String, problem: String? = nil) {
         self.text = text
         self.date = date
         self.result = result
-        self.isProblem = isProblem
+        self.problem = problem
     }
 
     /// The prompts of `items` in order, each with the result of the items up to the next prompt.
@@ -85,24 +85,36 @@ package struct PromptOutline: Sendable, Hashable {
         }
 
         func outline(text: String, date: Date?) -> PromptOutline {
-            if isInterrupted {
-                return PromptOutline(text: text, date: date, result: "interrupted", isProblem: true)
-            }
             var parts: [String] = []
             if !files.isEmpty { parts.append(TranscriptText.plural(files.count, "file")) }
             if commits > 0 { parts.append(TranscriptText.plural(commits, "commit")) }
+            if isInterrupted {
+                // What was done before Esc still counts; what was on the way to it does not.
+                return PromptOutline(
+                    text: text,
+                    date: date,
+                    result: parts.joined(separator: " · "),
+                    problem: "interrupted"
+                )
+            }
             if parts.isEmpty {
+                // Reads and searches before an answer are the way to it, not the result.
                 if hasPlan {
                     parts.append("plan")
-                } else if tools > 0 {
-                    parts.append(TranscriptText.plural(tools, "tool call"))
                 } else if answers > 0 {
                     parts.append("answer")
+                } else if tools > 0 {
+                    parts.append(TranscriptText.plural(tools, "tool call"))
+                } else if !hasError {
+                    parts.append("no answer")
                 }
             }
-            if hasError { parts.append("error") }
-            let result = parts.isEmpty ? "no answer" : parts.joined(separator: " · ")
-            return PromptOutline(text: text, date: date, result: result, isProblem: hasError)
+            return PromptOutline(
+                text: text,
+                date: date,
+                result: parts.joined(separator: " · "),
+                problem: hasError ? "error" : nil
+            )
         }
     }
 }
