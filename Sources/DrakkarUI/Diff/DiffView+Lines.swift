@@ -446,12 +446,7 @@ extension DiffView {
         guard let window else { return }
         copyNotice?.close()
         let notice = NoticeView(dot: .done, title: title, detail: detail)
-        notice.show(
-            in: window,
-            bottomInset: copyNoticePlacement.bottomInset,
-            width: copyNoticePlacement.width,
-            lifetime: DiffMetrics.copyNoticeLifetime
-        )
+        notice.show(in: window, width: copyNoticeWidth, lifetime: DiffMetrics.copyNoticeLifetime)
         copyNotice = notice
     }
 

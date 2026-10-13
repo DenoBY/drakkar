@@ -96,11 +96,8 @@ package final class DiffView: NSView {
     /// Where copies go; tests give a private one so they leave the user's clipboard alone.
     package var pasteboard = NSPasteboard.general
 
-    /// Where the "Copied …" notice sits: its distance from the window's bottom and its width.
-    package var copyNoticePlacement = (
-        bottomInset: Metrics.statusBarHeight + Theme.Space.s16,
-        width: Metrics.noticeWidth
-    )
+    /// Width of the "Copied …" notice; it sits where every notice does, above the status bar.
+    package var copyNoticeWidth = Metrics.noticeWidth
     /// The last "Copied …" notice, replaced by the next copy instead of piling up under it.
     weak var copyNotice: NoticeView?
 

@@ -291,7 +291,6 @@ private final class Presenter {
             // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
             view.show(
                 in: window,
-                bottomInset: ReviewMetrics.noticeBottom,
                 width: ReviewMetrics.wideNotice,
                 lifetime: DiffMetrics.copyNoticeLifetime
             )
@@ -304,6 +303,6 @@ private final class Presenter {
                 detail: "nothing rolled back · \(path)"
             )
         }
-        view.show(in: window, bottomInset: ReviewMetrics.noticeBottom, width: width)
+        view.show(in: window, width: width)
     }
 }

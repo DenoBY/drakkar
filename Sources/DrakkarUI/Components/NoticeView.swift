@@ -26,6 +26,7 @@ private enum NoticeMetrics {
     /// A text field draws its text this far in, so a link on its own line starts here to line up.
     static let labelInset: CGFloat = 2
     static let fadeDuration: TimeInterval = 0.4
+    static let moveDuration: TimeInterval = 0.2
 }
 
 /// A notice at the bottom right of the window that fades by itself: `● Initialized git in notes`.
@@ -37,6 +38,14 @@ package final class NoticeView: Surface {
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)
     private weak var host: OverlayHost?
     private var fadeTask: Task<Void, Never>?
+    /// Time left before the notice fades, and when that countdown started.
+    private var remaining: Duration = .zero
+    private var countdownStart = ContinuousClock.now
+    private var hoverArea: NSTrackingArea?
+    /// Holds the countdown while the pointer is over the notice, so it can be read and clicked.
+    package var pausesOnHover = false
+    /// Runs once when the notice goes, whether by ×, its link, or fading.
+    package var onClose: (() -> Void)?
 
     /// Creates a notice.
     ///
@@ -93,25 +102,48 @@ package final class NoticeView: Surface {
     ///   - lifetime: How long it stays before it fades; a copy confirmation goes sooner.
     package func show(
         in window: NSWindow,
-        bottomInset: CGFloat = Metrics.statusBarHeight + DesignTokens.Space.s16,
+        bottomInset: CGFloat = Metrics.statusBarHeight + Metrics.noticeInset,
         width: CGFloat = Metrics.noticeWidth,
         lifetime: Duration = Metrics.noticeLifetime
     ) {
         guard let host = OverlayHost.of(window) else { return }
-        self.host = host
         let height = fittingHeight(width: width)
-        frame = NSRect(
-            x: host.bounds.width - width - DesignTokens.Space.s16,
-            y: host.bounds.height - bottomInset - height,
-            width: width,
-            height: height
-        )
+        present(in: host, top: host.bounds.height - bottomInset - height, width: width, lifetime: lifetime)
         autoresizingMask = [.minXMargin, .minYMargin]
+    }
+
+    /// Shows the notice in the top right of `window`, `top` points from its top edge, and fades it
+    /// after a while.
+    package func show(
+        in window: NSWindow,
+        top: CGFloat,
+        width: CGFloat = Metrics.noticeWidth,
+        lifetime: Duration = Metrics.noticeLifetime
+    ) {
+        guard let host = OverlayHost.of(window) else { return }
+        present(in: host, top: top, width: width, lifetime: lifetime)
+        autoresizingMask = [.minXMargin, .maxYMargin]
+    }
+
+    private func present(in host: OverlayHost, top: CGFloat, width: CGFloat, lifetime: Duration) {
+        self.host = host
+        frame = NSRect(
+            x: host.bounds.width - width - Metrics.noticeInset,
+            y: top,
+            width: width,
+            height: fittingHeight(width: width)
+        )
         host.presentNotice(self)
-        fadeTask = Task { [weak self] in
-            try? await Task.sleep(for: lifetime)
-            guard !Task.isCancelled else { return }
-            self?.fadeOut()
+        remaining = lifetime
+        startCountdown()
+    }
+
+    /// Moves a notice shown with ``show(in:top:width:lifetime:)``, as the stack above it changes.
+    package func move(top: CGFloat) {
+        guard frame.minY != top else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NoticeMetrics.moveDuration
+            animator().setFrameOrigin(NSPoint(x: frame.minX, y: top))
         }
     }
 
@@ -120,14 +152,55 @@ package final class NoticeView: Surface {
         fadeTask?.cancel()
         host?.dismiss(self)
         host = nil
+        let onClose = onClose
+        self.onClose = nil
+        onClose?()
+    }
+
+    private func startCountdown() {
+        countdownStart = .now
+        let delay = remaining
+        fadeTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.fadeOut()
+        }
+    }
+
+    override package func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        hoverArea = nil
+        guard pausesOnHover else { return }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override package func mouseEntered(with event: NSEvent) {
+        guard pausesOnHover, let task = fadeTask, host != nil else { return }
+        task.cancel()
+        fadeTask = nil
+        remaining = max(.zero, remaining - (ContinuousClock.now - countdownStart))
+        alphaValue = 1
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        guard pausesOnHover, fadeTask == nil, host != nil else { return }
+        startCountdown()
     }
 
     private func fadeOut() {
+        let countdown = fadeTask
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NoticeMetrics.fadeDuration
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            Task { @MainActor in self?.close() }
+            // A pointer that came over the fading notice keeps it.
+            Task { @MainActor in
+                guard let self, let countdown, self.fadeTask == countdown else { return }
+                self.close()
+            }
         }
     }
 

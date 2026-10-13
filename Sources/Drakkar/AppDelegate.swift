@@ -194,6 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let playAlert: @Sendable () -> Void = {
+            Task { @MainActor in NSSound(named: "Glass")?.play() }
+        }
         return StoreServices(
             git: git,
             worktrees: GitWorktreeManager(git: git, runner: runner, shell: shell),
@@ -202,12 +205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
-            notifier: UserNotifier(playSound: {
-                Task { @MainActor in NSSound(named: "Glass")?.play() }
-            }),
+            notifier: UserNotifier(playSound: playAlert),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
+            writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) },
+            playAlert: playAlert
         )
     }
 

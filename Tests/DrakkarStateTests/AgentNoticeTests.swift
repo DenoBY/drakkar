@@ -1,0 +1,171 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@MainActor
+@Suite("Agent notices")
+struct AgentNoticeTests {
+    /// An agent in a tab the user does not see.
+    private struct HiddenAgent {
+        let project: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+    }
+
+    /// Opens a project with a claude tab whose agent has started, and a shell tab in front of it.
+    private func hiddenAgent(_ harness: Harness) async -> HiddenAgent? {
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        guard let pane = tab.agentPane else { return nil }
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        project.newTab(.shell)
+        return HiddenAgent(project: project, tab: tab, pane: pane)
+    }
+
+    private func askPermission(_ harness: Harness, _ pane: PaneModel) {
+        harness.store.handle(
+            HookEvent(name: .permissionRequest, sessionID: "s1", agentID: pane.agentID, toolName: "Bash")
+        )
+    }
+
+    @Test("In front, an agent in another tab gets a notice in the key window and no macOS notification")
+    func inAppWhileActive() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        let project = agent.project
+        let tab = agent.tab
+        let pane = agent.pane
+        let window = try #require(harness.store.window(of: project))
+        harness.store.keyWindowID = window.id
+        askPermission(harness, pane)
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.tabID == tab.id)
+        #expect(notice.windowID == window.id)
+        #expect(notice.kind == .needsYou)
+        #expect(notice.body == "Waiting for your confirmation · Bash")
+        #expect(notice.title.hasSuffix(" · \(project.title(of: tab))"))
+        #expect(harness.store.notices(in: window) == [notice])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.notifier.posted.withLock { $0.isEmpty })
+    }
+
+    @Test("In the background the macOS notification is posted and no notice is drawn")
+    func systemWhileInactive() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        let pane = agent.pane
+        harness.store.isActive = false
+        askPermission(harness, pane)
+        #expect(harness.store.notices.isEmpty)
+        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
+    }
+
+    @Test("A tab keeps one notice, the newest on top; at most three stack in a window")
+    func stacking() {
+        let window = UUID()
+        let tabs = (0..<4).map { _ in UUID() }
+        func notice(_ tab: UUID, _ kind: AgentNotification.Kind, in window: UUID = window) -> AgentNotice {
+            AgentNotice(kind: kind, tabID: tab, windowID: window, title: "p · t", body: "b")
+        }
+        let elsewhere = notice(UUID(), .needsYou, in: UUID())
+        var notices: [AgentNotice] = [elsewhere]
+        notices = AppStore.adding(notice(tabs[0], .needsYou), to: notices)
+        notices = AppStore.adding(notice(tabs[1], .needsYou), to: notices)
+        let again = notice(tabs[0], .finished)
+        notices = AppStore.adding(again, to: notices)
+        #expect(notices.map(\.tabID) == [tabs[0], tabs[1], elsewhere.tabID])
+        #expect(notices.first == again)
+        notices = AppStore.adding(notice(tabs[2], .needsYou), to: notices)
+        notices = AppStore.adding(notice(tabs[3], .needsYou), to: notices)
+        #expect(notices.map(\.tabID) == [tabs[3], tabs[2], tabs[0], elsewhere.tabID])
+    }
+
+    @Test("Opening the tab removes its notice; Go to tab shows it; × removes only that one")
+    func dismissal() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        let project = agent.project
+        let tab = agent.tab
+        let pane = agent.pane
+        let shell = try #require(project.activeTab)
+        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        askPermission(harness, pane)
+        #expect(harness.store.notices.count == 1)
+        project.activate(tab)
+        #expect(harness.store.notices.isEmpty)
+
+        project.activate(shell)
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.body == "Finished")
+        project.mode = .review
+        harness.store.openNotice(notice)
+        #expect(harness.store.notices.isEmpty)
+        #expect(project.mode == .workspaces)
+        #expect(project.activeTabID == tab.id)
+        #expect(tab.focusedPaneID == pane.id)
+
+        project.activate(shell)
+        askPermission(harness, pane)
+        let other = try #require(harness.store.notices.first)
+        harness.store.dismissNotice(id: other.id)
+        #expect(harness.store.notices.isEmpty)
+    }
+
+    @Test("A notice of a project in another window goes to the key window")
+    func keyWindow() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        let project = agent.project
+        let pane = agent.pane
+        let own = try #require(harness.store.window(of: project))
+        let other = UUID()
+        harness.store.keyWindowID = other
+        askPermission(harness, pane)
+        // The key window is not a project window: the project's own window shows it.
+        #expect(harness.store.notices.first?.windowID == own.id)
+    }
+
+    @Test("Agents restored at launch do not notify until they report work")
+    func quietAfterRestore() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        project.newTab(.shell)
+        guard let pane = tab.agentPane else { return }
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
+        let state = harness.store.snapshot()
+
+        let again = Harness()
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows[0].projects[0].root = again.root
+            moved.windows[0].projects[0].workspaces[0].path = again.root
+            value = moved
+        }
+        await again.store.start(launchDirectory: nil)
+        let restored = try #require(again.store.projects.first)
+        let agentTab = try #require(restored.tabs.first { $0.agentPane != nil })
+        let agent = try #require(agentTab.agentPane)
+        restored.activate(try #require(restored.tabs.first { $0.agentPane == nil }))
+        again.store.isActive = false
+
+        again.store.handle(HookEvent(name: .sessionStart, sessionID: "kept", agentID: agent.agentID, source: "resume"))
+        again.store.handle(HookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
+        again.store.handle(
+            HookEvent(name: .permissionRequest, sessionID: "kept", agentID: agent.agentID, toolName: "Bash")
+        )
+        #expect(agent.status == .needsYou)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(again.notifier.posted.withLock { $0.isEmpty })
+
+        again.store.handle(HookEvent(name: .postToolUse, sessionID: "kept", agentID: agent.agentID))
+        again.store.handle(HookEvent(name: .stop, sessionID: "kept", agentID: agent.agentID))
+        #expect(await eventually { again.notifier.posted.withLock { $0.map(\.body) } == ["Finished"] })
+    }
+}

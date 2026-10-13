@@ -70,6 +70,9 @@ package final class PaneModel: Identifiable {
     package internal(set) var exit: PaneExit?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
+    /// Set on an agent restored at launch until it first reports work: what a resumed session
+    /// reports before that (a stop, a permission prompt) is old news, not something to notify.
+    var isQuietAfterRestore = false
     /// The project's count of focus changes when the pane last got focus; 0 before the first.
     @ObservationIgnored var focusOrder = 0
 

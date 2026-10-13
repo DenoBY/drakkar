@@ -84,7 +84,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
             welcome.noticeShown()
             NoticeView(dot: .error, title: notice, detail: "Remove it from the list or open its new place").show(
                 in: window,
-                bottomInset: AppChromeMetrics.statusBarHeight + DesignTokens.Space.s16
+                bottomInset: AppChromeMetrics.statusBarHeight + Metrics.noticeInset
             )
         }
         root.needsLayout = true
