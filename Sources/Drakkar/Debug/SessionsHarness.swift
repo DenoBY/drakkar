@@ -1,0 +1,452 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+
+/// The project window in the Sessions mode with the sessions of the AllSessions board:
+/// `DRAKKAR_HARNESS=sessions`.
+///
+/// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
+/// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
+/// `live` (the waiting session selected), `query` (`ghostty`), `empty`, `session` (the Session
+/// screen at prompt 2), `find` (with `attach` found), `unfold`.
+///
+/// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
+/// `~/.claude/projects` instead; `session` there opens the newest one.
+@MainActor
+final class SessionsHarness {
+    private let store: AppStore
+    private let coordinator: WindowCoordinator
+    private let hooks = WindowHooks()
+    private let mode = SessionsMode()
+    private let root: URL
+    private let state: String
+    private let isReal: Bool
+
+    init(terminalApp: TerminalApp) {
+        let environment = ProcessInfo.processInfo.environment
+        let base = URL(filePath: NSTemporaryDirectory() + "drakkar-sessions", directoryHint: .isDirectory)
+        let realRoot = environment["DRAKKAR_SESSIONS_ROOT"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+        root = realRoot ?? base.appending(path: "drakkar", directoryHint: .isDirectory)
+        state = environment["DRAKKAR_HARNESS_STATE"] ?? "list"
+        isReal = realRoot != nil
+        let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        let runner = SystemProcessRunner()
+        let git = CLIGitClient(runner: runner)
+        let watcher = SystemFileWatcher()
+        let sessions: any SessionStore =
+            realRoot == nil
+            ? BoardSessions(root: root, sample: TranscriptBoardSample.items, sampleRoot: TranscriptBoardSample.root)
+            : ClaudeSessionStore(home: ClaudeHome(), watcher: watcher)
+        let services = StoreServices(
+            git: git,
+            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            claudeLocator: LoginShellClaudeLocator(runner: runner),
+            hookServer: LocalHookServer(),
+            sessions: sessions,
+            settings: FileSettingsStore(folder: support),
+            appState: FileAppStateStore(folder: support),
+            notifier: QuietNotifier(),
+            fileWatcher: watcher,
+            files: SystemFileProbe(),
+            writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: support) }
+        )
+        store = AppStore(services: services)
+        hooks.sessions = mode
+        coordinator = WindowCoordinator(
+            store: store,
+            pool: TerminalPool(app: terminalApp, store: store),
+            hooks: hooks
+        )
+        try? FileManager.default.removeItem(at: support.url)
+        let isDemo = realRoot == nil
+        if isDemo { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+        Task {
+            if isDemo { try? await git.initRepository(at: root) }
+            await self.build()
+        }
+    }
+
+    /// Opens the window; returns the harness to keep alive.
+    func shown() -> SessionsHarness {
+        coordinator.start()
+        return self
+    }
+
+    private func build() async {
+        await store.start(launchDirectory: nil)
+        let project = await store.open(root)
+        project.show(.sessions)
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
+        window.setContentSize(NSSize(width: 1440, height: 860))
+        window.center()
+        // The board selects "Daemon: one pty per session", the fourth row without sdk sessions.
+        if state != "live", !isReal {
+            for _ in 0..<4 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
+        }
+        // The row's buttons appear on the next turn of the run loop.
+        try? await Task.sleep(for: .milliseconds(200))
+        switch state {
+        case "rename": press("Rename", in: window)
+        case "query": type("ghostty", in: window)
+        case "empty":
+            type("zzz", in: window)
+            pressToggle("Live only", in: window)
+        case "session", "find", "unfold":
+            await openSession(in: window)
+        default: break
+        }
+    }
+
+    private func openSession(in window: NSWindow) async {
+        press("View", in: window)
+        try? await Task.sleep(for: .milliseconds(500))
+        // It opens at the last prompt; the board shows the second one, or the fourth unfolded.
+        for _ in 0..<(state == "unfold" ? 2 : 4) { send(key: "[", modifiers: [], in: window) }
+        if state == "find" {
+            type("attach", in: window)
+            send(key: "\r", modifiers: [], in: window)
+        } else if state == "unfold" {
+            send(key: "o", modifiers: .control, in: window)
+        }
+    }
+
+    // MARK: - Driving the window
+
+    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
+    }
+
+    private func press(_ title: String, in window: NSWindow) {
+        views(of: NSControl.self, in: window.contentView)
+            .first { !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == title }?
+            .accessibilityPerformPress()
+    }
+
+    private func pressToggle(_ title: String, in window: NSWindow) {
+        guard
+            let toggle = views(of: NSView.self, in: window.contentView).first(where: {
+                $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == title
+            }),
+            let event = mouseEvent(at: NSPoint(x: toggle.bounds.midX, y: toggle.bounds.midY), in: toggle)
+        else { return }
+        toggle.mouseDown(with: event)
+    }
+
+    private static let downArrow: UInt16 = 125
+    private static let returnKey: UInt16 = 36
+
+    private func type(_ text: String, in window: NSWindow) {
+        send(key: "f", modifiers: .command, in: window)
+        guard let editor = window.firstResponder as? NSTextView else { return }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    private func send(key: String, modifiers: NSEvent.ModifierFlags, keyCode: UInt16 = 0, in window: NSWindow) {
+        let code: UInt16 = key == "\r" ? Self.returnKey : keyCode
+        guard
+            let event = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: key,
+                charactersIgnoringModifiers: key,
+                isARepeat: false,
+                keyCode: code
+            )
+        else { return }
+        if modifiers.contains(.command), window.contentView?.performKeyEquivalent(with: event) == true { return }
+        window.sendEvent(event)
+    }
+
+    private func mouseEvent(at point: NSPoint, in view: NSView) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: view.convert(point, to: nil),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: view.window?.windowNumber ?? 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )
+    }
+}
+
+/// The sessions of the AllSessions board, in the harness project; every one reads as the Session board.
+private struct BoardSessions: SessionStore {
+    let root: URL
+    /// The Session board's conversation, moved into `root`.
+    let items: [TranscriptItem]
+
+    init(root: URL, sample: [TranscriptItem], sampleRoot: URL) {
+        self.root = root
+        items = Self.relocated(sample, from: sampleRoot, to: root)
+    }
+
+    private struct Board {
+        var id: String
+        var daysAgo: Int
+        var time: (Int, Int)
+        var title: String
+        var branch: String
+        var workspace = false
+        var messages: Int
+        var live: LiveSession.Status?
+        var sdk = false
+    }
+
+    private static let board: [Board] = [
+        Board(
+            id: "s1",
+            daysAgo: 0,
+            time: (17, 58),
+            title: "Fix reattach after ssh drop",
+            branch: "fix-reattach",
+            workspace: true,
+            messages: 34,
+            live: .waiting
+        ),
+        Board(
+            id: "s2",
+            daysAgo: 0,
+            time: (17, 57),
+            title: "Ring buffer for pane scrollback",
+            branch: "ring-buffer",
+            workspace: true,
+            messages: 27,
+            live: .busy
+        ),
+        Board(
+            id: "s3",
+            daysAgo: 0,
+            time: (16, 58),
+            title: "Update the README for the daemon protocol",
+            branch: "docs-update",
+            workspace: true,
+            messages: 12,
+            live: .idle
+        ),
+        Board(
+            id: "s4",
+            daysAgo: 0,
+            time: (15, 21),
+            title: "Write a commit message for the staged changes",
+            branch: "main",
+            messages: 2,
+            sdk: true
+        ),
+        Board(id: "s5", daysAgo: 0, time: (15, 20), title: "Daemon: one pty per session", branch: "main", messages: 48),
+        Board(
+            id: "s6",
+            daysAgo: 0,
+            time: (11, 42),
+            title: "why does the git panel flicker when I press ⌘9 twice",
+            branch: "main",
+            messages: 7
+        ),
+        Board(
+            id: "s7",
+            daysAgo: 1,
+            time: (19, 5),
+            title: "Pin the Ghostty commit in CI",
+            branch: "ghostty-pin",
+            messages: 23
+        ),
+        Board(id: "s8", daysAgo: 1, time: (16, 30), title: "Audit of daemon/conn.py", branch: "main", messages: 9),
+        Board(
+            id: "s9",
+            daysAgo: 1,
+            time: (14, 12),
+            title: "Summarize the diff of fix-reattach for review",
+            branch: "fix-reattach",
+            workspace: true,
+            messages: 2,
+            sdk: true
+        ),
+        Board(
+            id: "s10",
+            daysAgo: 1,
+            time: (12, 10),
+            title: "Logo: drakkar hull from a curly brace",
+            branch: "main",
+            messages: 41
+        ),
+        Board(
+            id: "s11",
+            daysAgo: 1,
+            time: (10, 15),
+            title: "Review tab: send notes to the agent at once",
+            branch: "review-notes",
+            workspace: true,
+            messages: 56
+        ),
+        Board(
+            id: "s12",
+            daysAgo: 2,
+            time: (21, 40),
+            title: "TerminalSurface protocol design",
+            branch: "main",
+            messages: 61
+        ),
+        Board(
+            id: "s13",
+            daysAgo: 3,
+            time: (17, 2),
+            title: "ghostty metal layer goes blank after resize on the external display",
+            branch: "ghostty-resize",
+            workspace: true,
+            messages: 18
+        ),
+        Board(
+            id: "s14",
+            daysAgo: 4,
+            time: (13, 31),
+            title: "Generate a title for this session",
+            branch: "main",
+            messages: 2,
+            sdk: true
+        ),
+        Board(
+            id: "s15",
+            daysAgo: 4,
+            time: (13, 30),
+            title: "Sidebar: one section at a time",
+            branch: "main",
+            messages: 22
+        ),
+        Board(
+            id: "s16",
+            daysAgo: 5,
+            time: (10, 5),
+            title: "Commit dialog over the project window",
+            branch: "main",
+            messages: 15
+        ),
+        Board(
+            id: "s17",
+            daysAgo: 11,
+            time: (9, 0),
+            title: "Port the session kitten from familiar",
+            branch: "main",
+            messages: 74
+        ),
+        Board(
+            id: "s18",
+            daysAgo: 14,
+            time: (9, 0),
+            title: "Benchmark libghostty against SwiftTerm",
+            branch: "main",
+            messages: 11
+        ),
+        Board(
+            id: "s19",
+            daysAgo: 17,
+            time: (9, 0),
+            title: "Project skeleton: SwiftPM + AppKit",
+            branch: "main",
+            messages: 38
+        ),
+    ]
+
+    private func date(daysAgo: Int, time: (Int, Int)) -> Date {
+        let calendar = Calendar.current
+        let day = calendar.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+        return calendar.date(bySettingHour: time.0, minute: time.1, second: 0, of: day) ?? day
+    }
+
+    private var summaries: [SessionSummary] {
+        Self.board.map { session in
+            let cwd =
+                session.workspace
+                ? root.appending(path: ".worktrees/\(session.branch)", directoryHint: .isDirectory) : root
+            let updated = date(daysAgo: session.daysAgo, time: session.time)
+            return SessionSummary(
+                id: session.id == "s5" ? "7f3a2c1e-4b6d-4e0a-9c3f-2a1b0c9d8e7f" : session.id,
+                cwd: cwd,
+                title: session.title,
+                titleSource: .generated,
+                branch: session.branch,
+                messageCount: session.messages,
+                startedAt: updated.addingTimeInterval(-78 * 60),
+                updatedAt: updated,
+                entrypoint: session.sdk ? "sdk-cli" : "cli",
+                transcript: URL(filePath: "/dev/null")
+            )
+        }
+    }
+
+    func sessions(in directories: [URL]) async -> [SessionSummary] { summaries }
+
+    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
+        let list = summaries
+        return AsyncStream { $0.yield(list) }
+    }
+
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items }
+
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        let items = items
+        return AsyncThrowingStream { $0.yield(items) }
+    }
+
+    func liveSessions() async -> [LiveSession] { live }
+
+    func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
+        let current = live
+        return AsyncStream { $0.yield(current) }
+    }
+
+    private var live: [LiveSession] {
+        Self.board.compactMap { session in
+            session.live.map { LiveSession(pid: 1, sessionID: session.id, status: $0) }
+        }
+    }
+
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+
+    /// The sample's paths moved into the harness project, so they show relative as on the board.
+    private static func relocated(_ items: [TranscriptItem], from old: URL, to new: URL) -> [TranscriptItem] {
+        let oldPath = old.path(percentEncoded: false)
+        let newPath =
+            new.path(percentEncoded: false).hasSuffix("/")
+            ? String(new.path(percentEncoded: false).dropLast()) : new.path(percentEncoded: false)
+        func move(_ text: String) -> String { text.replacingOccurrences(of: oldPath, with: newPath) }
+        func move(_ call: ToolCall) -> ToolCall {
+            var call = call
+            call.argument = move(call.argument)
+            return call
+        }
+        return items.map { item in
+            switch item {
+            case .toolCall(let call):
+                return .toolCall(move(call))
+            case .edit(var edit):
+                edit.path = move(edit.path)
+                return .edit(edit)
+            case .exploration(let exploration):
+                return .exploration(Exploration(calls: exploration.calls.map(move)))
+            default:
+                return item
+            }
+        }
+    }
+}
+
+private struct QuietNotifier: Notifier {
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func post(_ notification: AgentNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}

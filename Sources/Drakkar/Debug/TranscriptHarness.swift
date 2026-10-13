@@ -280,7 +280,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 }
 
 /// The conversation drawn on the Session board, as transcript items.
-private enum TranscriptBoardSample {
+enum TranscriptBoardSample {
     static let root = URL(fileURLWithPath: "/Users/dev/drakkar")
 
     static var items: [TranscriptItem] {
