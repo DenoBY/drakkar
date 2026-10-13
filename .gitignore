@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Xcode / SwiftPM
+build/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+xcuserdata/
+
+# Prebuilt libghostty (fetched by SwiftPM or built in CI)
+Vendor/GhosttyKit.xcframework/
+
+# Local instructions and skills for Claude, not part of the repo
+CLAUDE.md
+.claude/
