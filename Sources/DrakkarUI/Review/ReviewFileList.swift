@@ -84,8 +84,8 @@ package final class ReviewFileList: Surface {
                 fileRow.onSelect = { [weak self] in self?.onSelect?(file.path) }
                 view = fileRow
             }
-            // No autoresizing: `layout` rebuilds the rows at a new width, and a mask would widen
-            // them a second time when the list's frame follows.
+            // No autoresizing: `layout` sets the rows' width itself, and a mask would widen them a
+            // second time when the list's frame follows.
             view.frame = NSRect(x: 0, y: y, width: width, height: ReviewMetrics.fileRowHeight)
             list.addSubview(view)
             y += ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
@@ -108,7 +108,17 @@ package final class ReviewFileList: Surface {
         place(count, x: bounds.width - padding * 2 - countWidth, top: padding, height: rowHeight, width: countWidth)
         let top = padding + rowHeight + ReviewMetrics.filesHeaderBottom
         scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))
-        if list.frame.width != inner { rebuild() }
+        if list.frame.width != inner { resizeRows(to: inner) }
+    }
+
+    /// Widens or narrows the rows in place: a drag of the column's edge calls this on every move,
+    /// and building the rows again each time made the drag stutter.
+    private func resizeRows(to width: CGFloat) {
+        for row in list.subviews where row.frame.width != width {
+            row.frame.size.width = width
+            row.needsLayout = true
+        }
+        list.frame.size.width = width
     }
 }
 
@@ -117,8 +127,32 @@ private func rowStart(_ depth: Int) -> CGFloat {
     ReviewMetrics.fileRowPadding + CGFloat(depth) * ReviewMetrics.treeIndent
 }
 
+/// A row of the tree that measures its labels once.
+///
+/// The texts of a row never change, and measuring them on every layout cost most of a drag of
+/// the column's edge, which lays out every row on each move.
+private class TreeRow: Surface {
+    private var sizes: [ObjectIdentifier: NSSize] = [:]
+
+    /// The width `label` needs on one line and its height.
+    func measured(_ label: TextLabel) -> NSSize {
+        let key = ObjectIdentifier(label)
+        if let size = sizes[key] { return size }
+        let size = NSSize(width: label.fittingWidth, height: label.fittingSize.height)
+        sizes[key] = size
+        return size
+    }
+
+    /// Centres `label` vertically in the row, `width` wide, its measured width by default.
+    func place(_ label: TextLabel, x: CGFloat, width: CGFloat? = nil) {
+        let size = measured(label)
+        let height = min(size.height, bounds.height)
+        label.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width ?? size.width, height: height)
+    }
+}
+
 /// A folder row: chevron, folder icon, its name, notes and changed files at any depth in it.
-private final class FolderRow: Surface {
+private final class FolderRow: TreeRow {
     var onToggle: (() -> Void)?
     private let depth: Int
     private let chevron: IconView
@@ -161,13 +195,13 @@ private final class FolderRow: Surface {
         place(icon, x: x, height: bounds.height)
         x += ReviewMetrics.folderIcon + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding
-        right -= count.fittingWidth
-        place(count, x: right, height: bounds.height, width: count.fittingWidth)
+        right -= measured(count).width
+        place(count, x: right)
         if let notes {
-            right -= gap + notes.fittingWidth
-            place(notes, x: right, height: bounds.height, width: notes.fittingWidth)
+            right -= gap + measured(notes).width
+            place(notes, x: right)
         }
-        place(name, x: x, height: bounds.height, width: max(0, right - gap - x))
+        place(name, x: x, width: max(0, right - gap - x))
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -176,7 +210,7 @@ private final class FolderRow: Surface {
 }
 
 /// A file row: change letter, name, notes, `+a −d`.
-private final class FileRow: Surface {
+private final class FileRow: TreeRow {
     var onSelect: (() -> Void)?
     private let letter: TextLabel
     private let name: TextLabel
@@ -225,15 +259,15 @@ private final class FileRow: Surface {
         super.layout()
         let gap = DesignTokens.Space.s8
         var x = rowStart(depth) + ReviewMetrics.chevron + DesignTokens.Space.s6
-        place(letter, x: x, height: bounds.height, width: ReviewMetrics.letterWidth)
+        place(letter, x: x, width: ReviewMetrics.letterWidth)
         x += ReviewMetrics.letterWidth + gap
-        var right = bounds.width - ReviewMetrics.fileRowPadding - stat.fittingWidth
-        place(stat, x: right, height: bounds.height, width: stat.fittingWidth)
+        var right = bounds.width - ReviewMetrics.fileRowPadding - measured(stat).width
+        place(stat, x: right)
         if let notes {
-            right -= gap + notes.fittingWidth
-            place(notes, x: right, height: bounds.height, width: notes.fittingWidth)
+            right -= gap + measured(notes).width
+            place(notes, x: right)
         }
-        place(name, x: x, height: bounds.height, width: max(0, right - gap - x))
+        place(name, x: x, width: max(0, right - gap - x))
     }
 
     override func mouseDown(with event: NSEvent) {
