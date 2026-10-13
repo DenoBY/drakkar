@@ -3,6 +3,16 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
+/// Sizes of a pane, from the panes of `Main.dc.html` (header `gap: 8px; padding: 0 12px`) and the
+/// exit strip of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
+private enum PaneMetrics {
+    static let exitStripHeight: CGFloat = 44
+    static let buttonHeight: CGFloat = 28
+    /// Labels carry a little slack on the right; the gaps take it back.
+    static let headerSlack: CGFloat = 4
+    static let stripSlack: CGFloat = 2
+}
+
 /// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited.
 ///
 /// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
@@ -165,7 +175,7 @@ package final class PaneView: Surface {
         let headerHeight = header.isHidden ? 0 : Metrics.paneHeaderHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         layoutHeader()
-        let stripHeight: CGFloat = exitStrip.isHidden ? 0 : 44
+        let stripHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
         exitStrip.frame = NSRect(x: 0, y: bounds.height - stripHeight, width: bounds.width, height: stripHeight)
         let inset: CGFloat = border == nil ? 0 : 1
         content.frame = NSRect(
@@ -184,7 +194,7 @@ package final class PaneView: Surface {
         for label in [glyph, name] {
             let width = label.fittingWidth
             header.place(label, x: x, height: height, width: width)
-            x += width + DesignTokens.Space.s8 - 4
+            x += width + DesignTokens.Space.s8 - PaneMetrics.headerSlack
         }
         var right = bounds.width - DesignTokens.Space.s12
         if !status.isHidden {
@@ -192,7 +202,8 @@ package final class PaneView: Surface {
             status.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + DesignTokens.Space.s12
         }
-        header.place(path, x: x + 4, height: height, width: max(0, right - x - 4))
+        let pathX = x + PaneMetrics.headerSlack
+        header.place(path, x: pathX, height: height, width: max(0, right - pathX))
     }
 
     override package func mouseDown(with event: NSEvent) {
@@ -244,12 +255,13 @@ private final class ExitStrip: Surface {
         for label in [glyph, title, detail, note] {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
-            x += width + DesignTokens.Space.s10 - 2
+            x += width + DesignTokens.Space.s10 - PaneMetrics.stripSlack
         }
         var right = bounds.width - DesignTokens.Space.s12
         for button in [restart, shell] {
             let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: right - width, y: (height - 28) / 2, width: width, height: 28)
+            let buttonHeight = PaneMetrics.buttonHeight
+            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
             right -= width + DesignTokens.Space.s10
         }
         let keyWidth = key.fittingWidth

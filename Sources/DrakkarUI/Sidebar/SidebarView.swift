@@ -2,6 +2,26 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the sidebar and status bar, from the sidebar block `<!-- Modes -->` and the status bar
+/// of `Main.dc.html` (the same on every window board).
+private enum SidebarMetrics {
+    /// Divider under the mode items: `margin: 8px 4px`.
+    static let dividerMargin: CGFloat = 8
+    static let dividerInset: CGFloat = 4
+    /// Space above the Git log button.
+    static let bottomGap: CGFloat = 16
+    /// Mode item: `padding: 0 10px; gap: 10px`, icon 15, dot 7, count at least 16 wide.
+    static let itemPadding: CGFloat = 10
+    static let itemIcon: CGFloat = 15
+    static let itemGap: CGFloat = 10
+    static let countMinWidth: CGFloat = 16
+    /// Status bar: `gap: 18px; padding: 0 14px`.
+    static let statusGap: CGFloat = 18
+    static let statusPadding: CGFloat = 14
+    /// Labels carry a little slack on the right; the gap takes it back.
+    static let labelSlack: CGFloat = 4
+}
+
 /// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3), the mode's content, and the
 /// Git log button at the bottom.
 package final class SidebarView: Surface {
@@ -104,10 +124,11 @@ package final class SidebarView: Surface {
             item.frame = NSRect(x: padding, y: y, width: width, height: Metrics.modeRowHeight)
             y += Metrics.modeRowHeight + DesignTokens.Space.s2
         }
-        y += 8 - DesignTokens.Space.s2
-        divider.frame = NSRect(x: padding + 4, y: y, width: width - 8, height: 1)
-        y += 1 + 8
-        let bottom: CGFloat = gitLogButton.isHidden ? padding : padding + Metrics.modeRowHeight + 16
+        typealias Dims = SidebarMetrics
+        y += Dims.dividerMargin - DesignTokens.Space.s2
+        divider.frame = NSRect(x: padding + Dims.dividerInset, y: y, width: width - Dims.dividerInset * 2, height: 1)
+        y += 1 + Dims.dividerMargin
+        let bottom = gitLogButton.isHidden ? padding : padding + Metrics.modeRowHeight + Dims.bottomGap
         gitLogButton.frame = NSRect(
             x: padding,
             y: bounds.height - padding - Metrics.modeRowHeight,
@@ -140,7 +161,7 @@ private final class ModeItem: Surface {
 
     init(_ mode: WorkMode, title: String, icon: Icon, key: String) {
         self.mode = mode
-        self.icon = IconView(icon, size: 15, color: Theme.Color.textBody)
+        self.icon = IconView(icon, size: SidebarMetrics.itemIcon, color: Theme.Color.textBody)
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = "\(title) (\(key))"
@@ -163,11 +184,20 @@ private final class ModeItem: Surface {
         super.layout()
         let height = bounds.height
         icon.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-        icon.frame = NSRect(x: 10, y: (height - 15) / 2, width: 15, height: 15)
-        let countWidth = max(16, count.fittingWidth)
-        place(count, x: bounds.width - 10 - countWidth, height: height, width: countWidth)
-        dot.frame = NSRect(x: bounds.width - 10 - countWidth - 10 - 7, y: (height - 7) / 2, width: 7, height: 7)
-        place(title, x: 35, height: height, width: dot.frame.minX - 45)
+        typealias Dims = SidebarMetrics
+        let iconSize = Dims.itemIcon
+        icon.frame = NSRect(x: Dims.itemPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
+        let countWidth = max(Dims.countMinWidth, count.fittingWidth)
+        place(count, x: bounds.width - Dims.itemPadding - countWidth, height: height, width: countWidth)
+        let dotSize = Metrics.dotMedium
+        dot.frame = NSRect(
+            x: bounds.width - Dims.itemPadding - countWidth - Dims.itemGap - dotSize,
+            y: (height - dotSize) / 2,
+            width: dotSize,
+            height: dotSize
+        )
+        let titleX = Dims.itemPadding + iconSize + Dims.itemGap
+        place(title, x: titleX, height: height, width: dot.frame.minX - titleX - Dims.itemGap)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -265,14 +295,14 @@ package final class StatusBarView: Surface {
     override package func layout() {
         super.layout()
         let height = bounds.height
-        let gap: CGFloat = 18
-        var x = DesignTokens.Space.s12 + 2
+        typealias Dims = SidebarMetrics
+        var x = Dims.statusPadding
         for label in [location, branch, counts] {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
-            x += width + gap - 4
+            x += width + Dims.statusGap - Dims.labelSlack
         }
         let width = right.fittingWidth
-        place(right, x: bounds.width - DesignTokens.Space.s12 - 2 - width, height: height, width: width)
+        place(right, x: bounds.width - Dims.statusPadding - width, height: height, width: width)
     }
 }

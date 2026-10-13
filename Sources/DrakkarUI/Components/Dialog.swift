@@ -1,6 +1,23 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of dialogs, from the dialogs of `Main.dc.html`, `NewWorkspace.dc.html` and `NoGit.dc.html`:
+/// footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
+private enum DialogMetrics {
+    static let footerPadding: CGFloat = 14
+    static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
+    /// The card keeps this much window around it on each side.
+    static let windowMargin: CGFloat = 64
+    /// The card's border.
+    static let border: CGFloat = 1
+}
+
+private enum DialogKey {
+    static let enter: UInt16 = 36
+    static let keypadEnter: UInt16 = 76
+    static let escape: UInt16 = 53
+}
+
 /// Content of a ``DialogView``: tells how tall it is for a width.
 @MainActor
 package protocol DialogBody: NSView {
@@ -92,12 +109,12 @@ package final class DialogView: Surface {
     }
 
     private var footerHeight: CGFloat {
-        Metrics.dialogButtonHeight + DesignTokens.Space.s12 + 2 + DesignTokens.Space.s12 + 2
+        Metrics.dialogButtonHeight + DialogMetrics.footerPadding * 2
     }
 
     private func frameIn(_ host: OverlayHost) -> NSRect {
-        let width = min(dialogWidth, host.bounds.width - DesignTokens.Space.s16 * 4)
-        let height = Metrics.dialogTitleHeight + body.height(forWidth: width - 2) + footerHeight
+        let width = min(dialogWidth, host.bounds.width - DialogMetrics.windowMargin)
+        let height = Metrics.dialogTitleHeight + body.height(forWidth: width - DialogMetrics.border * 2) + footerHeight
         return NSRect(
             x: ((host.bounds.width - width) / 2).rounded(),
             y: ((host.bounds.height - height) / 2).rounded(),
@@ -122,7 +139,13 @@ package final class DialogView: Surface {
             )
         }
         let bodyHeight = bounds.height - Metrics.dialogTitleHeight - footerHeight
-        body.frame = NSRect(x: 1, y: Metrics.dialogTitleHeight, width: bounds.width - 2, height: bodyHeight)
+        let border = DialogMetrics.border
+        body.frame = NSRect(
+            x: border,
+            y: Metrics.dialogTitleHeight,
+            width: bounds.width - border * 2,
+            height: bodyHeight
+        )
 
         let footerTop = bounds.height - footerHeight
         var right = bounds.width - inset
@@ -130,7 +153,7 @@ package final class DialogView: Surface {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(
                 x: right - width,
-                y: footerTop + DesignTokens.Space.s12 + 2,
+                y: footerTop + DialogMetrics.footerPadding,
                 width: width,
                 height: Metrics.dialogButtonHeight
             )
@@ -145,9 +168,9 @@ package final class DialogView: Surface {
 
     override package func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 36, 76:
+        case DialogKey.enter, DialogKey.keypadEnter:
             if !requiresCommandForDefault || event.modifierFlags.contains(.command) { onDefault?() }
-        case 53:
+        case DialogKey.escape:
             onCancel?()
         default:
             super.keyDown(with: event)
@@ -160,7 +183,7 @@ package final class DialogView: Surface {
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard host != nil, event.type == .keyDown, event.modifierFlags.contains(.command),
-            event.keyCode == 36 || event.keyCode == 76
+            event.keyCode == DialogKey.enter || event.keyCode == DialogKey.keypadEnter
         else { return super.performKeyEquivalent(with: event) }
         onDefault?()
         return true
@@ -170,7 +193,7 @@ package final class DialogView: Surface {
 /// A dialog body made of wrapped text paragraphs and optional extra views.
 package final class TextDialogBody: FlippedView, DialogBody {
     private let parts: [NSView]
-    private let insets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
+    private let insets = DialogMetrics.bodyInsets
     private let spacing: CGFloat
 
     /// Creates a body of views stacked top to bottom; ``TextLabel``s wrap to the width.

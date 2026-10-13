@@ -79,9 +79,13 @@ package final class WindowCoordinator {
 ///
 /// A stand-in until the Welcome screen exists.
 final class OpenFolderWindow: NSWindow {
+    private static let width: CGFloat = 520
+    private static let height: CGFloat = 340
+
     init(onOpen: @escaping () -> Void) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
+            // Small enough to read as a prompt, not a project window.
+            contentRect: NSRect(origin: .zero, size: NSSize(width: Self.width, height: Self.height)),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false

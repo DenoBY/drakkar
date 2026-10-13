@@ -2,6 +2,26 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the project dialogs: the close dialog of `Main.dc.html` (640 wide) and the first-commit
+/// dialog of `NoGit.dc.html` (520 wide).
+private enum ProjectDialogMetrics {
+    static let closeWidth: CGFloat = 640
+    static let firstCommitWidth: CGFloat = 520
+    /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
+    static let lineHeight: CGFloat = 18
+    static let lineWidth: CGFloat = 400
+    /// The status line: dot 8 points at 5 down, text after a 16-point column, detail 6 points after.
+    static let dotTop: CGFloat = 5
+    static let dotColumn: CGFloat = 16
+    static let detailGap: CGFloat = 6
+    /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.
+    static let noteIndent: CGFloat = 22
+    /// `✻ fix-reattach?` after the title: name in mono 13, 4 points after the glyph, 20 tall.
+    static let nameFont: CGFloat = 13
+    static let nameGap: CGFloat = 4
+    static let nameHeight: CGFloat = 20
+}
+
 /// Builds the dialogs a project asks for in ``ProjectStore/dialog``.
 @MainActor
 enum ProjectDialogs {
@@ -41,7 +61,7 @@ enum ProjectDialogs {
         let dialog = DialogView(
             title: "Close",
             accessory: accessory,
-            width: 640,
+            width: ProjectDialogMetrics.closeWidth,
             body: body,
             hint: canKeep ? "↵ keep running · Esc cancel" : "↵ stop · Esc cancel",
             buttons: canKeep ? [cancel, stop, keep] : [cancel, stop]
@@ -75,7 +95,7 @@ enum ProjectDialogs {
         commit.toolTip = "Opens Commit with every file checked"
         let dialog = DialogView(
             title: "New workspace needs a first commit",
-            width: 520,
+            width: ProjectDialogMetrics.firstCommitWidth,
             body: body,
             hint: "↵ commit all files · Esc cancel",
             buttons: [cancel, commit]
@@ -120,14 +140,19 @@ private final class StatusLine: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    override var fittingSize: NSSize { NSSize(width: 400, height: 18) }
+    override var fittingSize: NSSize {
+        NSSize(width: ProjectDialogMetrics.lineWidth, height: ProjectDialogMetrics.lineHeight)
+    }
 
     override func layout() {
         super.layout()
-        dot.frame = NSRect(x: 0, y: 5, width: 8, height: 8)
+        typealias Dims = ProjectDialogMetrics
+        let dotSize = Metrics.dotLarge
+        dot.frame = NSRect(x: 0, y: Dims.dotTop, width: dotSize, height: dotSize)
         let width = text.fittingWidth
-        place(text, x: 16, height: 18, width: width)
-        place(detail, x: 16 + width + 6, height: 18, width: max(0, bounds.width - width - 22))
+        place(text, x: Dims.dotColumn, height: Dims.lineHeight, width: width)
+        let detailX = Dims.dotColumn + width + Dims.detailGap
+        place(detail, x: detailX, height: Dims.lineHeight, width: max(0, bounds.width - detailX))
     }
 }
 
@@ -153,13 +178,21 @@ private final class SettingsNote: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    override var fittingSize: NSSize { NSSize(width: 400, height: 18) }
+    override var fittingSize: NSSize {
+        NSSize(width: ProjectDialogMetrics.lineWidth, height: ProjectDialogMetrics.lineHeight)
+    }
 
     override func layout() {
         super.layout()
+        typealias Dims = ProjectDialogMetrics
         let width = text.fittingWidth
-        place(text, x: 22, height: 18, width: width)
-        link.frame = NSRect(x: 22 + width, y: 0, width: link.intrinsicContentSize.width, height: 18)
+        place(text, x: Dims.noteIndent, height: Dims.lineHeight, width: width)
+        link.frame = NSRect(
+            x: Dims.noteIndent + width,
+            y: 0,
+            width: link.intrinsicContentSize.width,
+            height: Dims.lineHeight
+        )
     }
 }
 
@@ -170,8 +203,8 @@ final class TitleName: FlippedView {
 
     init(glyph: String, name: String) {
         self.glyph = TextLabel(glyph, style: DesignTokens.Text.title, color: Theme.Color.accent)
-        self.name = TextLabel(name, font: DesignTokens.Text.title.resized(to: 13), color: Theme.Color.textPrimary)
-        self.name.font = NSFont(descriptor: Typography.monoRow.fontDescriptor, size: 13)
+        let font = NSFont(descriptor: Typography.monoRow.fontDescriptor, size: ProjectDialogMetrics.nameFont)
+        self.name = TextLabel(name, font: font ?? Typography.monoRow, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
         addSubview(self.glyph)
         addSubview(self.name)
@@ -183,13 +216,17 @@ final class TitleName: FlippedView {
     }
 
     override var fittingSize: NSSize {
-        NSSize(width: glyph.fittingWidth + 4 + name.fittingWidth, height: 20)
+        NSSize(
+            width: glyph.fittingWidth + ProjectDialogMetrics.nameGap + name.fittingWidth,
+            height: ProjectDialogMetrics.nameHeight
+        )
     }
 
     override func layout() {
         super.layout()
         let width = glyph.fittingWidth
         place(glyph, x: 0, height: bounds.height, width: width)
-        place(name, x: width + 4, height: bounds.height, width: bounds.width - width - 4)
+        let nameX = width + ProjectDialogMetrics.nameGap
+        place(name, x: nameX, height: bounds.height, width: bounds.width - nameX)
     }
 }

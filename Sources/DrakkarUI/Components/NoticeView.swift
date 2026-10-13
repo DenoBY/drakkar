@@ -1,6 +1,29 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of the notice, from the "Initialized git" notice of `NoGit.dc.html`
+/// (`padding: 10px 8px 10px 14px`, dot 8, × 22).
+private enum NoticeMetrics {
+    static let oneLineHeight: CGFloat = 42
+    static let twoLineHeight: CGFloat = 64
+    static let paddingTop: CGFloat = 10
+    static let paddingLeft: CGFloat = 14
+    static let paddingRight: CGFloat = 8
+    static let close: CGFloat = 22
+    static let closeIcon: CGFloat = 12
+    /// The dot sits on the first line's centre.
+    static let firstLineCentre: CGFloat = 21
+    /// Text starts after the dot: `padding-left: 16px` on the second line.
+    static let textX: CGFloat = 16
+    static let titleHeight: CGFloat = 22
+    static let titleRight: CGFloat = 20
+    static let secondLineTop: CGFloat = 32
+    static let secondLineHeight: CGFloat = 18
+    /// Room kept for the action link after the detail.
+    static let actionRoom: CGFloat = 80
+    static let fadeDuration: TimeInterval = 0.4
+}
+
 /// A notice at the bottom right of the window that fades by itself: `● Initialized git in notes`.
 package final class NoticeView: Surface {
     private let dot: StatusDotView
@@ -41,7 +64,7 @@ package final class NoticeView: Surface {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
-        closeButton.iconSize = 12
+        closeButton.iconSize = NoticeMetrics.closeIcon
         closeButton.toolTip = "Dismiss"
         closeButton.onPress = { [weak self] in self?.close() }
         action?.onPress = { [weak self] in
@@ -60,7 +83,7 @@ package final class NoticeView: Surface {
     package func show(in window: NSWindow, bottomInset: CGFloat = Metrics.statusBarHeight + DesignTokens.Space.s16) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
-        let height: CGFloat = detail == nil && action == nil ? 42 : 64
+        let height = detail == nil && action == nil ? NoticeMetrics.oneLineHeight : NoticeMetrics.twoLineHeight
         frame = NSRect(
             x: host.bounds.width - Metrics.noticeWidth - DesignTokens.Space.s16,
             y: host.bounds.height - bottomInset - height,
@@ -85,7 +108,7 @@ package final class NoticeView: Surface {
 
     private func fadeOut() {
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.4
+            context.duration = NoticeMetrics.fadeDuration
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
             Task { @MainActor in self?.close() }
@@ -94,18 +117,31 @@ package final class NoticeView: Surface {
 
     override package func layout() {
         super.layout()
-        let left = DesignTokens.Space.s12 + 2
-        closeButton.frame = NSRect(x: bounds.width - 8 - 22, y: 10, width: 22, height: 22)
-        dot.frame = NSRect(x: left, y: 21 - 4, width: 8, height: 8)
-        place(title, x: left + 16, top: 10, height: 22, width: closeButton.frame.minX - left - 20)
-        var x = left + 16
+        typealias Dims = NoticeMetrics
+        let left = Dims.paddingLeft
+        closeButton.frame = NSRect(
+            x: bounds.width - Dims.paddingRight - Dims.close,
+            y: Dims.paddingTop,
+            width: Dims.close,
+            height: Dims.close
+        )
+        let dotSize = Metrics.dotLarge
+        dot.frame = NSRect(x: left, y: Dims.firstLineCentre - dotSize / 2, width: dotSize, height: dotSize)
+        let titleWidth = closeButton.frame.minX - left - Dims.titleRight
+        place(title, x: left + Dims.textX, top: Dims.paddingTop, height: Dims.titleHeight, width: titleWidth)
+        var x = left + Dims.textX
         if let detail {
-            let width = min(detail.fittingWidth, bounds.width - x - 80)
-            place(detail, x: x, top: 32, height: 18, width: width)
+            let width = min(detail.fittingWidth, bounds.width - x - Dims.actionRoom)
+            place(detail, x: x, top: Dims.secondLineTop, height: Dims.secondLineHeight, width: width)
             x += width + DesignTokens.Space.s12
         }
         if let action {
-            action.frame = NSRect(x: x, y: 32, width: action.intrinsicContentSize.width, height: 18)
+            action.frame = NSRect(
+                x: x,
+                y: Dims.secondLineTop,
+                width: action.intrinsicContentSize.width,
+                height: Dims.secondLineHeight
+            )
         }
     }
 }

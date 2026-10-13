@@ -2,6 +2,13 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the project window: the window boards are 1440×900; below 760×420 the sidebar and a
+/// pane no longer fit side by side.
+private enum WindowMetrics {
+    static let defaultSize = NSSize(width: 1440, height: 900)
+    static let minimumSize = NSSize(width: 760, height: 420)
+}
+
 /// A project window: title bar with project tabs over the selected project's view.
 ///
 /// It is in the responder chain, so the app menu's commands (⌘T, ⌘N, ⌘W, ⌘B, ⌘1…) land here
@@ -27,7 +34,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         self.hooks = hooks
         titleBar = TitleBarView(window: model, store: store, hooks: hooks)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+            contentRect: NSRect(origin: .zero, size: WindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -36,7 +43,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         window.titleVisibility = .hidden
         window.backgroundColor = Theme.Color.surfaceChrome.nsColor
         window.appearance = NSAppearance(named: .darkAqua)
-        window.minSize = NSSize(width: 760, height: 420)
+        window.minSize = WindowMetrics.minimumSize
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         super.init(window: window)

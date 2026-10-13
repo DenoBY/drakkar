@@ -1,6 +1,39 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of the small controls, from `NewWorkspace.dc.html` (checkbox, segmented control),
+/// `Editor.dc.html` (the compact `All | Changes` control), `CommitDiff.dc.html` (filter chips) and the
+/// `+a −d` chips of `Main.dc.html`.
+private enum ControlMetrics {
+    /// Height of a checkbox row.
+    static let checkboxRow: CGFloat = 22
+    /// The tick inside a checked box, as fractions of the box.
+    static let tickStart = CGPoint(x: 0.25, y: 0.52)
+    static let tickCorner = CGPoint(x: 0.43, y: 0.32)
+    static let tickEnd = CGPoint(x: 0.76, y: 0.70)
+    static let tickWidth: CGFloat = 1.8
+    /// Compact segmented control: 22-point segments in a 1-point inset track.
+    static let compactInset: CGFloat = 1
+    static let compactHeight: CGFloat = 26
+    static let compactRadius: CGFloat = 5
+    static let compactPadding: CGFloat = 7
+    static let compactFont: Double = 11.5
+    /// Segments sit inside the track's border.
+    static let border: CGFloat = 1
+    /// Labels in segments sit a little left of the padding, as the board's text does.
+    static let segmentPull: CGFloat = 2
+    static let segmentTrim: CGFloat = 4
+    /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
+    static let chipPadding: CGFloat = 6
+    static let chipHeight: CGFloat = 18
+    static let chipRemove: CGFloat = 16
+    static let chipRemoveIcon: CGFloat = 10
+    static let chipRemoveRight: CGFloat = 2
+    /// The `+a −d` chip: `padding: 0 6px` around the text, 24 points tall.
+    static let diffChipPadding: CGFloat = 4
+    static let diffChipHeight: CGFloat = 24
+}
+
 /// A text field in the form look: 34 points tall, terminal surface, control border, 6-point corners.
 ///
 /// The border turns accent while editing and red when ``isInvalid`` is set.
@@ -109,7 +142,7 @@ package final class Checkbox: FlippedView {
     override package var fittingSize: NSSize {
         var width = Metrics.checkboxSize + DesignTokens.Space.s8 + label.fittingWidth
         if let note { width += DesignTokens.Space.s6 + note.fittingWidth }
-        return NSSize(width: width, height: 22)
+        return NSSize(width: width, height: ControlMetrics.checkboxRow)
     }
 
     override package func layout() {
@@ -150,10 +183,11 @@ package final class Checkbox: FlippedView {
                 Theme.Color.accent.nsColor.setFill()
                 path.fill()
                 let tick = NSBezierPath()
-                tick.move(to: NSPoint(x: bounds.width * 0.25, y: bounds.height * 0.52))
-                tick.line(to: NSPoint(x: bounds.width * 0.43, y: bounds.height * 0.32))
-                tick.line(to: NSPoint(x: bounds.width * 0.76, y: bounds.height * 0.70))
-                tick.lineWidth = 1.8
+                typealias Dims = ControlMetrics
+                tick.move(to: NSPoint(x: bounds.width * Dims.tickStart.x, y: bounds.height * Dims.tickStart.y))
+                tick.line(to: NSPoint(x: bounds.width * Dims.tickCorner.x, y: bounds.height * Dims.tickCorner.y))
+                tick.line(to: NSPoint(x: bounds.width * Dims.tickEnd.x, y: bounds.height * Dims.tickEnd.y))
+                tick.lineWidth = Dims.tickWidth
                 tick.lineCapStyle = .round
                 tick.lineJoinStyle = .round
                 Theme.Color.backdrop.nsColor.setStroke()
@@ -229,21 +263,23 @@ package final class SegmentedControl: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private var inset: CGFloat { compact ? 1 : DesignTokens.Space.s2 }
+    private var inset: CGFloat { compact ? ControlMetrics.compactInset : DesignTokens.Space.s2 }
 
     override package var fittingSize: NSSize {
         let widths = buttons.map(\.fittingWidth).reduce(0, +)
         let gaps = CGFloat(max(0, buttons.count - 1)) * (compact ? 1 : DesignTokens.Space.s2)
-        return NSSize(width: widths + gaps + inset * 2 + 2, height: compact ? 26 : DesignTokens.Size.field)
+        let height = compact ? ControlMetrics.compactHeight : DesignTokens.Size.field
+        return NSSize(width: widths + gaps + (inset + ControlMetrics.border) * 2, height: height)
     }
 
     override package func layout() {
         super.layout()
-        var x = inset + 1
-        let gap = compact ? 1 : DesignTokens.Space.s2
+        let edge = inset + ControlMetrics.border
+        var x = edge
+        let gap = compact ? ControlMetrics.compactInset : DesignTokens.Space.s2
         for button in buttons {
             let width = button.fittingWidth
-            button.frame = NSRect(x: x, y: inset + 1, width: width, height: bounds.height - (inset + 1) * 2)
+            button.frame = NSRect(x: x, y: edge, width: width, height: bounds.height - edge * 2)
             x += width + gap
         }
     }
@@ -266,10 +302,10 @@ package final class SegmentedControl: Surface {
 
         init(segment: Segment, compact: Bool) {
             self.compact = compact
-            let font = compact ? DesignTokens.Text.caption.resized(to: 11.5) : Typography.row
+            let font = compact ? DesignTokens.Text.caption.resized(to: ControlMetrics.compactFont) : Typography.row
             title = TextLabel(segment.title, font: font, color: Theme.Color.textBody)
             glyph = segment.glyph.map { TextLabel($0, font: font, color: segment.glyphColor) }
-            super.init(cornerRadius: compact ? 5 : DesignTokens.Radius.sm)
+            super.init(cornerRadius: compact ? ControlMetrics.compactRadius : DesignTokens.Radius.sm)
             addSubview(title)
             if let glyph { addSubview(glyph) }
         }
@@ -279,20 +315,21 @@ package final class SegmentedControl: Surface {
             fatalError("init(coder:) is not supported")
         }
 
-        var padding: CGFloat { compact ? 7 : DesignTokens.Space.s12 }
+        var padding: CGFloat { compact ? ControlMetrics.compactPadding : DesignTokens.Space.s12 }
 
         var fittingWidth: CGFloat {
-            let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - 4 } ?? 0
-            return padding * 2 + glyphWidth + title.fittingWidth - 4
+            let trim = ControlMetrics.segmentTrim
+            let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - trim } ?? 0
+            return padding * 2 + glyphWidth + title.fittingWidth - trim
         }
 
         override func layout() {
             super.layout()
-            var x = padding - 2
+            var x = padding - ControlMetrics.segmentPull
             if let glyph {
                 let width = glyph.fittingWidth
                 place(glyph, x: x, height: bounds.height, width: width)
-                x += width + DesignTokens.Space.s6 - 4
+                x += width + DesignTokens.Space.s6 - ControlMetrics.segmentTrim
             }
             place(title, x: x, height: bounds.height, width: bounds.width - x)
         }
@@ -313,7 +350,7 @@ package final class Chip: Surface {
         label = TextLabel(text, style: DesignTokens.Text.monoSmall, color: color)
         if let onRemove {
             let button = ChromeButton(icon: .close, style: .toolbar, onPress: onRemove)
-            button.iconSize = 10
+            button.iconSize = ControlMetrics.chipRemoveIcon
             button.toolTip = "Remove"
             remove = button
         } else {
@@ -330,13 +367,23 @@ package final class Chip: Surface {
     }
 
     override package var fittingSize: NSSize {
-        NSSize(width: label.fittingWidth + 12 + (remove == nil ? 0 : 16), height: 18)
+        typealias Dims = ControlMetrics
+        return NSSize(
+            width: label.fittingWidth + Dims.chipPadding * 2 + (remove == nil ? 0 : Dims.chipRemove),
+            height: Dims.chipHeight
+        )
     }
 
     override package func layout() {
         super.layout()
-        place(label, x: 6, height: bounds.height, width: label.fittingWidth)
-        remove?.frame = NSRect(x: bounds.width - 18, y: (bounds.height - 16) / 2, width: 16, height: 16)
+        typealias Dims = ControlMetrics
+        place(label, x: Dims.chipPadding, height: bounds.height, width: label.fittingWidth)
+        remove?.frame = NSRect(
+            x: bounds.width - Dims.chipRemoveRight - Dims.chipRemove,
+            y: (bounds.height - Dims.chipRemove) / 2,
+            width: Dims.chipRemove,
+            height: Dims.chipRemove
+        )
     }
 }
 
@@ -395,12 +442,13 @@ package final class DiffStatChip: Surface {
     }
 
     override package var fittingSize: NSSize {
-        NSSize(width: label.fittingWidth + 8, height: 24)
+        NSSize(width: label.fittingWidth + ControlMetrics.diffChipPadding * 2, height: ControlMetrics.diffChipHeight)
     }
 
     override package func layout() {
         super.layout()
-        place(label, x: 4, height: bounds.height, width: bounds.width - 6)
+        let padding = ControlMetrics.diffChipPadding
+        place(label, x: padding, height: bounds.height, width: bounds.width - padding - ControlMetrics.chipRemoveRight)
     }
 
     override package func mouseUp(with event: NSEvent) {

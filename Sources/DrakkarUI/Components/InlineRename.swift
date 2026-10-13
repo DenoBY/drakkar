@@ -1,6 +1,27 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of the inline rename field, from the Rename… state of `Main.dc.html` (field 24 tall, hint
+/// row in mono 11, `gap: 4px`), and of the empty state, from "claude not found" in `Errors.dc.html`.
+private enum RenameMetrics {
+    static let fieldHeight: CGFloat = 24
+    static let hintHeight: CGFloat = 16
+    static let gap: CGFloat = 4
+}
+
+private enum EmptyStateMetrics {
+    /// `width: 460px; max-width: 100%`, with room around it in narrow areas.
+    static let contentWidth: CGFloat = 460
+    static let sideRoom: CGFloat = 48
+    /// Gaps under the glyph, title, message and detail: `gap: 8px`, `margin-top: 6px/10px`.
+    static let glyphGap: CGFloat = 14
+    static let titleHeight: CGFloat = 20
+    static let textGap: CGFloat = 8
+    static let detailGap: CGFloat = 18
+    /// Gap between the actions: `gap: 8px 18px`.
+    static let actionGap: CGFloat = 18
+}
+
 /// A name turned into a field in place: ↵ saves, Esc cancels, its text selected on open.
 ///
 /// Below the field: `↵ rename · Esc cancel` and an optional note, as on the workspace row.
@@ -51,19 +72,21 @@ package final class InlineRenameField: FlippedView {
 
     /// Height for `width`: field, hint row, note.
     package func height(forWidth width: CGFloat) -> CGFloat {
-        var height: CGFloat = 24 + 4 + 16
-        if let note { height += 4 + note.fittingHeight(width: width) }
+        typealias Dims = RenameMetrics
+        var height = Dims.fieldHeight + Dims.gap + Dims.hintHeight
+        if let note { height += Dims.gap + note.fittingHeight(width: width) }
         return height
     }
 
     override package func layout() {
         super.layout()
-        box.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 24)
+        typealias Dims = RenameMetrics
+        box.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Dims.fieldHeight)
         var x: CGFloat = 0
         for view in [commitLink, separator, cancelLink] as [NSView] {
             let width = (view as? ChromeButton)?.intrinsicContentSize.width ?? (view as? TextLabel)?.fittingWidth ?? 0
-            view.frame = NSRect(x: x, y: 28, width: width, height: 16)
-            x += width + 4
+            view.frame = NSRect(x: x, y: Dims.fieldHeight + Dims.gap, width: width, height: Dims.hintHeight)
+            x += width + Dims.gap
         }
         if let note {
             note.frame = NSRect(x: 0, y: 48, width: bounds.width, height: note.fittingHeight(width: bounds.width))
@@ -109,7 +132,6 @@ package final class EmptyStateView: FlippedView {
     private let message: TextLabel?
     private let detail: TextLabel?
     private let actions: [NSView]
-    private let contentWidth: CGFloat = 460
 
     private struct Block {
         let view: NSView
@@ -156,13 +178,18 @@ package final class EmptyStateView: FlippedView {
 
     override package func layout() {
         super.layout()
-        let width = min(contentWidth, bounds.width - 48)
+        typealias Dims = EmptyStateMetrics
+        let width = min(Dims.contentWidth, bounds.width - Dims.sideRoom)
         let left = (bounds.width - width) / 2
         var blocks: [Block] = []
-        if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: 14)) }
-        blocks.append(Block(view: title, height: 20, gap: 8))
-        if let message { blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: 8)) }
-        if let detail { blocks.append(Block(view: detail, height: detail.fittingHeight(width: width), gap: 18)) }
+        if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: Dims.glyphGap)) }
+        blocks.append(Block(view: title, height: Dims.titleHeight, gap: Dims.textGap))
+        if let message {
+            blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: Dims.textGap))
+        }
+        if let detail {
+            blocks.append(Block(view: detail, height: detail.fittingHeight(width: width), gap: Dims.detailGap))
+        }
         let actionsHeight: CGFloat = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
         let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight
         var y = ((bounds.height - total) / 2).rounded()
@@ -190,7 +217,7 @@ package final class EmptyStateView: FlippedView {
             y += height + gap
         }
         let widths = actions.map { ($0 as? ChromeButton)?.intrinsicContentSize.width ?? $0.fittingSize.width }
-        let gap = DesignTokens.Space.s16 + 2
+        let gap = Dims.actionGap
         let rowWidth = widths.reduce(0, +) + gap * CGFloat(max(0, actions.count - 1))
         var x = (bounds.width - rowWidth) / 2
         for (action, actionWidth) in zip(actions, widths) {

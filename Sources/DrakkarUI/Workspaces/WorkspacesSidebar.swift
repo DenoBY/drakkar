@@ -2,6 +2,27 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the Workspaces sidebar, from `Main.dc.html` (section labels, New workspace) and
+/// `NoGit.dc.html` (the Initialize git block).
+private enum WorkspacesSidebarMetrics {
+    /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
+    static let labelHeight: CGFloat = 28
+    static let labelPadding: CGFloat = 10
+    /// WORKSPACES sits 12 points under the rows above (`margin-top: 12px`).
+    static let sectionGap: CGFloat = 12
+    /// The error card and "+ New workspace" sit just under the rows.
+    static let cardGap: CGFloat = 2
+    static let newWorkspaceGap: CGFloat = 4
+    /// The workspace count at the right of WORKSPACES.
+    static let countWidth: CGFloat = 30
+    static let countRight: CGFloat = 40
+    /// Initialize git block: `margin-top: 12px; padding: 12px 10px`, gap 10, button 28.
+    static let noGitHeight: CGFloat = 92
+    static let noGitPadding: CGFloat = 12
+    static let noGitGap: CGFloat = 10
+    static let buttonHeight: CGFloat = 28
+}
+
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
 /// "+ New workspace", or the Initialize git note in a plain folder.
 package final class WorkspacesSidebar: FlippedView {
@@ -71,7 +92,7 @@ package final class WorkspacesSidebar: FlippedView {
         var order: [Slot] = []
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
-        order.append(Slot(ownTitle, 28, 0))
+        order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainStatus = project.mainStatus
         mainRow.show(
             WorkspaceRowContent(
@@ -105,7 +126,9 @@ package final class WorkspacesSidebar: FlippedView {
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
-        if !noGit.isHidden { order.append(Slot(noGit, 92, 12)) }
+        if !noGit.isHidden {
+            order.append(Slot(noGit, WorkspacesSidebarMetrics.noGitHeight, WorkspacesSidebarMetrics.sectionGap))
+        }
 
         renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order)
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
@@ -128,9 +151,9 @@ package final class WorkspacesSidebar: FlippedView {
         }
         workspacesTitle.text = "WORKSPACES"
         workspacesCount.stringValue = project.workspaces.isEmpty ? "" : "\(project.workspaces.count)"
-        order.append(Slot(workspacesTitle, 28, 12))
+        order.append(Slot(workspacesTitle, WorkspacesSidebarMetrics.labelHeight, WorkspacesSidebarMetrics.sectionGap))
         noWorkspaces.isHidden = !project.workspaces.isEmpty || project.creatingWorkspace != nil
-        if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, 28, 0)) }
+        if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0)) }
 
         let alive = Set(project.workspaces.map(\.path))
         for (path, row) in rows where !alive.contains(path) {
@@ -194,9 +217,9 @@ package final class WorkspacesSidebar: FlippedView {
             errorCard = project.workspaceError.map { ($0, makeErrorCard($0, project: project)) }
         }
         if let card = errorCard?.1 {
-            order.append(Slot(card, card.height(forWidth: bounds.width), 2))
+            order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
         }
-        order.append(Slot(newWorkspace, Metrics.modeRowHeight, 4))
+        order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
     }
 
     // MARK: - Row factories
@@ -268,9 +291,16 @@ package final class WorkspacesSidebar: FlippedView {
             y += measured
         }
         let titleFrame = workspacesTitle.frame
-        place(workspacesCount, x: bounds.width - 40, top: titleFrame.minY, height: 28, width: 30)
+        typealias Dims = WorkspacesSidebarMetrics
+        place(
+            workspacesCount,
+            x: bounds.width - Dims.countRight,
+            top: titleFrame.minY,
+            height: Dims.labelHeight,
+            width: Dims.countWidth
+        )
         workspacesCount.alignment = .right
-        noWorkspaces.frame.origin.x = 10
+        noWorkspaces.frame.origin.x = Dims.labelPadding
     }
 
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
@@ -475,7 +505,8 @@ package final class SectionLabel: FlippedView {
 
     override package func layout() {
         super.layout()
-        place(label, x: 10, height: bounds.height, width: bounds.width - 20)
+        let padding = WorkspacesSidebarMetrics.labelPadding
+        place(label, x: padding, height: bounds.height, width: bounds.width - padding * 2)
     }
 }
 
@@ -507,9 +538,15 @@ private final class NoGitBlock: Surface {
 
     override func layout() {
         super.layout()
-        let width = bounds.width - 20
+        typealias Dims = WorkspacesSidebarMetrics
+        let width = bounds.width - Dims.labelPadding * 2
         let height = text.fittingHeight(width: width)
-        text.frame = NSRect(x: 10, y: 12, width: width, height: height)
-        button.frame = NSRect(x: 10, y: 12 + height + 10, width: button.intrinsicContentSize.width, height: 28)
+        text.frame = NSRect(x: Dims.labelPadding, y: Dims.noGitPadding, width: width, height: height)
+        button.frame = NSRect(
+            x: Dims.labelPadding,
+            y: Dims.noGitPadding + height + Dims.noGitGap,
+            width: button.intrinsicContentSize.width,
+            height: Dims.buttonHeight
+        )
     }
 }

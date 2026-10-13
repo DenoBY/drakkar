@@ -1,6 +1,19 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of buttons, from the boards' buttons: primary `padding: 0 14px`, icon buttons 32×28, the
+/// `▾` of "+ New workspace" with an 11-point chevron.
+private enum ButtonMetrics {
+    static let icon: CGFloat = 15
+    static let primaryPadding: CGFloat = 14
+    /// Toolbar icon buttons are a little wider than tall.
+    static let toolbarExtraWidth: CGFloat = 4
+    static let disabledAlpha: CGFloat = 0.5
+    static let splitChevron: CGFloat = 11
+    /// Icons are drawn on a 24-point grid.
+    static let iconGrid: CGFloat = 24
+}
+
 /// A button drawn in the Drakkar style.
 ///
 /// Styles follow the boards: the accent-filled primary action, bordered secondary and destructive
@@ -54,7 +67,7 @@ package class ChromeButton: NSControl {
         didSet { needsDisplay = true }
     }
     /// Size of the icon in points.
-    package var iconSize: CGFloat = 15 {
+    package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
     }
 
@@ -69,7 +82,6 @@ package class ChromeButton: NSControl {
         self.style = style
         self.onPress = onPress
         super.init(frame: .zero)
-        if style == .toolbar { iconSize = 15 }
         toolTip = nil
     }
 
@@ -106,7 +118,7 @@ package class ChromeButton: NSControl {
 
     private var padding: CGFloat {
         switch style {
-        case .primary: DesignTokens.Space.s12 + 2
+        case .primary: ButtonMetrics.primaryPadding
         case .secondary, .destructive, .plain: DesignTokens.Space.s12
         case .outline, .row: DesignTokens.Space.s10
         case .link, .toolbar: 0
@@ -140,7 +152,10 @@ package class ChromeButton: NSControl {
 
     override package var intrinsicContentSize: NSSize {
         if style == .toolbar, title.isEmpty {
-            return NSSize(width: DesignTokens.Size.control + 4, height: DesignTokens.Size.control)
+            return NSSize(
+                width: DesignTokens.Size.control + ButtonMetrics.toolbarExtraWidth,
+                height: DesignTokens.Size.control
+            )
         }
         var width = padding * 2 + titleWidth
         if icon != nil { width += iconSize + (title.isEmpty ? 0 : iconGap) }
@@ -186,7 +201,7 @@ package class ChromeButton: NSControl {
     }
 
     private func drawContent() {
-        let alpha: CGFloat = isEnabled ? 1 : 0.5
+        let alpha: CGFloat = isEnabled ? 1 : ButtonMetrics.disabledAlpha
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
         if keyHint != nil { contentWidth += DesignTokens.Space.s6 + hintWidth }
@@ -225,7 +240,7 @@ package class ChromeButton: NSControl {
 
     private func drawIcon(_ icon: Icon, in rect: NSRect, alpha: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = rect.width / 24
+        let scale = rect.width / ButtonMetrics.iconGrid
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: scale, y: scale)
@@ -313,7 +328,7 @@ package final class SplitChromeButton: FlippedView {
         main = ChromeButton(title, icon: icon, style: style, onPress: onMain)
         more = ChromeButton(icon: .chevronDown, style: .toolbar)
         super.init(frame: .zero)
-        more.iconSize = 11
+        more.iconSize = ButtonMetrics.splitChevron
         more.onPress = { [weak more] in
             guard let more else { return }
             onMore(more)

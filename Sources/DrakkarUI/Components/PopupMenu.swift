@@ -1,6 +1,41 @@
 import AppKit
 import DrakkarCore
 
+/// Sizes of menus, from the menus of `Main.dc.html` (row menu, tab menu, "+" menu, branch menu).
+private enum MenuMetrics {
+    /// The search row of the branch menu: its height, icon and where the field starts.
+    static let searchHeight: CGFloat = 32
+    static let searchIcon: CGFloat = 14
+    static let searchIconX: CGFloat = 8
+    static let searchIconTop: CGFloat = 9
+    static let searchFieldX: CGFloat = 30
+    static let searchFieldRight: CGFloat = 38
+    /// Gap between the anchor and the menu.
+    static let anchorGap: CGFloat = 4
+    /// Divider: `height: 1px; margin: 5px 4px`.
+    static let dividerInset: CGFloat = 4
+    static let dividerMargin: CGFloat = 5
+    /// The left column of a row: icon or glyph.
+    static let iconColumn: CGFloat = 16
+    static let icon: CGFloat = 14
+    /// The `›` column of rows that lead further.
+    static let moreColumn: CGFloat = 12
+    /// Room kept for the title when a note is long.
+    static let titleReserve: CGFloat = 40
+    /// Font size of group rows (Recent, Local, Remote).
+    static let groupFont: Double = 13
+    /// Icon in a header row.
+    static let headerIcon: CGFloat = 12
+}
+
+private enum KeyCode {
+    static let down: UInt16 = 125
+    static let up: UInt16 = 126
+    static let enter: UInt16 = 36
+    static let keypadEnter: UInt16 = 76
+    static let escape: UInt16 = 53
+}
+
 /// One choice in a ``PopupMenu``.
 package struct MenuItem {
     package var title: String
@@ -129,7 +164,7 @@ package final class PopupMenu: Surface {
         scrollView.documentView = list
         addSubview(scrollView)
         if let searchField {
-            let icon = IconView(.search, size: 14, color: Theme.Color.textMuted)
+            let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
             icon.identifier = NSUserInterfaceItemIdentifier("searchIcon")
             addSubview(icon)
             addSubview(searchField)
@@ -158,7 +193,7 @@ package final class PopupMenu: Surface {
         self.host = host
         self.onClose = onClose
         let padding = DesignTokens.Space.s6
-        let searchHeight: CGFloat = searchField == nil ? 0 : 32
+        let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
         let listHeight = list.frame.height
         let available = host.bounds.height - DesignTokens.Space.s16 * 2
         let height = min(listHeight + padding * 2 + searchHeight, available)
@@ -166,10 +201,10 @@ package final class PopupMenu: Surface {
         switch placement {
         case .belowLeading:
             let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.minX, y: rect.maxY + 4)
+            origin = NSPoint(x: rect.minX, y: rect.maxY + MenuMetrics.anchorGap)
         case .belowTrailing:
             let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + 4)
+            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + MenuMetrics.anchorGap)
         case .at(let point):
             origin = host.convert(point, from: nil)
         }
@@ -222,9 +257,10 @@ package final class PopupMenu: Surface {
             case .divider:
                 guard !filtering else { continue }
                 let line = Surface(background: Theme.Color.borderDivider)
-                line.frame = NSRect(x: 4, y: y + 5, width: width - 8, height: 1)
+                let inset = MenuMetrics.dividerInset
+                line.frame = NSRect(x: inset, y: y + MenuMetrics.dividerMargin, width: width - inset * 2, height: 1)
                 list.addSubview(line)
-                y += 11
+                y += MenuMetrics.dividerMargin * 2 + 1
             case .header(let title, let glyph, let glyphColor, let icon, let trailing):
                 guard !filtering else { continue }
                 let header = MenuHeaderView(
@@ -248,15 +284,20 @@ package final class PopupMenu: Surface {
         var top = padding
         if let searchField {
             let iconView = subviews.first { $0.identifier?.rawValue == "searchIcon" }
-            iconView?.frame = NSRect(x: padding + 8, y: top + 9, width: 14, height: 14)
+            iconView?.frame = NSRect(
+                x: padding + MenuMetrics.searchIconX,
+                y: top + MenuMetrics.searchIconTop,
+                width: MenuMetrics.searchIcon,
+                height: MenuMetrics.searchIcon
+            )
             let fieldHeight = searchField.fittingSize.height
             searchField.frame = NSRect(
-                x: padding + 30,
-                y: top + (32 - fieldHeight) / 2,
-                width: bounds.width - padding * 2 - 38,
+                x: padding + MenuMetrics.searchFieldX,
+                y: top + (MenuMetrics.searchHeight - fieldHeight) / 2,
+                width: bounds.width - padding * 2 - MenuMetrics.searchFieldRight,
                 height: fieldHeight
             )
-            top += 32
+            top += MenuMetrics.searchHeight
         }
         scrollView.frame = NSRect(
             x: padding,
@@ -313,13 +354,13 @@ package final class PopupMenu: Surface {
 
     fileprivate func handleKey(_ event: NSEvent) -> Bool {
         switch event.keyCode {
-        case 125:
+        case KeyCode.down:
             moveHighlight(by: 1)
-        case 126:
+        case KeyCode.up:
             moveHighlight(by: -1)
-        case 36, 76:
+        case KeyCode.enter, KeyCode.keypadEnter:
             searchSubmitted()
-        case 53:
+        case KeyCode.escape:
             close()
         default:
             guard searchField == nil, let character = event.charactersIgnoringModifiers?.first,
@@ -372,7 +413,7 @@ private final class MenuRowView: Surface {
             ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
         let iconColor = item.isDestructive ? Theme.Color.statusError : item.iconColor
         if let icon = item.icon {
-            iconView = IconView(icon, size: 14, color: iconColor, fill: item.iconFill)
+            iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor, fill: item.iconFill)
         } else if let glyph = item.glyph {
             let label = TextLabel(glyph, font: Typography.glyph, color: iconColor)
             label.alignment = .center
@@ -383,7 +424,8 @@ private final class MenuRowView: Surface {
         let font: NSFont =
             item.monoTitle
             ? Typography.monoRow
-            : (item.isGroup ? DesignTokens.Text.heading.resized(to: 13) : DesignTokens.Text.body.nsFont)
+            : (item.isGroup
+                ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
         let noteText = item.key ?? item.note
         note = noteText.map {
@@ -410,21 +452,21 @@ private final class MenuRowView: Surface {
         let height = bounds.height
         var x = DesignTokens.Space.s8 + item.indent
         if let iconView {
-            let side: CGFloat = 16
+            let side = MenuMetrics.iconColumn
             iconView.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
             if let label = iconView as? TextLabel {
                 let labelHeight = label.fittingSize.height
                 label.frame = NSRect(x: x, y: (height - labelHeight) / 2, width: side, height: labelHeight)
             }
         }
-        x += 16 + DesignTokens.Space.s8
+        x += MenuMetrics.iconColumn + DesignTokens.Space.s8
         var right = bounds.width - DesignTokens.Space.s8
         if let more {
-            place(more, x: right - 12, height: height, width: 12)
-            right -= 12 + DesignTokens.Space.s8
+            place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
+            right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {
-            let width = min(note.fittingWidth, max(0, right - x - 40))
+            let width = min(note.fittingWidth, max(0, right - x - MenuMetrics.titleReserve))
             place(note, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }
@@ -469,7 +511,7 @@ private final class MenuHeaderView: FlippedView {
             ]
         )
         self.glyph = glyph.map { TextLabel($0, style: DesignTokens.Text.body, color: glyphColor) }
-        self.icon = icon.map { IconView($0, size: 12, color: Theme.Color.statusRemote) }
+        self.icon = icon.map { IconView($0, size: MenuMetrics.headerIcon, color: Theme.Color.statusRemote) }
         self.trailing = trailing.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody) }
         super.init(frame: .zero)
         [self.title, self.glyph, self.icon, self.trailing].compactMap(\.self).forEach(addSubview)
@@ -490,8 +532,9 @@ private final class MenuHeaderView: FlippedView {
             right -= width + DesignTokens.Space.s6
         }
         if let icon {
-            icon.frame = NSRect(x: right - 12, y: (height - 12) / 2, width: 12, height: 12)
-            right -= 12 + DesignTokens.Space.s6
+            let side = MenuMetrics.headerIcon
+            icon.frame = NSRect(x: right - side, y: (height - side) / 2, width: side, height: side)
+            right -= side + DesignTokens.Space.s6
         }
         if let glyph {
             let width = glyph.fittingWidth

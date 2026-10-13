@@ -2,6 +2,35 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the title bar, from the title bar of `Main.dc.html` (shared by every window board).
+private enum TitleBarMetrics {
+    /// A traffic light circle; the window buttons are centred on it.
+    static let trafficLight: CGFloat = 12
+    /// Sidebar toggle, "+" and the branch widget.
+    static let button: CGFloat = 28
+    static let openIcon: CGFloat = 14
+    static let openGap: CGFloat = 8
+    /// Project tabs: smallest width while squeezed, room kept for "+", gap opened where a tab drops.
+    static let tabMinWidth: CGFloat = 160
+    static let squeezedTabWidth: CGFloat = 100
+    static let openButtonRoom: CGFloat = 44
+    static let dropGap: CGFloat = 24
+    /// How far the mouse moves before a tab is dragged.
+    static let dragThreshold: CGFloat = 6
+    /// A window made from a dropped tab: its size when there is no window to copy, and where the
+    /// tab sits under the mouse.
+    static let detachedSize = NSSize(width: 1200, height: 800)
+    static let detachedOffsetX: CGFloat = 120
+    static let detachedOffsetY: CGFloat = 20
+    /// Branch widget icons.
+    static let branchIcon: CGFloat = 14
+    static let chevron: CGFloat = 10
+    /// Indent of nested rows in the branch menu.
+    static let menuIndent: CGFloat = 16
+    /// Branches under Recent in the branch menu.
+    static let recentBranches = 3
+}
+
 /// The window's title bar: traffic lights, sidebar toggle, project tabs, "+", and the branch widget.
 ///
 /// Project tabs can be dragged to reorder them, into another window's title bar, or out of every
@@ -29,7 +58,7 @@ package final class TitleBarView: Surface {
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.bottom]
         sidebarButton.onPress = { [weak self] in self?.model.selectedProject?.toggleSidebar() }
-        openButton.iconSize = 14
+        openButton.iconSize = TitleBarMetrics.openIcon
         openButton.toolTip = "Open a project"
         openButton.onPress = { [weak self] in self?.onOpenFolder?() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
@@ -73,26 +102,29 @@ package final class TitleBarView: Surface {
 
     override package func layout() {
         super.layout()
+        typealias Dims = TitleBarMetrics
+        // The bottom divider is not part of the bar.
         let height = bounds.height - 1
-        let lightsWidth = Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + 12
-        sidebarButton.frame = NSRect(x: lightsWidth, y: (height - 28) / 2, width: 28, height: 28)
-        var x = lightsWidth + 28 + DesignTokens.Space.s8
+        let buttonTop = (height - Dims.button) / 2
+        let lightsWidth = Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
+        sidebarButton.frame = NSRect(x: lightsWidth, y: buttonTop, width: Dims.button, height: Dims.button)
+        var x = lightsWidth + Dims.button + DesignTokens.Space.s8
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2)
         for (index, tab) in tabs.enumerated() {
-            if dropIndex == index { x += 24 }
-            let width = min(tab.fittingWidth, max(100, right - x - 44))
+            if dropIndex == index { x += Dims.dropGap }
+            let width = min(tab.fittingWidth, max(Dims.squeezedTabWidth, right - x - Dims.openButtonRoom))
             tab.frame = NSRect(x: x, y: 0, width: width, height: height)
             x += width
         }
-        if dropIndex == tabs.count { x += 24 }
-        openButton.frame = NSRect(x: x + 8, y: (height - 28) / 2, width: 28, height: 28)
+        if dropIndex == tabs.count { x += Dims.dropGap }
+        openButton.frame = NSRect(x: x + Dims.openGap, y: buttonTop, width: Dims.button, height: Dims.button)
         if !branchButton.isHidden {
             branchButton.frame = NSRect(
                 x: bounds.width - DesignTokens.Space.s12 - branchWidth,
-                y: (height - 28) / 2,
+                y: buttonTop,
                 width: branchWidth,
-                height: 28
+                height: Dims.button
             )
         }
         positionTrafficLights()
@@ -118,7 +150,9 @@ package final class TitleBarView: Surface {
             guard let button = nsWindow.standardWindowButton(kind), let parent = button.superview else { continue }
             let size = button.frame.size
             let centerY = parent.convert(NSPoint(x: 0, y: container.frame.height / 2), from: container).y
-            let x = Metrics.trafficLightInset - (size.width - 12) / 2 + CGFloat(index) * Metrics.trafficLightSpacing
+            let x =
+                Metrics.trafficLightInset - (size.width - TitleBarMetrics.trafficLight) / 2
+                + CGFloat(index) * Metrics.trafficLightSpacing
             button.setFrameOrigin(NSPoint(x: x, y: (centerY - size.height / 2).rounded()))
         }
     }
@@ -169,10 +203,10 @@ package final class TitleBarView: Surface {
     }
 
     private func detach(_ project: ProjectStore, at screenPoint: NSPoint) {
-        let size = window?.frame.size ?? NSSize(width: 1200, height: 800)
+        let size = window?.frame.size ?? TitleBarMetrics.detachedSize
         let frame = WindowGeometry(
-            x: screenPoint.x - 120,
-            y: screenPoint.y - size.height + 20,
+            x: screenPoint.x - TitleBarMetrics.detachedOffsetX,
+            y: screenPoint.y - size.height + TitleBarMetrics.detachedOffsetY,
             width: size.width,
             height: size.height
         )
@@ -241,15 +275,16 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     var fittingWidth: CGFloat {
         var width = DesignTokens.Space.s16 * 2 + Metrics.dotLarge + DesignTokens.Space.s8 + name.fittingWidth
         if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
-        return max(160, ceil(width))
+        return max(TitleBarMetrics.tabMinWidth, ceil(width))
     }
 
     override func layout() {
         super.layout()
         let height = bounds.height
+        let dotSize = Metrics.dotLarge
         var x = DesignTokens.Space.s16
-        dot.frame = NSRect(x: x, y: (height - 8) / 2, width: 8, height: 8)
-        x += 8 + DesignTokens.Space.s8
+        dot.frame = NSRect(x: x, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        x += dotSize + DesignTokens.Space.s8
         let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
         let nameWidth = min(name.fittingWidth, bounds.width - x - DesignTokens.Space.s16 - countWidth)
         place(name, x: x, height: height, width: nameWidth)
@@ -266,7 +301,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     override func mouseDragged(with event: NSEvent) {
         guard let start = mouseDownPoint, let project else { return }
         let distance = hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y)
-        guard distance > 6 else { return }
+        guard distance > TitleBarMetrics.dragThreshold else { return }
         mouseDownPoint = nil
         let item = NSPasteboardItem()
         item.setString(project.project.root.path(percentEncoded: false), forType: TitleBarView.projectTabType)
@@ -301,10 +336,10 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
 
 /// The branch widget: `⎇ main ↑2 ▾`.
 private final class BranchButton: ChromeButton {
-    private let branchIcon = IconView(.branch, size: 14, color: Theme.Color.statusRemote)
+    private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let chevron = IconView(.chevronDown, size: 10, color: Theme.Color.textMuted)
+    private let chevron = IconView(.chevronDown, size: TitleBarMetrics.chevron, color: Theme.Color.textMuted)
 
     init() {
         super.init(style: .secondary)
@@ -323,8 +358,10 @@ private final class BranchButton: ChromeButton {
     }
 
     var fittingWidth: CGFloat {
+        typealias Dims = TitleBarMetrics
         var width =
-            DesignTokens.Space.s10 * 2 + 14 + DesignTokens.Space.s8 + name.fittingWidth + DesignTokens.Space.s8 + 10
+            DesignTokens.Space.s10 * 2 + Dims.branchIcon + DesignTokens.Space.s8 + name.fittingWidth
+            + DesignTokens.Space.s8 + Dims.chevron
         if !counts.stringValue.isEmpty { width += DesignTokens.Space.s8 + counts.fittingWidth }
         return ceil(width)
     }
@@ -343,8 +380,9 @@ private final class BranchButton: ChromeButton {
         super.layout()
         let height = bounds.height
         var x = DesignTokens.Space.s10
-        branchIcon.frame = NSRect(x: x, y: (height - 14) / 2, width: 14, height: 14)
-        x += 14 + DesignTokens.Space.s8
+        let iconSize = TitleBarMetrics.branchIcon
+        branchIcon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
+        x += iconSize + DesignTokens.Space.s8
         let nameWidth = name.fittingWidth
         place(name, x: x, height: height, width: nameWidth)
         x += nameWidth + DesignTokens.Space.s8
@@ -353,7 +391,8 @@ private final class BranchButton: ChromeButton {
             place(counts, x: x, height: height, width: width)
             x += width + DesignTokens.Space.s8
         }
-        chevron.frame = NSRect(x: x, y: (height - 10) / 2, width: 10, height: 10)
+        let chevronSize = TitleBarMetrics.chevron
+        chevron.frame = NSRect(x: x, y: (height - chevronSize) / 2, width: chevronSize, height: chevronSize)
     }
 }
 
@@ -387,7 +426,7 @@ enum BranchMenu {
         )
         let locals = refs.filter { $0.kind == .local }
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-            .filter { inWorkspace[$0.name] == nil }.prefix(3)
+            .filter { inWorkspace[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
         func branchRow(_ ref: BranchRef, depth: Int, note: String?, title: String? = nil) -> MenuEntry {
             let name = title ?? ref.name
             let favourite = ref.kind == .local && ["main", "master"].contains(name)
@@ -395,7 +434,7 @@ enum BranchMenu {
                 guard let project else { return }
                 hooks.branchActions?(project, ref)
             }
-            item.indent = CGFloat(depth) * 16
+            item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
             item.iconColor = favourite ? Theme.Color.statusWaiting : Theme.Color.statusRemote
             item.iconFill = ref.isCurrent ? Theme.Color.statusWaiting : nil
             item.isSelected = ref.isCurrent && depth == 1 && note == ref.upstream
@@ -414,7 +453,7 @@ enum BranchMenu {
             var item = MenuItem(title, icon: icon)
             item.isGroup = icon == .chevronDown
             item.iconColor = Theme.Color.textMuted
-            item.indent = CGFloat(depth) * 16
+            item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
             entries.append(.item(item))
         }
         if !recent.isEmpty {

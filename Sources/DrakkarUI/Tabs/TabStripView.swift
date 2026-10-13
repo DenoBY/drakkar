@@ -2,6 +2,30 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the inner tab strip, from the tab bar of `Main.dc.html`.
+private enum StripMetrics {
+    /// Split buttons: 32×28.
+    static let splitWidth: CGFloat = 32
+    static let button: CGFloat = 28
+    /// The "+" button: 28×26, 4 points after the last tab.
+    static let newHeight: CGFloat = 26
+    static let newGap: CGFloat = 4
+    static let icon: CGFloat = 13
+    /// Review sits 6 points left of the split buttons.
+    static let reviewGap: CGFloat = 6
+    /// Room kept for "+" and the narrowest a tab gets when squeezed.
+    static let newButtonRoom: CGFloat = 40
+    static let squeezedTabWidth: CGFloat = 80
+    /// A tab: `padding: 0 14px`, glyph column 14 points.
+    static let tabPadding: CGFloat = 14
+    static let glyphColumn: CGFloat = 14
+    /// The rename field inside a tab.
+    static let renameMinWidth: CGFloat = 180
+    static let renameHeight: CGFloat = 24
+    static let renamePull: CGFloat = 4
+    static let renameRight: CGFloat = 10
+}
+
 /// The tabs of a project above its panes: tab buttons, "+" for a new tab, Review and split buttons.
 package final class TabStripView: Surface {
     private weak var project: ProjectStore?
@@ -18,11 +42,11 @@ package final class TabStripView: Surface {
         self.hooks = hooks
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
-        newButton.iconSize = 13
+        newButton.iconSize = StripMetrics.icon
         newButton.toolTip = "New tab (⌘T)"
         newButton.onPress = { [weak self] in self?.showNewTabMenu() }
         reviewButton.keyHint = "⌘R"
-        reviewButton.iconSize = 13
+        reviewButton.iconSize = StripMetrics.icon
         reviewButton.onPress = { [weak self] in self?.review() }
         splitRightButton.toolTip = "Split right: a shell or claude in this tab's folder"
         splitDownButton.toolTip = "Split down: a shell or claude in this tab's folder"
@@ -60,25 +84,38 @@ package final class TabStripView: Surface {
 
     override package func layout() {
         super.layout()
+        typealias Dims = StripMetrics
+        // The bottom divider is not part of the strip.
         let height = bounds.height - 1
+        let buttonTop = (height - Dims.button) / 2
         var right = bounds.width - DesignTokens.Space.s8
         for button in [splitDownButton, splitRightButton] {
-            button.frame = NSRect(x: right - 32, y: (height - 28) / 2, width: 32, height: 28)
-            right -= 32 + DesignTokens.Space.s2
+            button.frame = NSRect(x: right - Dims.splitWidth, y: buttonTop, width: Dims.splitWidth, height: Dims.button)
+            right -= Dims.splitWidth + DesignTokens.Space.s2
         }
         if !reviewButton.isHidden {
             let width = reviewButton.intrinsicContentSize.width
-            reviewButton.frame = NSRect(x: right - 6 - width, y: (height - 28) / 2, width: width, height: 28)
-            right -= width + 6 + DesignTokens.Space.s2
+            reviewButton.frame = NSRect(
+                x: right - Dims.reviewGap - width,
+                y: buttonTop,
+                width: width,
+                height: Dims.button
+            )
+            right -= width + Dims.reviewGap + DesignTokens.Space.s2
         }
         var x: CGFloat = 0
-        let available = right - 40
+        let available = right - Dims.newButtonRoom
         for button in tabButtons {
-            let width = min(button.fittingWidth, max(80, available - x))
+            let width = min(button.fittingWidth, max(Dims.squeezedTabWidth, available - x))
             button.frame = NSRect(x: x, y: 0, width: width, height: height)
             x += width
         }
-        newButton.frame = NSRect(x: x + 4, y: (height - 26) / 2, width: 28, height: 26)
+        newButton.frame = NSRect(
+            x: x + Dims.newGap,
+            y: (height - Dims.newHeight) / 2,
+            width: Dims.button,
+            height: Dims.newHeight
+        )
     }
 
     // MARK: - Menus
@@ -214,7 +251,7 @@ private final class TabButton: Surface {
         case .panes where tab.primaryKind == .claude:
             icon = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
         case .panes:
-            icon = IconView(.terminal, size: 13, color: Theme.Color.textMuted)
+            icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }
         let nameColor =
             isSelected
@@ -258,11 +295,11 @@ private final class TabButton: Surface {
     }
 
     var fittingWidth: CGFloat {
-        let padding = DesignTokens.Space.s12 + 2
-        var width = padding * 2 + 14 + DesignTokens.Space.s8 + name.fittingWidth
+        typealias Dims = StripMetrics
+        var width = Dims.tabPadding * 2 + Dims.glyphColumn + DesignTokens.Space.s8 + name.fittingWidth
         if dot.style != .hidden { width += DesignTokens.Space.s8 + Metrics.dotMedium }
         if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
-        if renameField != nil { width = max(width, 180) }
+        if renameField != nil { width = max(width, Dims.renameMinWidth) }
         return ceil(width)
     }
 
@@ -270,16 +307,22 @@ private final class TabButton: Surface {
         super.layout()
         let height = bounds.height
         accentLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.activeTabLine)
-        var x = DesignTokens.Space.s12 + 2
-        let iconSize: CGFloat = icon is IconView ? 13 : 14
+        typealias Dims = StripMetrics
+        var x = Dims.tabPadding
+        let iconSize = icon is IconView ? Dims.icon : Dims.glyphColumn
         if let label = icon as? TextLabel {
-            place(label, x: x, height: height, width: 14)
+            place(label, x: x, height: height, width: Dims.glyphColumn)
         } else {
             icon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         }
-        x += 14 + DesignTokens.Space.s8
+        x += Dims.glyphColumn + DesignTokens.Space.s8
         if let renameField {
-            renameField.frame = NSRect(x: x - 4, y: (height - 24) / 2, width: bounds.width - x - 10, height: 24)
+            renameField.frame = NSRect(
+                x: x - Dims.renamePull,
+                y: (height - Dims.renameHeight) / 2,
+                width: bounds.width - x - Dims.renameRight,
+                height: Dims.renameHeight
+            )
             name.isHidden = true
             return
         }

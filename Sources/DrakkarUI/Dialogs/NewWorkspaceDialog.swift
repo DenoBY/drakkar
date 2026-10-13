@@ -2,6 +2,53 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the New workspace form, from `NewWorkspace.dc.html`.
+private enum NewWorkspaceMetrics {
+    static let dialogWidth: CGFloat = 600
+    /// Padding of the form inside the dialog.
+    static let inset: CGFloat = 16
+    /// Gap between the Agent and Based on columns.
+    static let columnGap: CGFloat = 12
+    /// Height of a label or hint line.
+    static let line: CGFloat = 16
+    /// Gap between a label and its field.
+    static let labelGap: CGFloat = 6
+    /// Gap between the groups of the form.
+    static let groupGap: CGFloat = 16
+    static let baseLabelWidth: CGFloat = 200
+    static let nameLabelWidth: CGFloat = 100
+    static let optionalWidth: CGFloat = 60
+    /// Error dot of a name that cannot be used, and the text after it.
+    static let errorDot: CGFloat = 7
+    static let errorDotTop: CGFloat = 5
+    static let errorTextOffset: CGFloat = 13
+    static let errorLinkGap: CGFloat = 12
+    static let folderHintGap: CGFloat = 16
+    /// The Advanced toggle: its row, its pull to the left and the summary after it.
+    static let advancedHeight: CGFloat = 26
+    static let advancedPull: CGFloat = 8
+    static let advancedIcon: CGFloat = 10
+    static let summaryGap: CGFloat = 2
+    static let summaryTop: CGFloat = 5
+    /// The open Advanced section: its indent, rows and gaps.
+    static let advancedGap: CGFloat = 10
+    static let advancedIndent: CGFloat = 16
+    static let checkboxHeight: CGFloat = 22
+    static let setupNoteHeight: CGFloat = 18
+    static let bottom: CGFloat = 4
+    static let baseMenuMinWidth: CGFloat = 300
+    /// The Based on select.
+    static let selectPadding: CGFloat = 10
+    static let selectIcon: CGFloat = 13
+    static let selectNameX: CGFloat = 31
+    static let selectGap: CGFloat = 8
+    static let selectChevron: CGFloat = 10
+    static let selectReserve: CGFloat = 60
+    /// `⎇ worktree-ws-4` under the name.
+    static let captionIcon: CGFloat = 12
+    static let captionTextX: CGFloat = 18
+}
+
 /// The New workspace form (⇧⌘N): agent, base branch, optional name, copied files and setup script.
 @MainActor
 final class NewWorkspaceDialog {
@@ -23,7 +70,7 @@ final class NewWorkspaceDialog {
         dialog = DialogView(
             title: "New workspace",
             accessory: accessory,
-            width: 600,
+            width: NewWorkspaceMetrics.dialogWidth,
             body: body,
             hint: "⌘↵ create · Esc close",
             buttons: [cancel, create]
@@ -125,7 +172,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         )
         nameField.field.delegate = self
         advanced.textFont = DesignTokens.Text.small.nsFont
-        advanced.iconSize = 10
+        advanced.iconSize = NewWorkspaceMetrics.advancedIcon
         useFree.textFont = DesignTokens.Text.small.nsFont
         openTaken.textFont = DesignTokens.Text.small.nsFont
         agents.onChange = { [weak self] index in
@@ -290,7 +337,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             }
             entries.append(.item(item))
         }
-        let menu = PopupMenu(entries, width: max(300, baseButton.frame.width), searchPlaceholder: "Search branches")
+        let menu = PopupMenu(
+            entries,
+            width: max(NewWorkspaceMetrics.baseMenuMinWidth, baseButton.frame.width),
+            searchPlaceholder: "Search branches"
+        )
         baseButton.isOpen = true
         let anchor = baseButton.convert(baseButton.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.baseButton.isOpen = false
@@ -298,8 +349,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     // MARK: - Layout
-
-    private let inset: CGFloat = 16
 
     func height(forWidth width: CGFloat) -> CGFloat {
         layoutFields(width: width, apply: false)
@@ -312,76 +361,80 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// Lays the fields out top-down; returns the total height.
     private func layoutFields(width: CGFloat, apply: Bool) -> CGFloat {
+        typealias Dims = NewWorkspaceMetrics
+        let inset = Dims.inset
         let inner = width - inset * 2
-        var y: CGFloat = 16
+        var y = Dims.inset
         func set(_ view: NSView, _ frame: NSRect) {
             if apply { view.frame = frame }
         }
         let agentsWidth = agents.fittingSize.width
-        let column = inset + agentsWidth + 12
-        set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: 16))
-        set(baseLabel, NSRect(x: column, y: y, width: 200, height: 16))
-        y += 16 + 6
+        let column = inset + agentsWidth + Dims.columnGap
+        set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: Dims.line))
+        set(baseLabel, NSRect(x: column, y: y, width: Dims.baseLabelWidth, height: Dims.line))
+        y += Dims.line + Dims.labelGap
         set(agents, NSRect(x: inset, y: y, width: agentsWidth, height: DesignTokens.Size.field))
         set(baseButton, NSRect(x: column, y: y, width: width - inset - column, height: DesignTokens.Size.field))
-        y += DesignTokens.Size.field + 6
+        y += DesignTokens.Size.field + Dims.labelGap
         let noteHeight = baseNote.fittingHeight(width: inner)
         set(baseNote, NSRect(x: inset, y: y, width: inner, height: noteHeight))
-        y += noteHeight + 16
+        y += noteHeight + Dims.groupGap
 
-        set(nameLabel, NSRect(x: inset, y: y, width: 100, height: 16))
-        set(optional, NSRect(x: width - inset - 60, y: y, width: 60, height: 16))
+        set(nameLabel, NSRect(x: inset, y: y, width: Dims.nameLabelWidth, height: Dims.line))
+        set(optional, NSRect(x: width - inset - Dims.optionalWidth, y: y, width: Dims.optionalWidth, height: Dims.line))
         optional.alignment = .right
-        y += 16 + 6
+        y += Dims.line + Dims.labelGap
         set(nameField, NSRect(x: inset, y: y, width: inner, height: DesignTokens.Size.field))
-        y += DesignTokens.Size.field + 6
+        y += DesignTokens.Size.field + Dims.labelGap
         if nameProblem != nil {
-            set(takenDot, NSRect(x: inset, y: y + 5, width: 7, height: 7))
+            set(takenDot, NSRect(x: inset, y: y + Dims.errorDotTop, width: Dims.errorDot, height: Dims.errorDot))
+            let textX = inset + Dims.errorTextOffset
             let textWidth = takenText.fittingWidth
-            set(takenText, NSRect(x: inset + 13, y: y, width: textWidth, height: 16))
+            set(takenText, NSRect(x: textX, y: y, width: textWidth, height: Dims.line))
             let openWidth = openTaken.intrinsicContentSize.width
-            set(openTaken, NSRect(x: inset + 13 + textWidth + 12, y: y, width: openWidth, height: 16))
-            set(
-                useFree,
-                NSRect(
-                    x: inset + 13 + textWidth + 24 + openWidth,
-                    y: y,
-                    width: useFree.intrinsicContentSize.width,
-                    height: 16
-                )
-            )
-            y += 16 + 16
+            let openX = textX + textWidth + Dims.errorLinkGap
+            set(openTaken, NSRect(x: openX, y: y, width: openWidth, height: Dims.line))
+            let freeX = openX + openWidth + Dims.errorLinkGap
+            set(useFree, NSRect(x: freeX, y: y, width: useFree.intrinsicContentSize.width, height: Dims.line))
+            y += Dims.line + Dims.groupGap
         } else {
             let branchWidth = branchHint.fittingWidth
-            set(branchHint, NSRect(x: inset, y: y, width: branchWidth, height: 16))
-            set(folderHint, NSRect(x: inset + branchWidth + 16, y: y, width: folderHint.fittingWidth, height: 16))
-            y += 16 + 6
+            set(branchHint, NSRect(x: inset, y: y, width: branchWidth, height: Dims.line))
+            let folderX = inset + branchWidth + Dims.folderHintGap
+            set(folderHint, NSRect(x: folderX, y: y, width: folderHint.fittingWidth, height: Dims.line))
+            y += Dims.line + Dims.labelGap
             let notesHeight = nameNotes.fittingHeight(width: inner)
             set(nameNotes, NSRect(x: inset, y: y, width: inner, height: notesHeight))
-            y += notesHeight + 16
+            y += notesHeight + Dims.groupGap
         }
 
         let advancedWidth = advanced.intrinsicContentSize.width
-        set(advanced, NSRect(x: inset - 8, y: y, width: advancedWidth, height: 26))
+        let advancedX = inset - Dims.advancedPull
+        set(advanced, NSRect(x: advancedX, y: y, width: advancedWidth, height: Dims.advancedHeight))
         set(
             advancedSummary,
-            NSRect(x: inset - 8 + advancedWidth + 2, y: y + 5, width: inner - advancedWidth, height: 16)
+            NSRect(
+                x: advancedX + advancedWidth + Dims.summaryGap,
+                y: y + Dims.summaryTop,
+                width: inner - advancedWidth,
+                height: Dims.line
+            )
         )
-        y += 26
+        y += Dims.advancedHeight
         if advancedOpen {
-            y += 10
-            let left = inset + 16
+            y += Dims.advancedGap
+            let left = inset + Dims.advancedIndent
             let fieldWidth = width - inset - left
-            set(copyFiles, NSRect(x: left, y: y, width: fieldWidth, height: 22))
-            y += 22 + 10
-            set(setupLabel, NSRect(x: left, y: y, width: fieldWidth, height: 16))
-            y += 16 + 6
+            set(copyFiles, NSRect(x: left, y: y, width: fieldWidth, height: Dims.checkboxHeight))
+            y += Dims.checkboxHeight + Dims.advancedGap
+            set(setupLabel, NSRect(x: left, y: y, width: fieldWidth, height: Dims.line))
+            y += Dims.line + Dims.labelGap
             set(setupField, NSRect(x: left, y: y, width: fieldWidth, height: DesignTokens.Size.field))
-            y += DesignTokens.Size.field + 6
-            set(setupNote, NSRect(x: left, y: y, width: fieldWidth, height: 18))
-            y += 18
+            y += DesignTokens.Size.field + Dims.labelGap
+            set(setupNote, NSRect(x: left, y: y, width: fieldWidth, height: Dims.setupNoteHeight))
+            y += Dims.setupNoteHeight
         }
-        return y + 4
+        return y + Dims.bottom
     }
 
     // MARK: - Name field
@@ -406,10 +459,10 @@ private final class BaseSelect: Surface {
     var isOpen = false {
         didSet { background = isOpen ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal }
     }
-    private let icon = IconView(.branch, size: 13, color: Theme.Color.statusRemote)
+    private let icon = IconView(.branch, size: NewWorkspaceMetrics.selectIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let extra = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let chevron = IconView(.chevronDown, size: 10, color: Theme.Color.textMuted)
+    private let chevron = IconView(.chevronDown, size: NewWorkspaceMetrics.selectChevron, color: Theme.Color.textMuted)
 
     init() {
         super.init(
@@ -433,12 +486,24 @@ private final class BaseSelect: Surface {
 
     override func layout() {
         super.layout()
+        typealias Dims = NewWorkspaceMetrics
         let height = bounds.height
-        icon.frame = NSRect(x: 10, y: (height - 13) / 2, width: 13, height: 13)
-        let nameWidth = min(name.fittingWidth, bounds.width - 60)
-        place(name, x: 31, height: height, width: nameWidth)
-        chevron.frame = NSRect(x: bounds.width - 10 - 10, y: (height - 10) / 2, width: 10, height: 10)
-        place(extra, x: 31 + nameWidth + 8, height: height, width: max(0, chevron.frame.minX - 39 - nameWidth - 8))
+        icon.frame = NSRect(
+            x: Dims.selectPadding,
+            y: (height - Dims.selectIcon) / 2,
+            width: Dims.selectIcon,
+            height: Dims.selectIcon
+        )
+        let nameWidth = min(name.fittingWidth, bounds.width - Dims.selectReserve)
+        place(name, x: Dims.selectNameX, height: height, width: nameWidth)
+        chevron.frame = NSRect(
+            x: bounds.width - Dims.selectPadding - Dims.selectChevron,
+            y: (height - Dims.selectChevron) / 2,
+            width: Dims.selectChevron,
+            height: Dims.selectChevron
+        )
+        let extraX = Dims.selectNameX + nameWidth + Dims.selectGap
+        place(extra, x: extraX, height: height, width: max(0, chevron.frame.minX - Dims.selectGap - extraX))
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -457,7 +522,7 @@ private final class IconCaption: FlippedView {
     }
 
     init(icon: Icon, color: RGBA) {
-        self.icon = IconView(icon, size: 12, color: color)
+        self.icon = IconView(icon, size: NewWorkspaceMetrics.captionIcon, color: color)
         super.init(frame: .zero)
         addSubview(self.icon)
         addSubview(label)
@@ -468,11 +533,17 @@ private final class IconCaption: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    var fittingWidth: CGFloat { 18 + label.fittingWidth }
+    var fittingWidth: CGFloat { NewWorkspaceMetrics.captionTextX + label.fittingWidth }
 
     override func layout() {
         super.layout()
-        icon.frame = NSRect(x: 0, y: (bounds.height - 12) / 2, width: 12, height: 12)
-        place(label, x: 18, height: bounds.height, width: bounds.width - 18)
+        typealias Dims = NewWorkspaceMetrics
+        icon.frame = NSRect(
+            x: 0,
+            y: (bounds.height - Dims.captionIcon) / 2,
+            width: Dims.captionIcon,
+            height: Dims.captionIcon
+        )
+        place(label, x: Dims.captionTextX, height: bounds.height, width: bounds.width - Dims.captionTextX)
     }
 }

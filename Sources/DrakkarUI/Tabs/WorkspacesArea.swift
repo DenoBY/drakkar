@@ -2,6 +2,20 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the Git log slot, from the Git panel of `Main.dc.html`.
+///
+/// The panel is 340 tall; its header is 34 with the "—" button 28×26 at `padding: 0 8px`.
+private enum GitLogMetrics {
+    static let height: CGFloat = 340
+    static let headerHeight: CGFloat = 34
+    static let titleWidth: CGFloat = 60
+    static let hideWidth: CGFloat = 28
+    static let hideHeight: CGFloat = 26
+    static let hideIcon: CGFloat = 14
+    static let hideRight: CGFloat = 8
+    static let hideTop: CGFloat = 4
+}
+
 /// The Workspaces work area: the tab strip, the active tab's panes, and the Git log slot (⌘9).
 ///
 /// Every tab of the project keeps its view in the window, hidden when not shown, so its terminals
@@ -113,7 +127,7 @@ package final class WorkspacesArea: FlippedView {
     override package func layout() {
         super.layout()
         strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.tabStripHeight)
-        let logHeight: CGFloat = gitLog == nil ? 0 : min(340, bounds.height / 2)
+        let logHeight: CGFloat = gitLog == nil ? 0 : min(GitLogMetrics.height, bounds.height / 2)
         gitLog?.frame = NSRect(x: 0, y: bounds.height - logHeight, width: bounds.width, height: logHeight)
         content.frame = NSRect(
             x: 0,
@@ -138,7 +152,7 @@ private final class GitLogSlot: Surface {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.top]
         header.dividers = [.bottom]
-        hide.iconSize = 14
+        hide.iconSize = GitLogMetrics.hideIcon
         hide.toolTip = "Hide (⌘9)"
         hide.onPress = onHide
         header.addSubview(title)
@@ -154,9 +168,17 @@ private final class GitLogSlot: Surface {
 
     override func layout() {
         super.layout()
-        header.frame = NSRect(x: 0, y: 1, width: bounds.width, height: 34)
-        header.place(title, x: DesignTokens.Space.s12, height: 34, width: 60)
-        hide.frame = NSRect(x: bounds.width - 8 - 28, y: 4, width: 28, height: 26)
-        body?.frame = NSRect(x: 0, y: 35, width: bounds.width, height: max(0, bounds.height - 35))
+        typealias Dims = GitLogMetrics
+        // The top divider takes the first point.
+        header.frame = NSRect(x: 0, y: 1, width: bounds.width, height: Dims.headerHeight)
+        header.place(title, x: DesignTokens.Space.s12, height: Dims.headerHeight, width: Dims.titleWidth)
+        hide.frame = NSRect(
+            x: bounds.width - Dims.hideRight - Dims.hideWidth,
+            y: Dims.hideTop,
+            width: Dims.hideWidth,
+            height: Dims.hideHeight
+        )
+        let bodyTop = 1 + Dims.headerHeight
+        body?.frame = NSRect(x: 0, y: bodyTop, width: bounds.width, height: max(0, bounds.height - bodyTop))
     }
 }

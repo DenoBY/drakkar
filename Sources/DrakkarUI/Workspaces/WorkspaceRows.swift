@@ -2,6 +2,46 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// Sizes of the sidebar rows, from the YOUR BRANCH and WORKSPACES rows of `Main.dc.html` and the
+/// error card of `Errors.dc.html`.
+private enum RowMetrics {
+    /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
+    static let padding: CGFloat = 10
+    /// Gap between the dot column and the text.
+    static let dotGap: CGFloat = 10
+    /// The `…` button and the `+a −d` chip.
+    static let more: CGFloat = 24
+    static let moreIcon: CGFloat = 14
+    static let chipHeight: CGFloat = 24
+    /// The row menu opens this far left of the `…` button, as the board's menu sits under the row.
+    static let menuPull: CGFloat = 200
+    static let menuDrop: CGFloat = 2
+    static let noteHeight: CGFloat = 16
+    /// Tab rows under YOUR BRANCH: indent and glyph column.
+    static let tabIndent: CGFloat = 30
+    static let glyphWidth: CGFloat = 14
+    /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
+    static let renameTop: CGFloat = 6
+    static let renameBottom: CGFloat = 8
+    static let renameDotTop: CGFloat = 8
+    static let renameFieldPull: CGFloat = 7
+    /// The error card: padding `8px 6px 10px 10px`, × 22 points, message box with 6/8 padding.
+    static let cardTop: CGFloat = 8
+    static let cardRight: CGFloat = 6
+    static let cardBottom: CGFloat = 10
+    static let cardDotTop: CGFloat = 5
+    static let cardClose: CGFloat = 22
+    static let cardCloseIcon: CGFloat = 12
+    static let cardTitleHeight: CGFloat = 18
+    static let cardGap: CGFloat = 8
+    static let cardBoxInsetX: CGFloat = 8
+    static let cardBoxInsetY: CGFloat = 6
+    static let cardBoxRight: CGFloat = 4
+    static let cardButtonHeight: CGFloat = 26
+    /// Font size of the card's primary button.
+    static let cardButtonFont: Double = 12
+}
+
 /// What a workspace row shows.
 struct WorkspaceRowContent: Equatable {
     var name: String
@@ -40,13 +80,13 @@ package final class WorkspaceRowView: Surface {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        more.iconSize = 14
+        more.iconSize = RowMetrics.moreIcon
         more.toolTip = "Actions · or right-click the row"
         more.textColor = Theme.Color.textBody
         more.onPress = { [weak self] in
             guard let self else { return }
             let frame = self.more.convert(self.more.bounds, to: nil)
-            self.onMenu?(NSPoint(x: frame.minX - 200, y: frame.minY - 2))
+            self.onMenu?(NSPoint(x: frame.minX - RowMetrics.menuPull, y: frame.minY - RowMetrics.menuDrop))
         }
         chip.onPress = { [weak self] in self?.onReview?() }
         [dot, name, note, chip, more].forEach(addSubview)
@@ -83,22 +123,29 @@ package final class WorkspaceRowView: Surface {
 
     override package func layout() {
         super.layout()
+        typealias Dims = RowMetrics
         let height = bounds.height
-        dot.frame = NSRect(x: 10, y: (height - 8) / 2, width: 8, height: 8)
+        let dotSize = Metrics.dotLarge
+        dot.frame = NSRect(x: Dims.padding, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
         if !more.isHidden {
-            more.frame = NSRect(x: right - 24, y: (height - 24) / 2, width: 24, height: 24)
-            right -= 24 + DesignTokens.Space.s2
+            more.frame = NSRect(x: right - Dims.more, y: (height - Dims.more) / 2, width: Dims.more, height: Dims.more)
+            right -= Dims.more + DesignTokens.Space.s2
         }
         if !chip.isHidden {
             let width = chip.fittingSize.width
-            chip.frame = NSRect(x: right - width, y: (height - 24) / 2, width: width, height: 24)
+            chip.frame = NSRect(
+                x: right - width,
+                y: (height - Dims.chipHeight) / 2,
+                width: width,
+                height: Dims.chipHeight
+            )
             right -= width + DesignTokens.Space.s6
         }
-        let textX: CGFloat = 10 + 10 + 10
+        let textX = Dims.padding * 2 + Dims.dotGap
         let textWidth = max(0, right - textX)
         let nameHeight = name.fittingSize.height
-        let noteHeight: CGFloat = 16
+        let noteHeight = Dims.noteHeight
         let top = (height - nameHeight - noteHeight) / 2
         name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
@@ -181,8 +228,9 @@ package final class TabRowView: Surface {
 
     override package func layout() {
         super.layout()
+        typealias Dims = RowMetrics
         let height = bounds.height
-        place(glyph, x: 30, height: height, width: 14)
+        place(glyph, x: Dims.tabIndent, height: height, width: Dims.glyphWidth)
         var right = bounds.width - DesignTokens.Space.s10
         if !trailing.isHidden {
             let width = trailing.intrinsicContentSize.width
@@ -193,7 +241,8 @@ package final class TabRowView: Surface {
             place(count, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }
-        place(name, x: 30 + 14 + DesignTokens.Space.s8, height: height, width: max(0, right - 52))
+        let nameX = Dims.tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
+        place(name, x: nameX, height: height, width: max(0, right - nameX))
     }
 
     override package func mouseUp(with event: NSEvent) {
@@ -221,14 +270,23 @@ package final class WorkspaceRenameRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
+    private var textX: CGFloat { RowMetrics.padding * 2 + RowMetrics.dotGap }
+
     func height(forWidth width: CGFloat) -> CGFloat {
-        6 + field.height(forWidth: width - 30 - 10) + 8
+        RowMetrics.renameTop + field.height(forWidth: width - textX - RowMetrics.padding) + RowMetrics.renameBottom
     }
 
     override package func layout() {
         super.layout()
-        dot.frame = NSRect(x: 10, y: 6 + 8, width: 8, height: 8)
-        field.frame = NSRect(x: 30 - 7, y: 6, width: bounds.width - 30 - 10 + 7, height: bounds.height - 14)
+        typealias Dims = RowMetrics
+        let dotSize = Metrics.dotLarge
+        dot.frame = NSRect(x: Dims.padding, y: Dims.renameTop + Dims.renameDotTop, width: dotSize, height: dotSize)
+        field.frame = NSRect(
+            x: textX - Dims.renameFieldPull,
+            y: Dims.renameTop,
+            width: bounds.width - textX - Dims.padding + Dims.renameFieldPull,
+            height: bounds.height - Dims.renameTop - Dims.renameBottom
+        )
     }
 }
 
@@ -275,9 +333,9 @@ package final class WorkspaceErrorCard: Surface {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.sm
         )
-        close.iconSize = 12
+        close.iconSize = RowMetrics.cardCloseIcon
         close.toolTip = "Dismiss"
-        retry.textFont = DesignTokens.Text.title.resized(to: 12)
+        retry.textFont = DesignTokens.Text.title.resized(to: RowMetrics.cardButtonFont)
         showFolder.textFont = DesignTokens.Text.small.nsFont
         retry.toolTip = "Create it as \(error.suggestedName) instead"
         showFolder.toolTip = "Reveal the folder of the workspaces in Finder"
@@ -293,41 +351,68 @@ package final class WorkspaceErrorCard: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private var textX: CGFloat { 10 + 8 + 10 }
+    private var textX: CGFloat { RowMetrics.padding + Metrics.dotLarge + RowMetrics.dotGap }
+
+    private func textWidth(_ width: CGFloat) -> CGFloat {
+        width - textX - RowMetrics.cardRight - RowMetrics.cardClose - RowMetrics.padding
+    }
+
+    private func boxTextWidth(_ width: CGFloat) -> CGFloat {
+        width - textX - RowMetrics.cardBoxRight - RowMetrics.cardBoxInsetX * 2
+    }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        let textWidth = width - textX - 6 - 22 - 10
-        var height = 8 + 18 + explanation.fittingHeight(width: textWidth) + 8
+        typealias Dims = RowMetrics
+        var height =
+            Dims.cardTop + Dims.cardTitleHeight + explanation.fittingHeight(width: textWidth(width)) + Dims.cardGap
         if let messageLabel {
-            height += messageLabel.fittingHeight(width: width - textX - 4 - 16) + 12 + 8
+            height += messageLabel.fittingHeight(width: boxTextWidth(width)) + Dims.cardBoxInsetY * 2 + Dims.cardGap
         }
-        return height + 26 + 10
+        return height + Dims.cardButtonHeight + Dims.cardBottom
     }
 
     override package func layout() {
         super.layout()
+        typealias Dims = RowMetrics
         let width = bounds.width
-        dot.frame = NSRect(x: 10, y: 8 + 5, width: 8, height: 8)
-        close.frame = NSRect(x: width - 6 - 22, y: 8, width: 22, height: 22)
-        let textWidth = width - textX - 6 - 22 - 10
-        title.frame = NSRect(x: textX, y: 8, width: textWidth, height: 18)
+        let dotSize = Metrics.dotLarge
+        dot.frame = NSRect(x: Dims.padding, y: Dims.cardTop + Dims.cardDotTop, width: dotSize, height: dotSize)
+        close.frame = NSRect(
+            x: width - Dims.cardRight - Dims.cardClose,
+            y: Dims.cardTop,
+            width: Dims.cardClose,
+            height: Dims.cardClose
+        )
+        let textWidth = textWidth(width)
+        title.frame = NSRect(x: textX, y: Dims.cardTop, width: textWidth, height: Dims.cardTitleHeight)
         let explanationHeight = explanation.fittingHeight(width: textWidth)
-        explanation.frame = NSRect(x: textX, y: 26, width: textWidth, height: explanationHeight)
-        var y = 26 + explanationHeight + 8
+        let explanationTop = Dims.cardTop + Dims.cardTitleHeight
+        explanation.frame = NSRect(x: textX, y: explanationTop, width: textWidth, height: explanationHeight)
+        var y = explanationTop + explanationHeight + Dims.cardGap
         if let message, let messageLabel {
-            let innerWidth = width - textX - 4 - 16
+            let innerWidth = boxTextWidth(width)
             let labelHeight = messageLabel.fittingHeight(width: innerWidth)
-            message.frame = NSRect(x: textX, y: y, width: width - textX - 8, height: labelHeight + 12)
-            messageLabel.frame = NSRect(x: 8, y: 6, width: innerWidth, height: labelHeight)
-            y += labelHeight + 12 + 8
+            message.frame = NSRect(
+                x: textX,
+                y: y,
+                width: width - textX - Dims.cardBoxInsetX,
+                height: labelHeight + Dims.cardBoxInsetY * 2
+            )
+            messageLabel.frame = NSRect(
+                x: Dims.cardBoxInsetX,
+                y: Dims.cardBoxInsetY,
+                width: innerWidth,
+                height: labelHeight
+            )
+            y += labelHeight + Dims.cardBoxInsetY * 2 + Dims.cardGap
         }
         let retryWidth = retry.intrinsicContentSize.width
-        retry.frame = NSRect(x: textX, y: y, width: retryWidth, height: 26)
+        retry.frame = NSRect(x: textX, y: y, width: retryWidth, height: Dims.cardButtonHeight)
         showFolder.frame = NSRect(
             x: textX + retryWidth + DesignTokens.Space.s6,
             y: y,
             width: showFolder.intrinsicContentSize.width,
-            height: 26
+            height: Dims.cardButtonHeight
         )
     }
 }
