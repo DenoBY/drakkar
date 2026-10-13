@@ -86,6 +86,8 @@ final class FakeGit: GitClient, Sendable {
 final class FakeWorktrees: WorktreeManager, Sendable {
     let git: FakeGit
     let failNext = Mutex(false)
+    /// Makes listing the worktrees fail, as when git cannot run.
+    let failList = Mutex(false)
     let createdOptions = Mutex<[WorkspaceOptions]>([])
     /// Runs once after the list is read and before it is returned, to make it stale.
     let beforeList = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
@@ -117,6 +119,9 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     }
 
     func workspaces(in project: URL) async throws -> [Workspace] {
+        if failList.withLock({ $0 }) {
+            throw WorktreeError.git(.commandFailed(command: "worktree list", status: 128, message: "fatal"))
+        }
         let names = git.repository.withLock { $0.workspaces }
         let hook = beforeList.withLock { hook in
             defer { hook = nil }

@@ -5,6 +5,29 @@ import Testing
 
 @testable import DrakkarState
 
+extension Harness {
+    /// Saves preferences for the project as a previous launch would have.
+    ///
+    /// - Parameters:
+    ///   - names: Workspace names by folder name in `.worktrees`.
+    ///   - setupCommand: The setup script to keep.
+    /// - Returns: The key a workspace folder name is saved under.
+    @discardableResult
+    func savePreferences(names: [String: String], setupCommand: String? = nil) -> (String) -> String {
+        let root = self.root
+        let key = { (name: String) in
+            PathKey.normalized(root.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory))
+        }
+        let entry = ProjectPreferences(
+            root: root,
+            setupCommand: setupCommand,
+            workspaceNames: Dictionary(uniqueKeysWithValues: names.map { (key($0.key), $0.value) })
+        )
+        appState.saved.withLock { $0 = AppState(projectPreferences: [entry]) }
+        return key
+    }
+}
+
 @MainActor
 @Suite("Project store")
 struct ProjectStoreTests {
@@ -276,6 +299,44 @@ struct ProjectStoreTests {
         #expect(reopened.workspaces.first?.name == "reattach")
         #expect(reopened.setupCommand == "uv sync")
         #expect(again.store.snapshot().projectPreferences.first?.workspaceNames.values.sorted() == ["reattach"])
+    }
+
+    @Test("A failed worktree list and a workspace made meanwhile keep the saved names; setup merges in")
+    func namesSurviveFailedRefresh() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let key = harness.savePreferences(names: ["ws-1": "reattach"], setupCommand: "uv sync")
+        harness.worktrees.failList.withLock { $0 = true }
+        let project = await harness.open()
+        #expect(project.workspaces.isEmpty)
+        #expect(project.setupCommand == "uv sync")
+        project.rememberSetupCommand("make setup")
+        await project.newWorkspace(agent: .shell, request: NewWorkspaceRequest(name: "ws-2"))
+        let saved = harness.store.snapshot().projectPreferences.first
+        #expect(saved?.workspaceNames == [key("ws-1"): "reattach"])
+        #expect(saved?.setupCommand == "make setup")
+
+        harness.worktrees.failList.withLock { $0 = false }
+        await project.refreshGit()
+        #expect(project.workspaces.first { $0.folderName == "ws-1" }?.name == "reattach")
+    }
+
+    @Test("Names saved under another workspaces folder are kept when Settings change it")
+    func namesSurviveFolderChange() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let key = harness.savePreferences(names: ["ws-1": "reattach"])
+        harness.settings.current.withLock { $0.worktreesFolder = ".wt" }
+        let project = await harness.open()
+        #expect(project.workspaces.isEmpty)
+        #expect(harness.store.snapshot().projectPreferences.first?.workspaceNames == [key("ws-1"): "reattach"])
+    }
+
+    @Test("A saved name of a folder git no longer lists is forgotten")
+    func goneNameForgotten() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let key = harness.savePreferences(names: ["ws-1": "reattach", "ws-9": "old"])
+        let project = await harness.open()
+        #expect(project.workspaces.first?.name == "reattach")
+        #expect(harness.store.snapshot().projectPreferences.first?.workspaceNames == [key("ws-1"): "reattach"])
     }
 
     @Test("Saved layout restores tabs, splits with their sizes and the agent's session")

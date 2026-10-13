@@ -106,7 +106,13 @@ package actor ClaudeSessionStore: SessionStore {
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, IndexEntry?)] = []
-        let folders = projectFolders(for: scope)
+        let direct = directFolders(for: scope.directories)
+        let byPrefix = (scope.workspacesFolder.map(workspaceFolders) ?? []).filter { !direct.contains($0) }
+        let folders = direct + byPrefix
+        let filter = WorkspaceFilter(
+            folderNames: Set(byPrefix.map(\.lastPathComponent)),
+            workspacesFolders: scope.workspacesFolder.map(ClaudeHome.spellings(ofFolder:)) ?? []
+        )
         let files = folders.flatMap(Self.transcripts)
         let present = Set(files.map(\.url))
         let names = Set(folders.map(\.lastPathComponent))
@@ -118,7 +124,7 @@ package actor ClaudeSessionStore: SessionStore {
         for stamp in files {
             let cached = cache[stamp.url]
             if let cached, cached.size == stamp.size, cached.modified == stamp.modified {
-                summaries.append(contentsOf: cached.summaries)
+                summaries.append(contentsOf: filter.kept(cached.summaries, of: stamp.url))
             } else {
                 stale.append((stamp, cached))
             }
@@ -126,18 +132,41 @@ package actor ClaudeSessionStore: SessionStore {
         for (url, entry) in await Self.read(stale) {
             // A concurrent call may have stored a newer entry while this one was reading.
             if let current = cache[url], current.modified > entry.modified {
-                summaries.append(contentsOf: current.summaries)
+                summaries.append(contentsOf: filter.kept(current.summaries, of: url))
                 continue
             }
             cache[url] = entry
-            summaries.append(contentsOf: entry.summaries)
+            summaries.append(contentsOf: filter.kept(entry.summaries, of: url))
         }
         return summaries.sorted { $0.updatedAt > $1.updatedAt }
     }
 
+    /// Keeps sessions found by folder prefix only when they ran inside the workspaces folder.
+    ///
+    /// The encoded name loses the difference between `/`, `.`, `-` and `_`, so `<root>--worktrees-x`
+    /// may as well be `<root>/.worktrees-old/x` or `<root>/_worktrees/x`.
+    private struct WorkspaceFilter {
+        /// Folders found by prefix; sessions in exact folders are not checked.
+        var folderNames: Set<String>
+        /// Spellings of the workspaces folder, without a trailing slash.
+        var workspacesFolders: [String]
+
+        func kept(_ summaries: [SessionSummary], of transcript: URL) -> [SessionSummary] {
+            guard folderNames.contains(transcript.deletingLastPathComponent().lastPathComponent) else {
+                return summaries
+            }
+            return summaries.filter { summary in
+                let cwd = ClaudeHome.plainPath(of: summary.cwd) + "/"
+                return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
+            }
+        }
+    }
+
     package nonisolated func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        // Exact names need no directory listing, so this stays cheap on the caller's thread; folders
+        // of removed workspaces match by prefix and are listed later, inside the actor.
         let names = FolderNames(
-            names: Set(projectFolders(for: scope).map(\.lastPathComponent)),
+            names: Set(scope.directories.flatMap(home.projectFolders).map(\.lastPathComponent)),
             prefixes: scope.workspacesFolder.map(home.projectFolderPrefixes) ?? []
         )
         let root = Self.existingFolder(home.projects) ?? home.root
@@ -155,18 +184,19 @@ package actor ClaudeSessionStore: SessionStore {
         }
     }
 
-    /// The transcript folders of the scope's directories, then those of its removed workspaces.
-    private nonisolated func projectFolders(for scope: SessionScope) -> [URL] {
+    /// The transcript folders of `directories`, without repeats.
+    private func directFolders(for directories: [URL]) -> [URL] {
         var folders: [URL] = []
-        let removed = scope.workspacesFolder.map(workspaceFolders) ?? []
-        for folder in scope.directories.flatMap(home.projectFolders) + removed where !folders.contains(folder) {
+        for folder in directories.flatMap(home.projectFolders) where !folders.contains(folder) {
             folders.append(folder)
         }
         return folders
     }
 
     /// Transcript folders of sessions that ran in any workspace inside `workspacesFolder`, removed ones included.
-    private nonisolated func workspaceFolders(inside workspacesFolder: URL) -> [URL] {
+    ///
+    /// Lists `~/.claude/projects`, so it runs inside the actor, never on the caller's thread.
+    private func workspaceFolders(inside workspacesFolder: URL) -> [URL] {
         let prefixes = home.projectFolderPrefixes(inside: workspacesFolder)
         let folders: [URL]
         do {

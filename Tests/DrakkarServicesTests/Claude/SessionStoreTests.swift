@@ -91,7 +91,7 @@ struct SessionStoreTests {
         #expect(sessions[0].cwd.path(percentEncoded: false).hasPrefix(fixture.worktreePath))
     }
 
-    @Test("Sessions of removed workspaces are listed through the workspaces folder; other projects are not")
+    @Test("Sessions of removed workspaces are listed; lookalike folders and other projects are not")
     func removedWorkspaces() async throws {
         let fixture = try Fixture()
         let removedPath = fixture.rootPath + "/.worktrees/ws-9"
@@ -103,6 +103,11 @@ struct SessionStoreTests {
         )
         let siblingPath = fixture.rootPath + "-old/.worktrees/ws-1"
         try fixture.transcript("sibling", in: siblingPath, lines: [Lines.user("u1", "Not ours", cwd: siblingPath)])
+        // Their folder names start with the same prefix, but they did not run in .worktrees.
+        for (id, path) in [("old", "/.worktrees-old/x"), ("underscore", "/_worktrees/y")] {
+            let cwd = fixture.rootPath + path
+            try fixture.transcript(id, in: cwd, lines: [Lines.user("u1", "Lookalike", cwd: cwd)])
+        }
         let workspaces = fixture.root.appending(path: ".worktrees", directoryHint: .isDirectory)
         #expect(
             fixture.home.projectFolderPrefixes(inside: workspaces) == [
