@@ -263,7 +263,7 @@ final class ReviewHarness {
         guard state != "cursor", state != "linetree" else {
             diff.placeCursor(on: .new(48))
             if state == "linetree", let list = views(of: ReviewFileList.self, in: window.contentView).first {
-                window.makeFirstResponder(list)
+                list.takeKeyboard()
             }
             return true
         }
@@ -418,7 +418,7 @@ final class ReviewHarness {
             let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
             let list = views(of: ReviewFileList.self, in: window.contentView).first
         else { return }
-        window.makeFirstResponder(list)
+        list.takeKeyboard()
         for key in keys {
             let character = UnicodeScalar(key.character).map { String(Character($0)) } ?? ""
             let event = NSEvent.keyEvent(

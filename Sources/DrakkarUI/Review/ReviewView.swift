@@ -322,7 +322,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
         // The sidebar may be hidden (⌘B): the keyboard then stays in the diff.
         guard !fileList.isHiddenOrHasHiddenAncestor else { return false }
-        return window?.makeFirstResponder(fileList) ?? false
+        return fileList.takeKeyboard()
     }
 
     func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {

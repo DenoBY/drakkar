@@ -13,7 +13,7 @@ import Foundation
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
-/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, diff.
+/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-diff, log-filemenu, diff.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -117,7 +117,8 @@ final class GitHarness {
     }
 
     /// The Git log: `log`, `log-filtered` (branch and author), `log-none` (filters that match nothing),
-    /// `log-diff` (a file of the newest commit in the diff tab).
+    /// `log-diff` (a file of the newest commit in the diff tab), `log-filemenu` (the menu of the newest
+    /// commit's first folder in its files tree).
     private func showLog(_ project: ProjectStore, state: String) async {
         let log = feature.log(of: project)
         project.toggleGitLog()
@@ -140,6 +141,14 @@ final class GitHarness {
             log.select(commit.hash)
             await settle()
             feature.openDiff(project, commit: commit, path: log.selectedFiles.first?.path ?? "")
+        case "log-filemenu":
+            guard let commit = log.commits.first else { return }
+            log.select(commit.hash)
+            await settle()
+            let files = log.selectedFiles.map { ReviewFile(path: $0.path, kind: $0.kind, additions: 0, deletions: 0) }
+            guard let first = ReviewTree.rows(files).first?.path else { return }
+            views(of: ChangedFilesTree.self, in: NSApp.windows.first(where: \.isVisible)?.contentView).first?
+                .showMenu(forRow: first)
         case "log-resized", "log-toggled":
             await resizePanels(project, toggle: state == "log-toggled")
         default:
@@ -176,6 +185,11 @@ final class GitHarness {
         guard state == "firstcommit-run" else { return }
         await settle()
         press(prefix: "Commit ")
+    }
+
+    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
     /// Presses the first enabled button of the window whose title starts with `prefix`.
