@@ -11,11 +11,14 @@ package protocol HookServer: Sendable {
 
     /// Starts listening, or returns the endpoint when already listening.
     ///
+    /// When the listener fails later, the next call binds a new port: write the hook settings
+    /// again with the endpoint it returns.
+    ///
     /// - Returns: The URL and token to put into the hook settings and the agents' environment.
     /// - Throws: `HookServerError.listenFailed`.
     func start() async throws(HookServerError) -> HookEndpoint
 
-    /// Stops listening; `events` ends.
+    /// Stops listening for good; `events` ends, and the server cannot be started again.
     func stop() async
 }
 
@@ -34,21 +37,31 @@ package actor LocalHookServer: HookServer {
     package nonisolated let events: AsyncStream<HookEvent>
     private let continuation: AsyncStream<HookEvent>.Continuation
     private let token: String
+    private let slots: ConnectionSlots
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
+    private var stopped = false
 
     /// Creates a stopped server.
     ///
-    /// - Parameter token: Secret the requests must carry; a fresh random one by default.
-    package init(token: String = LocalHookServer.makeToken()) {
+    /// - Parameters:
+    ///   - token: Secret the requests must carry; a fresh random one by default.
+    ///   - maxConnections: Connections served at once; more are closed as they arrive.
+    package init(token: String = LocalHookServer.makeToken(), maxConnections: Int = 32) {
         self.token = token
+        slots = ConnectionSlots(limit: maxConnections)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
     }
 
     deinit {
         listener?.cancel()
         continuation.finish()
+    }
+
+    /// Connections being served now.
+    nonisolated var openConnections: Int {
+        slots.count
     }
 
     /// A random 32-byte token in hex.
@@ -58,6 +71,8 @@ package actor LocalHookServer: HookServer {
     }
 
     package func start() async throws(HookServerError) -> HookEndpoint {
+        // `events` has ended; a restarted server would accept requests and drop every event.
+        precondition(!stopped, "LocalHookServer cannot start after stop(); create a new server")
         if let endpoint {
             return endpoint
         }
@@ -72,18 +87,32 @@ package actor LocalHookServer: HookServer {
         }
         let handler = RequestHandler(token: token, continuation: continuation)
         let queue = self.queue
+        let slots = self.slots
         listener.newConnectionHandler = { connection in
-            HookConnection(connection: connection, handler: handler).start(on: queue)
+            guard slots.acquire() else {
+                connection.cancel()
+                return
+            }
+            HookConnection(connection: connection, handler: handler, slots: slots).start(on: queue)
         }
         let port = try await Self.waitUntilReady(listener, on: queue)
-        // Re-check after await: a concurrent start() may have finished first.
-        if let endpoint {
+        // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
+        if stopped || endpoint != nil {
             listener.cancel()
-            return endpoint
+            if let endpoint {
+                return endpoint
+            }
+            throw .listenFailed(reason: "stopped")
         }
         guard let url = URL(string: "http://127.0.0.1:\(port)/hook") else {
             listener.cancel()
             throw .listenFailed(reason: "no URL for port \(port)")
+        }
+        let id = ObjectIdentifier(listener)
+        listener.stateUpdateHandler = { [weak self] state in
+            if case .failed(let error) = state {
+                Task { await self?.listenerFailed(id, reason: error.localizedDescription) }
+            }
         }
         let endpoint = HookEndpoint(url: url, token: token)
         self.listener = listener
@@ -93,10 +122,20 @@ package actor LocalHookServer: HookServer {
     }
 
     package func stop() {
+        stopped = true
         listener?.cancel()
         listener = nil
         endpoint = nil
         continuation.finish()
+    }
+
+    /// Forgets a listener that failed after it was ready, so the next `start()` binds again.
+    private func listenerFailed(_ id: ObjectIdentifier, reason: String) {
+        guard let listener, ObjectIdentifier(listener) == id else { return }
+        Self.log.fault("Hook server stopped listening: \(reason, privacy: .public)")
+        listener.cancel()
+        self.listener = nil
+        endpoint = nil
     }
 
     /// Starts `listener` and returns its port once it is ready.
@@ -146,13 +185,20 @@ struct RequestHandler: Sendable {
     let token: String
     let continuation: AsyncStream<HookEvent>.Continuation
 
-    /// Publishes the event in `request` and returns the status to answer with.
-    func handle(_ request: HTTPRequest) -> HTTPStatus {
-        guard request.method == "POST" else { return .methodNotAllowed }
-        guard let sent = request.header(HookSettings.tokenHeader), Self.constantTimeEqual(sent, token) else {
+    /// Refuses a request by its head, before its body is read.
+    ///
+    /// - Returns: The status to answer with, `nil` when the body may be read.
+    func check(_ head: HTTPHead) -> HTTPStatus? {
+        guard head.method == "POST" else { return .methodNotAllowed }
+        guard let sent = head.header(HookSettings.tokenHeader), Self.constantTimeEqual(sent, token) else {
             Self.log.error("Hook request without a valid token refused")
-            return .forbidden
+            return .unauthorized
         }
+        return nil
+    }
+
+    /// Publishes the event in a request that passed `check(_:)` and returns the status to answer with.
+    func handle(_ request: HTTPRequest) -> HTTPStatus {
         let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
         do {
             continuation.yield(try HookEvent(json: request.body, agentID: agent))
@@ -172,6 +218,33 @@ struct RequestHandler: Sendable {
     }
 }
 
+/// Counts open connections against a limit, so a flood of idle ones cannot pile up.
+final class ConnectionSlots: Sendable {
+    private let limit: Int
+    private let open = Mutex(0)
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    var count: Int {
+        open.withLock { $0 }
+    }
+
+    /// Takes a slot, `false` when all are taken.
+    func acquire() -> Bool {
+        open.withLock { open in
+            guard open < limit else { return false }
+            open += 1
+            return true
+        }
+    }
+
+    func release() {
+        open.withLock { $0 -= 1 }
+    }
+}
+
 /// One accepted connection: reads a request, answers, closes.
 private final class HookConnection: Sendable {
     /// A hook that sends nothing for this long is dropped.
@@ -180,18 +253,25 @@ private final class HookConnection: Sendable {
 
     private let connection: NWConnection
     private let handler: RequestHandler
-    private let reader = Mutex(HTTPRequestReader())
+    private let slots: ConnectionSlots
+    private let reader: Mutex<HTTPRequestReader>
 
-    init(connection: NWConnection, handler: RequestHandler) {
+    init(connection: NWConnection, handler: RequestHandler, slots: ConnectionSlots) {
         self.connection = connection
         self.handler = handler
+        self.slots = slots
+        reader = Mutex(HTTPRequestReader(check: handler.check))
     }
 
     func start(on queue: DispatchQueue) {
+        let slots = self.slots
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .failed, .waiting:
                 self?.connection.cancel()
+            case .cancelled:
+                // Delivered once per connection, whatever ended it.
+                slots.release()
             default:
                 break
             }

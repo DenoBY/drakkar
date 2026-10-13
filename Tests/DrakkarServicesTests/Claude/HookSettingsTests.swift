@@ -63,20 +63,26 @@ struct HookSettingsTests {
         let command = try #require(hook["command"] as? String)
         #expect(command.contains("curl"))
         #expect(command.contains(#""${DRAKKAR_HOOK_URL}""#))
-        #expect(command.contains(#"-H "X-Drakkar-Token: ${DRAKKAR_TOKEN}""#))
+        #expect(command.contains(#"header = "X-Drakkar-Token: ${DRAKKAR_TOKEN}""#))
+        #expect(command.contains("-K /dev/fd/3"))
         #expect(command.contains("--data-binary @-"))
         #expect(command.hasSuffix("exit 0"))
     }
 
-    @Test("The SessionStart command delivers stdin to the URL from the environment")
+    @Test("The SessionStart command passes the token in a config, not in the arguments")
     func sessionStartCommandRuns() async throws {
         let folder = try TempFolder()
+        let arguments = folder.url.appending(path: "arguments.txt").path(percentEncoded: false)
         let captured = folder.url.appending(path: "request.txt").path(percentEncoded: false)
-        // A fake curl on PATH records its arguments and stdin instead of sending them.
-        try folder.write(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(captured)'\ncat >> '\(captured)'\necho noise\n",
-            to: "bin/curl"
-        )
+        // A fake curl on PATH records its arguments, its -K config and stdin instead of sending them.
+        let script = """
+            #!/bin/sh
+            printf '%s\\n' "$@" > '\(arguments)'
+            while [ $# -gt 0 ]; do [ "$1" = -K ] && cat "$2" > '\(captured)'; shift; done
+            cat >> '\(captured)'
+            echo noise
+            """
+        try folder.write(script + "\n", to: "bin/curl")
         let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
         #expect(chmod(fakeCurl, 0o755) == 0)
         let runner = SystemProcessRunner()
@@ -95,10 +101,12 @@ struct HookSettingsTests {
         )
         #expect(result.succeeded)
         #expect(result.stdout.isEmpty)
+        let argv = try String(contentsOfFile: arguments, encoding: .utf8)
+        #expect(!argv.contains("t0k"))
+        #expect(argv.contains("http://127.0.0.1:1/hook"))
         let request = try String(contentsOfFile: captured, encoding: .utf8)
-        #expect(request.contains("X-Drakkar-Token: t0k"))
-        #expect(request.contains("X-Drakkar-Agent: pane-7"))
-        #expect(request.contains("http://127.0.0.1:1/hook"))
+        #expect(request.contains(#"header = "X-Drakkar-Token: t0k""#))
+        #expect(request.contains(#"header = "X-Drakkar-Agent: pane-7""#))
         #expect(request.contains(#"{"hook_event_name":"SessionStart"}"#))
     }
 

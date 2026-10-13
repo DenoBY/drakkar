@@ -50,6 +50,11 @@ package protocol Notifier: Sendable {
     /// Removes the notification of a tab, once the user has seen the tab.
     func clear(tabID: String) async
 
+    /// Forgets tabs whose notification the user dismissed in Notification Center.
+    ///
+    /// Dismissing tells the app nothing; call it when Drakkar becomes active.
+    func refreshPending() async
+
     /// Streams the number of tabs with a notification, for the Dock badge; starts with the current one.
     func pendingCounts() async -> AsyncStream<Int>
 }
@@ -60,7 +65,9 @@ package actor UserNotifier: Notifier {
 
     package nonisolated let activations: AsyncStream<String>
     private let delegate: NotificationDelegate
-    private var pending: Set<String> = []
+    /// Tabs with a notification → number of their latest post.
+    private var pending: [String: Int] = [:]
+    private var posts = 0
     private var listeners: [UUID: AsyncStream<Int>.Continuation] = [:]
 
     /// Creates a notifier; the notification center is touched only from `requestAuthorization()` on.
@@ -78,7 +85,9 @@ package actor UserNotifier: Notifier {
         do {
             return try await center.requestAuthorization(options: [.alert, .sound, .badge])
         } catch {
-            Self.log.error("Notification permission request failed: \(error, privacy: .public)")
+            Self.log.error(
+                "Notification permission request failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
             return false
         }
     }
@@ -92,10 +101,13 @@ package actor UserNotifier: Notifier {
         do {
             try await UNUserNotificationCenter.current().add(request)
         } catch {
-            Self.log.error("Posting a notification failed: \(error, privacy: .public)")
+            Self.log.error(
+                "Posting a notification failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
             return
         }
-        pending.insert(notification.tabID)
+        posts += 1
+        pending[notification.tabID] = posts
         publishCount()
     }
 
@@ -104,8 +116,36 @@ package actor UserNotifier: Notifier {
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [identifier])
         center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        if pending.remove(tabID) != nil {
+        if pending.removeValue(forKey: tabID) != nil {
             publishCount()
+        }
+    }
+
+    package func refreshPending() async {
+        let before = pending
+        let delivered = await Self.deliveredTabs()
+        // Re-check after await: a tab posted again meanwhile may be missing from the list just read.
+        let refreshed = Self.reconciled(pending, before: before, delivered: delivered)
+        if refreshed.count != pending.count {
+            pending = refreshed
+            publishCount()
+        }
+    }
+
+    /// The pending tabs that are still delivered, or were posted again since `before` was taken.
+    static func reconciled(_ pending: [String: Int], before: [String: Int], delivered: Set<String>) -> [String: Int] {
+        pending.filter { tab, post in delivered.contains(tab) || before[tab] != post }
+    }
+
+    /// Tab identifiers of the notifications in Notification Center.
+    private static func deliveredTabs() async -> Set<String> {
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+                let tabs = notifications.compactMap {
+                    $0.request.content.userInfo[AgentNotification.tabKey] as? String
+                }
+                continuation.resume(returning: Set(tabs))
+            }
         }
     }
 

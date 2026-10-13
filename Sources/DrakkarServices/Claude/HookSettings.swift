@@ -70,13 +70,18 @@ package enum HookSettings {
     ///
     /// The output goes nowhere and the exit status is always 0: whatever a `SessionStart` hook
     /// prints is added to Claude's context.
+    ///
+    /// The headers reach curl as a config on descriptor 3, written by a POSIX `sh` here-document,
+    /// so the token never shows in the argument list `ps` prints. Stdin stays the hook input.
     static let sessionStartCommand = [
-        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] && curl -s -m 2 -o /dev/null -X POST"#,
-        #"-H 'Content-Type: application/json'"#,
-        #"-H "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
-        #"-H "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
-        #"--data-binary @- "${\#(ClaudeEnvironment.hookURL)}" >/dev/null 2>&1; exit 0"#,
-    ].joined(separator: " ")
+        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
+        #"curl -s -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
+            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" >/dev/null 2>&1 3<<DRAKKAR_HEADERS"#,
+        #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
+        #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
+        "DRAKKAR_HEADERS",
+        "exit 0",
+    ].joined(separator: "\n")
 
     /// Writes the settings for `endpoint` into `folder`, replacing the file of an earlier launch.
     ///

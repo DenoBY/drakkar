@@ -100,7 +100,9 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
             }
             return lines.last { $0.hasPrefix("/") && isExecutable($0) }
         } catch {
-            Self.log.error("Login shell lookup of claude failed: \(error, privacy: .public)")
+            Self.log.error(
+                "Login shell lookup of claude failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
             return nil
         }
     }

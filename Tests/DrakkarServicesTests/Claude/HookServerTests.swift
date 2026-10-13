@@ -63,8 +63,8 @@ struct HookServerTests {
     func refused() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        #expect(try await post(body, to: endpoint, token: "wrong").0 == 403)
-        #expect(try await post(body, to: endpoint, token: nil).0 == 403)
+        #expect(try await post(body, to: endpoint, token: "wrong").0 == 401)
+        #expect(try await post(body, to: endpoint, token: nil).0 == 401)
         #expect(try await post(Data("{not json".utf8), to: endpoint, token: "t0k").0 == 400)
         #expect(try await post(body, to: endpoint, token: "t0k", method: "GET").0 == 405)
 
@@ -84,6 +84,105 @@ struct HookServerTests {
         await server.stop()
         var events = server.events.makeAsyncIterator()
         #expect(await events.next() == nil)
+    }
+
+    @Test("A wrong token is refused right after the headers, without waiting for the body")
+    func refusedBeforeBody() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let client = try RawClient(port: try #require(endpoint.url.port))
+        try await client.open()
+        // The body is announced and never sent: only a refusal at the head can answer this.
+        try await client.send("POST /hook HTTP/1.1\r\nX-Drakkar-Token: nope\r\nContent-Length: 1000000\r\n\r\n{")
+        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 401 Unauthorized\r\n"))
+        await server.stop()
+    }
+
+    @Test("Garbage in a chunked body closes the connection with 400")
+    func garbageChunked() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let port = try #require(endpoint.url.port)
+        let head = "POST /hook HTTP/1.1\r\nX-Drakkar-Token: t0k\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+        let bad = try RawClient(port: port)
+        try await bad.open()
+        try await bad.send(head + "zz\r\n")
+        #expect(await bad.readToEnd().hasPrefix("HTTP/1.1 400 "))
+
+        let endless = try RawClient(port: port)
+        try await endless.open()
+        try await endless.send(head + String(repeating: "1", count: HTTPRequestReader.maxLineBytes + 1))
+        #expect(await endless.readToEnd().hasPrefix("HTTP/1.1 400 "))
+        await server.stop()
+    }
+
+    @Test("Connections over the limit are closed at once; slots free up when connections end")
+    func connectionCap() async throws {
+        let server = LocalHookServer(token: "t0k", maxConnections: 2)
+        let endpoint = try await server.start()
+        let port = try #require(endpoint.url.port)
+        let idle = try [RawClient(port: port), RawClient(port: port)]
+        for client in idle {
+            try await client.open()
+            try await client.send("POST /hook HTTP/1.1\r\n")
+        }
+        #expect(await eventually { server.openConnections == 2 })
+
+        let extra = try RawClient(port: port)
+        try await extra.open()
+        #expect(await extra.readToEnd().isEmpty)
+        #expect(server.openConnections == 2)
+
+        idle.forEach { $0.close() }
+        #expect(await eventually { server.openConnections == 0 })
+        let (status, _) = try await post(body, to: endpoint, token: "t0k")
+        #expect(status == 200)
+        await server.stop()
+    }
+
+    @Test("The SessionStart command posts to the server with real curl")
+    func sessionStartWithCurl() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: "/bin/sh",
+                arguments: ["-c", HookSettings.sessionStartCommand],
+                environment: [
+                    "DRAKKAR_HOOK_URL": endpoint.url.absoluteString,
+                    "DRAKKAR_TOKEN": "t0k",
+                    "DRAKKAR_AGENT_ID": "pane-2",
+                    "NO_PROXY": "127.0.0.1,localhost",
+                    "no_proxy": "127.0.0.1,localhost",
+                ],
+                input: Data(#"{"hook_event_name":"SessionStart","session_id":"s-9","source":"resume"}"#.utf8)
+            )
+        )
+        #expect(result.succeeded)
+        #expect(result.stdout.isEmpty)
+        let event = try #require(await nextEvent(of: server))
+        #expect(event.name == .sessionStart)
+        #expect(event.agentID == "pane-2")
+        #expect(event.source == "resume")
+        await server.stop()
+    }
+
+    /// The next event, `nil` when none arrives within `limit`.
+    private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> HookEvent? {
+        await withTaskGroup(of: HookEvent?.self) { group in
+            group.addTask {
+                var events = server.events.makeAsyncIterator()
+                return await events.next()
+            }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let event = await group.next() ?? nil
+            group.cancelAll()
+            return event
+        }
     }
 
     @Test("Tokens compare equal only when every byte matches")
@@ -119,7 +218,7 @@ struct HTTPRequestReaderTests {
             return
         }
         #expect(request.method == "POST")
-        #expect(request.path == "/hook")
+        #expect(request.head.path == "/hook")
         #expect(request.header("x-drakkar-token") == "t")
         #expect(request.header("X-DRAKKAR-TOKEN") == "t")
         #expect(request.body == Data(#"{"a":1}"#.utf8))
@@ -149,6 +248,48 @@ struct HTTPRequestReaderTests {
         #expect(
             read([String(repeating: "x", count: HTTPRequestReader.maxHeaderBytes + 1)]) == .failed(.payloadTooLarge)
         )
+    }
+
+    @Test("The head is checked before any of the body is accepted")
+    func checkBeforeBody() {
+        var reader = HTTPRequestReader { $0.header("x-drakkar-token") == "t" ? nil : .unauthorized }
+        #expect(
+            reader.append(Data("POST / HTTP/1.1\r\nX-Drakkar-Token: no\r\nContent-Length: 9000\r\n\r\n".utf8))
+                == .failed(.unauthorized)
+        )
+        #expect(reader.append(Data("more".utf8)) == .failed(.unauthorized))
+    }
+
+    @Test("Trailers are skipped; an endless line or too many bytes fail")
+    func limits() {
+        let chunked = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+        guard case .complete(let request) = read([chunked + "2\r\nok\r\n0\r\nX-Trailer: 1\r\n", "\r\n"]) else {
+            Issue.record("request not complete")
+            return
+        }
+        #expect(request.body == Data("ok".utf8))
+        let longLine = String(repeating: "a", count: HTTPRequestReader.maxLineBytes + 1)
+        #expect(read([chunked + longLine]) == .failed(.badRequest))
+        #expect(read([chunked + "0\r\n" + longLine]) == .failed(.badRequest))
+
+        var reader = HTTPRequestReader()
+        let limit = HTTPRequestReader.maxHeaderBytes + HTTPRequestReader.maxBodyBytes + HTTPRequestReader.framingBytes
+        #expect(reader.append(Data((chunked + "8\r\n").utf8)) == .incomplete)
+        #expect(reader.append(Data(count: limit)) == .failed(.payloadTooLarge))
+
+        var chunks = HTTPRequestReader()
+        var state = chunks.append(Data(chunked.utf8))
+        let chunk = Data("100000\r\n".utf8) + Data(repeating: UInt8(ascii: "a"), count: 1 << 20) + Data("\r\n".utf8)
+        while state == .incomplete {
+            state = chunks.append(chunk)
+        }
+        #expect(state == .failed(.payloadTooLarge))
+    }
+
+    @Test("Bytes fed one at a time give the same request")
+    func byteByByte() {
+        let text = "POST /hook HTTP/1.1\r\nContent-Length: 2\r\n\r\nok"
+        #expect(read(text.map { String($0) }) == read([text]))
     }
 
     @Test("A request without a body is complete after the headers")

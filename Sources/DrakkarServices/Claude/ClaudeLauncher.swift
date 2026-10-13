@@ -1,15 +1,42 @@
+import DrakkarCore
 import Foundation
 
-/// How `claude` starts in a pane.
+/// How `claude` starts in a pane; every start names its session, so the pane knows it from the start.
+///
+/// There is no `claude --continue`: it picks a session by itself, possibly one that is live in
+/// another pane. `latestResumable(in:sessions:live:open:)` picks one for "continue" instead.
 package enum ClaudeStart: Sendable, Hashable {
-    /// A new session with an id Drakkar chose, so the pane knows it before the first hook.
+    /// A new session with an id Drakkar chose.
     case new(sessionID: UUID)
     /// The session `sessionID`, continued under the same id.
     case resume(sessionID: String)
     /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
     case fork(sessionID: String, newSessionID: UUID)
-    /// The most recent session of the working directory; its id arrives with the first hook.
-    case continueLast
+
+    /// Resumes the most recent session that ran in `directory` and runs nowhere now.
+    ///
+    /// - Parameters:
+    ///   - directory: Working directory of the pane.
+    ///   - sessions: Summaries from `SessionStore.sessions(in:)`.
+    ///   - live: Running processes from `SessionStore.liveSessions()`.
+    ///   - open: Session ids of Drakkar's own panes, running or not.
+    /// - Returns: `.resume` of that session, `nil` when there is none. SDK sessions are skipped.
+    package static func latestResumable(
+        in directory: URL,
+        sessions: [SessionSummary],
+        live: [LiveSession],
+        open: Set<String>
+    ) -> ClaudeStart? {
+        let paths = Set([ClaudeHome.plainPath(of: directory), ClaudeHome.realPath(of: directory)])
+        let busy = open.union(live.map(\.sessionID))
+        let candidates = sessions.filter { session in
+            !session.isSDK && !busy.contains(session.id)
+                && !paths.isDisjoint(with: [
+                    ClaudeHome.plainPath(of: session.cwd), ClaudeHome.realPath(of: session.cwd),
+                ])
+        }
+        return candidates.max { $0.updatedAt < $1.updatedAt }.map { .resume(sessionID: $0.id) }
+    }
 }
 
 /// The command, environment and folder for a pane running `claude`.
@@ -19,8 +46,8 @@ package struct ClaudeLaunch: Sendable, Hashable {
     /// Variables to set on top of the app's environment.
     package var environment: [String: String]
     package var workingDirectory: URL
-    /// Session id the pane runs, `nil` for `continueLast` until a hook reports it.
-    package var sessionID: String?
+    /// Session id the pane runs.
+    package var sessionID: String
 
     /// The command line for a terminal surface, every word quoted for the shell.
     package var commandLine: String {
@@ -70,14 +97,14 @@ package struct ClaudeLauncher: Sendable {
     /// Describes how to start `claude` in a pane.
     ///
     /// - Parameters:
-    ///   - start: New session, resume, fork or continue.
+    ///   - start: New session, resume or fork.
     ///   - claude: Path of the `claude` executable.
     ///   - agentID: Id of the pane, sent back with every hook event.
     ///   - directory: Working directory; a resumed session must start in the folder it ran in.
     /// - Returns: The command, environment and folder for the terminal surface.
     package func launch(_ start: ClaudeStart, claude: URL, agentID: String, in directory: URL) -> ClaudeLaunch {
         let sessionArguments: [String]
-        let sessionID: String?
+        let sessionID: String
         switch start {
         case .new(let id):
             sessionID = id.uuidString.lowercased()
@@ -89,9 +116,6 @@ package struct ClaudeLauncher: Sendable {
             // Claude Code accepts --session-id next to --resume only together with --fork-session.
             sessionID = newID.uuidString.lowercased()
             sessionArguments = ["--resume", id, "--fork-session", "--session-id", newID.uuidString.lowercased()]
-        case .continueLast:
-            sessionID = nil
-            sessionArguments = ["--continue"]
         }
         return ClaudeLaunch(
             executable: claude,

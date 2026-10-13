@@ -77,7 +77,7 @@ package actor FileSettingsStore: SettingsStore {
         } catch {
             // The broken file stays until the next save, so it can still be fixed by hand.
             Self.log.error(
-                "Unreadable settings at \(self.file.path(percentEncoded: false), privacy: .private), using defaults: \(error, privacy: .public)"
+                "Unreadable settings at \(self.file.path(percentEncoded: false), privacy: .private), using defaults: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
             return Settings()
         }

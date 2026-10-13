@@ -251,7 +251,7 @@ package actor ClaudeSessionStore: SessionStore {
             )
         } catch {
             log.error(
-                "Cannot index \(stamp.url.path(percentEncoded: false), privacy: .private): \(error, privacy: .public)"
+                "Cannot index \(stamp.url.path(percentEncoded: false), privacy: .private): \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
             return nil
         }
@@ -403,7 +403,9 @@ package actor ClaudeSessionStore: SessionStore {
             try handle.close()
         } catch {
             // Closing a read-only handle has nothing to flush; the error carries no meaning.
-            log.debug("Closing a transcript failed: \(error, privacy: .public)")
+            log.debug(
+                "Closing a transcript failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
         }
     }
 }

@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 import Testing
 
@@ -57,17 +58,50 @@ struct ClaudeLauncherTests {
         #expect(launch.sessionID == "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
     }
 
-    @Test("Continue has no session id until a hook reports it")
-    func continueLast() throws {
-        let launch = try launch(.continueLast)
-        #expect(launch.arguments == ["--continue", "--settings", settingsFile.path(percentEncoded: false)])
-        #expect(launch.sessionID == nil)
+    private func summary(_ id: String, cwd: String, updated: TimeInterval, entrypoint: String = "cli") -> SessionSummary
+    {
+        SessionSummary(
+            id: id,
+            cwd: URL(filePath: cwd, directoryHint: .isDirectory),
+            title: id,
+            titleSource: .custom,
+            branch: nil,
+            messageCount: 1,
+            startedAt: nil,
+            updatedAt: Date(timeIntervalSince1970: updated),
+            entrypoint: entrypoint,
+            transcript: URL(filePath: "/c/\(id).jsonl")
+        )
+    }
+
+    @Test("Continue resumes the newest session of the folder that runs nowhere")
+    func latestResumable() {
+        let sessions = [
+            summary("old", cwd: "/Users/dev/Projects/sundial", updated: 100),
+            summary("live", cwd: "/Users/dev/Projects/sundial", updated: 400),
+            summary("open", cwd: "/Users/dev/Projects/sundial", updated: 300),
+            summary("sdk", cwd: "/Users/dev/Projects/sundial", updated: 500, entrypoint: "sdk-cli"),
+            summary("newer", cwd: "/Users/dev/Projects/sundial", updated: 200),
+            summary("elsewhere", cwd: "/Users/dev/Projects/other", updated: 900),
+        ]
+        let live = [LiveSession(pid: 10, sessionID: "live")]
+        let start = ClaudeStart.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
+        #expect(start == .resume(sessionID: "newer"))
+        #expect(
+            ClaudeStart.latestResumable(
+                in: directory,
+                sessions: Array(sessions.prefix(4)),
+                live: live,
+                open: ["open", "old"]
+            )
+                == nil
+        )
     }
 
     @Test("The environment carries the pane id, the token and the hook URL")
     func environment() throws {
         #expect(
-            try launch(.continueLast).environment == [
+            try launch(.resume(sessionID: "abc")).environment == [
                 "DRAKKAR_AGENT_ID": "pane-3",
                 "DRAKKAR_TOKEN": "t0k",
                 "DRAKKAR_HOOK_URL": "http://127.0.0.1:50000/hook",
@@ -80,7 +114,8 @@ struct ClaudeLauncherTests {
     @Test("Loopback joins the user's proxy exceptions so hooks never go through a proxy")
     func proxyExceptions() throws {
         let launcher = try launcher(environment: ["NO_PROXY": "corp.example, localhost", "no_proxy": ".internal"])
-        let environment = launcher.launch(.continueLast, claude: claude, agentID: "p", in: directory).environment
+        let environment = launcher.launch(.resume(sessionID: "abc"), claude: claude, agentID: "p", in: directory)
+            .environment
         #expect(environment["NO_PROXY"] == "corp.example,localhost,.internal,127.0.0.1")
         #expect(environment["no_proxy"] == environment["NO_PROXY"])
     }

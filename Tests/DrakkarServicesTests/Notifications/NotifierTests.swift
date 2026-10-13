@@ -34,4 +34,12 @@ struct NotifierTests {
         var counts = await UserNotifier().pendingCounts().makeAsyncIterator()
         #expect(await counts.next() == 0)
     }
+
+    @Test("Refresh drops dismissed tabs but keeps one posted again while the list was read")
+    func reconciled() {
+        let before = ["kept": 1, "dismissed": 2, "reposted": 3]
+        let now = ["kept": 1, "dismissed": 2, "reposted": 5, "new": 6]
+        let result = UserNotifier.reconciled(now, before: before, delivered: ["kept"])
+        #expect(result == ["kept": 1, "reposted": 5, "new": 6])
+    }
 }
