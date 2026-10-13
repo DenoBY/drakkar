@@ -16,20 +16,22 @@ package struct DiffLayout: Sendable {
     ///   - rows: Rows in display order.
     ///   - rowHeight: Height of line and hunk header rows.
     ///   - foldHeight: Height of fold rows.
-    ///   - padding: Space above the first row and below the last.
+    ///   - topPadding: Space above the first row.
+    ///   - bottomPadding: Space below the last row.
     ///   - accessoryHeight: Extra height below a line, for its accessory view.
     package init(
         rows: [DiffRow],
         rowHeight: CGFloat,
         foldHeight: CGFloat,
-        padding: CGFloat,
+        topPadding: CGFloat,
+        bottomPadding: CGFloat,
         accessoryHeight: (DiffLineID) -> CGFloat = { _ in 0 }
     ) {
-        topPadding = padding
-        bottomPadding = padding
+        self.topPadding = topPadding
+        self.bottomPadding = bottomPadding
         var tops: [CGFloat] = []
         tops.reserveCapacity(rows.count + 1)
-        var y = padding
+        var y = topPadding
         for row in rows {
             tops.append(y)
             switch row {

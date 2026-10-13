@@ -26,14 +26,22 @@ private let rows: [DiffRow] = [
 
 @Test("Rows stack from the top padding with fold, header and line heights")
 func rowTops() {
-    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, topPadding: 8, bottomPadding: 8)
     #expect((0..<5).map(layout.top(of:)) == [8, 32, 54, 76, 98])
     #expect(layout.totalHeight == 128)
 }
 
+@Test("Without top padding the first row starts at the top; the bottom padding stays below the last")
+func noTopPadding() {
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, topPadding: 0, bottomPadding: 8)
+    #expect(layout.top(of: 0) == 0)
+    #expect(layout.row(at: 0) == 0)
+    #expect(layout.totalHeight == 120)
+}
+
 @Test("An accessory adds its height below its line")
 func accessoryHeight() {
-    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8) { id in
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, topPadding: 8, bottomPadding: 8) { id in
         id == .new(12) ? 40 : 0
     }
     #expect(layout.height(of: 3) == 62)
@@ -42,7 +50,7 @@ func accessoryHeight() {
 
 @Test("Hit testing finds the row under a point and nothing in the padding")
 func rowAtPoint() {
-    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, topPadding: 8, bottomPadding: 8)
     #expect(layout.row(at: 4) == nil)
     #expect(layout.row(at: 8) == 0)
     #expect(layout.row(at: 31.9) == 0)
@@ -53,7 +61,7 @@ func rowAtPoint() {
 
 @Test("A visible band covers the rows it touches, partly shown ones included")
 func rowsInBand() {
-    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, topPadding: 8, bottomPadding: 8)
     #expect(layout.rows(from: 0, to: 1000) == 0..<5)
     #expect(layout.rows(from: 40, to: 60) == 1..<3)
     #expect(layout.rows(from: 54, to: 76) == 2..<3)
@@ -68,7 +76,7 @@ func changeSpans() {
         line(2),
         line(3, kind: .added, change: .added),
     ]
-    let layout = DiffLayout(rows: marked, rowHeight: 22, foldHeight: 24, padding: 0)
+    let layout = DiffLayout(rows: marked, rowHeight: 22, foldHeight: 24, topPadding: 0, bottomPadding: 0)
     let spans = DiffChangeSpan.spans(rows: marked, layout: layout)
     #expect(
         spans == [
@@ -115,4 +123,24 @@ func newOnlyColumns() {
     #expect(columns.oldNumberRight == nil)
     #expect(columns.newNumberRight == 60)
     #expect(columns.codeX == 88)
+}
+
+@Test("A tab takes the line on to the next multiple of four columns")
+func tabColumns() {
+    #expect(DiffColumns.columns(of: "") == 0)
+    #expect(DiffColumns.columns(of: "\tx") == 5)
+    #expect(DiffColumns.columns(of: "ab\tc") == 5)
+    #expect(DiffColumns.columns(of: "abcd\t") == 8)
+}
+
+@Test("The document is as wide as the view until its longest line is cut off")
+func documentWidth() {
+    let metrics = DiffMetrics()
+    let columns = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 120)
+    let fitting = Int(((800 - columns.codeX) / metrics.advance).rounded(.down))
+    #expect(columns.documentWidth(longestLine: 0, metrics: metrics, visibleWidth: 800) == 800)
+    #expect(columns.documentWidth(longestLine: fitting, metrics: metrics, visibleWidth: 800) == 800)
+    let cut = columns.documentWidth(longestLine: fitting + 1, metrics: metrics, visibleWidth: 800)
+    #expect(cut == columns.codeX + CGFloat(fitting + 1) * metrics.advance + metrics.trailingPadding)
+    #expect(cut > 800)
 }

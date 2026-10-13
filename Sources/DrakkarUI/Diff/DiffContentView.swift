@@ -12,7 +12,7 @@ final class DiffContentView: NSView {
     let metrics: DiffMetrics
     let renderer: DiffLineRenderer
     var rows: [DiffRow] = []
-    var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, padding: 0)
+    var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, topPadding: 0, bottomPadding: 0)
     var columns: DiffColumns
     var mode = DiffMode.changes
     var syntaxColors = DiffSyntaxColors.none

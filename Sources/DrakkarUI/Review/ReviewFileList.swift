@@ -84,8 +84,9 @@ package final class ReviewFileList: Surface {
                 fileRow.onSelect = { [weak self] in self?.onSelect?(file.path) }
                 view = fileRow
             }
+            // No autoresizing: `layout` rebuilds the rows at a new width, and a mask would widen
+            // them a second time when the list's frame follows.
             view.frame = NSRect(x: 0, y: y, width: width, height: ReviewMetrics.fileRowHeight)
-            view.autoresizingMask = [.width]
             list.addSubview(view)
             y += ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
         }

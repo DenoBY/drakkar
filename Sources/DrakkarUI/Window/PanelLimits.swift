@@ -32,4 +32,18 @@ package enum PanelLimits {
         let tallest = areaHeight - GitLogMetrics.workAreaReserve
         return max(0, min(max(CGFloat(wanted), GitLogMetrics.minHeight), tallest))
     }
+
+    /// The width to lay out the CHANGED FILES column of the Review tab at.
+    ///
+    /// - Parameters:
+    ///   - wanted: Width the user dragged to, `nil` for the default.
+    ///   - totalWidth: Width of the column and the diff together.
+    /// - Returns: The width within `ReviewMetrics.filesWidthRange`, leaving the diff at least
+    ///   `ReviewMetrics.diffMinWidth` unless that would take the column under its narrowest.
+    package static func reviewFilesWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
+        let range = ReviewMetrics.filesWidthRange
+        let widest = min(range.upperBound, totalWidth - ReviewMetrics.diffMinWidth)
+        let width = wanted.map { CGFloat($0) } ?? ReviewMetrics.filesWidth
+        return max(range.lowerBound, min(width, widest))
+    }
 }

@@ -144,11 +144,18 @@ package final class DiffView: NSView {
         scrollView.borderType = .noBorder
         scrollView.documentView = content
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
         // Selector-based observers are dropped automatically when the view goes away.
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(clipViewDidScroll),
             name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(clipViewDidResize),
+            name: NSView.frameDidChangeNotification,
             object: scrollView.contentView
         )
         addSubview(scrollView)
@@ -420,7 +427,7 @@ package final class DiffView: NSView {
             case .line(let line):
                 rowIndexByID[line.id] = index
                 maxNumber = max(maxNumber, line.oldNumber ?? 0, line.newNumber ?? 0)
-                maxColumns = max(maxColumns, Self.columns(of: line.text))
+                maxColumns = max(maxColumns, DiffColumns.columns(of: line.text))
                 if let number = line.newNumber {
                     lastNew = number
                     anchors.append((number, line.text))
@@ -454,15 +461,6 @@ package final class DiffView: NSView {
         return "No changes in the text"
     }
 
-    /// Columns a line takes, a tab counted as four.
-    private static func columns(of text: String) -> Int {
-        var count = 0
-        for unit in text.utf16 {
-            count += unit == 0x09 ? 4 : 1
-        }
-        return count
-    }
-
     private func relayout() {
         let rowHeight = metrics.rowHeight
         let heights = accessories.mapValues { $0.frame.height }
@@ -470,7 +468,8 @@ package final class DiffView: NSView {
             rows: rows,
             rowHeight: rowHeight,
             foldHeight: metrics.foldHeight,
-            padding: metrics.verticalPadding
+            topPadding: metrics.topPadding,
+            bottomPadding: metrics.bottomPadding
         ) { heights[$0] ?? 0 }
         content.layout = layout
         changeMap.spans = DiffChangeSpan.spans(rows: rows, layout: layout)
@@ -482,13 +481,16 @@ package final class DiffView: NSView {
 
     private func updateContentSize() {
         let clip = scrollView.contentView.bounds.size
-        let codeWidth = CGFloat(maxColumns) * metrics.advance
-        let width = max(clip.width, content.columns.codeX + codeWidth + metrics.trailingPadding)
+        let width = content.columns.documentWidth(longestLine: maxColumns, metrics: metrics, visibleWidth: clip.width)
         let height = max(clip.height, content.layout.totalHeight)
+        // A document that fits must not slide sideways under a trackpad swipe either.
+        scrollView.horizontalScrollElasticity = width > clip.width ? .automatic : .none
         if content.frame.size != NSSize(width: width, height: height) {
+            // May show or hide a scroller and so resize the clip view, which sizes the document again.
             content.setFrameSize(NSSize(width: width, height: height))
         }
         changeMap.documentHeight = content.layout.totalHeight
+        let visibleWidth = scrollView.contentView.bounds.width
         for (id, view) in accessories {
             guard let index = rowIndexByID[id] else {
                 view.isHidden = true
@@ -498,10 +500,17 @@ package final class DiffView: NSView {
             view.frame = NSRect(
                 x: 0,
                 y: content.layout.top(of: index) + metrics.rowHeight,
-                width: clip.width,
+                width: visibleWidth,
                 height: view.frame.height
             )
         }
+    }
+
+    // Scrollers that take room (a mouse attached, or "Show scroll bars: Always") resize the clip view
+    // after the document was sized for it: a vertical one appearing for a long file would otherwise
+    // leave the document that much wider than the view and scrolling sideways.
+    @objc private func clipViewDidResize(_ notification: Notification) {
+        updateContentSize()
     }
 
     @objc private func clipViewDidScroll(_ notification: Notification) {
@@ -513,7 +522,7 @@ package final class DiffView: NSView {
         guard options.showsStickyHeader else { return }
         let visible = scrollView.contentView.bounds
         sticky.scrollX = visible.minX
-        guard visible.minY > metrics.verticalPadding,
+        guard visible.minY > metrics.topPadding,
             let index = content.layout.row(at: visible.minY + metrics.rowHeight),
             let anchor = anchors[index],
             let definition = scopes.enclosing(line: anchor.number, text: anchor.text)

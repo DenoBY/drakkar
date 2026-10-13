@@ -109,3 +109,24 @@ func accessory() {
     view.mode = .final
     #expect(note.isHidden)
 }
+
+@Test("Scrolls sideways only when a line is cut off, also with scrollers that take room")
+func horizontalScrolling() throws {
+    let view = DiffView()
+    view.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
+    let scrollView = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+    scrollView.scrollerStyle = .legacy
+    view.layoutSubtreeIfNeeded()
+    view.mode = .wholeFile
+    var lines = (1...100).map { "\tstep(\($0))" }
+    view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
+    let clip = scrollView.contentView
+    #expect(clip.bounds.width < 790)
+    #expect(scrollView.documentView?.frame.width == clip.bounds.width)
+    #expect(scrollView.horizontalScrollElasticity == .none)
+
+    lines[10] = String(repeating: "x", count: 200)
+    view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
+    #expect((scrollView.documentView?.frame.width ?? 0) > clip.bounds.width)
+    #expect(scrollView.horizontalScrollElasticity == .automatic)
+}

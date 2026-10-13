@@ -20,7 +20,7 @@ package struct AppState: Sendable, Hashable, Codable {
     package var projectPreferences: [ProjectPreferences]
     /// Tabs of projects that are not open in a window; they come back when the project opens.
     package var closedProjects: [ProjectLayout]
-    /// Sizes the user dragged the sidebar and the Git log to, shared by every window.
+    /// Sizes the user dragged the sidebar, the Git log and Review's CHANGED FILES to, shared by every window.
     package var panels: PanelSizes
 
     private enum CodingKeys: String, CodingKey {
@@ -63,14 +63,17 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sidebarWidth: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
+    /// Width of the CHANGED FILES column of the Review tab in points.
+    package var reviewFilesWidth: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight
+        case sidebarWidth, gitLogHeight, reviewFilesWidth
     }
 
-    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil) {
+    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil, reviewFilesWidth: Double? = nil) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
+        self.reviewFilesWidth = reviewFilesWidth
     }
 
     package init(from decoder: any Decoder) throws {
@@ -78,6 +81,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         // A size this Drakkar cannot read is the default size, not a broken file.
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
+        reviewFilesWidth = try? container.decodeIfPresent(Double.self, forKey: .reviewFilesWidth)
     }
 }
 

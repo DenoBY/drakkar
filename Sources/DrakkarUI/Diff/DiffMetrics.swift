@@ -21,8 +21,11 @@ package struct DiffMetrics {
 
     package let rowHeight: CGFloat
     package let foldHeight: CGFloat = 24
-    /// Space above the first row and below the last.
-    package let verticalPadding: CGFloat = Theme.Space.s8
+    /// Space above the first row: none, so the first row starts right under the divider of the
+    /// file header above the diff (the board's `padding: 8px 0` left an empty band there).
+    package let topPadding: CGFloat = 0
+    /// Space below the last row.
+    package let bottomPadding: CGFloat = Theme.Space.s8
 
     /// Column for note dots; clicking a line number adds a note there.
     package let noteColumn: CGFloat = Theme.Space.s16
@@ -32,7 +35,7 @@ package struct DiffMetrics {
     package let signColumn: CGFloat = Theme.Space.s20
     /// Left inset of the text on hunk header and fold rows.
     package let bannerInset: CGFloat = 32
-    /// Space after the code before the document's right edge.
+    /// Space after the longest line before the document's right edge, when that line is cut off.
     package let trailingPadding: CGFloat = Theme.Space.s16
 
     /// Final: space between the number and its column edge.
@@ -117,5 +120,27 @@ package struct DiffColumns: Sendable, Equatable {
         signWidth = metrics.signColumn
         codeX = signX + metrics.signColumn
         gutterEnd = signX
+    }
+
+    /// Columns `text` takes as ``DiffLineRenderer`` draws it: a tab goes on to the next multiple of four.
+    package static func columns(of text: String) -> Int {
+        var count = 0
+        for unit in text.utf16 {
+            count += unit == 0x09 ? 4 - count % 4 : 1
+        }
+        return count
+    }
+
+    /// Width of the scrolled document whose longest line takes `columns` columns.
+    ///
+    /// - Parameters:
+    ///   - columns: Columns of the longest line, from ``columns(of:)``.
+    ///   - metrics: The metrics these columns were laid out with.
+    ///   - visibleWidth: Width the scroll view shows, without the room a scroller takes.
+    /// - Returns: `visibleWidth` while the longest line ends within it, so nothing scrolls sideways;
+    ///   otherwise the end of that line and `trailingPadding` after it.
+    package func documentWidth(longestLine columns: Int, metrics: DiffMetrics, visibleWidth: CGFloat) -> CGFloat {
+        let codeEnd = codeX + CGFloat(columns) * metrics.advance
+        return codeEnd <= visibleWidth ? visibleWidth : codeEnd + metrics.trailingPadding
     }
 }
