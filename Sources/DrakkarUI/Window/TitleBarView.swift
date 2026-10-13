@@ -594,7 +594,7 @@ enum BranchMenu {
             tree(recent.map { ($0, Substring($0.name)) }, depth: 1, inRecent: true)
         }
         if !locals.isEmpty {
-            group("Local", depth: 0)
+            group("Local", depth: 0, collapsed: true)
             tree(locals.map { ($0, Substring($0.name)) }, depth: 1)
         }
         let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
