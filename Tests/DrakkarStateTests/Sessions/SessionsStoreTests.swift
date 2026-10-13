@@ -268,6 +268,16 @@ struct SessionsStoreTests {
         store.pause()
     }
 
+    @Test("The Sessions mode count leaves out sdk sessions")
+    func countWithoutSDK() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), entrypoint: "sdk-cli")]
+        }
+        let project = await harness.open()
+        #expect(await eventually { project.sessionCount == 1 })
+    }
+
     @Test("Rename appends the title through the session store and shows it at once")
     func rename() async {
         let harness = SessionsHarness()

@@ -27,7 +27,7 @@ package final class ProjectStore: Identifiable {
     package internal(set) var uncommittedCount = 0
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
-    /// Sessions of Claude Code that ran in the project, for the Sessions mode item.
+    /// Interactive sessions of Claude Code that ran in the project, for the Sessions mode item.
     package internal(set) var sessionCount = 0
 
     package var mode: WorkMode = .workspaces
