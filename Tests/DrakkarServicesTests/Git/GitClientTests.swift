@@ -1,0 +1,328 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("CLIGitClient", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+struct GitClientTests {
+    let git = TempRepository.client
+
+    // MARK: - Repository
+
+    @Test("Finds the repository root from a subfolder and nothing outside a repository")
+    func repositoryRoot() async throws {
+        let repo = try await TempRepository()
+        try repo.write("src/a.txt", "a")
+        #expect(try await git.repositoryRoot(containing: repo.url.appending(path: "src")) == repo.url)
+        let plain = try await TempRepository(initialise: false)
+        #expect(try await git.repositoryRoot(containing: plain.url) == nil)
+    }
+
+    @Test("Initialises a repository without a commit")
+    func initRepository() async throws {
+        let plain = try await TempRepository(initialise: false)
+        try await git.initRepository(at: plain.url)
+        #expect(plain.exists(".git"))
+        #expect(try await git.hasCommits(in: plain.url) == false)
+    }
+
+    @Test("Resolves files of the git directory")
+    func gitPath() async throws {
+        let repo = try await TempRepository()
+        let exclude = try await git.gitPath("info/exclude", in: repo.url)
+        #expect(exclude.path() == repo.url.appending(path: ".git/info/exclude").path())
+    }
+
+    // MARK: - Status, diff, files
+
+    @Test("Status shows the branch, staged, unstaged and untracked files, unicode paths as they are")
+    func status() async throws {
+        let repo = try await TempRepository()
+        try repo.write("tracked.txt", "one\n")
+        try repo.write("staged.txt", "one\n")
+        try await repo.commitAll("init")
+        try repo.write("tracked.txt", "two\n")
+        try repo.write("staged.txt", "two\n")
+        try await repo.git("add", "staged.txt")
+        try repo.write("новый файл.txt", "new\n")
+
+        let status = try await git.status(in: repo.url)
+        #expect(status.branch == "main")
+        #expect(status.head != nil)
+        let byPath = Dictionary(uniqueKeysWithValues: status.changes.map { ($0.path, $0) })
+        #expect(byPath["tracked.txt"]?.kind == .modified)
+        #expect(byPath["tracked.txt"]?.isStaged == false)
+        #expect(byPath["staged.txt"]?.isStaged == true)
+        #expect(byPath["новый файл.txt"]?.kind == .untracked)
+    }
+
+    @Test("Diff and numstat of the working tree, a commit and the branch since its base")
+    func diffs() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\ntwo\nthree\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try repo.write("a.txt", "one\n2\nthree\n")
+        let commit = try await repo.commitAll("change two")
+        try repo.write("a.txt", "one\n2\nthree\nfour\n")
+
+        let working = try await git.diff(.workingTree, paths: [], contextLines: 3, in: repo.url)
+        #expect(working.count == 1)
+        #expect(working.first?.hunks.first?.lines.filter { $0.kind == .added }.map(\.text) == ["four"])
+
+        let ofCommit = try await git.diff(.commit(commit), paths: [], contextLines: 0, in: repo.url)
+        #expect(ofCommit.first?.hunks.first?.lines.map(\.text) == ["two", "2"])
+
+        let branch = try await git.numstat(.sinceMergeBase(base: "main"), paths: ["a.txt"], in: repo.url)
+        #expect(branch["a.txt"] == LineCounts(additions: 2, deletions: 1))
+    }
+
+    @Test("Diff of the working tree works before the first commit")
+    func diffWithoutCommits() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\n")
+        try await repo.git("add", "a.txt")
+        let stats = try await git.numstat(.workingTree, paths: [], in: repo.url)
+        #expect(stats["a.txt"] == LineCounts(additions: 1, deletions: 0))
+    }
+
+    @Test("Reads a file at a commit and from the index, nil when it is not there")
+    func fileContents() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "committed")
+        try await repo.commitAll("init")
+        try repo.write("a.txt", "staged")
+        try await repo.git("add", "a.txt")
+        #expect(try await git.fileContents("a.txt", at: .ref("HEAD"), in: repo.url) == Data("committed".utf8))
+        #expect(try await git.fileContents("a.txt", at: .index, in: repo.url) == Data("staged".utf8))
+        #expect(try await git.fileContents("missing.txt", at: .ref("HEAD"), in: repo.url) == nil)
+    }
+
+    @Test("Merge base of two branches, nil for unrelated history")
+    func mergeBase() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        let base = try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try repo.write("b.txt", "b")
+        try await repo.commitAll("feature")
+        #expect(try await git.mergeBase("main", "feature", in: repo.url) == base)
+        try await repo.git("switch", "--quiet", "--orphan", "lonely")
+        try repo.write("c.txt", "c")
+        try await repo.commitAll("lonely")
+        #expect(try await git.mergeBase("main", "lonely", in: repo.url) == nil)
+    }
+
+    // MARK: - History
+
+    @Test("Log filters by author, paths, revisions and walks all branches")
+    func log() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("first")
+        try repo.write("b.txt", "b")
+        try await repo.git("add", "b.txt")
+        try await repo.git("commit", "--quiet", "-m", "by someone else", "--author=Other <other@example.com>")
+        try await repo.git("tag", "v1")
+        try await repo.git("switch", "--quiet", "-c", "side")
+        try repo.write("a.txt", "side")
+        try await repo.commitAll("on side")
+        try await repo.git("switch", "--quiet", "main")
+
+        let head = try await git.log(LogQuery(), in: repo.url)
+        #expect(head.map(\.subject) == ["by someone else", "first"])
+        #expect(head.first?.refs.contains(Ref(name: "main", kind: .head)) == true)
+        #expect(head.first?.refs.contains(Ref(name: "v1", kind: .tag)) == true)
+        #expect(head.first?.author == "Other")
+
+        #expect(
+            try await git.log(LogQuery(author: "other@example"), in: repo.url).map(\.subject) == ["by someone else"]
+        )
+        #expect(try await git.log(LogQuery(paths: ["a.txt"]), in: repo.url).map(\.subject) == ["first"])
+        #expect(try await git.log(LogQuery(scope: .all), in: repo.url).first?.subject == "on side")
+        let ahead = try await git.log(LogQuery(scope: .revisions(["main..side"])), in: repo.url)
+        #expect(ahead.map(\.subject) == ["on side"])
+        #expect(try await git.log(LogQuery(limit: 1, skip: 1), in: repo.url).map(\.subject) == ["first"])
+    }
+
+    @Test("Refs lists branches, tags and the current branch")
+    func refs() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        let head = try await repo.commitAll("init")
+        try await repo.git("branch", "feature/x")
+        try await repo.git("tag", "-a", "v1", "-m", "release")
+        let refs = try await git.refs(in: repo.url)
+        let main = try #require(refs.first { $0.name == "main" })
+        #expect(main.kind == .local)
+        #expect(main.isCurrent)
+        #expect(refs.contains { $0.name == "feature/x" && $0.kind == .local && !$0.isCurrent })
+        #expect(refs.first { $0.name == "v1" }?.target == head)
+    }
+
+    // MARK: - Changes
+
+    @Test("Commit takes only the given paths, untracked and deleted ones included")
+    func commitPaths() async throws {
+        let repo = try await TempRepository()
+        try repo.write("keep.txt", "keep")
+        try repo.write("gone.txt", "gone")
+        try await repo.commitAll("init")
+        try FileManager.default.removeItem(at: repo.url.appending(path: "gone.txt"))
+        try repo.write("new.txt", "new")
+        try repo.write("keep.txt", "changed but not committed")
+
+        let commit = try await git.commit(
+            message: "Add new\n\nBody",
+            paths: ["new.txt", "gone.txt"],
+            amend: false,
+            in: repo.url
+        )
+        #expect(try await repo.git("rev-parse", "HEAD") == commit)
+        #expect(try await repo.git("log", "-1", "--format=%B") == "Add new\n\nBody")
+        let files = try await repo.git("show", "--name-status", "--format=", "HEAD")
+        #expect(files.split(separator: "\n").sorted() == ["A\tnew.txt", "D\tgone.txt"])
+        let left = try await git.status(in: repo.url).changes.map(\.path)
+        #expect(left == ["keep.txt"])
+    }
+
+    @Test("Amend with no paths changes only the message")
+    func amendMessage() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("typo")
+        try repo.write("b.txt", "b")
+        try await repo.git("add", "b.txt")
+        _ = try await git.commit(message: "fixed", paths: [], amend: true, in: repo.url)
+        #expect(try await repo.git("log", "--format=%s") == "fixed")
+        #expect(try await repo.git("show", "--name-only", "--format=", "HEAD") == "a.txt")
+    }
+
+    @Test("Discard returns tracked files to HEAD and deletes untracked ones")
+    func discard() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "original")
+        try repo.write("b.txt", "untouched")
+        try await repo.commitAll("init")
+        try repo.write("a.txt", "changed")
+        try await repo.git("add", "a.txt")
+        try repo.write("b.txt", "changed too")
+        try repo.write("junk.txt", "junk")
+        try repo.write("added.txt", "added")
+        try await repo.git("add", "added.txt")
+
+        try await git.discard(paths: ["a.txt", "junk.txt", "added.txt"], in: repo.url)
+        #expect(repo.read("a.txt") == "original")
+        #expect(!repo.exists("junk.txt"))
+        #expect(!repo.exists("added.txt"))
+        #expect(try await git.status(in: repo.url).changes.map(\.path) == ["b.txt"])
+    }
+
+    // MARK: - Branches
+
+    @Test("Creates, switches to and deletes branches")
+    func branches() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        try await git.createBranch("topic", at: nil, checkout: true, in: repo.url)
+        #expect(try await git.status(in: repo.url).branch == "topic")
+        try await git.createBranch("later", at: "main", checkout: false, in: repo.url)
+        #expect(try await git.status(in: repo.url).branch == "topic")
+        try await git.checkout("main", track: false, in: repo.url)
+        try await git.deleteBranch("later", force: false, in: repo.url)
+        #expect(try await git.refs(in: repo.url).map(\.name).sorted() == ["main", "topic"])
+    }
+
+    @Test("Deleting an unmerged branch needs force")
+    func deleteUnmerged() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "topic")
+        try repo.write("b.txt", "b")
+        try await repo.commitAll("unmerged")
+        try await repo.git("switch", "--quiet", "main")
+        await #expect(throws: GitError.self) { try await git.deleteBranch("topic", force: false, in: repo.url) }
+        try await git.deleteBranch("topic", force: true, in: repo.url)
+    }
+
+    // MARK: - Remotes
+
+    @Test("Push sets upstream, a rejected push is typed, pull with rebase keeps local work")
+    func remotes() async throws {
+        let remote = try await TempRepository(bare: true)
+        let mine = try await TempRepository()
+        try mine.write("a.txt", "a")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.url.path())
+        try await git.push(PushRequest(branch: "main", setUpstream: true), in: mine.url)
+        #expect(try await git.status(in: mine.url).upstream == "origin/main")
+
+        let theirs = mine.sibling("theirs")
+        try await TempRepository.git(["clone", "--quiet", remote.url.path(), theirs.path()], in: mine.url)
+        try mine.write("b.txt", "theirs", in: theirs)
+        try await mine.commitAll("their change", in: theirs)
+        try await mine.git("push", "--quiet", "origin", "main", in: theirs)
+
+        try mine.write("c.txt", "mine")
+        try await mine.commitAll("my change")
+        await #expect(throws: GitError.pushRejected(.needsUpdate)) {
+            try await git.push(PushRequest(branch: "main"), in: mine.url)
+        }
+
+        try mine.write("a.txt", "uncommitted")
+        try await git.pull(.rebase, in: mine.url)
+        #expect(try await mine.git("log", "--format=%s") == "my change\ntheir change\ninit")
+        #expect(mine.read("a.txt") == "uncommitted")
+        try await git.push(PushRequest(branch: "main"), in: mine.url)
+
+        try await git.fetch(in: theirs)
+        #expect(try await git.status(in: theirs).behind == 1)
+    }
+
+    @Test("Push can give the remote branch another name")
+    func pushUnderOtherName() async throws {
+        let remote = try await TempRepository(bare: true)
+        let mine = try await TempRepository()
+        try mine.write("a.txt", "a")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.url.path())
+        try await git.push(PushRequest(branch: "main", remoteBranch: "readable-name", setUpstream: true), in: mine.url)
+        #expect(try await remote.git("branch", "--format=%(refname:short)") == "readable-name")
+        #expect(try await git.status(in: mine.url).upstream == "origin/readable-name")
+    }
+
+    @Test("Push arguments: upstream, force with lease, explicit refspec")
+    func pushArguments() {
+        let request = PushRequest(
+            branch: "worktree-ws-1",
+            remoteBranch: "fix-login",
+            setUpstream: true,
+            forceWithLease: true
+        )
+        #expect(
+            CLIGitClient.pushArguments(request) == [
+                "push", "--porcelain", "--set-upstream", "--force-with-lease", "origin",
+                "refs/heads/worktree-ws-1:refs/heads/fix-login",
+            ]
+        )
+    }
+
+    // MARK: - Worktrees
+
+    @Test("Adds, lists and removes worktrees")
+    func worktrees() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        let path = repo.url.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
+        try await git.addWorktree(at: path, newBranch: "worktree-ws-1", base: "HEAD", in: repo.url)
+        let list = try await git.worktrees(in: repo.url)
+        #expect(list.map(\.branch) == ["main", "worktree-ws-1"])
+        #expect(list.last?.path.path() == path.path())
+        try await git.removeWorktree(at: path, force: false, in: repo.url)
+        #expect(try await git.worktrees(in: repo.url).count == 1)
+    }
+}
