@@ -29,6 +29,8 @@ package final class TranscriptView: NSView {
     private var isScrollingByCode = false
     private var reportedPrompt: Int?
 
+    /// Creates an empty transcript.
+    ///
     /// - Parameter projectRoot: Paths inside it are shown relative to it, as Claude Code shows them.
     package init(projectRoot: URL? = nil) {
         self.projectRoot = projectRoot

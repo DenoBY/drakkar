@@ -84,7 +84,7 @@ nonisolated struct TranscriptLine: Hashable {
     var visibility: TranscriptVisibility = .always
     /// Clicking the line folds or unfolds its block.
     var isToggle = false
-    /// False for tables: they are cut at the right edge instead of wrapped.
+    /// False for tables and code blocks: they are cut at the right edge instead of wrapped.
     var wraps = true
     /// The text of all runs; search and wrapping work on it.
     let text: String

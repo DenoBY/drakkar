@@ -4,8 +4,8 @@ import Foundation
 /// Markdown of Claude's answers as transcript lines: headings, lists, inline code, code blocks, tables.
 ///
 /// Parsed line by line and on purpose roughly, the way the answers are written: no nesting of inline
-/// styles and no links. Lines do not depend on the width of the view; tables keep their natural width
-/// and are cut at the edge instead of wrapped. Scanning is by hand: a long session has tens of
+/// styles and no links. Lines do not depend on the width of the view; tables and code blocks keep their
+/// natural width and are cut at the edge instead of wrapped. Scanning is by hand: a long session has tens of
 /// thousands of lines, and `Regex` per line is too slow for that.
 nonisolated enum TranscriptMarkdown {
     /// Lines of `markdown` with the text column at `level`.
