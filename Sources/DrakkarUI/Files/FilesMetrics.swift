@@ -1,0 +1,155 @@
+import AppKit
+import DrakkarCore
+
+/// Sizes of the Files mode, taken from the approved boards `.claude/boards/Editor.dc.html`,
+/// `Quick.dc.html`, `FindInFiles.dc.html` and `EditorDiff.dc.html`.
+enum FilesMetrics {
+    // MARK: - Tree (Editor board, sidebar)
+
+    /// Copy picker, `All | Changes` and the search button: `height: 28px; margin-bottom: 4px`.
+    static let treeHeaderHeight: CGFloat = 28
+    static let treeHeaderGap: CGFloat = 4
+    static let treeSearchButton: CGFloat = 26
+    /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
+    static let treeRowHeight: CGFloat = 26
+    static let treeRowSpacing: CGFloat = 2
+    static let treeIndent: CGFloat = 16
+    static let treeLeftPadding: CGFloat = 6
+    static let treeChevron: CGFloat = 10
+    static let treeIcon: CGFloat = 14
+    static let treeGap: CGFloat = 6
+    /// The copy picker's branch icon and chevron.
+    static let pickerIcon: CGFloat = 13
+    static let pickerChevron: CGFloat = 10
+    /// Width of the copy picker menu: the sidebar's content width.
+    static let pickerMenuWidth: CGFloat = 256
+
+    // MARK: - Tabs and editor bar
+
+    /// File tab: `padding: 0 8px 0 14px; gap: 6px`, close button 20.
+    static let tabLeftPadding: CGFloat = 14
+    static let tabRightPadding: CGFloat = 8
+    static let tabGap: CGFloat = 8
+    static let tabIcon: CGFloat = 13
+    static let tabClose: CGFloat = 20
+    static let tabCloseIcon: CGFloat = 12
+    /// Editor bar: `min-height: 38px; padding: 0 16px; gap: 10px`.
+    static let editorBarHeight: CGFloat = 38
+    static let barPadding: CGFloat = 16
+    static let barGap: CGFloat = 10
+    /// Banner while the agent's version waits: `min-height: 40px`.
+    static let bannerHeight: CGFloat = 40
+    static let bannerButtonHeight: CGFloat = 26
+    /// The comparison toolbar's separator: 18 high.
+    static let separatorHeight: CGFloat = 18
+    /// Delete… confirmation: `width: 440px`.
+    static let deleteDialogWidth: CGFloat = 440
+    /// "No file open": links in `100px 36px` columns with `column-gap: 12px`, rows 28.
+    static let emptyLinkWidth: CGFloat = 100
+    static let emptyKeyWidth: CGFloat = 36
+    static let emptyColumnGap: CGFloat = 12
+    static let emptyRow: CGFloat = 28
+    static let emptyTitleHeight: CGFloat = 20
+    static let emptyHintHeight: CGFloat = 18
+
+    // MARK: - Code
+
+    /// Code: 13 pt mono on 22 pt lines.
+    static let codeFontSize: CGFloat = 13
+    static let codeLineHeight: CGFloat = 22
+    /// Gutter: numbers in 50 (10 of it padding), a 3 wide change bar, 15 to the code.
+    static let numberColumn: CGFloat = 50
+    static let numberPadding: CGFloat = 10
+    static let changeBarWidth: CGFloat = 3
+    static let changeBarGap: CGFloat = 15
+    /// The scope row above the code: 26 high, text from 78.
+    static let crumbHeight: CGFloat = 26
+    static let crumbInset: CGFloat = 78
+    /// Change map right of the code.
+    static let changeMapWidth: CGFloat = 10
+    static let changeMapInset: CGFloat = 2
+    /// Wavy underline of a diagnostic.
+    static let squiggleHeight: CGFloat = 3
+    static let squiggleStep: CGFloat = 4
+    /// Widest line the editor lays out without wrapping; TextKit 2 does not lay out in an
+    /// infinitely wide container.
+    static let maximumLineWidth: CGFloat = 1_000_000
+    /// Space at the bottom of the text, so the last line can scroll up from the edge.
+    static let bottomOverscroll: CGFloat = 200
+
+    // MARK: - Popups
+
+    /// Completion: `width: 380px; padding: 4px`, rows 26.
+    static let completionWidth: CGFloat = 380
+    static let completionRow: CGFloat = 26
+    static let completionKindColumn: CGFloat = 18
+    static let completionFooter: CGFloat = 26
+    static let completionVisibleRows = 8
+    /// Open file: 640 wide, 84 below the window top; header 44, footer 32, rows 28.
+    static let quickWidth: CGFloat = 640
+    static let panelTop: CGFloat = 84
+    static let panelHeader: CGFloat = 44
+    static let panelFooter: CGFloat = 32
+    static let panelRow: CGFloat = 28
+    static let quickVisibleRows = 12
+    /// Find in files: 780 wide; scope row 38, matches 293 high, preview header 30, empty state 508.
+    static let findWidth: CGFloat = 780
+    static let findScopeRow: CGFloat = 38
+    static let findList: CGFloat = 293
+    static let findPreviewHeader: CGFloat = 30
+    static let findPreviewLines = 8
+    static let findEmpty: CGFloat = 508
+    static let findOption: CGFloat = 28
+    static let findOptionHeight: CGFloat = 26
+    /// The mask button and folder field: 24 high; the mask menu 200 wide.
+    static let maskHeight: CGFloat = 24
+    static let maskMenuWidth: CGFloat = 200
+    /// The folder field of Directory: wide enough for a few levels.
+    static let findFolderWidth: CGFloat = 180
+    /// The note under "No matches": `max-width: 560px`.
+    static let findEmptyTextWidth: CGFloat = 560
+    /// Icons of the panels: search 15, folder and branch 12.
+    static let panelIcon: CGFloat = 15
+    static let smallIcon: CGFloat = 12
+    static let previewNumberColumn: CGFloat = 44
+    static let previewNumberPadding: CGFloat = 16
+    /// Find bar: field 320 × 28, options 24 × 22, the match label at least 64 wide.
+    static let findFieldWidth: CGFloat = 320
+    static let findBarOption: CGFloat = 24
+    static let findBarOptionHeight: CGFloat = 22
+    static let findLabelWidth: CGFloat = 64
+    static let findReplaceIndent: CGFloat = 40
+    /// The Replace row: `min-height: 36px`.
+    static let findReplaceRow: CGFloat = 36
+    /// Option toggles: 11.5 pt in the find bar, 12 pt in Find in files.
+    static let findBarOptionFont: CGFloat = 11.5
+    static let findPanelOptionFont: CGFloat = 12
+    /// The chevron before the field: 22 wide.
+    static let findChevronWidth: CGFloat = 22
+    /// Room the find bar keeps right of the field for its buttons when the window is narrow.
+    static let findBarReserve: CGFloat = 300
+
+    // MARK: - Comparison (EditorDiff board)
+
+    static let mergeHeader: CGFloat = 30
+    static let mergeStrip: CGFloat = 30
+    static let mergeNumberColumn: CGFloat = 44
+    static let mergeNumberPadding: CGFloat = 8
+    static let mergeBarGap: CGFloat = 12
+    static let mergeChipHeight: CGFloat = 24
+    static let mergeStripButton: CGFloat = 22
+}
+
+/// Fonts of the Files mode built from the type tokens.
+enum FilesFonts {
+    /// The editor's code font: the code style at 13 pt.
+    static var code: NSFont { DesignTokens.Text.code.resized(to: FilesMetrics.codeFontSize) }
+    /// Code in popups and previews: the code style as it is (12.5 pt).
+    static var codeSmall: NSFont { DesignTokens.Text.code.nsFont }
+    /// Mono 11 for hints and counts.
+    static var monoSmall: NSFont { DesignTokens.Text.monoSmall.nsFont }
+    /// Tree rows and tab names.
+    static var row: NSFont { Typography.row }
+    /// Folder rows: semibold.
+    static var folder: NSFont { DesignTokens.Text.title.resized(to: 12.5) }
+}

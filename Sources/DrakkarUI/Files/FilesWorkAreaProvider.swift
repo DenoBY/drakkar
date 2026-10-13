@@ -1,0 +1,93 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Window-level actions the Files views ask for: panels over the window and the Review tab.
+@MainActor
+protocol FilesActions: AnyObject {
+    /// Shows Open file (⌘P).
+    func openQuickly(_ project: ProjectStore)
+    /// Shows Find in files (⇧⌘F), limited to a folder when one is given.
+    func findInFiles(_ project: ProjectStore, folder: String?)
+    /// Opens the Review tab of a copy.
+    func review(_ project: ProjectStore, _ copy: URL)
+}
+
+extension FilesActions {
+    func findInFiles(_ project: ProjectStore) {
+        findInFiles(project, folder: nil)
+    }
+}
+
+/// The Files mode (⌘3) of every project window: tree, editor tabs, Open file and Find in files.
+///
+/// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
+/// ``WindowHooks/findInFiles`` and ``WindowHooks/openFileInEditor``.
+package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
+    private let services: FilesServices
+    private weak var hooks: WindowHooks?
+    private var stores: [URL: FilesStore] = [:]
+
+    /// Creates the provider; `hooks` lead to the Review tab.
+    package init(services: FilesServices, hooks: WindowHooks) {
+        self.services = services
+        self.hooks = hooks
+    }
+
+    /// Fills the window hooks of the Files mode.
+    package func install() {
+        hooks?.files = self
+        hooks?.openFile = { [weak self] project in self?.openQuickly(project) }
+        hooks?.findInFiles = { [weak self] project in self?.findInFiles(project, folder: nil) }
+        hooks?.openFileInEditor = { [weak self] project, url in
+            guard let self else { return }
+            self.store(for: project).open(url: url)
+        }
+    }
+
+    /// The Files state of a project, created on first use.
+    package func store(for project: ProjectStore) -> FilesStore {
+        stores = stores.filter { $0.value.project != nil }
+        if let store = stores[project.id], store.project === project { return store }
+        let store = FilesStore(project: project, services: services)
+        stores[project.id] = store
+        return store
+    }
+
+    // MARK: - WorkAreaProvider
+
+    package func makeSidebar(for project: ProjectStore) -> NSView? {
+        FilesSidebarView(store: store(for: project), actions: self)
+    }
+
+    package func makeWorkArea(for project: ProjectStore) -> NSView {
+        FilesWorkArea(store: store(for: project), actions: self)
+    }
+
+    package func makeStatusBar(for project: ProjectStore) -> NSView? {
+        FilesStatusBar(store: store(for: project))
+    }
+
+    // MARK: - FilesActions
+
+    func openQuickly(_ project: ProjectStore) {
+        let store = store(for: project)
+        store.start()
+        guard let window = NSApp.keyWindow else { return }
+        QuickOpenPanel(store: store, actions: self).show(in: window)
+    }
+
+    func findInFiles(_ project: ProjectStore, folder: String?) {
+        let store = store(for: project)
+        store.start()
+        if let folder { store.search.scope = .folder(folder) }
+        guard let window = NSApp.keyWindow else { return }
+        FindInFilesPanel(store: store).show(in: window)
+    }
+
+    func review(_ project: ProjectStore, _ copy: URL) {
+        guard let workspace = project.workspace(at: copy) else { return }
+        project.show(.workspaces)
+        hooks?.review?(project, workspace)
+    }
+}

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: AppStore?
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
+    private var filesProvider: FilesWorkAreaProvider?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
 
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
         let pool = TerminalPool(app: terminalApp, store: store)
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
+        installFiles()
         hooks.openSettings = { _ in
             // Settings is a later task; the file is the place to change them until then.
             NSWorkspace.shared.open(folder.file("settings.json"))
@@ -102,6 +104,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Composition
+
+    /// The Files mode: tree, editor with language servers, Open file and Find in files.
+    private func installFiles() {
+        let locator = LanguageServerLocator.standard()
+        let provider = FilesWorkAreaProvider(
+            services: FilesServices(
+                files: SystemProjectFiles(runner: SystemProcessRunner()),
+                languageServers: { root in
+                    LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
+                }
+            ),
+            hooks: hooks
+        )
+        provider.install()
+        filesProvider = provider
+    }
 
     private static func makeServices(folder: AppSupportFolder, settings: FileSettingsStore) -> StoreServices {
         let runner = SystemProcessRunner()

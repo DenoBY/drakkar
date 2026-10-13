@@ -1,0 +1,349 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Open file (⌘P): a fuzzy list of files, near the top of the window.
+///
+/// ↵ opens the file in a file tab; ⌥↵ opens a changed file in the Review tab of its copy;
+/// ⇥ switches between this tab's copy and all copies.
+package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
+    private let store: FilesStore
+    private weak var actions: (any FilesActions)?
+    private let searchIcon = IconView(.search, size: 15, color: Theme.Color.textMuted)
+    private let field = PlainField(font: DesignTokens.Text.body.resized(to: 14), placeholder: "File name or path")
+    private let scope = SegmentedControl(
+        [Segment("This tab's copy"), Segment("All copies", hint: "Also your branch and the other workspaces, where a file differs")],
+        selectedIndex: 1,
+        compact: true
+    )
+    private let list = QuickList()
+    private let listScroll = NSScrollView()
+    private let footer = PanelFooter()
+    private let headerLine = Surface(background: Theme.Color.borderDivider)
+    private var matches: [QuickOpenMatch] = []
+    private var selected = 0
+    private weak var host: OverlayHost?
+    private var loop: ObservationLoop?
+
+    init(store: FilesStore, actions: any FilesActions) {
+        self.store = store
+        self.actions = actions
+        super.init(background: Theme.Color.surfaceChrome, border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.lg)
+        field.delegate = self
+        scope.onChange = { [weak self] _ in self?.refilter() }
+        listScroll.drawsBackground = false
+        listScroll.hasVerticalScroller = true
+        listScroll.autohidesScrollers = true
+        listScroll.scrollerStyle = .overlay
+        listScroll.documentView = list
+        list.onPick = { [weak self] index in
+            self?.selected = index
+            self?.openSelected(inReview: false)
+        }
+        footer.onClose = { [weak self] in self?.close() }
+        [searchIcon, field, scope, headerLine, listScroll, footer].forEach(addSubview)
+        store.loadAllCopies()
+        loop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            _ = self.store.listings
+            self.refilter()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(in window: NSWindow) {
+        guard let host = OverlayHost.of(window) else { return }
+        host.dismissMenus()
+        self.host = host
+        frame = frameIn(host)
+        host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: field)
+    }
+
+    func close() {
+        host?.dismiss(self)
+        host = nil
+        loop?.cancel()
+    }
+
+    private func frameIn(_ host: NSView) -> NSRect {
+        typealias Dims = FilesMetrics
+        let width = min(Dims.quickWidth, host.bounds.width - DesignTokens.Space.s16 * 2)
+        let rows = CGFloat(min(max(matches.count, 1), Dims.quickVisibleRows))
+        let height = Dims.panelHeader + DesignTokens.Space.s6 * 2 + rows * Dims.panelRow + Dims.panelFooter
+        return NSRect(x: (host.bounds.width - width) / 2, y: Dims.panelTop, width: width, height: height)
+    }
+
+    // MARK: - Matching
+
+    private var activeCopy: URL {
+        store.active?.copy ?? store.copyPath
+    }
+
+    private func refilter() {
+        let active = activeCopy
+        let listing = store.listings[active]
+        let current = QuickOpenCandidate.Copy(
+            root: active,
+            name: store.name(of: active),
+            files: listing?.files ?? [],
+            marks: listing?.marks ?? [:]
+        )
+        let others: [QuickOpenCandidate.Copy] =
+            scope.selectedIndex == 0
+            ? []
+            : store.copies.map(\.path).filter { $0 != active }.compactMap { copy in
+                guard let other = store.listings[copy] else { return nil }
+                return QuickOpenCandidate.Copy(root: copy, name: store.name(of: copy), files: [], marks: other.marks)
+            }
+        let candidates = QuickOpen.candidates(active: current, others: others)
+        matches = QuickOpen.rank(field.stringValue, in: candidates, limit: 200)
+        selected = min(selected, max(0, matches.count - 1))
+        list.show(matches, selected: selected, activeCopy: active)
+        let copies = Set(matches.map(\.candidate.copy)).count
+        let count = matches.count == 1 ? "1 file" : "\(matches.count) files"
+        footer.show(
+            hints: hints,
+            trailing: scope.selectedIndex == 0 ? "\(count) in \(store.name(of: active))" : "\(count) in \(copies == 1 ? "1 copy" : "\(copies) copies")"
+        )
+        if let host { frame = frameIn(host) }
+        needsLayout = true
+    }
+
+    private var hints: [(String, String)] {
+        var hints = [("↵", "open")]
+        if matches.indices.contains(selected), matches[selected].candidate.mark?.isChange == true, store.isRepository {
+            hints.append(("⌥↵", "open in review"))
+        }
+        hints += [("⇥", "scope"), ("Esc", "close")]
+        return hints
+    }
+
+    private func move(by offset: Int) {
+        guard !matches.isEmpty else { return }
+        selected = (selected + offset + matches.count) % matches.count
+        list.show(matches, selected: selected, activeCopy: activeCopy)
+        footer.show(hints: hints, trailing: footer.trailing)
+        list.scrollToVisible(list.rowRect(selected))
+    }
+
+    private func openSelected(inReview: Bool) {
+        guard matches.indices.contains(selected) else { return }
+        let candidate = matches[selected].candidate
+        close()
+        if inReview, candidate.mark?.isChange == true, let project = store.project {
+            actions?.review(project, candidate.copy)
+            return
+        }
+        store.open(candidate.path, in: candidate.copy)
+    }
+
+    // MARK: - Field
+
+    package func controlTextDidChange(_ notification: Notification) {
+        selected = 0
+        refilter()
+    }
+
+    package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)):
+            move(by: -1)
+        case #selector(NSResponder.moveDown(_:)):
+            move(by: 1)
+        case #selector(NSResponder.insertNewline(_:)):
+            openSelected(inReview: NSApp.currentEvent?.modifierFlags.contains(.option) == true)
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            openSelected(inReview: true)
+        case #selector(NSResponder.insertTab(_:)):
+            scope.selectedIndex = scope.selectedIndex == 0 ? 1 : 0
+            refilter()
+        case #selector(NSResponder.cancelOperation(_:)):
+            close()
+        default:
+            return false
+        }
+        return true
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let header = Dims.panelHeader
+        searchIcon.frame = NSRect(x: DesignTokens.Space.s16 - 2, y: (header - 15) / 2, width: 15, height: 15)
+        let scopeSize = scope.fittingSize
+        scope.frame = NSRect(
+            x: bounds.width - DesignTokens.Space.s8 - 1 - scopeSize.width,
+            y: (header - scopeSize.height) / 2,
+            width: scopeSize.width,
+            height: scopeSize.height
+        )
+        let fieldX = searchIcon.frame.maxX + DesignTokens.Space.s10
+        let fieldHeight = field.fittingSize.height
+        field.frame = NSRect(x: fieldX, y: (header - fieldHeight) / 2, width: scope.frame.minX - fieldX - DesignTokens.Space.s10, height: fieldHeight)
+        headerLine.frame = NSRect(x: 0, y: header - 1, width: bounds.width, height: 1)
+        let listTop = header + DesignTokens.Space.s6
+        let listHeight = bounds.height - listTop - DesignTokens.Space.s6 - Dims.panelFooter
+        listScroll.frame = NSRect(x: DesignTokens.Space.s6, y: listTop, width: bounds.width - DesignTokens.Space.s6 * 2, height: listHeight)
+        list.frame = NSRect(x: 0, y: 0, width: listScroll.contentSize.width, height: max(list.contentHeight, listHeight))
+        footer.frame = NSRect(x: 0, y: bounds.height - Dims.panelFooter, width: bounds.width, height: Dims.panelFooter)
+    }
+}
+
+/// The rows of Open file, drawn: icon, name with the matched letters, folder, copy.
+private final class QuickList: FlippedView {
+    var onPick: ((Int) -> Void)?
+    private var matches: [QuickOpenMatch] = []
+    private var selected = 0
+    private var activeCopy: URL?
+
+    var contentHeight: CGFloat { CGFloat(matches.count) * FilesMetrics.panelRow }
+
+    func show(_ matches: [QuickOpenMatch], selected: Int, activeCopy: URL) {
+        self.matches = matches
+        self.selected = selected
+        self.activeCopy = activeCopy
+        frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
+        needsDisplay = true
+    }
+
+    func rowRect(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: CGFloat(index) * FilesMetrics.panelRow, width: bounds.width, height: FilesMetrics.panelRow)
+    }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        let row = FilesMetrics.panelRow
+        for (index, match) in matches.enumerated() {
+            let rect = rowRect(index)
+            guard rect.intersects(dirtyRect) else { continue }
+            let isSelected = index == selected
+            if isSelected {
+                Theme.Color.surfaceSelected.nsColor.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
+            }
+            var x = DesignTokens.Space.s8
+            let iconSize = FilesMetrics.treeIcon
+            Icon.file.draw(in: NSRect(x: x, y: rect.minY + (row - iconSize) / 2, width: iconSize, height: iconSize), color: Theme.Color.textMuted)
+            x += iconSize + DesignTokens.Space.s8
+            let candidate = match.candidate
+            let name = Self.name(candidate, matches: match.nameMatches, isSelected: isSelected)
+            let nameSize = name.size()
+            name.draw(at: NSPoint(x: x, y: rect.minY + (row - nameSize.height) / 2))
+            x += nameSize.width + DesignTokens.Space.s8
+            var right = rect.maxX - DesignTokens.Space.s8
+            if candidate.copy != activeCopy {
+                let copy = NSAttributedString(
+                    string: candidate.copyName,
+                    attributes: [
+                        .font: FilesFonts.monoSmall,
+                        .foregroundColor: (isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).nsColor,
+                    ]
+                )
+                let size = copy.size()
+                copy.draw(at: NSPoint(x: right - size.width, y: rect.minY + (row - size.height) / 2))
+                right -= size.width + DesignTokens.Space.s4 + 1
+                let branch = FilesMetrics.pickerIcon - 1
+                Icon.branch.draw(in: NSRect(x: right - branch, y: rect.minY + (row - branch) / 2, width: branch, height: branch), color: Theme.Color.statusRemote)
+                right -= branch + DesignTokens.Space.s8
+            }
+            let folder = NSAttributedString(
+                string: candidate.folder,
+                attributes: [
+                    .font: FilesFonts.monoSmall,
+                    .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+                ]
+            )
+            let folderSize = folder.size()
+            folder.draw(
+                with: NSRect(x: x, y: rect.minY + (row - folderSize.height) / 2, width: max(0, right - x), height: folderSize.height),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+            )
+        }
+    }
+
+    private static func name(_ candidate: QuickOpenCandidate, matches: [Int], isSelected: Bool) -> NSAttributedString {
+        let color: RGBA =
+            switch candidate.mark {
+            case .modified: Theme.Color.statusWorking
+            case .added: Theme.Color.statusDone
+            case .untracked, .conflicted: Theme.Color.statusError
+            case .ignored: Theme.Color.textMuted
+            case nil: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+            }
+        let text = NSMutableAttributedString(
+            string: candidate.name,
+            attributes: [.font: DesignTokens.Text.body.nsFont, .foregroundColor: color.nsColor]
+        )
+        let length = text.length
+        for offset in matches where offset < length {
+            text.addAttributes(
+                [.backgroundColor: Theme.Color.searchMatch.nsColor, .font: DesignTokens.Text.title.resized(to: 13)],
+                range: NSRange(location: offset, length: 1)
+            )
+        }
+        return text
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = Int(point.y / FilesMetrics.panelRow)
+        if matches.indices.contains(index) { onPick?(index) }
+    }
+}
+
+/// The hint row at the bottom of a panel: `↵ open  ⇥ scope  Esc close … 6 files in 3 copies`.
+package final class PanelFooter: Surface {
+    var onClose: (() -> Void)?
+    private(set) var trailing = ""
+    private let hints = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let count = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+
+    init() {
+        super.init()
+        dividers = [.top]
+        count.alignment = .right
+        [hints, count].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(hints pairs: [(String, String)], trailing: String) {
+        self.trailing = trailing
+        let font = FilesFonts.monoSmall
+        let text = NSMutableAttributedString()
+        for (index, pair) in pairs.enumerated() {
+            if index > 0 { text.append(NSAttributedString(string: "   ", attributes: [.font: font])) }
+            text.append(NSAttributedString(string: pair.0, attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]))
+            text.append(
+                NSAttributedString(string: " " + pair.1, attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor])
+            )
+        }
+        hints.attributedStringValue = text
+        count.stringValue = trailing
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let padding = DesignTokens.Space.s16 - 2
+        let countWidth = count.fittingWidth
+        place(count, x: bounds.width - padding - countWidth, height: bounds.height, width: countWidth)
+        place(hints, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2 - countWidth))
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        // Esc close is the only hint that is also a button.
+        let point = convert(event.locationInWindow, from: nil)
+        if point.x < hints.frame.maxX, (hints.stringValue as NSString).range(of: "Esc").location != NSNotFound {
+            let escStart = (hints.attributedStringValue.string as NSString).range(of: "Esc")
+            let before = hints.attributedStringValue.attributedSubstring(from: NSRange(location: 0, length: escStart.location)).size().width
+            if point.x >= hints.frame.minX + before { onClose?() }
+        }
+    }
+}

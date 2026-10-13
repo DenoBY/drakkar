@@ -1,0 +1,597 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The comparison in place of the code (EditorDiff board): your buffer against the version on
+/// disk, rows aligned, each difference under a strip with a button over each side.
+///
+/// Colour is the result: yellow still to choose, green goes into the file, red is dropped.
+final class MergeView: FlippedView {
+    private let document: EditorDocument
+    private let store: FilesStore
+    private let header = MergeHeader()
+    private let scroll = NSScrollView()
+    private let canvas = MergeCanvas()
+    private let map = MergeMap()
+    private var loop: ObservationLoop?
+    private var shownCurrent: Int?
+
+    init(document: EditorDocument, store: FilesStore) {
+        self.document = document
+        self.store = store
+        super.init(frame: .zero)
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = canvas
+        canvas.onChoose = { [weak self] index, side in
+            guard let self else { return }
+            self.store.choose(side, at: index, in: self.document)
+        }
+        canvas.onFocus = { [weak self] index in
+            guard let self else { return }
+            self.store.focusDifference(index, in: self.document)
+        }
+        [header, scroll, map].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(self)
+    }
+
+    private func render() {
+        guard let session = document.merge else { return }
+        header.show(agent: session.agent, date: session.date)
+        canvas.show(session, path: document.path)
+        map.show(canvas.marks, total: canvas.contentHeight)
+        if shownCurrent != session.current {
+            shownCurrent = session.current
+            if let top = canvas.stripTop(of: session.current) {
+                let visible = scroll.contentView.bounds
+                if top < visible.minY || top > visible.maxY - FilesMetrics.mergeStrip * 3 {
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, top - visible.height / 4)))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+            }
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let mapWidth = Dims.changeMapWidth
+        header.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: Dims.mergeHeader)
+        scroll.frame = NSRect(
+            x: 0,
+            y: Dims.mergeHeader,
+            width: bounds.width - mapWidth,
+            height: bounds.height - Dims.mergeHeader
+        )
+        map.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        canvas.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: scroll.contentSize.width,
+            height: max(canvas.contentHeight, scroll.contentSize.height)
+        )
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
+        switch Int(event.keyCode) {
+        case FilesKeyCode.f7:
+            store.moveDifference(by: flags == .shift ? -1 : 1, in: document)
+        case FilesKeyCode.escape:
+            store.cancelComparison(document)
+        default:
+            super.keyDown(with: event)
+        }
+    }
+}
+
+/// `Yours (not saved)` over the left side, `✻ claude's (on disk, 10 s ago) read-only` over the right.
+private final class MergeHeader: Surface {
+    private let yours = TextLabel("Yours", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let yoursNote = TextLabel("(not saved)", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let star = TextLabel("✻", style: DesignTokens.Text.small, color: Theme.Color.accent)
+    private let theirs = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let theirsNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let readOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let divider = Surface(background: Theme.Color.borderDivider)
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.bottom]
+        yours.font = DesignTokens.Text.bodyStrong.resized(to: 12)
+        theirs.font = DesignTokens.Text.bodyStrong.resized(to: 12)
+        [yours, yoursNote, star, theirs, theirsNote, readOnly, divider].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(agent: String?, date: Date) {
+        star.isHidden = agent == nil
+        theirs.stringValue = agent.map { "\($0)'s" } ?? "On disk"
+        theirsNote.stringValue = "(on disk, \(ConflictBanner.age(of: date, now: .now)))"
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        let half = (bounds.width / 2).rounded()
+        let gap = DesignTokens.Space.s8
+        var x = DesignTokens.Space.s16
+        for label in [yours, yoursNote] {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + gap - DesignTokens.Space.s4
+        }
+        divider.frame = NSRect(x: half, y: 0, width: 1, height: height)
+        x = half + DesignTokens.Space.s16
+        for label in [star, theirs, theirsNote] where !label.isHidden {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + gap - DesignTokens.Space.s4
+        }
+        let width = readOnly.fittingWidth
+        place(readOnly, x: bounds.width - DesignTokens.Space.s12 - width, height: height, width: width)
+    }
+}
+
+/// The aligned rows and strips, drawn; the strip buttons are subviews.
+private final class MergeCanvas: FlippedView {
+    var onChoose: ((Int, ThreeWayMerge.Side) -> Void)?
+    var onFocus: ((Int) -> Void)?
+    private(set) var contentHeight: CGFloat = 0
+    /// Top, height and state colour of each difference, for the map.
+    private(set) var marks: [(top: CGFloat, height: CGFloat, color: RGBA)] = []
+
+    private enum Row {
+        case line(mine: (number: Int, text: String)?, theirs: (number: Int, text: String)?, block: Int?)
+        case strip(Int)
+    }
+
+    private var rows: [(row: Row, top: CGFloat)] = []
+    private var session: MergeSession?
+    private var strips: [StripControls] = []
+    private var colors = (mine: [Int: [SyntaxToken]](), theirs: [Int: [SyntaxToken]]())
+    private var contexts: [Int: String] = [:]
+    private let renderer: DiffLineRenderer
+    private let font = FilesFonts.codeSmall
+    private let advance: CGFloat
+    private var language: SyntaxLanguage?
+
+    override init(frame: NSRect) {
+        advance = ("0" as NSString).size(withAttributes: [.font: FilesFonts.codeSmall]).width
+        renderer = DiffLineRenderer(font: FilesFonts.codeSmall, advance: advance)
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func stripTop(of index: Int) -> CGFloat? {
+        rows.first { entry in
+            if case .strip(let block) = entry.row { return block == index }
+            return false
+        }?.top
+    }
+
+    func show(_ session: MergeSession, path: String) {
+        let structureChanged = self.session?.merge != session.merge
+        self.session = session
+        if structureChanged {
+            language = SyntaxLanguage.forPath(path)
+            build(session)
+        }
+        updateStrips(session)
+        needsDisplay = true
+    }
+
+    private func build(_ session: MergeSession) {
+        rows = []
+        var y = DesignTokens.Space.s4
+        var mineNumber = 1
+        var theirsNumber = 1
+        var mineLines: [String] = []
+        var theirLines: [String] = []
+        var block = 0
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        for segment in session.merge.segments {
+            switch segment {
+            case .same(let lines):
+                for line in lines {
+                    rows.append((.line(mine: (mineNumber, line), theirs: (theirsNumber, line), block: nil), y))
+                    mineNumber += 1
+                    theirsNumber += 1
+                    mineLines.append(line)
+                    theirLines.append(line)
+                    y += lineHeight
+                }
+            case .difference(let difference):
+                rows.append((.strip(block), y))
+                y += FilesMetrics.mergeStrip
+                for index in 0..<max(difference.mine.count, difference.theirs.count) {
+                    let mine = index < difference.mine.count ? (mineNumber + index, difference.mine[index]) : nil
+                    let theirs = index < difference.theirs.count ? (theirsNumber + index, difference.theirs[index]) : nil
+                    rows.append((.line(mine: mine, theirs: theirs, block: block), y))
+                    y += lineHeight
+                }
+                contexts[block] = Self.context(above: mineLines, at: mineNumber)
+                mineNumber += difference.mine.count
+                theirsNumber += difference.theirs.count
+                mineLines += difference.mine
+                theirLines += difference.theirs
+                block += 1
+            }
+        }
+        contentHeight = y + DesignTokens.Space.s4
+        if let language {
+            colors.mine = Self.colors(mineLines, language: language)
+            colors.theirs = Self.colors(theirLines, language: language)
+        }
+        strips.forEach { $0.removeFromSuperview() }
+        strips = (0..<block).map { index in
+            let controls = StripControls()
+            controls.onMine = { [weak self] in self?.onChoose?(index, .mine) }
+            controls.onTheirs = { [weak self] in self?.onChoose?(index, .theirs) }
+            addSubview(controls)
+            return controls
+        }
+    }
+
+    private func updateStrips(_ session: MergeSession) {
+        marks = []
+        let differences = session.merge.differences
+        for (index, controls) in strips.enumerated() {
+            guard let top = stripTop(of: index), index < differences.count else { continue }
+            controls.frame = NSRect(x: 0, y: top, width: bounds.width, height: FilesMetrics.mergeStrip)
+            controls.show(
+                index: index,
+                total: differences.count,
+                context: contexts[index] ?? "",
+                difference: differences[index],
+                choice: session.choices[index],
+                isCurrent: index == session.current,
+                agent: session.agent ?? "disk"
+            )
+            let rowCount = max(differences[index].mine.count, differences[index].theirs.count)
+            let height = FilesMetrics.mergeStrip + CGFloat(rowCount) * DesignTokens.Text.code.lineHeight
+            marks.append((top, height, session.choices[index] == nil ? Theme.Color.statusWaiting : Theme.Color.statusDone))
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        if let session { updateStrips(session) }
+    }
+
+    /// The function or class a difference sits in: `attach()`.
+    private static func context(above lines: [String], at number: Int) -> String {
+        let numbered = lines.enumerated().suffix(400).map { (number: $0.offset + 1, text: $0.element) }
+        let scopes = DiffScopes(lines: numbered)
+        guard let definition = scopes.enclosing(line: number, text: "") ?? scopes.definitions.last else { return "" }
+        let text = definition.text.trimmingCharacters(in: .whitespaces)
+        guard let keyword = text.range(of: #"^(\S+\s+)+?"#, options: .regularExpression) else { return "" }
+        let name = text[keyword.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        return name.isEmpty ? "" : name + "()"
+    }
+
+    private static func colors(_ lines: [String], language: SyntaxLanguage) -> [Int: [SyntaxToken]] {
+        let tokens = SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language)
+        var result: [Int: [SyntaxToken]] = [:]
+        for (index, lineTokens) in DiffSyntaxColors.perLine(tokens, lines).enumerated() where !lineTokens.isEmpty {
+            result[index + 1] = lineTokens
+        }
+        return result
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Color.surfaceTerminal.nsColor.setFill()
+        dirtyRect.fill()
+        guard let session, let context = NSGraphicsContext.current?.cgContext else { return }
+        let half = (bounds.width / 2).rounded()
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        let baseline = ((lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()
+        for (row, top) in rows {
+            guard case .line(let mine, let theirs, let block) = row else { continue }
+            guard top + lineHeight >= dirtyRect.minY, top <= dirtyRect.maxY else { continue }
+            let choice = block.flatMap { session.choices.indices.contains($0) ? session.choices[$0] : nil }
+            let mineMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .mine ? .keep : .drop))
+            let theirsMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .theirs ? .keep : .drop))
+            var words: (mine: [Range<Int>], theirs: [Range<Int>]) = ([], [])
+            if block != nil, let mine, let theirs {
+                let ranges = WordDiff.changedRanges(old: mine.text, new: theirs.text)
+                words = (ranges.old, ranges.new)
+            }
+            drawSide(mine, mode: mineMode, words: words.mine, x: 0, width: half, top: top, baseline: baseline, mine: true, context: context)
+            drawSide(theirs, mode: theirsMode, words: words.theirs, x: half, width: bounds.width - half, top: top, baseline: baseline, mine: false, context: context)
+        }
+        Theme.Color.borderDivider.nsColor.setFill()
+        NSRect(x: half, y: dirtyRect.minY, width: 1, height: dirtyRect.height).fill()
+    }
+
+    private enum Mode {
+        case open
+        case keep
+        case drop
+
+        var fill: RGBA {
+            switch self {
+            case .open: Theme.Color.promptFill
+            case .keep: Theme.Color.diffAddFill
+            case .drop: Theme.Color.diffDelFill
+            }
+        }
+
+        var bar: RGBA {
+            switch self {
+            case .open: Theme.Color.promptBorder
+            case .keep: Theme.Color.statusDone
+            case .drop: Theme.Color.statusError
+            }
+        }
+
+        var word: LineHighlight.Style? {
+            switch self {
+            case .open: nil
+            case .keep: .addedWord
+            case .drop: .removedWord
+            }
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private func drawSide(
+        _ line: (number: Int, text: String)?,
+        mode: Mode?,
+        words: [Range<Int>],
+        x: CGFloat,
+        width: CGFloat,
+        top: CGFloat,
+        baseline: CGFloat,
+        mine: Bool,
+        context: CGContext
+    ) {
+        typealias Dims = FilesMetrics
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        if let mode {
+            mode.fill.nsColor.setFill()
+            NSRect(x: x, y: top, width: width, height: lineHeight).fill()
+            mode.bar.nsColor.setFill()
+            NSRect(x: x + Dims.mergeNumberColumn, y: top, width: Dims.changeBarWidth, height: lineHeight).fill()
+        }
+        guard let line else { return }
+        let number = NSAttributedString(
+            string: "\(line.number)",
+            attributes: [.font: font, .foregroundColor: Theme.Color.textFaint.nsColor]
+        )
+        let numberWidth = number.size().width
+        number.draw(
+            at: NSPoint(
+                x: x + Dims.mergeNumberColumn - Dims.mergeNumberPadding - numberWidth,
+                y: top + baseline - font.ascender
+            )
+        )
+        let tokens = (mine ? colors.mine : colors.theirs)[line.number] ?? []
+        let highlights = mode?.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
+        let prepared = renderer.line(line.text, color: Theme.Color.textTerminal.nsColor, tokens: tokens, highlights: highlights)
+        let textX = x + Dims.mergeNumberColumn + Dims.changeBarWidth + Dims.mergeBarGap
+        context.saveGState()
+        context.clip(to: CGRect(x: textX, y: top, width: x + width - textX, height: lineHeight))
+        renderer.draw(prepared, x: textX, rowTop: top, baseline: baseline, in: context)
+        context.restoreGState()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        let hit = rows.last { $0.top <= point.y }
+        guard let hit, point.y < hit.top + lineHeight else { return }
+        if case .line(_, _, let block?) = hit.row { onFocus?(block) }
+    }
+}
+
+/// The strip over one difference: number, context and who changed it; a button over each side.
+private final class StripControls: Surface {
+    var onMine: (() -> Void)?
+    var onTheirs: (() -> Void)?
+    private let number = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let context = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let who = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let mine = StripButton()
+    private let theirs = StripButton()
+    private let statusDot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
+    private let status = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
+    private let accentEdge = Surface(background: Theme.Color.accent)
+    private let middle = Surface(background: Theme.Color.borderDivider)
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.top, .bottom]
+        mine.onPress = { [weak self] in self?.onMine?() }
+        theirs.onPress = { [weak self] in self?.onTheirs?() }
+        [number, context, who, mine, theirs, statusDot, status, accentEdge, middle].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    func show(
+        index: Int,
+        total: Int,
+        context text: String,
+        difference: ThreeWayMerge.Difference,
+        choice: ThreeWayMerge.Side?,
+        isCurrent: Bool,
+        agent: String
+    ) {
+        number.stringValue = "\(index + 1) of \(total)"
+        number.color = isCurrent ? Theme.Color.textPrimary : Theme.Color.textMuted
+        context.stringValue = text
+        context.color = isCurrent ? Theme.Color.syntaxFunction : Theme.Color.textMuted
+        who.stringValue =
+            switch difference.origin {
+            case .theirs: "changed by \(agent)"
+            case .mine: "changed by you"
+            case .both: "changed by you and \(agent)"
+            }
+        background = isCurrent ? Theme.Color.surfaceChrome : Theme.Color.surfaceSidebar
+        accentEdge.isHidden = !isCurrent
+        mine.show(chosen: choice == .mine, idle: "Use mine", done: "Using mine")
+        theirs.show(chosen: choice == .theirs, idle: "Use \(agent)'s", done: "Using \(agent)'s")
+        mine.toolTip = choice == .mine ? "Click again to undo the choice" : "Keep your lines here"
+        theirs.toolTip = choice == .theirs ? "Click again to undo the choice" : "Take \(agent)'s lines here"
+        switch (choice, difference.origin) {
+        case (nil, _):
+            status.stringValue = "Choose a side"
+        case (.theirs, .theirs):
+            status.stringValue = "Taken: only \(agent) changed it"
+        case (.mine, .mine):
+            status.stringValue = "Kept: only you changed it"
+        default:
+            status.stringValue = "Chosen"
+        }
+        status.color = choice == nil ? Theme.Color.statusWaiting : Theme.Color.textBody
+        statusDot.style = choice == nil ? .waiting : .done
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let height = bounds.height
+        let half = (bounds.width / 2).rounded()
+        let gap = DesignTokens.Space.s8
+        accentEdge.frame = NSRect(x: 0, y: 0, width: Metrics.activeTabLine, height: height)
+        middle.frame = NSRect(x: half, y: 0, width: 1, height: height)
+        var x = DesignTokens.Space.s16
+        for label in [number, context] where !label.stringValue.isEmpty {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + gap - DesignTokens.Space.s4
+        }
+        let mineWidth = mine.fittingWidth
+        mine.frame = NSRect(x: half - gap - mineWidth, y: (height - Dims.mergeStripButton) / 2, width: mineWidth, height: Dims.mergeStripButton)
+        place(who, x: x, height: height, width: max(0, mine.frame.minX - x - gap))
+        let theirsWidth = theirs.fittingWidth
+        theirs.frame = NSRect(x: half + gap, y: (height - Dims.mergeStripButton) / 2, width: theirsWidth, height: Dims.mergeStripButton)
+        let statusWidth = status.fittingWidth
+        place(status, x: bounds.width - DesignTokens.Space.s16 - statusWidth, height: height, width: statusWidth)
+        let dot = Metrics.dotMedium
+        statusDot.frame = NSRect(x: status.frame.minX - DesignTokens.Space.s6 - dot, y: (height - dot) / 2, width: dot, height: dot)
+    }
+}
+
+/// `Use mine` / `✓ Using mine` over one side of a difference.
+private final class StripButton: Surface {
+    var onPress: (() -> Void)?
+    private let tick = PathButton(path: FilesIcon.tick, iconSize: 11, lineWidth: 2.6)
+    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
+    private var chosen = false
+
+    init() {
+        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
+        tick.color = Theme.Color.statusDone
+        tick.onPress = { [weak self] in self?.onPress?() }
+        [tick, label].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(chosen: Bool, idle: String, done: String) {
+        self.chosen = chosen
+        label.stringValue = chosen ? done : idle
+        label.color = chosen ? Theme.Color.textPrimary : Theme.Color.textBody
+        background = chosen ? Theme.Color.surfacePressed : nil
+        tick.isHidden = !chosen
+        needsLayout = true
+    }
+
+    var fittingWidth: CGFloat {
+        DesignTokens.Space.s10 * 2 + label.fittingWidth - DesignTokens.Space.s4 + (chosen ? 11 + DesignTokens.Space.s6 : 0)
+    }
+
+    override func layout() {
+        super.layout()
+        var x = DesignTokens.Space.s10
+        if chosen {
+            tick.frame = NSRect(x: x, y: (bounds.height - 11) / 2, width: 11, height: 11)
+            x += 11 + DesignTokens.Space.s6
+        }
+        place(label, x: x, height: bounds.height, width: bounds.width - x)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+}
+
+/// The map right of the comparison: one mark per difference, coloured by its state.
+private final class MergeMap: Surface {
+    private var views: [Surface] = []
+
+    init() {
+        super.init(background: Theme.Color.surfaceTerminal)
+        dividers = [.left]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private var marks: [(top: CGFloat, height: CGFloat, color: RGBA)] = []
+    private var total: CGFloat = 1
+
+    func show(_ marks: [(top: CGFloat, height: CGFloat, color: RGBA)], total: CGFloat) {
+        self.marks = marks
+        self.total = max(total, 1)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        views.forEach { $0.removeFromSuperview() }
+        let inset = FilesMetrics.changeMapInset
+        let top = FilesMetrics.mergeHeader
+        let height = bounds.height - top
+        views = marks.map { mark in
+            let view = Surface(background: mark.color, cornerRadius: 1)
+            view.frame = NSRect(
+                x: inset,
+                y: top + mark.top / total * height,
+                width: bounds.width - inset * 2,
+                height: max(DesignTokens.Space.s2, mark.height / total * height)
+            )
+            addSubview(view)
+            return view
+        }
+    }
+}
