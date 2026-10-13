@@ -12,6 +12,8 @@ package final class ProjectView: FlippedView {
     private let sidebar: SidebarView
     private let workspaces: WorkspacesArea
     private var provided: [WorkMode: NSView] = [:]
+    /// Status bars the Sessions and Files modes draw instead of the project's.
+    private var providedBars: [WorkMode: NSView] = [:]
     private let statusBar: StatusBarView
     private var loop: ObservationLoop?
 
@@ -46,7 +48,6 @@ package final class ProjectView: FlippedView {
         let mode = project.mode
         sidebar.isHidden = project.isSidebarHidden
         workspaces.isHidden = mode != .workspaces
-        for (key, view) in provided { view.isHidden = key != mode }
         if mode != .workspaces, provided[mode] == nil {
             let provider = mode == .sessions ? hooks.sessions : hooks.files
             let view =
@@ -54,7 +55,14 @@ package final class ProjectView: FlippedView {
                 ?? EmptyStateView(title: mode == .sessions ? "Sessions" : "Files", message: "Not available yet.")
             addSubview(view, positioned: .below, relativeTo: sidebar)
             provided[mode] = view
+            if let bar = provider?.makeStatusBar(for: project) {
+                addSubview(bar)
+                providedBars[mode] = bar
+            }
         }
+        for (key, view) in provided { view.isHidden = key != mode }
+        for (key, bar) in providedBars { bar.isHidden = key != mode }
+        statusBar.isHidden = providedBars[mode] != nil
         if mode == .workspaces { workspaces.focusActiveTab() }
         needsLayout = true
     }
@@ -63,6 +71,7 @@ package final class ProjectView: FlippedView {
         super.layout()
         let barHeight = Metrics.statusBarHeight
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
+        for bar in providedBars.values { bar.frame = statusBar.frame }
         let height = bounds.height - barHeight
         let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : Metrics.sidebarWidth
         sidebar.frame = NSRect(x: 0, y: 0, width: Metrics.sidebarWidth, height: height)

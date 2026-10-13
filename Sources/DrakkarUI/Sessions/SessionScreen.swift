@@ -1,0 +1,522 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// One session read in place of the list, as `Session.dc.html` draws it.
+///
+/// From the top: the path bar with the way back to the list, the session bar with Find, Unfold
+/// all, Fork and Continue, then the conversation and the PROMPTS column.
+final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
+    private let store: SessionsStore
+    /// The session shown; a new viewer gets a new screen.
+    let viewer: SessionViewer
+    private let pathBar = Panel(fill: Theme.Color.surfaceSidebar, edges: [.bottom])
+    private let back = BackLink()
+    private let slash = TextLabel("/", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
+    private let glyph = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
+    private let titleLabel = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let sessionBar = Panel(fill: Theme.Color.surfaceChrome, edges: [.bottom])
+    private let info = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let status = StatusWordView(
+        .idle,
+        diameter: Metrics.dotLarge,
+        style: DesignTokens.Text.small,
+        wordColor: Theme.Color.textMuted
+    )
+    private let findButton = SessionButton("Find", glyph: SessionGlyph.search)
+    private let expandButton = SessionButton("Unfold all")
+    private let forkButton = SessionButton("Fork", padding: SessionScreenMetrics.forkPadding)
+    private let continueButton = SessionButton("Continue", look: .accent, padding: SessionScreenMetrics.continuePadding)
+    private let findBar = Panel(fill: Theme.Color.surfaceSidebar, edges: [.bottom])
+    private let findBox = Panel(
+        fill: Theme.Color.surfaceTerminal,
+        border: Theme.Color.accent,
+        radius: DesignTokens.Radius.sm
+    )
+    private let findIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
+    private let findField = BareField(font: Typography.monoRow, placeholder: "Find")
+    private let matchLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+    private let previousMatch = SessionButton(
+        look: .icon,
+        glyph: SessionGlyph.chevronUp,
+        glyphSize: SessionScreenMetrics.arrowIcon
+    )
+    private let nextMatch = SessionButton(
+        look: .icon,
+        glyph: SessionGlyph.chevronDown,
+        glyphSize: SessionScreenMetrics.arrowIcon
+    )
+    private let findHint = TextLabel(
+        "in prompts, answers and tool output",
+        style: DesignTokens.Text.caption,
+        color: Theme.Color.textMuted
+    )
+    private let closeFind = SessionButton(
+        look: .icon,
+        glyph: SessionGlyph.close,
+        glyphSize: SessionScreenMetrics.closeIcon
+    )
+    private let transcript: TranscriptView
+    private let prompts = PromptsColumn()
+    private var message: EmptyStateView?
+    private var isFindOpen = false
+    private var shownItems: [TranscriptItem]?
+    private var opensAtLastPrompt = false
+    private var rendering: VisibleRendering?
+
+    init(store: SessionsStore, viewer: SessionViewer) {
+        self.store = store
+        self.viewer = viewer
+        transcript = TranscriptView(projectRoot: store.project.project.root)
+        super.init(fill: Theme.Color.surfaceTerminal)
+        matchLabel.font = SessionFonts.matchCount
+        findHint.font = SessionFonts.findHint
+        titleLabel.font = DesignTokens.Text.bodyStrong.nsFont
+        glyph.font = DesignTokens.Text.body.nsFont
+        back.onPress = { [weak store] in store?.closeViewer() }
+        [back, slash, glyph, titleLabel].forEach(pathBar.addSubview)
+        findButton.keyHint = "⌘F"
+        findButton.toolTip = "Find in the conversation (⌘F)"
+        expandButton.keyHint = "⌃O"
+        expandButton.toolTip = "Unfold or fold every collapsed output (⌃O)"
+        findButton.onPress = { [weak self] in self?.toggleFind() }
+        expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
+        forkButton.onPress = { [weak self] in self?.fork() }
+        continueButton.onPress = { [weak self] in self?.continueOrGo() }
+        [info, status, findButton, expandButton, forkButton, continueButton].forEach(sessionBar.addSubview)
+        findField.delegate = self
+        findField.textColor = Theme.Color.textPrimary.nsColor
+        [findIcon, findField].forEach(findBox.addSubview)
+        previousMatch.toolTip = "Previous match (⇧N)"
+        nextMatch.toolTip = "Next match (N)"
+        closeFind.toolTip = "Close find (Esc)"
+        closeFind.iconColor = Theme.Color.textMuted
+        previousMatch.onPress = { [weak self] in self?.step(forward: false) }
+        nextMatch.onPress = { [weak self] in self?.step(forward: true) }
+        closeFind.onPress = { [weak self] in self?.setFind(open: false) }
+        [findBox, matchLabel, previousMatch, nextMatch, findHint, closeFind].forEach(findBar.addSubview)
+        findBar.isHidden = true
+        transcript.delegate = self
+        prompts.onPick = { [weak self] index in self?.goToPrompt(index) }
+        prompts.onPrevious = { [weak self] in self?.stepPrompt(by: -1) }
+        prompts.onNext = { [weak self] in self?.stepPrompt(by: 1) }
+        [transcript, prompts, pathBar, sessionBar, findBar].forEach(addSubview)
+        rendering = VisibleRendering(self) { [weak self] in self?.render() }
+    }
+
+    /// Gives the conversation the keyboard.
+    func focusTranscript() {
+        window?.makeFirstResponder(transcript)
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        rendering?.viewDidUnhide()
+    }
+
+    // MARK: - Render
+
+    private func render() {
+        let summary = viewer.summary
+        let row = store.row(of: summary)
+        titleLabel.stringValue = summary.title
+        let promptCount = viewer.outline.count
+        let branch = row.branch
+        info.attributedStringValue = StatusText.make(
+            "\(branch) · \(TranscriptCount.plural(promptCount, "prompt")) · \(TranscriptCount.plural(summary.messageCount, "message"))",
+            mark: "⎇"
+        )
+        if let live = row.liveness.status {
+            status.show(
+                live,
+                word: live.word,
+                color: live == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
+            )
+        } else {
+            let ago = SessionDates.ago(summary.updatedAt, now: Date(), calendar: .current)
+            status.show(.idle, word: "ended \(ago)", color: Theme.Color.textMuted)
+        }
+        if case .inTab = row.liveness {
+            continueButton.title = "Go to tab"
+            continueButton.toolTip = "Running in a tab of this project"
+            continueButton.isEnabled = true
+        } else {
+            continueButton.title = "Continue"
+            continueButton.toolTip = row.continueProblem ?? "Continue this conversation in a new tab (claude --resume)"
+            continueButton.isEnabled = row.continueProblem == nil
+        }
+        if case .removedWorkspace(let name) = row.place {
+            forkButton.isEnabled = false
+            forkButton.toolTip = "Workspace \(name) was removed"
+        } else {
+            forkButton.isEnabled = true
+            forkButton.toolTip = "A new conversation that starts from this one, in a new tab; this one stays as it is"
+        }
+        showItems()
+        showMessage()
+        updatePrompts()
+        needsLayout = true
+    }
+
+    private func showItems() {
+        let items = viewer.items
+        guard items != shownItems else { return }
+        let first = shownItems?.isEmpty ?? true
+        shownItems = items
+        transcript.setItems(items)
+        if isFindOpen { transcript.search(findField.stringValue) }
+        if first, !items.isEmpty {
+            // A session opens at its last prompt, as Claude Code shows it on resume; the view
+            // can scroll only once it has a width.
+            opensAtLastPrompt = true
+            needsLayout = true
+        }
+        updateFindState()
+    }
+
+    private func showMessage() {
+        let text: (String, String?)? =
+            if let failure = viewer.failure {
+                ("Transcript not readable", failure)
+            } else if !viewer.isLoaded {
+                ("Reading the transcript…", nil)
+            } else if viewer.items.isEmpty {
+                ("Nothing to show yet", "The session has no prompts in its transcript.")
+            } else {
+                nil
+            }
+        message?.removeFromSuperview()
+        message = nil
+        guard let text else { return }
+        let view = EmptyStateView(title: text.0, message: text.1)
+        addSubview(view, positioned: .below, relativeTo: pathBar)
+        message = view
+    }
+
+    private func updatePrompts() {
+        prompts.show(
+            viewer.outline,
+            current: viewer.currentPrompt,
+            matches: isFindOpen ? transcript.matchesPerPrompt : []
+        )
+    }
+
+    private func updateFindState() {
+        let count = transcript.matchCount
+        matchLabel.stringValue = count == 0 ? "no matches" : "\((transcript.currentMatch ?? 0) + 1) of \(count)"
+        expandButton.title = transcript.isAllExpanded ? "Fold all" : "Unfold all"
+        findButton.isOn = isFindOpen
+        updatePrompts()
+        needsLayout = true
+    }
+
+    // MARK: - Actions
+
+    private func fork() {
+        store.fork(store.row(of: viewer.summary))
+    }
+
+    private func continueOrGo() {
+        let row = store.row(of: viewer.summary)
+        if case .inTab = row.liveness {
+            store.project.goToTab(of: row.liveness)
+        } else {
+            store.continueSession(row)
+        }
+    }
+
+    private func goToPrompt(_ index: Int) {
+        transcript.scrollToPrompt(index)
+        focusTranscript()
+    }
+
+    private func stepPrompt(by offset: Int) {
+        let count = transcript.promptCount
+        guard count > 0 else { return }
+        let current = transcript.currentPrompt ?? (offset > 0 ? -1 : count)
+        transcript.scrollToPrompt(min(max(current + offset, 0), count - 1))
+    }
+
+    private func toggleFind() {
+        setFind(open: !isFindOpen)
+    }
+
+    /// Opens the find bar with the cursor in it, or closes it and clears the highlights.
+    func setFind(open: Bool) {
+        isFindOpen = open
+        findBar.isHidden = !open
+        if open {
+            transcript.search(findField.stringValue)
+            window?.makeFirstResponder(findField)
+            findField.currentEditor()?.selectAll(nil)
+        } else {
+            transcript.search("")
+            focusTranscript()
+        }
+        updateFindState()
+    }
+
+    private func step(forward: Bool) {
+        if forward { transcript.showNextMatch() } else { transcript.showPreviousMatch() }
+        updateFindState()
+    }
+
+    // MARK: - Find field
+
+    func controlTextDidChange(_ notification: Notification) {
+        transcript.search(findField.stringValue)
+        updateFindState()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            step(forward: !(NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false))
+        case #selector(NSResponder.cancelOperation(_:)):
+            setFind(open: false)
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Transcript
+
+    func transcriptView(_ view: TranscriptView, didChangeCurrentPrompt index: Int?) {
+        viewer.currentPrompt = index
+    }
+
+    func transcriptViewDidChangeFolding(_ view: TranscriptView) {
+        updateFindState()
+    }
+
+    // MARK: - Keys
+
+    override func keyDown(with event: NSEvent) {
+        if !handle(event) { super.keyDown(with: event) }
+    }
+
+    /// Keys of the board: `[ ]` prompts, `g G` start and end, `n N` matches, `⌃O`, `⌘F`, Esc.
+    func handle(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if handleChord(event, flags: flags) { return true }
+        guard flags.subtracting(.shift).isEmpty else { return false }
+        return handleLetter(event.characters ?? "")
+    }
+
+    private func handleChord(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        let key = event.charactersIgnoringModifiers ?? ""
+        if flags == .command, key == "f" {
+            setFind(open: true)
+        } else if flags == .control, key == "o" {
+            transcript.toggleAllExpanded()
+        } else if event.keyCode == SessionKey.escape {
+            if isFindOpen { setFind(open: false) } else { store.closeViewer() }
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private func handleLetter(_ letter: String) -> Bool {
+        switch letter {
+        case "[": stepPrompt(by: -1)
+        case "]": stepPrompt(by: 1)
+        case "g": transcript.scrollToTop()
+        case "G": transcript.scrollToEnd()
+        case "n": step(forward: true)
+        case "N": step(forward: false)
+        default: return false
+        }
+        return true
+    }
+
+    // MARK: - Layout
+
+    override func layout() {
+        super.layout()
+        typealias Dims = SessionScreenMetrics
+        let width = bounds.width
+        pathBar.frame = NSRect(x: 0, y: 0, width: width, height: Dims.pathHeight)
+        layoutPathBar()
+        sessionBar.frame = NSRect(x: 0, y: pathBar.frame.maxY, width: width, height: Dims.barHeight)
+        layoutSessionBar()
+        var top = sessionBar.frame.maxY
+        if isFindOpen {
+            findBar.frame = NSRect(x: 0, y: top, width: width, height: Dims.barHeight)
+            layoutFindBar()
+            top = findBar.frame.maxY
+        }
+        let height = max(0, bounds.height - top)
+        prompts.frame = NSRect(x: width - Dims.promptsWidth, y: top, width: Dims.promptsWidth, height: height)
+        transcript.frame = NSRect(x: 0, y: top, width: max(0, prompts.frame.minX), height: height)
+        message?.frame = transcript.frame
+        if opensAtLastPrompt, transcript.frame.width > 0, height > 0 {
+            opensAtLastPrompt = false
+            // After this layout pass: the transcript lays out its rows for the new width first.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.transcript.scrollToPrompt(max(0, self.transcript.promptCount - 1))
+            }
+        }
+    }
+
+    private func layoutPathBar() {
+        typealias Dims = SessionScreenMetrics
+        let height = pathBar.bounds.height - SessionLine.width
+        var x = Dims.pathLeft
+        let backWidth = back.fittingWidth
+        back.frame = NSRect(x: x, y: (height - Dims.backHeight) / 2, width: backWidth, height: Dims.backHeight)
+        x += backWidth + Dims.pathGap
+        for label in [slash, glyph] {
+            let width = label.fittingWidth
+            if label === glyph { x += Dims.glyphMargin }
+            pathBar.place(label, x: x, height: height, width: width)
+            x += width + Dims.pathGap - SessionStatusMetrics.labelSlack
+        }
+        pathBar.place(titleLabel, x: x, height: height, width: max(0, pathBar.bounds.width - Dims.barPadding - x))
+    }
+
+    private func layoutSessionBar() {
+        typealias Dims = SessionScreenMetrics
+        let height = sessionBar.bounds.height - SessionLine.width
+        var x = Dims.barPadding
+        let infoWidth = info.fittingWidth
+        sessionBar.place(info, x: x, height: height, width: infoWidth)
+        x += infoWidth + Dims.barGap - SessionStatusMetrics.labelSlack
+        sessionBar.place(status, x: x, height: height, width: status.fittingSize.width)
+        var end = sessionBar.bounds.width - Dims.barPadding
+        for button in [continueButton, forkButton, expandButton, findButton] {
+            let buttonWidth = button.fittingWidth
+            button.frame = NSRect(
+                x: end - buttonWidth,
+                y: (height - Dims.buttonHeight) / 2,
+                width: buttonWidth,
+                height: Dims.buttonHeight
+            )
+            end -= buttonWidth + Dims.barGap
+        }
+    }
+
+    private func layoutFindBar() {
+        typealias Dims = SessionScreenMetrics
+        let height = findBar.bounds.height - SessionLine.width
+        var x = Dims.barPadding
+        findBox.frame = NSRect(
+            x: x,
+            y: (height - SessionListMetrics.queryHeight) / 2,
+            width: min(Dims.findWidth, findBar.bounds.width - x * 2),
+            height: SessionListMetrics.queryHeight
+        )
+        let box = findBox.bounds
+        let icon = SessionListMetrics.queryIcon
+        findIcon.frame = NSRect(
+            x: SessionListMetrics.queryPadding,
+            y: (box.height - icon) / 2,
+            width: icon,
+            height: icon
+        )
+        let fieldX = findIcon.frame.maxX + Dims.findGap
+        let fieldHeight = findField.fittingSize.height
+        findField.frame = NSRect(
+            x: fieldX,
+            y: (box.height - fieldHeight) / 2,
+            width: max(0, box.width - fieldX - SessionListMetrics.queryPadding),
+            height: fieldHeight
+        )
+        x = findBox.frame.maxX + Dims.findGap
+        let matchWidth = max(Dims.matchWidth, matchLabel.fittingWidth)
+        findBar.place(matchLabel, x: x, height: height, width: matchWidth)
+        x += matchWidth + Dims.findGap
+        let side = Dims.iconButton
+        for button in [previousMatch, nextMatch] {
+            button.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            x += side + Dims.findGap
+        }
+        findBar.place(findHint, x: x, height: height, width: findHint.fittingWidth)
+        closeFind.frame = NSRect(
+            x: findBar.bounds.width - Dims.barPadding - side,
+            y: (height - side) / 2,
+            width: side,
+            height: side
+        )
+    }
+}
+
+/// Counts in words, as the session bar writes them: `6 prompts`, `1 message`.
+enum TranscriptCount {
+    static func plural(_ count: Int, _ word: String) -> String {
+        "\(count) \(word)\(count == 1 ? "" : "s")"
+    }
+}
+
+/// `‹ Sessions`: the way back to the list, in link colour.
+private final class BackLink: NSControl {
+    var onPress: (() -> Void)?
+    private var hovering = false
+    private let title = "Sessions"
+
+    override var isFlipped: Bool { true }
+
+    private var attributes: [NSAttributedString.Key: Any] {
+        [
+            .font: Typography.row,
+            .foregroundColor: (hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).nsColor,
+        ]
+    }
+
+    var fittingWidth: CGFloat {
+        typealias Dims = SessionScreenMetrics
+        let text = ceil((title as NSString).size(withAttributes: attributes).width)
+        return Dims.backLeft + Dims.backChevron + Dims.backGap + text + Dims.backRight
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        typealias Dims = SessionScreenMetrics
+        let color = (hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).nsColor
+        let chevron = NSRect(
+            x: Dims.backLeft,
+            y: (bounds.height - Dims.backChevron) / 2,
+            width: Dims.backChevron,
+            height: Dims.backChevron
+        )
+        SessionGlyph.draw(SessionGlyph.chevronLeft, in: chevron, color: color)
+        let size = (title as NSString).size(withAttributes: attributes)
+        (title as NSString).draw(
+            at: NSPoint(x: chevron.maxX + Dims.backGap, y: (bounds.height - size.height) / 2),
+            withAttributes: attributes
+        )
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityLabel() -> String? { "Back to sessions (Esc)" }
+}

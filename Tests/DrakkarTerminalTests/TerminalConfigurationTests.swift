@@ -72,6 +72,8 @@ func keyPosition() {
     var settings = Settings()
     settings.shortcutsFollowKeyPosition = true
     #expect(lines(settings).contains("keybind = super+key_c=copy_to_clipboard"))
+    // ⌘K is Commit in the app menu; the terminal must not take it first.
+    #expect(!lines(settings).contains { $0.contains("clear_screen") })
     #expect(lines(settings).contains("keybind = super+digit_0=reset_font_size"))
     settings.shortcutsFollowKeyPosition = false
     #expect(lines(settings).contains("keybind = super+c=copy_to_clipboard"))

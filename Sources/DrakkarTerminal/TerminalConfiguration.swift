@@ -94,7 +94,6 @@ package struct TerminalConfiguration: Sendable, Hashable {
             "keybind = super+\(key("key_c", "c"))=copy_to_clipboard",
             "keybind = super+\(key("key_v", "v"))=paste_from_clipboard",
             "keybind = super+\(key("key_a", "a"))=select_all",
-            "keybind = super+\(key("key_k", "k"))=clear_screen",
             "keybind = super+\(key("equal", "="))=increase_font_size:1",
             "keybind = super+plus=increase_font_size:1",
             "keybind = super+\(key("minus", "-"))=decrease_font_size:1",

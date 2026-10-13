@@ -280,7 +280,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 }
 
 /// The conversation drawn on the Session board, as transcript items.
-private enum TranscriptBoardSample {
+enum TranscriptBoardSample {
     static let root = URL(fileURLWithPath: "/Users/dev/drakkar")
 
     static var items: [TranscriptItem] {
@@ -385,7 +385,7 @@ private enum TranscriptBoardSample {
             ),
             .prompt(text: "Add a test for that.", date: time(14, 40)),
             .toolCall(ToolCall(id: "w1", name: "Write", argument: path("tests/test_session.py"))),
-            .notice(text: "Interrupted by user", isError: false),
+            .interruption,
             .prompt(text: "Use the two_clients fixture from conftest instead.", date: time(14, 42)),
             .edit(
                 edit(
