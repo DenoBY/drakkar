@@ -12,7 +12,8 @@ import os
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
 /// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
-/// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder),
+/// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
+/// with an added, an untracked, a deleted and a renamed file),
 /// resized (CHANGED FILES dragged to 360). Git runs for real (a bare `origin` sits next
 /// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
 /// missing) sets up.
@@ -106,7 +107,7 @@ final class ReviewHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         let reviewStore = center.store(for: project)
         let target =
-            ["main", "discard", "mergeddeleted", "tree", "treekeys", "treefolder"].contains(state)
+            ["main", "discard", "mergeddeleted", "tree", "treekeys", "treefolder", "statuses"].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
         guard let fix = workspace("fix-reattach", in: project), let shown = workspace(reviewed, in: project) else {
@@ -434,6 +435,12 @@ final class ReviewHarness {
           mkdir -p tests/Unit/Ai
           printf '<?php\n\nclass Codex\n{\n}\n' > app/Domains/Ai/Providers/Codex.php
           printf '<?php\n\nclass AiTaskServiceTest\n{\n}\n' > tests/Unit/Ai/AiTaskServiceTest.php
+        fi
+        if [ "$STATE" = statuses ]; then
+          printf 'def staged():\n    return 3\n' > daemon/staged.py
+          git add daemon/staged.py
+          git rm -q docs/plan.md
+          git mv tests/test_daemon.py tests/test_connection.py
         fi
         """#
 }

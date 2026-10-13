@@ -252,10 +252,10 @@ private final class FolderRow: Surface {
     }
 }
 
-/// A file row: change letter, name, notes, `+a −d`.
+/// A file row: file icon, name in the colour of its change, notes, `+a −d`.
 private final class FileRow: Surface {
     var onSelect: (() -> Void)?
-    private let letter: TextLabel
+    private let icon = IconView(.file, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let notes: TextLabel?
     private let stat: TextLabel
@@ -263,8 +263,7 @@ private final class FileRow: Surface {
 
     init(_ file: ReviewFile, depth: Int, notes: Int, selected: Bool) {
         self.depth = depth
-        letter = TextLabel(file.letter, font: ReviewType.letter, color: Self.letterColor(file.kind))
-        name = TextLabel(file.name, font: Typography.row, color: Theme.Color.textPrimary)
+        name = TextLabel(file.name, font: Typography.row, color: Self.nameColor(file.kind))
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         if file.isBinary {
@@ -278,11 +277,12 @@ private final class FileRow: Surface {
         }
         super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        [letter, name, stat].forEach(addSubview)
+        [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
-        toolTip = file.path
+        let change = "\(file.path) · \(Self.word(file))"
+        toolTip = change
         setAccessibilityRole(.button)
-        setAccessibilityLabel(file.path)
+        setAccessibilityLabel(change)
     }
 
     @available(*, unavailable)
@@ -290,20 +290,34 @@ private final class FileRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    static func letterColor(_ kind: FileChangeKind) -> RGBA {
+    /// The colour the Files tree gives the file's mark; a deleted file, which that tree never shows, is red.
+    static func nameColor(_ kind: FileChangeKind) -> RGBA {
         switch kind {
-        case .added, .untracked, .copied: Theme.Color.statusDone
-        case .deleted, .conflicted: Theme.Color.statusError
+        case .added, .copied: Theme.Color.statusDone
+        case .untracked, .deleted, .conflicted: Theme.Color.statusError
         case .modified, .renamed: Theme.Color.statusWorking
+        }
+    }
+
+    /// The change in words for the tooltip, as the Files tree words its marks.
+    static func word(_ file: ReviewFile) -> String {
+        switch file.kind {
+        case .added: "added"
+        case .copied: file.oldPath.map { "copied from \($0)" } ?? "copied"
+        case .untracked: "not in git"
+        case .modified: "modified"
+        case .deleted: "deleted"
+        case .renamed: file.oldPath.map { "renamed from \($0)" } ?? "renamed"
+        case .conflicted: "conflicted"
         }
     }
 
     override func layout() {
         super.layout()
-        let gap = DesignTokens.Space.s8
-        var x = rowStart(depth) + ReviewMetrics.chevron + DesignTokens.Space.s6
-        place(letter, x: x, height: bounds.height, width: ReviewMetrics.letterWidth)
-        x += ReviewMetrics.letterWidth + gap
+        let gap = DesignTokens.Space.s6
+        var x = rowStart(depth) + ReviewMetrics.chevron + gap
+        place(icon, x: x, height: bounds.height)
+        x += ReviewMetrics.folderIcon + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding - stat.fittingWidth
         place(stat, x: right, height: bounds.height, width: stat.fittingWidth)
         if let notes {
