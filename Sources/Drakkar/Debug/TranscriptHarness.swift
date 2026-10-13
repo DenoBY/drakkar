@@ -136,6 +136,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
                 let items = await Self.parse(data, repeats: repeats)
                 let parsed = ContinuousClock.now
                 self?.transcript?.setItems(items)
+                self?.applyNavigation()
                 let shown = ContinuousClock.now
                 self?.log.info(
                     "\(items.count, privacy: .public) items; parse \(parsed - started, privacy: .public), layout \(shown - parsed, privacy: .public)"
@@ -153,6 +154,23 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
                 self?.refreshStatus()
                 try? await Task.sleep(for: .milliseconds(30))
             }
+        }
+    }
+
+    /// The fold, prompt and find states of a real session, as for the board.
+    private func applyNavigation() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let transcript else { return }
+        if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {
+            transcript.setAllExpanded(true)
+        }
+        if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
+            transcript.scrollToPrompt(prompt)
+        }
+        if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
+            searchField.stringValue = query
+            showsFirstMatch = true
+            transcript.search(query)
         }
     }
 
