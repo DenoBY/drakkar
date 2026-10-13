@@ -199,25 +199,99 @@ struct GitClientTests {
         #expect(try await repo.git("show", "--name-only", "--format=", "HEAD") == "a.txt")
     }
 
-    @Test("Discard returns tracked files to HEAD and deletes untracked ones")
-    func discard() async throws {
+    @Test("Rollback returns files to HEAD, takes added files out of git and leaves untracked ones")
+    func rollbackToHead() async throws {
         let repo = try await TempRepository()
         try repo.write("a.txt", "original")
         try repo.write("b.txt", "untouched")
+        try repo.write("gone.txt", "gone")
         try await repo.commitAll("init")
         try repo.write("a.txt", "changed")
         try await repo.git("add", "a.txt")
         try repo.write("a.txt", "changed again")
         try repo.write("b.txt", "changed too")
+        try await repo.git("rm", "--quiet", "gone.txt")
         try repo.write("junk.txt", "junk")
         try repo.write("added.txt", "added")
         try await repo.git("add", "added.txt")
 
-        try await git.discard(paths: ["a.txt", "junk.txt", "added.txt"], in: repo.url)
+        try await git.rollback(
+            paths: ["a.txt", "gone.txt", "added.txt", "junk.txt"],
+            to: "HEAD",
+            deletingAdded: false,
+            in: repo.url
+        )
         #expect(repo.read("a.txt") == "original")
-        #expect(!repo.exists("junk.txt"))
+        #expect(repo.read("gone.txt") == "gone")
+        #expect(repo.read("added.txt") == "added")
+        #expect(repo.read("junk.txt") == "junk")
+        let changes = try await git.status(in: repo.url).changes
+        #expect(changes.map(\.path) == ["b.txt", "added.txt", "junk.txt"])
+        #expect(changes.first { $0.path == "added.txt" }?.kind == .untracked)
+    }
+
+    @Test("Rollback deletes added files from disk when asked")
+    func rollbackDeletingAdded() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        try repo.write("added.txt", "added")
+        try await repo.git("add", "added.txt")
+        try await repo.git("mv", "a.txt", "moved.txt")
+
+        try await git.rollback(
+            paths: ["added.txt", "moved.txt", "a.txt"],
+            to: "HEAD",
+            deletingAdded: true,
+            in: repo.url
+        )
         #expect(!repo.exists("added.txt"))
-        #expect(try await git.status(in: repo.url).changes.map(\.path) == ["b.txt"])
+        #expect(!repo.exists("moved.txt"))
+        #expect(repo.read("a.txt") == "a")
+        #expect(try await git.status(in: repo.url).changes.isEmpty)
+    }
+
+    @Test("Rollback before the first commit takes files out of the index")
+    func rollbackWithoutCommits() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.git("add", "a.txt")
+        try await git.rollback(paths: ["a.txt"], to: "HEAD", deletingAdded: false, in: repo.url)
+        #expect(repo.exists("a.txt"))
+        #expect(try await git.status(in: repo.url).changes.map(\.kind) == [.untracked])
+    }
+
+    @Test("Rollback in a worktree returns files to a commit of main and leaves the change uncommitted")
+    func rollbackToMain() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "main")
+        try await repo.commitAll("init")
+        let base = try await repo.git("rev-parse", "HEAD")
+        let tree = repo.sibling("ws")
+        try await repo.git("worktree", "add", "--quiet", "-b", "topic", tree.path(percentEncoded: false))
+        try repo.write("a.txt", "agent", in: tree)
+        try repo.write("new.txt", "new", in: tree)
+        try await repo.commitAll("agent work", in: tree)
+
+        try await git.rollback(paths: ["a.txt", "new.txt"], to: base, deletingAdded: false, in: tree)
+        #expect(repo.read("a.txt", in: tree) == "main")
+        #expect(repo.read("new.txt", in: tree) == "new")
+        let changes = try await git.status(in: tree).changes
+        #expect(changes.map(\.path).sorted() == ["a.txt", "new.txt", "new.txt"])
+        #expect(try await git.diff(.sinceMergeBase(base: "main"), paths: [], contextLines: 0, in: tree).isEmpty)
+    }
+
+    @Test("Add starts tracking untracked files")
+    func add() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        try repo.write("dir/new.txt", "new")
+        try repo.write("other.txt", "other")
+        try await git.add(paths: ["dir/new.txt"], in: repo.url)
+        let changes = try await git.status(in: repo.url).changes
+        #expect(changes.first { $0.path == "dir/new.txt" }?.kind == .added)
+        #expect(changes.first { $0.path == "other.txt" }?.kind == .untracked)
     }
 
     // MARK: - Branches

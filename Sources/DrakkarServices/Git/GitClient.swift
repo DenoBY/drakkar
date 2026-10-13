@@ -63,9 +63,20 @@ package protocol GitClient: Sendable {
     /// as it is; with `amend` and empty `paths` only the message of the last commit changes.
     func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String
 
-    /// Throws away uncommitted changes of `paths`: tracked files return to HEAD, untracked
-    /// files are deleted.
-    func discard(paths: [String], in repository: URL) async throws
+    /// Returns `paths` to how they are at `revision`, in the index and in the work tree.
+    ///
+    /// A path that `revision` does not have leaves the index and stays on disk as an untracked
+    /// file, or is deleted from disk too with `deletingAdded`.
+    /// - Parameters:
+    ///   - paths: Paths to roll back; both paths of a rename.
+    ///   - revision: `HEAD`, or a commit of the main branch for a workspace.
+    ///   - deletingAdded: Also delete from disk the paths `revision` does not have.
+    ///   - repository: The working copy.
+    /// - Throws: `GitError`.
+    func rollback(paths: [String], to revision: String, deletingAdded: Bool, in repository: URL) async throws
+
+    /// Starts tracking untracked `paths`: `git add`.
+    func add(paths: [String], in repository: URL) async throws
 
     // MARK: - Branches
 
