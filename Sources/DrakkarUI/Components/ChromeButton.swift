@@ -40,6 +40,9 @@ package class ChromeButton: NSControl {
         case row
         /// Icon only, muted; bright on a pressed-surface square while hovered: the × of a tab.
         case tabClose
+        /// Icon only, muted; bright on a selected-surface square while hovered, on a pressed one
+        /// while ``ChromeButton/isOn``: the Git log toggle of the status bar.
+        case statusIcon
     }
 
     /// Text of the button; empty for an icon-only button.
@@ -126,7 +129,7 @@ package class ChromeButton: NSControl {
         case .primary: ButtonMetrics.primaryPadding
         case .secondary, .destructive, .plain: DesignTokens.Space.s12
         case .outline, .row: DesignTokens.Space.s10
-        case .link, .toolbar, .tabClose: 0
+        case .link, .toolbar, .tabClose, .statusIcon: 0
         }
     }
 
@@ -139,6 +142,7 @@ package class ChromeButton: NSControl {
         case .link, .row: return hovering ? Theme.Color.accentTextHover : Theme.Color.accentText
         case .toolbar: return Theme.Color.textMuted
         case .tabClose: return hovering || pressing ? Theme.Color.textPrimary : Theme.Color.textMuted
+        case .statusIcon: return isOn || hovering || pressing ? Theme.Color.textPrimary : Theme.Color.textMuted
         case .outline: return Theme.Color.textPrimary
         }
     }
@@ -174,7 +178,8 @@ package class ChromeButton: NSControl {
     // MARK: - Drawing
 
     override package func draw(_ dirtyRect: NSRect) {
-        let radius = CGFloat(style == .tabClose ? DesignTokens.Radius.xs : DesignTokens.Radius.sm)
+        let small = style == .tabClose || style == .statusIcon
+        let radius = CGFloat(small ? DesignTokens.Radius.xs : DesignTokens.Radius.sm)
         let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         if let fill = backgroundColor {
             fill.nsColor.setFill()
@@ -197,6 +202,9 @@ package class ChromeButton: NSControl {
             return isOn || pressing || hovering ? Theme.Color.surfaceSelected : nil
         case .tabClose:
             return pressing || hovering ? Theme.Color.surfacePressed : nil
+        case .statusIcon:
+            if isOn { return Theme.Color.surfacePressed }
+            return pressing || hovering ? Theme.Color.surfaceSelected : nil
         case .row:
             return isOn ? Theme.Color.surfacePressed : (pressing ? Theme.Color.surfaceSelected : nil)
         case .plain:

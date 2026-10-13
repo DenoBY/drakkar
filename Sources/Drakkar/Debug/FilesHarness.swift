@@ -10,13 +10,15 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, conflict, diff.
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, conflict, diff,
+/// gitlog, gitlog-nosidebar.
 @MainActor
 final class FilesHarness {
     private let store: AppStore
     private let coordinator: WindowCoordinator
     private let hooks = WindowHooks()
     private let provider: FilesWorkAreaProvider
+    private let gitFeature: GitFeature
     private let root: URL
     private let state: String
 
@@ -56,6 +58,8 @@ final class FilesHarness {
             hooks: hooks
         )
         provider.install()
+        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
     }
 
@@ -80,6 +84,8 @@ final class FilesHarness {
         let worktree = project.workspaces.first { $0.folderName == "fix-reattach" }?.path ?? project.main.path
         await settle(0.5)
         guard state != "notabs" else { return }
+        if state.hasPrefix("gitlog") { project.toggleGitLog() }
+        if state == "gitlog-nosidebar" { project.toggleSidebar() }
         files.open("daemon/conn.py", in: worktree)
         files.open("daemon/session.py", in: worktree)
         files.open("README.md", in: project.main.path)

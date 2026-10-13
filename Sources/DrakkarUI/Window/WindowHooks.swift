@@ -69,7 +69,7 @@ package final class WindowHooks {
     package var checkoutRevision: ((ProjectStore) -> Void)?
     /// A branch row of the branch menu (its `›` actions).
     package var branchActions: ((ProjectStore, BranchRef) -> Void)?
-    /// The Git log panel at the bottom of the Workspaces area (⌘9); `nil` leaves the slot empty.
+    /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
     package var gitLogPanel: ((ProjectStore) -> NSView)?
 
     // MARK: - Modes and tabs (U6, U7)

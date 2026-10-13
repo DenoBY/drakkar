@@ -11,7 +11,8 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, resized, resized-files.
+/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
+/// gitlog-files, gitlog-nosidebar, resized, resized-files.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -115,6 +116,8 @@ final class WindowHarness {
     }
 
     private func apply(_ state: String, to project: ProjectStore) async {
+        // These need no key window: the harness may run behind the apps the user works in.
+        if changeTabs(state, project: project) { return }
         guard let controller = coordinator.frontController, let window = controller.window else { return }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
@@ -161,7 +164,6 @@ final class WindowHarness {
         controller: ProjectWindowController,
         window: NSWindow
     ) async {
-        if changeTabs(state, project: project) { return }
         switch state {
         case "nw", "nwtaken":
             controller.newWorkspaceWithOptions(nil)
@@ -190,8 +192,9 @@ final class WindowHarness {
             if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
         case "rename":
             if let fix { project.beginRename(.workspace(fix.path)) }
-        case "gitlog":
+        case "gitlog", "gitlog-sessions", "gitlog-files", "gitlog-nosidebar":
             project.toggleGitLog()
+            showGitLogState(state, project: project)
         case "resized", "resized-files":
             store.resizeSidebar(to: 360)
             store.resizeGitLog(to: 480)
@@ -203,6 +206,16 @@ final class WindowHarness {
             return false
         }
         return true
+    }
+
+    /// The Git log open in another mode, or with the sidebar hidden (⌘B).
+    private func showGitLogState(_ state: String, project: ProjectStore) {
+        switch state {
+        case "gitlog-sessions": project.show(.sessions)
+        case "gitlog-files": project.show(.files)
+        case "gitlog-nosidebar": project.toggleSidebar()
+        default: break
+        }
     }
 
     private func nogit(_ project: ProjectStore) async {

@@ -13,7 +13,8 @@ import Foundation
 /// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
 /// `live` (the waiting session selected), `query` (`ghostty`), `branches` (the Branch menu open),
 /// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
-/// (with `attach` found), `unfold`, `continue` (Continue pressed).
+/// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
+/// under the list).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -108,10 +109,10 @@ final class SessionsHarness {
         }
         // The row's buttons appear on the next turn of the run loop.
         try? await Task.sleep(for: .milliseconds(200))
-        await applyState(in: window)
+        await applyState(in: window, project: project)
     }
 
-    private func applyState(in window: NSWindow) async {
+    private func applyState(in window: NSWindow, project: ProjectStore) async {
         switch state {
         case "rename": press("Rename", in: window)
         case "continue": press("Continue", in: window)
@@ -120,6 +121,7 @@ final class SessionsHarness {
         case "branch":
             openBranchMenu(in: window)
             type("main", inMenuOf: window)
+        case "gitlog": project.toggleGitLog()
         case "empty":
             type("zzz", in: window)
             click(.checkBox, "Live only", in: window)

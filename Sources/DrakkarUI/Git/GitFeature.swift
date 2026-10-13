@@ -114,7 +114,6 @@ package final class GitFeature {
     /// Opens the Git log panel and reads it again.
     func showLog(_ project: ProjectStore) {
         if !project.isGitLogOpen { project.toggleGitLog() }
-        project.show(.workspaces)
         let log = state(of: project).log
         Task { await log.reload() }
     }
