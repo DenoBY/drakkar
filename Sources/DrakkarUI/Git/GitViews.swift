@@ -263,6 +263,11 @@ package class ClickableSurface: Surface {
     override package func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
     }
+
+    override package func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return onClick != nil
+    }
 }
 
 /// Text with an icon before or after it, as `‹ Prev file` and `Next file ›`; muted when off.

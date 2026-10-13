@@ -103,12 +103,43 @@ final class GitHarness {
             let checkout = await feature.showCheckout(project)
             await settle()
             checkout?.query = state == "checkout-query" ? "feat" : ""
+        case "log":
+            await showLog(project, state: state)
         default:
             break
         }
         for title in Self.presses[state] ?? [] {
             await settle()
             press(prefix: title)
+        }
+    }
+
+    /// The Git log: `log`, `log-filtered` (branch and author), `log-none` (filters that match nothing),
+    /// `log-diff` (a file of the newest commit in the diff tab).
+    private func showLog(_ project: ProjectStore, state: String) async {
+        let log = feature.log(of: project)
+        project.toggleGitLog()
+        await settle()
+        switch state {
+        case "log-filtered":
+            log.filters.branch = "main"
+            log.filters.author = "K.Novak"
+        case "log-none":
+            log.filters.author = "K.Novak"
+            log.filters.paths = ["docs/"]
+        case "log-branches", "log-dates", "log-paths":
+            let hints = [
+                "log-branches": "Commits of one branch", "log-dates": "Commits made in a period",
+                "log-paths": "Commits that touch these files or folders",
+            ]
+            press(where: { $0.toolTip == hints[state] && $0 is ClickableSurface })
+        case "log-diff":
+            guard let commit = log.commits.first else { return }
+            log.select(commit.hash)
+            await settle()
+            feature.openDiff(project, commit: commit, path: log.selectedFiles.first?.path ?? "")
+        default:
+            break
         }
     }
 
@@ -129,13 +160,21 @@ final class GitHarness {
         press(prefix: "Commit ")
     }
 
-    /// Presses the first button of the key window whose title starts with `prefix`.
+    /// Presses the first enabled button of the window whose title starts with `prefix`.
     private func press(prefix: String) {
+        press { view in
+            guard let button = view as? ChromeButton else { return false }
+            return button.title.hasPrefix(prefix) && button.isEnabled
+        }
+    }
+
+    /// Presses the first view of the window that `matches`, as VoiceOver would.
+    private func press(where matches: (NSView) -> Bool) {
         guard let content = NSApp.windows.first(where: \.isVisible)?.contentView else { return }
         var stack: [NSView] = [content]
         while let view = stack.popLast() {
-            if let button = view as? ChromeButton, button.title.hasPrefix(prefix), button.isEnabled {
-                _ = button.accessibilityPerformPress()
+            if matches(view) {
+                _ = view.accessibilityPerformPress()
                 return
             }
             stack += view.subviews

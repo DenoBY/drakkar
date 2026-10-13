@@ -38,7 +38,8 @@ package final class GitFeature {
         }
         hooks.gitLogPanel = { [weak self] project in
             guard let self else { return NSView() }
-            return GitLogPanel(store: self.state(of: project).log, feature: self)
+            let state = self.state(of: project)
+            return GitLogPanel(store: state.log, diff: state.diff, feature: self)
         }
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
             guard let self else { return NSView() }
@@ -96,6 +97,23 @@ package final class GitFeature {
     func fail(_ title: String, detail: String, for project: ProjectStore) {
         guard let window = window(for: project) else { return }
         NoticeView(dot: .error, title: title, detail: detail).show(in: window)
+    }
+
+    /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.
+    package func openDiff(_ project: ProjectStore, commit: Commit, path: String) {
+        let title = CommitDiffStore.title(path: path, hash: commit.hash)
+        let tab = project.openCustomTab(
+            CustomTabContent(kind: CommitDiffStore.tabKind, key: CommitDiffStore.tabKind, title: title, glyph: "⊶")
+        )
+        // One tab serves every commit diff; its title follows the file shown.
+        if project.title(of: tab) != title { project.rename(tab, to: title) }
+        let diff = state(of: project).diff
+        Task { await diff.open(commit, path: path) }
+    }
+
+    /// The Git log of a project, for the harness and the panel.
+    package func log(of project: ProjectStore) -> GitLogStore {
+        state(of: project).log
     }
 
     /// Opens the Git log panel and reads it again.
