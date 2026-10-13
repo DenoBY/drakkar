@@ -1,0 +1,172 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The services the stores call; the composition root passes the real ones, tests pass fakes.
+package struct StoreServices: Sendable {
+    package var git: any GitClient
+    package var worktrees: any WorktreeManager
+    package var claudeLocator: any ClaudeLocator
+    package var hookServer: any HookServer
+    package var sessions: any SessionStore
+    package var settings: any SettingsStore
+    package var appState: any AppStateStore
+    package var notifier: any Notifier
+    package var fileWatcher: any FileWatcher
+    /// Tells whether files and folders exist.
+    package var files: any FileProbe
+    /// Writes the `claude --settings` hook file for an endpoint and returns its path.
+    package var writeHookSettings: @Sendable (HookEndpoint) throws -> URL
+    /// Environment the panes inherit, for the proxy exceptions of the launcher.
+    package var environment: [String: String]
+
+    package init(
+        git: any GitClient,
+        worktrees: any WorktreeManager,
+        claudeLocator: any ClaudeLocator,
+        hookServer: any HookServer,
+        sessions: any SessionStore,
+        settings: any SettingsStore,
+        appState: any AppStateStore,
+        notifier: any Notifier,
+        fileWatcher: any FileWatcher,
+        files: any FileProbe,
+        writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        self.git = git
+        self.worktrees = worktrees
+        self.claudeLocator = claudeLocator
+        self.hookServer = hookServer
+        self.sessions = sessions
+        self.settings = settings
+        self.appState = appState
+        self.notifier = notifier
+        self.fileWatcher = fileWatcher
+        self.files = files
+        self.writeHookSettings = writeHookSettings
+        self.environment = environment
+    }
+}
+
+/// What is at a path on disk.
+package enum FileKind: Sendable, Hashable {
+    case file
+    case folder
+}
+
+/// Looks at the file system for the stores, so tests can replace it.
+package protocol FileProbe: Sendable {
+    /// What is at `url`, `nil` when nothing is there.
+    func kind(of url: URL) -> FileKind?
+}
+
+/// Whether the project folder is a git repository.
+package enum RepositoryState: Sendable, Hashable {
+    /// Not checked yet.
+    case unknown
+    /// A plain folder: no workspaces, review or Git log.
+    case plainFolder
+    /// A repository; workspaces need at least one commit.
+    case git(hasCommits: Bool)
+
+    /// True for a repository.
+    package var isGit: Bool {
+        if case .git = self { return true }
+        return false
+    }
+}
+
+/// The area the window shows: each mode replaces the whole work area (⌘1 / ⌘2 / ⌘3).
+package enum WorkMode: Sendable, Hashable, CaseIterable {
+    case workspaces
+    case sessions
+    case files
+}
+
+/// A name being edited in place.
+package enum RenameTarget: Sendable, Hashable {
+    case workspace(URL)
+    case tab(UUID)
+}
+
+/// What a new workspace starts from (the New workspace form).
+package struct NewWorkspaceRequest: Sendable, Hashable {
+    /// Name of the workspace, `nil` for the next free `ws-N`.
+    package var name: String?
+    /// Branch or commit to start from, `nil` for the main branch.
+    package var base: String?
+    /// Untracked files and folders copied from the project, such as `.env` or `.venv/`.
+    package var copiedPaths: [String]
+    /// Shell command run in the new folder before the agent starts.
+    package var setupCommand: String?
+
+    package init(name: String? = nil, base: String? = nil, copiedPaths: [String] = [], setupCommand: String? = nil) {
+        self.name = name
+        self.base = base
+        self.copiedPaths = copiedPaths
+        self.setupCommand = setupCommand
+    }
+}
+
+/// A workspace being created: its row says "creating…".
+package struct PendingWorkspace: Sendable, Hashable {
+    package var name: String
+    package var agent: AgentKind
+}
+
+/// A workspace that could not be created; the card takes the place of its row.
+package struct WorkspaceCreationError: Sendable, Hashable {
+    /// The name that was tried.
+    package var name: String
+    /// One sentence for people: what happened and that nothing was left behind.
+    package var explanation: String
+    /// Git's own message, shown in mono.
+    package var gitMessage: String?
+    /// The name to offer instead: `Use ws-5`.
+    package var suggestedName: String
+    package var agent: AgentKind
+    package var request: NewWorkspaceRequest
+}
+
+/// What the close dialog asks about.
+package struct CloseRequest: Sendable, Hashable {
+    /// Busy tabs being closed.
+    package var tabIDs: [UUID]
+    /// Set when one pane of a split is closed rather than a tab; it cannot keep running alone.
+    package var paneID: UUID?
+}
+
+/// The user's answer in the close dialog.
+package enum CloseAnswer: Sendable, Hashable {
+    /// Close the tab; the agent goes on and the sidebar keeps its row.
+    case keepRunning
+    /// Stop the agent and close.
+    case stop
+    case cancel
+}
+
+/// A dialog the project window shows.
+package enum ProjectDialog: Sendable, Hashable {
+    case close(CloseRequest)
+    /// New workspace in a repository without commits: commit first.
+    case firstCommit(agent: AgentKind, request: NewWorkspaceRequest)
+}
+
+/// A notice for the bottom right of the window.
+package enum ProjectNotice: Sendable, Hashable {
+    /// `git init` ran; offers Commit….
+    case gitInitialized(branch: String)
+    /// Something went wrong that has no place of its own.
+    case failure(title: String, detail: String)
+    /// Something done that has no place of its own.
+    case done(title: String, detail: String)
+}
+
+/// Totals for the status bar.
+package struct AgentCounts: Sendable, Hashable {
+    package var working = 0
+    package var needsYou = 0
+    /// Words of the red states, one per agent: `exited`, `not found`.
+    package var failures: [String] = []
+}

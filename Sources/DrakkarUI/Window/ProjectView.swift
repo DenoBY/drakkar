@@ -1,0 +1,73 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Everything of one project below the title bar: sidebar, work area of the current mode, status bar.
+///
+/// The Workspaces area stays alive in the other modes, hidden, so the project's terminals keep
+/// running and keep their size.
+package final class ProjectView: FlippedView {
+    package let project: ProjectStore
+    private let hooks: WindowHooks
+    private let sidebar: SidebarView
+    private let workspaces: WorkspacesArea
+    private var provided: [WorkMode: NSView] = [:]
+    private let statusBar: StatusBarView
+    private var loop: ObservationLoop?
+
+    /// Creates the view; `onNewWorkspaceWithOptions` opens the New workspace form.
+    package init(
+        project: ProjectStore,
+        pool: TerminalPool,
+        hooks: WindowHooks,
+        onNewWorkspaceWithOptions: @escaping () -> Void
+    ) {
+        self.project = project
+        self.hooks = hooks
+        sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
+        workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
+        statusBar = StatusBarView(project: project)
+        super.init(frame: .zero)
+        addSubview(workspaces)
+        addSubview(sidebar)
+        addSubview(statusBar)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The Workspaces area, for menu commands on tabs and panes.
+    package var workspacesArea: WorkspacesArea { workspaces }
+
+    private func render() {
+        let mode = project.mode
+        sidebar.isHidden = project.isSidebarHidden
+        workspaces.isHidden = mode != .workspaces
+        for (key, view) in provided { view.isHidden = key != mode }
+        if mode != .workspaces, provided[mode] == nil {
+            let provider = mode == .sessions ? hooks.sessions : hooks.files
+            let view =
+                provider?.makeWorkArea(for: project)
+                ?? EmptyStateView(title: mode == .sessions ? "Sessions" : "Files", message: "Not available yet.")
+            addSubview(view, positioned: .below, relativeTo: sidebar)
+            provided[mode] = view
+        }
+        if mode == .workspaces { workspaces.focusActiveTab() }
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let barHeight = Metrics.statusBarHeight
+        statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
+        let height = bounds.height - barHeight
+        let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : Metrics.sidebarWidth
+        sidebar.frame = NSRect(x: 0, y: 0, width: Metrics.sidebarWidth, height: height)
+        let area = NSRect(x: sidebarWidth, y: 0, width: bounds.width - sidebarWidth, height: height)
+        workspaces.frame = area
+        for view in provided.values { view.frame = area }
+    }
+}

@@ -1,0 +1,111 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+
+/// What a terminal pane runs: a command line in a folder with extra environment.
+package struct PaneCommand: Sendable, Hashable {
+    /// Command line for the shell; `nil` starts the login shell.
+    package var command: String?
+    package var directory: URL
+    package var environment: [String: String]
+
+    package init(command: String?, directory: URL, environment: [String: String] = [:]) {
+        self.command = command
+        self.directory = directory
+        self.environment = environment
+    }
+}
+
+/// How the program of a pane ended.
+package struct PaneExit: Sendable, Hashable {
+    package var code: Int32
+    package var date: Date
+}
+
+/// Why `claude` could not start in a pane.
+package struct ClaudeMissing: Sendable, Hashable {
+    /// The path from Settings when that one is wrong; `nil` when the login shell found nothing.
+    package var configuredPath: String?
+}
+
+/// One terminal pane: a shell or an agent, with what the app knows about it.
+@Observable
+package final class PaneModel: Identifiable {
+    package let id: UUID
+    package internal(set) var kind: AgentKind
+    package let directory: URL
+    /// Status from the agent's hooks; shells stay idle.
+    package internal(set) var status: AgentStatus = .idle
+    /// From launch until the agent's first hook event: the row says "starting".
+    package internal(set) var isStarting = false
+    /// The tool the agent waits on or runs, such as `Bash`.
+    package internal(set) var statusDetail: String?
+    /// Claude Code session the pane runs.
+    package internal(set) var sessionID: String?
+    /// Title the session got from `/rename` or Claude Code.
+    package internal(set) var sessionTitle: String?
+    /// Title the program set in the terminal.
+    package var terminalTitle = ""
+    /// What to run; `nil` while it is being prepared or when it cannot start.
+    package internal(set) var command: PaneCommand?
+    /// Changes every time a new process must start in the pane, such as after Restart.
+    package internal(set) var generation = 0
+    /// Set when `claude` was not found.
+    package internal(set) var claudeMissing: ClaudeMissing?
+    /// Set after the agent process ended; its last screen stays visible.
+    package internal(set) var exit: PaneExit?
+    /// True once the session has a transcript: a restart resumes it instead of starting anew.
+    var hasTranscript = false
+
+    package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
+        self.id = id
+        self.kind = kind
+        self.directory = directory
+    }
+
+    /// Identifier sent back by the agent's hooks.
+    package var agentID: String { id.uuidString.lowercased() }
+
+    /// Status for dots and rollups: a starting agent counts as working.
+    package var displayStatus: AgentStatus {
+        if claudeMissing != nil { return .notFound }
+        return isStarting ? .working : status
+    }
+
+    /// The word next to the dot.
+    package var statusWord: String {
+        isStarting && claudeMissing == nil ? "starting" : displayStatus.word
+    }
+
+    /// What to save to start the pane again on the next launch.
+    var persistedState: PaneState {
+        PaneState(kind: kind, directory: directory, sessionID: hasTranscript ? sessionID : nil)
+    }
+}
+
+extension AgentStatus {
+    /// The word next to the dot.
+    package var word: String {
+        switch self {
+        case .idle: "idle"
+        case .working: "working"
+        case .needsYou: "needs you"
+        case .done: "done"
+        case .error: "error"
+        case .exited: "exited"
+        case .notFound: "not found"
+        case .stopped: "stopped"
+        }
+    }
+
+    /// True while the agent works or waits for an answer: closing it would interrupt it.
+    package var isBusy: Bool {
+        self == .working || self == .needsYou
+    }
+
+    /// True for the red states: error, exited, not found.
+    package var isFailure: Bool {
+        rollupRank == AgentStatus.error.rollupRank
+    }
+}

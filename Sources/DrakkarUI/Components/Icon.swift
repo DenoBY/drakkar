@@ -1,0 +1,126 @@
+import AppKit
+import DrakkarCore
+
+/// Interface icons from the boards: SVG paths on a 24-point grid, drawn as strokes.
+package enum Icon: Sendable, CaseIterable {
+    case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
+    case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
+    case pencil, reveal, copy, trash, update, tag
+
+    /// SVG path data on the 24×24 grid.
+    package var pathData: String {
+        switch self {
+        case .sidebar: Self.frame + "M9 4v16"
+        case .splitRight: Self.frame + "M12 4v16"
+        case .splitDown: Self.frame + "M3 12h18"
+        case .plus: "M12 5v14M5 12h14"
+        case .minus: "M5 12h14"
+        case .chevronDown: "m6 9 6 6 6-6"
+        case .chevronRight: "m9 6 6 6-6 6"
+        case .terminal: "m5 8 4 4-4 4M12 16h7"
+        case .search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
+        case .more: "M5 12h.01M12 12h.01M19 12h.01"
+        case .folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+        case .file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
+        case .branch: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        case .star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
+        case .commit: "M3 12h6M15 12h6M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"
+        case .sessions: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"
+        case .workspaces: "m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5"
+        case .review: "M12 3v12M6 9h12M6 21h12"
+        case .close: "M6 6l12 12M18 6 6 18"
+        case .merge: "M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"
+        case .push: "M12 20V8M6 14l6-6 6 6M4 4h16"
+        case .pullRequest:
+            "M6 9v6M18 15V9a3 3 0 0 0-3-3h-4M13 3l-3 3 3 3M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
+                + "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
+        case .pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
+        case .reveal: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+        case .copy: "M9 9h11v11H9zM5 15H4V4h11v1"
+        case .trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
+        case .update: "M12 4v12M6 10l6 6 6-6M4 20h16"
+        case .tag: "M20 12l-8 8-9-9V3h8z"
+        }
+    }
+
+    /// Stroke width on the 24-point grid, as the boards draw each icon.
+    package var strokeWidth: CGFloat {
+        switch self {
+        case .plus, .search, .terminal, .close: 2
+        case .chevronDown, .chevronRight: 2.4
+        case .more: 3
+        default: Metrics.iconStroke
+        }
+    }
+
+    /// The parsed path on the 24-point grid, y down.
+    package var path: CGPath {
+        Self.paths[self] ?? CGMutablePath()
+    }
+
+    private static let paths: [Icon: CGPath] = Dictionary(
+        uniqueKeysWithValues: allCases.map { ($0, SVGPath.path($0.pathData)) }
+    )
+
+    /// `rect x=3 y=4 w=18 h=16 rx=2`, the window outline of the layout icons.
+    private static let frame = "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
+}
+
+/// Draws an ``Icon`` at a given size and colour.
+package final class IconView: NSView {
+    /// The icon drawn.
+    package var icon: Icon {
+        didSet { needsDisplay = true }
+    }
+    /// Stroke colour.
+    package var color: RGBA {
+        didSet { needsDisplay = true }
+    }
+    /// Colour to fill the shape with, such as the current-branch star; `nil` for strokes only.
+    package var fill: RGBA? {
+        didSet { needsDisplay = true }
+    }
+    private let size: CGFloat
+
+    /// Creates an icon `size` points square.
+    package init(_ icon: Icon, size: CGFloat, color: RGBA = Theme.Color.textMuted, fill: RGBA? = nil) {
+        self.icon = icon
+        self.color = color
+        self.fill = fill
+        self.size = size
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: size, height: size)
+    }
+
+    override package var isFlipped: Bool { true }
+
+    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let scale = min(bounds.width, bounds.height) / 24
+        context.saveGState()
+        context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
+        context.scaleBy(x: scale, y: scale)
+        if let fill {
+            context.addPath(icon.path)
+            context.setFillColor(fill.nsColor.cgColor)
+            context.fillPath()
+        }
+        context.addPath(icon.path)
+        context.setStrokeColor(color.nsColor.cgColor)
+        context.setLineWidth(icon.strokeWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.strokePath()
+        context.restoreGState()
+    }
+}

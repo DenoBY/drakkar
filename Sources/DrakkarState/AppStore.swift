@@ -1,10 +1,551 @@
 import DrakkarCore
+import DrakkarServices
+import Foundation
 import Observation
+import os
 
-/// Root of the app state: open projects and their windows.
+/// A window frame in screen points, origin at the bottom left as AppKit has it.
+package struct WindowGeometry: Sendable, Hashable {
+    package var x: Double
+    package var y: Double
+    package var width: Double
+    package var height: Double
+
+    package init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    init(_ frame: WindowFrame) {
+        self.init(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+    }
+
+    var saved: WindowFrame {
+        WindowFrame(x: x, y: y, width: width, height: height)
+    }
+}
+
+/// A window: project tabs in its title bar, one of them shown.
+@Observable
+package final class WindowModel: Identifiable {
+    package let id = UUID()
+    package internal(set) var projects: [ProjectStore] = []
+    package internal(set) var selectedProjectID: URL?
+    /// Frame in screen points; the window reports it after moves and resizes.
+    package var frame: WindowGeometry?
+
+    init(frame: WindowGeometry? = nil) {
+        self.frame = frame
+    }
+
+    /// The project shown in the window: the selected one, or the first.
+    package var selectedProject: ProjectStore? {
+        projects.first { $0.id == selectedProjectID } ?? projects.first
+    }
+}
+
+/// Root of the app state: settings, windows, open projects, and the agents' hook events.
 @Observable
 package final class AppStore {
-    package private(set) var projects: [Project] = []
+    package internal(set) var settings = Settings()
+    package internal(set) var windows: [WindowModel] = []
+    /// Projects listed on Welcome, newest first.
+    package internal(set) var knownProjects: [Project] = []
+    /// True once settings and the saved state are loaded.
+    package internal(set) var isReady = false
+    /// Tabs with a macOS notification, for the Dock badge.
+    package internal(set) var pendingNotifications = 0
+    /// A window the UI should bring to the front, such as after a click on a notification.
+    package internal(set) var windowToFocus: UUID?
+    /// Whether Drakkar is the active app; the UI keeps it current.
+    package var isActive = true {
+        didSet { visibilityChanged() }
+    }
+    /// The key window; the UI keeps it current.
+    package var keyWindowID: UUID? {
+        didSet { visibilityChanged() }
+    }
 
-    package init() {}
+    @ObservationIgnored let services: StoreServices
+    @ObservationIgnored private var groups: [ProjectGroup] = []
+    @ObservationIgnored private var launcher: Task<ClaudeLauncher?, Never>?
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var fetchTask: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var restoring = false
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let saveDelay = Duration.seconds(1)
+
+    /// Creates the store; nothing runs until ``start(launchDirectory:)``.
+    package init(services: StoreServices) {
+        self.services = services
+    }
+
+    /// All open projects, window by window.
+    package var projects: [ProjectStore] {
+        windows.flatMap(\.projects)
+    }
+
+    // MARK: - Start
+
+    /// Loads settings, starts the hook server, restores the saved windows.
+    ///
+    /// - Parameter launchDirectory: The working directory the app was started in; on a first launch
+    ///   a repository there opens as the first project.
+    package func start(launchDirectory: URL?) async {
+        settings = await services.settings.load()
+        launcher = Task { [services] in await Self.makeLauncher(services) }
+        listenForHooks()
+        listenForSettings()
+        listenForNotifications()
+        await restore()
+        if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
+            await openFirstRepository(at: launchDirectory)
+        }
+        restartFetch()
+        isReady = true
+    }
+
+    /// Stops background work and saves the state, before the app quits.
+    package func shutdown() async {
+        tasks.forEach { $0.cancel() }
+        fetchTask?.cancel()
+        saveTask?.cancel()
+        await save()
+    }
+
+    private static func makeLauncher(_ services: StoreServices) async -> ClaudeLauncher? {
+        do {
+            let endpoint = try await services.hookServer.start()
+            let file = try services.writeHookSettings(endpoint)
+            return ClaudeLauncher(endpoint: endpoint, settingsFile: file, environment: services.environment)
+        } catch {
+            log.error(
+                "Hook server failed to start: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)"
+            )
+            return nil
+        }
+    }
+
+    private func openFirstRepository(at directory: URL) async {
+        do {
+            guard try await services.git.repositoryRoot(containing: directory) != nil else { return }
+        } catch {
+            Self.log.error("Launch folder check failed: \(String(describing: error), privacy: .private)")
+            return
+        }
+        await open(directory)
+    }
+
+    // MARK: - Projects and windows
+
+    /// Opens a folder as a project: its repository root, or the folder itself without git.
+    ///
+    /// An open project is selected instead; a new one goes to `window`, or a new window.
+    @discardableResult
+    package func open(_ folder: URL, in window: WindowModel? = nil) async -> ProjectStore {
+        let root: URL
+        do {
+            root = try await services.git.repositoryRoot(containing: folder) ?? folder
+        } catch {
+            root = folder
+        }
+        if let existing = project(at: root) {
+            select(existing)
+            return existing
+        }
+        let store = ProjectStore(project: Project(root: root), services: services, app: self)
+        let target = window ?? windows.first ?? makeWindow(frame: nil)
+        target.projects.append(store)
+        target.selectedProjectID = store.id
+        remember(store.project)
+        await store.load()
+        if store.tabs.isEmpty { store.newTab(.shell) }
+        scheduleSave()
+        return store
+    }
+
+    /// The open project rooted at `root`.
+    package func project(at root: URL) -> ProjectStore? {
+        projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
+    }
+
+    /// The window that holds `project`.
+    package func window(of project: ProjectStore) -> WindowModel? {
+        windows.first { $0.projects.contains { $0 === project } }
+    }
+
+    /// Shows `project` in its window and brings the window forward.
+    package func select(_ project: ProjectStore) {
+        guard let window = window(of: project) else { return }
+        window.selectedProjectID = project.id
+        windowToFocus = window.id
+        visibilityChanged()
+        scheduleSave()
+    }
+
+    /// Moves a project tab into `window` at `index` (dragging a tab between windows).
+    package func move(_ project: ProjectStore, to window: WindowModel, at index: Int) {
+        guard let source = self.window(of: project) else { return }
+        source.projects.removeAll { $0 === project }
+        let position = max(0, min(index, window.projects.count))
+        window.projects.insert(project, at: position)
+        window.selectedProjectID = project.id
+        if source.projects.isEmpty {
+            windows.removeAll { $0 === source }
+        } else if source.selectedProjectID == project.id {
+            source.selectedProjectID = source.projects.first?.id
+        }
+        scheduleSave()
+    }
+
+    /// Moves a project tab out into a new window (dropping a tab outside every window).
+    @discardableResult
+    package func detach(_ project: ProjectStore, frame: WindowGeometry?) -> WindowModel? {
+        guard let source = window(of: project), source.projects.count > 1 else { return nil }
+        let window = makeWindow(frame: frame)
+        move(project, to: window, at: 0)
+        return window
+    }
+
+    /// Forgets a window the user closed; its projects close with their terminals.
+    package func closeWindow(_ window: WindowModel) {
+        guard windows.contains(where: { $0 === window }) else { return }
+        // The projects stay in the Welcome list; the next save leaves this window out.
+        for project in window.projects { project.close() }
+        windows.removeAll { $0 === window }
+        scheduleSave()
+    }
+
+    /// Remembers where a window is, for the next launch.
+    package func windowMoved(_ window: WindowModel, to frame: WindowGeometry) {
+        guard window.frame != frame else { return }
+        window.frame = frame
+        scheduleSave()
+    }
+
+    /// The UI took care of a focus request.
+    package func focusHandled() {
+        windowToFocus = nil
+    }
+
+    private func makeWindow(frame: WindowGeometry?) -> WindowModel {
+        let window = WindowModel(frame: frame)
+        windows.append(window)
+        return window
+    }
+
+    private func remember(_ project: Project) {
+        knownProjects.removeAll { $0.root == project.root }
+        knownProjects.insert(project, at: 0)
+    }
+
+    // MARK: - Agents
+
+    /// Starts `claude` in a pane, or marks the pane when `claude` cannot be found.
+    func startClaude(in pane: PaneModel, start: ClaudeStart) async {
+        guard let launcher = await launcher?.value else {
+            pane.claudeMissing = nil
+            pane.isStarting = false
+            pane.status = .error
+            return
+        }
+        let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
+        // Re-check after await: the pane may have been closed meanwhile.
+        guard owner(of: pane) != nil else { return }
+        switch location {
+        case .notFound(let configuredPath):
+            pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
+            pane.command = nil
+        case .found(let executable):
+            let launch = launcher.launch(start, claude: executable, agentID: pane.agentID, in: pane.directory)
+            pane.sessionID = launch.sessionID
+            pane.claudeMissing = nil
+            pane.command = PaneCommand(
+                command: launch.commandLine,
+                directory: launch.workingDirectory,
+                environment: launch.environment
+            )
+            pane.generation += 1
+        }
+        scheduleSave()
+    }
+
+    /// Remembers the `claude` the user chose and starts the panes that could not find it.
+    package func useClaude(at path: String) async {
+        var updated = settings
+        updated.claudePath = path
+        await saveSettings(updated)
+        await services.claudeLocator.forget()
+        for project in projects {
+            for pane in project.tabs.flatMap(\.orderedPanes) where pane.claudeMissing != nil {
+                project.restart(pane)
+            }
+        }
+    }
+
+    /// Busy tabs close without asking from now on ("Don't ask again").
+    func stopAskingBeforeClose() {
+        var updated = settings
+        updated.askBeforeClosingRunningPane = false
+        Task { await saveSettings(updated) }
+    }
+
+    /// Saves new settings; listeners, this store included, get them through the settings stream.
+    package func saveSettings(_ updated: Settings) async {
+        settings = updated
+        do {
+            try await services.settings.save(updated)
+        } catch {
+            Self.log.error("Saving settings failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    private func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
+        for project in projects {
+            if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { return (project, tab) }
+        }
+        return nil
+    }
+
+    /// Where an agent runs: its project, tab and pane.
+    private struct AgentPlace {
+        let project: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+    }
+
+    private func place(ofAgent agentID: String) -> AgentPlace? {
+        for project in projects {
+            for tab in project.tabs {
+                if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
+                    return AgentPlace(project: project, tab: tab, pane: pane)
+                }
+            }
+        }
+        return nil
+    }
+
+    private func listenForHooks() {
+        let events = services.hookServer.events
+        tasks.append(
+            Task { [weak self] in
+                for await event in events {
+                    self?.handle(event)
+                }
+            }
+        )
+    }
+
+    /// Applies a hook event to the pane whose agent sent it.
+    package func handle(_ event: HookEvent) {
+        guard let agentID = event.agentID, let place = place(ofAgent: agentID) else { return }
+        let project = place.project
+        let tab = place.tab
+        let pane = place.pane
+        let before = pane.displayStatus
+        pane.apply(event)
+        let after = pane.displayStatus
+        guard before != after else { return }
+        if after == .needsYou, settings.notifyWhenNeedsYou {
+            notify(.needsYou, project: project, tab: tab, pane: pane)
+        } else if after == .done, before.isBusy, settings.notifyWhenFinished {
+            notify(.finished, project: project, tab: tab, pane: pane)
+        }
+        scheduleSave()
+    }
+
+    // MARK: - Notifications
+
+    /// True when the user can see `tab`: Drakkar in front, its window key, the tab shown.
+    package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
+        guard isActive, let window = window(of: project), window.id == keyWindowID,
+            window.selectedProject === project, project.mode == .workspaces
+        else { return false }
+        return project.activeTabID == tab.id
+    }
+
+    private func notify(_ kind: AgentNotification.Kind, project: ProjectStore, tab: TabModel, pane: PaneModel) {
+        guard !isVisible(tab, in: project) else { return }
+        let place = "\(project.project.name) · \(project.title(of: tab))"
+        let body =
+            kind == .needsYou
+            ? "claude needs you" + (pane.statusDetail.map { " · \($0)" } ?? "")
+            : "claude finished"
+        let notification = AgentNotification(kind: kind, tabID: tab.id.uuidString, title: place, body: body)
+        Task { [services] in await services.notifier.post(notification) }
+    }
+
+    /// Clears the notification of the tab the user now sees.
+    func visibilityChanged() {
+        for project in projects {
+            guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
+            let id = tab.id.uuidString
+            Task { [services] in await services.notifier.clear(tabID: id) }
+        }
+    }
+
+    func tabClosed(_ tab: TabModel) {
+        let id = tab.id.uuidString
+        Task { [services] in await services.notifier.clear(tabID: id) }
+    }
+
+    private func listenForNotifications() {
+        let notifier = services.notifier
+        tasks.append(
+            Task { [weak self] in
+                _ = await notifier.requestAuthorization()
+                for await tabID in notifier.activations {
+                    self?.showTab(id: tabID)
+                }
+            }
+        )
+        tasks.append(
+            Task { [weak self] in
+                for await count in await notifier.pendingCounts() {
+                    self?.pendingNotifications = count
+                }
+            }
+        )
+    }
+
+    /// Brings a tab forward, as after a click on its notification.
+    package func showTab(id: String) {
+        for project in projects {
+            guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
+            select(project)
+            project.activate(tab)
+            return
+        }
+    }
+
+    /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.
+    package func refreshNotifications() {
+        Task { [services] in await services.notifier.refreshPending() }
+    }
+
+    // MARK: - Settings and fetch
+
+    private func listenForSettings() {
+        let store = services.settings
+        tasks.append(
+            Task { [weak self] in
+                for await settings in await store.changes() {
+                    guard let self else { return }
+                    let fetchChanged = settings.fetchIntervalMinutes != self.settings.fetchIntervalMinutes
+                    self.settings = settings
+                    if fetchChanged { self.restartFetch() }
+                }
+            }
+        )
+    }
+
+    private func restartFetch() {
+        fetchTask?.cancel()
+        guard let interval = FetchScheduler.interval(from: settings) else { return }
+        let reports = FetchScheduler(git: services.git).reports(every: interval) { [weak self] in
+            await self?.repositoryRoots() ?? []
+        }
+        fetchTask = Task { [weak self] in
+            for await report in reports {
+                await self?.project(at: report.repository)?.refreshGit()
+            }
+        }
+    }
+
+    private func repositoryRoots() -> [URL] {
+        projects.filter { $0.repository.isGit }.map(\.project.root)
+    }
+
+    // MARK: - Persistence
+
+    /// Saves the windows and tabs a moment after the last change.
+    func scheduleSave() {
+        guard !restoring else { return }
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.saveDelay)
+            guard !Task.isCancelled else { return }
+            await self?.save()
+        }
+    }
+
+    /// The state to save: Welcome projects, windows, tabs and panes.
+    package func snapshot() -> AppState {
+        AppState(
+            projects: knownProjects,
+            groups: groups,
+            windows: windows.map { window in
+                WindowLayout(
+                    frame: window.frame?.saved,
+                    projects: window.projects.map { $0.layout() },
+                    selectedProject: window.selectedProject?.project.root
+                )
+            }
+        )
+    }
+
+    private func save() async {
+        do {
+            try await services.appState.save(snapshot())
+        } catch {
+            Self.log.error("Saving the app state failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    private func restore() async {
+        let state: AppState?
+        do {
+            state = try await services.appState.load()
+        } catch {
+            Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
+            state = nil
+        }
+        guard let state else { return }
+        knownProjects = state.projects
+        groups = state.groups
+        guard settings.onStart == .reopen else { return }
+        restoring = true
+        defer { restoring = false }
+        for windowLayout in state.windows {
+            let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
+            for projectLayout in windowLayout.projects where services.files.kind(of: projectLayout.root) == .folder {
+                let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
+                window.projects.append(store)
+                await store.load()
+                store.restore(projectLayout)
+                if store.tabs.isEmpty { store.newTab(.shell) }
+            }
+            window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
+            if window.projects.isEmpty { windows.removeAll { $0 === window } }
+        }
+    }
+}
+
+extension PaneModel {
+    /// Updates status, session and title from one of the agent's hook events.
+    func apply(_ event: HookEvent) {
+        isStarting = false
+        if let status = event.agentStatus {
+            self.status = status
+        }
+        switch event.name {
+        case .sessionStart:
+            sessionID = event.sessionID
+            if event.source == "resume" || event.source == "compact" { hasTranscript = true }
+        case .userPromptSubmit:
+            hasTranscript = true
+            sessionID = event.sessionID
+        case .permissionRequest, .preToolUse:
+            statusDetail = event.toolName
+        case .stop, .stopFailure:
+            statusDetail = event.error
+        default:
+            break
+        }
+        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
+    }
 }

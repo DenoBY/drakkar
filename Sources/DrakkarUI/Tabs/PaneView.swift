@@ -1,0 +1,271 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarTerminal
+
+/// Sizes of a pane, from the panes of `Main.dc.html` (header `gap: 8px; padding: 0 12px`) and the
+/// exit strip of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
+private enum PaneMetrics {
+    static let exitStripHeight: CGFloat = 44
+    static let buttonHeight: CGFloat = 28
+    /// Labels carry a little slack on the right; the gaps take it back.
+    static let headerSlack: CGFloat = 4
+    static let stripSlack: CGFloat = 2
+}
+
+/// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited.
+///
+/// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
+package final class PaneView: Surface {
+    let pane: PaneModel
+    private weak var project: ProjectStore?
+    private weak var tab: TabModel?
+    private let pool: TerminalPool
+    private let hooks: WindowHooks
+    private let header = Surface(background: Theme.Color.surfaceSidebar)
+    private let glyph = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+    private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
+    private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let status = StatusWordView(diameter: Metrics.dotSmall)
+    private let content = FlippedView()
+    private let exitStrip = ExitStrip()
+    private var notFound: EmptyStateView?
+    private weak var terminal: TerminalView?
+    private var loop: ObservationLoop?
+
+    init(pane: PaneModel, tab: TabModel, project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
+        self.pane = pane
+        self.tab = tab
+        self.project = project
+        self.pool = pool
+        self.hooks = hooks
+        super.init(background: Theme.Color.surfaceTerminal)
+        header.addSubview(glyph)
+        header.addSubview(name)
+        header.addSubview(path)
+        header.addSubview(status)
+        addSubview(header)
+        addSubview(content)
+        addSubview(exitStrip)
+        exitStrip.onRestart = { [weak self] in
+            guard let self else { return }
+            self.project?.restart(self.pane)
+        }
+        exitStrip.onShell = { [weak self] in
+            guard let self else { return }
+            self.project?.openShell(in: self.pane)
+        }
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The terminal inside, for focus.
+    var terminalView: TerminalView? { terminal }
+
+    private var isFocused: Bool {
+        guard let tab else { return false }
+        return tab.focusedPane === pane
+    }
+
+    private func render() {
+        guard let project else { return }
+        let isAgent = pane.kind == .claude
+        glyph.stringValue = isAgent ? "✻" : "❯"
+        glyph.color = isAgent ? Theme.Color.accent : Theme.Color.textMuted
+        name.stringValue = isAgent ? "claude" : Self.shellName(project.app?.settings.shell)
+        path.stringValue = displayPath(in: project)
+        let status = pane.displayStatus
+        if isAgent {
+            self.status.isHidden = false
+            let wordColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
+            self.status.show(status, word: pane.statusWord, color: wordColor)
+        } else {
+            self.status.isHidden = true
+        }
+        border = isFocused && (tab?.orderedPanes.count ?? 0) > 0 ? Theme.Color.accent : nil
+        exitStrip.isHidden = pane.exit == nil
+        if let exit = pane.exit { exitStrip.show(exit) }
+        updateContent(project)
+        needsLayout = true
+    }
+
+    private func updateContent(_ project: ProjectStore) {
+        if let missing = pane.claudeMissing {
+            terminal?.removeFromSuperview()
+            terminal = nil
+            if notFound == nil {
+                let view = makeNotFound(missing)
+                content.addSubview(view)
+                notFound = view
+            }
+            header.isHidden = (tab?.orderedPanes.count ?? 1) == 1
+            return
+        }
+        header.isHidden = false
+        notFound?.removeFromSuperview()
+        notFound = nil
+        guard let view = pool.terminal(for: pane, in: project) else { return }
+        if terminal !== view {
+            terminal?.removeFromSuperview()
+            content.addSubview(view)
+            terminal = view
+            if isFocused, window != nil { window?.makeFirstResponder(view) }
+        }
+    }
+
+    private func makeNotFound(_ missing: ClaudeMissing) -> EmptyStateView {
+        let choose = ChromeButton("Choose claude…", style: .primary) { [weak self] in self?.chooseClaude() }
+        choose.toolTip = "Pick the claude program; Drakkar remembers it in Settings › Agents"
+        let install = ChromeButton("How to install", style: .link) {
+            if let url = URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        install.toolTip = "docs.anthropic.com · Claude Code setup"
+        let settings = ChromeButton("Open Settings › Agents", style: .link) { [weak self] in
+            self?.hooks.openSettings?("agents")
+        }
+        settings.toolTip = "Paths of the programs Drakkar starts"
+        let detail =
+            missing.configuredPath.map { "\($0) → not an executable" } ?? "zsh -l -c 'command -v claude' → nothing"
+        return EmptyStateView(
+            glyph: ("✻", Theme.Color.accent),
+            dot: .error,
+            title: "claude not found",
+            message: "Drakkar looks in your login shell PATH. Install it, or choose where it is.",
+            detail: detail,
+            actions: [choose, install, settings]
+        )
+    }
+
+    private func chooseClaude() {
+        guard let window, let app = project?.app else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose the claude program"
+        panel.prompt = "Choose"
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in await app.useClaude(at: url.path(percentEncoded: false)) }
+        }
+    }
+
+    private func displayPath(in project: ProjectStore) -> String {
+        let root = project.project.root.path(percentEncoded: false)
+        let directory = pane.directory.path(percentEncoded: false)
+        guard directory.hasPrefix(root) else { return (directory as NSString).abbreviatingWithTildeInPath }
+        let relative = directory.dropFirst(root.count).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return relative.isEmpty ? project.project.name : "\(project.project.name)/\(relative)"
+    }
+
+    /// `zsh` for `/bin/zsh`; the login shell when Settings has none.
+    static func shellName(_ path: String?) -> String {
+        let shell = path ?? ProcessInfo.processInfo.environment["SHELL"] ?? "zsh"
+        return (shell as NSString).lastPathComponent
+    }
+
+    override package func layout() {
+        super.layout()
+        let headerHeight = header.isHidden ? 0 : Metrics.paneHeaderHeight
+        header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
+        layoutHeader()
+        let stripHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        exitStrip.frame = NSRect(x: 0, y: bounds.height - stripHeight, width: bounds.width, height: stripHeight)
+        let inset: CGFloat = border == nil ? 0 : 1
+        content.frame = NSRect(
+            x: inset,
+            y: headerHeight,
+            width: bounds.width - inset * 2,
+            height: max(0, bounds.height - headerHeight - stripHeight - inset)
+        )
+        terminal?.frame = content.bounds
+        notFound?.frame = content.bounds
+    }
+
+    private func layoutHeader() {
+        let height = Metrics.paneHeaderHeight
+        var x = DesignTokens.Space.s12
+        for label in [glyph, name] {
+            let width = label.fittingWidth
+            header.place(label, x: x, height: height, width: width)
+            x += width + DesignTokens.Space.s8 - PaneMetrics.headerSlack
+        }
+        var right = bounds.width - DesignTokens.Space.s12
+        if !status.isHidden {
+            let width = status.intrinsicContentSize.width
+            status.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+            right -= width + DesignTokens.Space.s12
+        }
+        let pathX = x + PaneMetrics.headerSlack
+        header.place(path, x: pathX, height: height, width: max(0, right - pathX))
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        if let terminal { window?.makeFirstResponder(terminal) }
+    }
+}
+
+/// The strip under an exited agent's last screen: Restart and Open shell here.
+private final class ExitStrip: Surface {
+    var onRestart: (() -> Void)?
+    var onShell: (() -> Void)?
+    private let glyph = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
+    private let title = TextLabel("claude exited", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let note = TextLabel(
+        "Its last output is above.",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private let key = TextLabel("↵ restart", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let shell = ChromeButton("Open shell here", style: .secondary)
+    private let restart = ChromeButton("Restart", style: .primary)
+
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.top]
+        shell.toolTip = "A shell in the same folder, in place of this pane"
+        restart.toolTip = "claude --resume: the same session goes on"
+        shell.onPress = { [weak self] in self?.onShell?() }
+        restart.onPress = { [weak self] in self?.onRestart?() }
+        [glyph, title, detail, note, key, shell, restart].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ exit: PaneExit) {
+        let time = exit.date.formatted(date: .omitted, time: .shortened)
+        detail.stringValue = "(code \(exit.code)) · \(time)"
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        var x = DesignTokens.Space.s16
+        for label in [glyph, title, detail, note] {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + DesignTokens.Space.s10 - PaneMetrics.stripSlack
+        }
+        var right = bounds.width - DesignTokens.Space.s12
+        for button in [restart, shell] {
+            let width = button.intrinsicContentSize.width
+            let buttonHeight = PaneMetrics.buttonHeight
+            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+            right -= width + DesignTokens.Space.s10
+        }
+        let keyWidth = key.fittingWidth
+        place(key, x: right - keyWidth, height: height, width: keyWidth)
+        note.isHidden = x > right - keyWidth
+    }
+}

@@ -1,0 +1,546 @@
+import AppKit
+import DrakkarCore
+
+/// Sizes of menus, from the menus of `Main.dc.html` (row menu, tab menu, "+" menu, branch menu).
+private enum MenuMetrics {
+    /// The search row of the branch menu: its height, icon and where the field starts.
+    static let searchHeight: CGFloat = 32
+    static let searchIcon: CGFloat = 14
+    static let searchIconX: CGFloat = 8
+    static let searchIconTop: CGFloat = 9
+    static let searchFieldX: CGFloat = 30
+    static let searchFieldRight: CGFloat = 38
+    /// Gap between the anchor and the menu.
+    static let anchorGap: CGFloat = 4
+    /// Divider: `height: 1px; margin: 5px 4px`.
+    static let dividerInset: CGFloat = 4
+    static let dividerMargin: CGFloat = 5
+    /// The left column of a row: icon or glyph.
+    static let iconColumn: CGFloat = 16
+    static let icon: CGFloat = 14
+    /// The `›` column of rows that lead further.
+    static let moreColumn: CGFloat = 12
+    /// Room kept for the title when a note is long.
+    static let titleReserve: CGFloat = 40
+    /// Font size of group rows (Recent, Local, Remote).
+    static let groupFont: Double = 13
+    /// Icon in a header row.
+    static let headerIcon: CGFloat = 12
+}
+
+private enum KeyCode {
+    static let down: UInt16 = 125
+    static let up: UInt16 = 126
+    static let enter: UInt16 = 36
+    static let keypadEnter: UInt16 = 76
+    static let escape: UInt16 = 53
+}
+
+/// One choice in a ``PopupMenu``.
+package struct MenuItem {
+    package var title: String
+    /// Icon in the 16-point column on the left.
+    package var icon: Icon?
+    /// A text glyph instead of an icon, such as `✻` or `❯`.
+    package var glyph: String?
+    package var iconColor: RGBA = Theme.Color.textBody
+    /// Fill of the icon, such as the star of the current branch.
+    package var iconFill: RGBA?
+    /// Shortcut on the right, in mono: `⌘R`.
+    package var key: String?
+    /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
+    package var note: String?
+    package var noteColor: RGBA = Theme.Color.textMuted
+    /// `›` at the far right: the row leads to more choices.
+    package var showsMore = false
+    /// Tooltip.
+    package var hint: String?
+    /// Red text and icon: Delete.
+    package var isDestructive = false
+    package var isEnabled = true
+    /// Highlighted as the current choice.
+    package var isSelected = false
+    /// Semibold title, for group rows in the branch menu.
+    package var isGroup = false
+    /// Extra left padding for nested rows.
+    package var indent: CGFloat = 0
+    /// Title in mono, as branch names are.
+    package var monoTitle = false
+    /// A key that picks the item while the menu is open, such as `1`.
+    package var accessKey: Character?
+    /// Runs after the menu closed.
+    package var action: (() -> Void)?
+
+    /// Creates an item that runs `action`.
+    package init(
+        _ title: String,
+        icon: Icon? = nil,
+        glyph: String? = nil,
+        key: String? = nil,
+        hint: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        self.title = title
+        self.icon = icon
+        self.glyph = glyph
+        self.key = key
+        self.hint = hint
+        self.action = action
+    }
+}
+
+/// A row of a ``PopupMenu``.
+package enum MenuEntry {
+    case item(MenuItem)
+    case divider
+    /// Caps label with an optional glyph and mono name on the right: `TAB ✻ fix-reattach`.
+    case header(
+        String,
+        trailingGlyph: String? = nil,
+        glyphColor: RGBA = Theme.Color.textMuted,
+        trailingIcon: Icon? = nil,
+        trailing: String? = nil
+    )
+}
+
+/// A menu drawn like the boards: 10-point corners, 28-point rows, icons, shortcuts and notes.
+///
+/// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it. Arrow keys
+/// move the highlight and Return picks it.
+package final class PopupMenu: Surface {
+    /// Where the menu sits relative to its anchor.
+    package enum Placement {
+        /// Under the anchor, left edges aligned.
+        case belowLeading
+        /// Under the anchor, right edges aligned.
+        case belowTrailing
+        /// At a point, such as the mouse for a context menu.
+        case at(NSPoint)
+    }
+
+    private var entries: [MenuEntry]
+    private let menuWidth: CGFloat
+    private let searchField: NSTextField?
+    private let scrollView = NSScrollView()
+    private let list = FlippedView()
+    private var rows: [MenuRowView] = []
+    private var highlighted: Int?
+    private var onClose: (() -> Void)?
+    private weak var host: OverlayHost?
+
+    /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
+    ///
+    /// - Parameters:
+    ///   - entries: Rows top to bottom.
+    ///   - width: Width of the panel.
+    ///   - searchPlaceholder: Adds a search field that filters the items.
+    package init(_ entries: [MenuEntry], width: CGFloat, searchPlaceholder: String? = nil) {
+        self.entries = entries
+        menuWidth = width
+        if let searchPlaceholder {
+            let field = NSTextField()
+            field.placeholderAttributedString = NSAttributedString(
+                string: searchPlaceholder,
+                attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
+            )
+            field.font = DesignTokens.Text.body.nsFont
+            field.textColor = Theme.Color.textPrimary.nsColor
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            searchField = field
+        } else {
+            searchField = nil
+        }
+        super.init(
+            background: Theme.Color.surfaceChrome,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.lg
+        )
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = list
+        addSubview(scrollView)
+        if let searchField {
+            let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
+            icon.identifier = NSUserInterfaceItemIdentifier("searchIcon")
+            addSubview(icon)
+            addSubview(searchField)
+            searchField.target = self
+            searchField.action = #selector(searchSubmitted)
+            searchField.delegate = self
+        }
+        buildRows(query: "")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the menu next to `anchor` in its window.
+    ///
+    /// - Parameters:
+    ///   - window: The window to show it in.
+    ///   - anchor: The control that opened it, in window coordinates; `nil` with `.at`.
+    ///   - placement: Where the menu goes.
+    ///   - onClose: Runs when the menu closes for any reason, before an item's action.
+    package func show(in window: NSWindow, anchor: NSRect?, placement: Placement, onClose: (() -> Void)? = nil) {
+        guard let host = OverlayHost.of(window) else { return }
+        host.dismissMenus()
+        self.host = host
+        self.onClose = onClose
+        let padding = DesignTokens.Space.s6
+        let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
+        let listHeight = list.frame.height
+        let available = host.bounds.height - DesignTokens.Space.s16 * 2
+        let height = min(listHeight + padding * 2 + searchHeight, available)
+        var origin: NSPoint
+        switch placement {
+        case .belowLeading:
+            let rect = host.convert(anchor ?? .zero, from: nil)
+            origin = NSPoint(x: rect.minX, y: rect.maxY + MenuMetrics.anchorGap)
+        case .belowTrailing:
+            let rect = host.convert(anchor ?? .zero, from: nil)
+            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + MenuMetrics.anchorGap)
+        case .at(let point):
+            origin = host.convert(point, from: nil)
+        }
+        origin.x = max(DesignTokens.Space.s8, min(origin.x, host.bounds.width - menuWidth - DesignTokens.Space.s8))
+        if origin.y + height > host.bounds.height - DesignTokens.Space.s8 {
+            origin.y = max(DesignTokens.Space.s8, host.bounds.height - DesignTokens.Space.s8 - height)
+        }
+        frame = NSRect(origin: origin, size: NSSize(width: menuWidth, height: height))
+        host.present(
+            self,
+            scrim: false,
+            dismissOnOutsideClick: { [weak self] in self?.close() },
+            focus: searchField ?? self
+        )
+    }
+
+    /// Closes the menu without choosing.
+    package func close() {
+        guard let host else { return }
+        self.host = nil
+        host.dismiss(self)
+        onClose?()
+        onClose = nil
+    }
+
+    // MARK: - Rows
+
+    private func buildRows(query: String) {
+        rows.forEach { $0.removeFromSuperview() }
+        list.subviews.forEach { $0.removeFromSuperview() }
+        rows = []
+        highlighted = nil
+        let width = menuWidth - DesignTokens.Space.s6 * 2
+        var y: CGFloat = 0
+        let filtering = !query.isEmpty
+        for entry in entries {
+            switch entry {
+            case .item(let item):
+                if filtering, !item.title.localizedCaseInsensitiveContains(query) { continue }
+                let row = MenuRowView(item: item, filtering: filtering)
+                row.frame = NSRect(x: 0, y: y, width: width, height: Metrics.menuRowHeight)
+                row.onHover = { [weak self, weak row] in
+                    guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
+                    self.highlight(index)
+                }
+                row.onPick = { [weak self] in self?.pick(item) }
+                list.addSubview(row)
+                rows.append(row)
+                y += Metrics.menuRowHeight
+            case .divider:
+                guard !filtering else { continue }
+                let line = Surface(background: Theme.Color.borderDivider)
+                let inset = MenuMetrics.dividerInset
+                line.frame = NSRect(x: inset, y: y + MenuMetrics.dividerMargin, width: width - inset * 2, height: 1)
+                list.addSubview(line)
+                y += MenuMetrics.dividerMargin * 2 + 1
+            case .header(let title, let glyph, let glyphColor, let icon, let trailing):
+                guard !filtering else { continue }
+                let header = MenuHeaderView(
+                    title: title,
+                    glyph: glyph,
+                    glyphColor: glyphColor,
+                    icon: icon,
+                    trailing: trailing
+                )
+                header.frame = NSRect(x: 0, y: y, width: width, height: Metrics.menuHeaderHeight)
+                list.addSubview(header)
+                y += Metrics.menuHeaderHeight
+            }
+        }
+        list.frame = NSRect(x: 0, y: 0, width: width, height: y)
+    }
+
+    override package func layout() {
+        super.layout()
+        let padding = DesignTokens.Space.s6
+        var top = padding
+        if let searchField {
+            let iconView = subviews.first { $0.identifier?.rawValue == "searchIcon" }
+            iconView?.frame = NSRect(
+                x: padding + MenuMetrics.searchIconX,
+                y: top + MenuMetrics.searchIconTop,
+                width: MenuMetrics.searchIcon,
+                height: MenuMetrics.searchIcon
+            )
+            let fieldHeight = searchField.fittingSize.height
+            searchField.frame = NSRect(
+                x: padding + MenuMetrics.searchFieldX,
+                y: top + (MenuMetrics.searchHeight - fieldHeight) / 2,
+                width: bounds.width - padding * 2 - MenuMetrics.searchFieldRight,
+                height: fieldHeight
+            )
+            top += MenuMetrics.searchHeight
+        }
+        scrollView.frame = NSRect(
+            x: padding,
+            y: top,
+            width: bounds.width - padding * 2,
+            height: bounds.height - top - padding
+        )
+    }
+
+    private func highlight(_ index: Int?) {
+        if let highlighted, highlighted < rows.count { rows[highlighted].isHighlighted = false }
+        highlighted = index
+        if let index, index < rows.count {
+            rows[index].isHighlighted = true
+            list.scrollToVisible(rows[index].frame)
+        }
+    }
+
+    private func pick(_ item: MenuItem) {
+        guard item.isEnabled else { return }
+        close()
+        item.action?()
+    }
+
+    private func moveHighlight(by offset: Int) {
+        let enabled = rows.indices.filter { rows[$0].item.isEnabled }
+        guard !enabled.isEmpty else { return }
+        guard let current = highlighted, let position = enabled.firstIndex(of: current) else {
+            highlight(offset > 0 ? enabled.first : enabled.last)
+            return
+        }
+        highlight(enabled[(position + offset + enabled.count) % enabled.count])
+    }
+
+    @objc private func searchSubmitted() {
+        if let highlighted, highlighted < rows.count {
+            pick(rows[highlighted].item)
+        } else if let first = rows.first(where: { $0.item.isEnabled }) {
+            pick(first.item)
+        }
+    }
+
+    // MARK: - Keyboard
+
+    override package var acceptsFirstResponder: Bool { true }
+
+    override package func keyDown(with event: NSEvent) {
+        if !handleKey(event) { super.keyDown(with: event) }
+    }
+
+    override package func cancelOperation(_ sender: Any?) {
+        close()
+    }
+
+    fileprivate func handleKey(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case KeyCode.down:
+            moveHighlight(by: 1)
+        case KeyCode.up:
+            moveHighlight(by: -1)
+        case KeyCode.enter, KeyCode.keypadEnter:
+            searchSubmitted()
+        case KeyCode.escape:
+            close()
+        default:
+            guard searchField == nil, let character = event.charactersIgnoringModifiers?.first,
+                let row = rows.first(where: { $0.item.accessKey == character })
+            else { return false }
+            pick(row.item)
+        }
+        return true
+    }
+}
+
+extension PopupMenu: NSTextFieldDelegate {
+    package func controlTextDidChange(_ notification: Notification) {
+        buildRows(query: searchField?.stringValue ?? "")
+        if !rows.isEmpty { highlight(rows.firstIndex { $0.item.isEnabled }) }
+    }
+
+    package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)):
+            moveHighlight(by: 1)
+        case #selector(NSResponder.moveUp(_:)):
+            moveHighlight(by: -1)
+        case #selector(NSResponder.cancelOperation(_:)):
+            close()
+        default:
+            return false
+        }
+        return true
+    }
+}
+
+/// One clickable row of a menu.
+private final class MenuRowView: Surface {
+    let item: MenuItem
+    var onHover: (() -> Void)?
+    var onPick: (() -> Void)?
+    var isHighlighted = false {
+        didSet { background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil }
+    }
+    private let iconView: NSView?
+    private let title: TextLabel
+    private let note: TextLabel?
+    private let more: TextLabel?
+
+    init(item: MenuItem, filtering: Bool) {
+        self.item = item
+        let foreground =
+            item.isDestructive
+            ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
+        let iconColor = item.isDestructive ? Theme.Color.statusError : item.iconColor
+        if let icon = item.icon {
+            iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor, fill: item.iconFill)
+        } else if let glyph = item.glyph {
+            let label = TextLabel(glyph, font: Typography.glyph, color: iconColor)
+            label.alignment = .center
+            iconView = label
+        } else {
+            iconView = nil
+        }
+        let font: NSFont =
+            item.monoTitle
+            ? Typography.monoRow
+            : (item.isGroup
+                ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
+        title = TextLabel(item.title, font: font, color: foreground)
+        let noteText = item.key ?? item.note
+        note = noteText.map {
+            TextLabel(
+                $0,
+                style: DesignTokens.Text.monoSmall,
+                color: item.key != nil ? Theme.Color.textMuted : item.noteColor
+            )
+        }
+        more = item.showsMore ? TextLabel("›", style: DesignTokens.Text.body, color: Theme.Color.textMuted) : nil
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        toolTip = item.hint
+        [iconView, title, note, more].compactMap(\.self).forEach(addSubview)
+        background = item.isSelected ? Theme.Color.surfaceSelected : nil
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        var x = DesignTokens.Space.s8 + item.indent
+        if let iconView {
+            let side = MenuMetrics.iconColumn
+            iconView.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            if let label = iconView as? TextLabel {
+                let labelHeight = label.fittingSize.height
+                label.frame = NSRect(x: x, y: (height - labelHeight) / 2, width: side, height: labelHeight)
+            }
+        }
+        x += MenuMetrics.iconColumn + DesignTokens.Space.s8
+        var right = bounds.width - DesignTokens.Space.s8
+        if let more {
+            place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
+            right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
+        }
+        if let note {
+            let width = min(note.fittingWidth, max(0, right - x - MenuMetrics.titleReserve))
+            place(note, x: right - width, height: height, width: width)
+            right -= width + DesignTokens.Space.s8
+        }
+        place(title, x: x, height: height, width: max(0, right - x))
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        )
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if item.isEnabled { onHover?() }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onPick?()
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+}
+
+/// The caps header of a menu.
+private final class MenuHeaderView: FlippedView {
+    private let title: TextLabel
+    private let glyph: TextLabel?
+    private let icon: IconView?
+    private let trailing: TextLabel?
+
+    init(title: String, glyph: String?, glyphColor: RGBA, icon: Icon?, trailing: String?) {
+        self.title = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+        self.title.attributedStringValue = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: DesignTokens.Text.labelCaps.nsFont,
+                .foregroundColor: Theme.Color.textMuted.nsColor,
+                .kern: DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking,
+            ]
+        )
+        self.glyph = glyph.map { TextLabel($0, style: DesignTokens.Text.body, color: glyphColor) }
+        self.icon = icon.map { IconView($0, size: MenuMetrics.headerIcon, color: Theme.Color.statusRemote) }
+        self.trailing = trailing.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody) }
+        super.init(frame: .zero)
+        [self.title, self.glyph, self.icon, self.trailing].compactMap(\.self).forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        var right = bounds.width - DesignTokens.Space.s8
+        if let trailing {
+            let width = trailing.fittingWidth
+            place(trailing, x: right - width, height: height, width: width)
+            right -= width + DesignTokens.Space.s6
+        }
+        if let icon {
+            let side = MenuMetrics.headerIcon
+            icon.frame = NSRect(x: right - side, y: (height - side) / 2, width: side, height: side)
+            right -= side + DesignTokens.Space.s6
+        }
+        if let glyph {
+            let width = glyph.fittingWidth
+            place(glyph, x: right - width, height: height, width: width)
+            right -= width + DesignTokens.Space.s6
+        }
+        place(title, x: DesignTokens.Space.s8, height: height, width: max(0, right - DesignTokens.Space.s8))
+    }
+}

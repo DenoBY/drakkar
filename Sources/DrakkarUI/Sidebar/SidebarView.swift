@@ -1,0 +1,308 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of the sidebar and status bar, from the sidebar block `<!-- Modes -->` and the status bar
+/// of `Main.dc.html` (the same on every window board).
+private enum SidebarMetrics {
+    /// Divider under the mode items: `margin: 8px 4px`.
+    static let dividerMargin: CGFloat = 8
+    static let dividerInset: CGFloat = 4
+    /// Space above the Git log button.
+    static let bottomGap: CGFloat = 16
+    /// Mode item: `padding: 0 10px; gap: 10px`, icon 15, dot 7, count at least 16 wide.
+    static let itemPadding: CGFloat = 10
+    static let itemIcon: CGFloat = 15
+    static let itemGap: CGFloat = 10
+    static let countMinWidth: CGFloat = 16
+    /// Status bar: `gap: 18px; padding: 0 14px`.
+    static let statusGap: CGFloat = 18
+    static let statusPadding: CGFloat = 14
+    /// Labels carry a little slack on the right; the gap takes it back.
+    static let labelSlack: CGFloat = 4
+}
+
+/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3), the mode's content, and the
+/// Git log button at the bottom.
+package final class SidebarView: Surface {
+    private weak var project: ProjectStore?
+    private let hooks: WindowHooks
+    private let modeItems: [ModeItem]
+    private let divider = Surface(background: Theme.Color.borderDivider)
+    private let scroll = NSScrollView()
+    private let workspaces: WorkspacesSidebar
+    private var providedSidebars: [WorkMode: NSView] = [:]
+    private let gitLogButton = ChromeButton("Git log", icon: .commit, style: .row)
+    private var loop: ObservationLoop?
+
+    /// Creates the sidebar of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
+    package init(project: ProjectStore, hooks: WindowHooks, onNewWorkspaceWithOptions: @escaping () -> Void) {
+        self.project = project
+        self.hooks = hooks
+        modeItems = [
+            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, key: "⌘1"),
+            ModeItem(.sessions, title: "Sessions", icon: .sessions, key: "⌘2"),
+            ModeItem(.files, title: "Files", icon: .folder, key: "⌘3"),
+        ]
+        workspaces = WorkspacesSidebar(project: project, hooks: hooks)
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.right]
+        workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
+        for item in modeItems {
+            item.onPick = { [weak project] in project?.show(item.mode) }
+            addSubview(item)
+        }
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = workspaces
+        addSubview(divider)
+        addSubview(scroll)
+        gitLogButton.keyHint = "⌘9"
+        gitLogButton.toolTip = "Show or hide the Git log (⌘9)"
+        gitLogButton.textColor = Theme.Color.textBody
+        gitLogButton.onPress = { [weak project] in project?.toggleGitLog() }
+        addSubview(gitLogButton)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        guard let project else { return }
+        for item in modeItems {
+            item.isSelected = project.mode == item.mode
+            switch item.mode {
+            case .workspaces:
+                // The worst status of the whole project, as on the project tab.
+                let status = project.status
+                item.show(
+                    dot: project.tabs.isEmpty ? .hidden : status.dotStyle,
+                    count: countText(project.workspaces.count)
+                )
+            case .sessions:
+                item.show(dot: .hidden, count: countText(project.sessionCount))
+            case .files:
+                item.show(dot: .hidden, count: "")
+            }
+        }
+        let content = sidebarContent(for: project.mode, project: project)
+        if scroll.documentView !== content { scroll.documentView = content }
+        scroll.isHidden = content == nil
+        gitLogButton.isHidden = project.mode != .workspaces || !project.repository.isGit
+        gitLogButton.isOn = project.isGitLogOpen
+        needsLayout = true
+    }
+
+    private func countText(_ count: Int) -> String {
+        count == 0 ? "" : "\(count)"
+    }
+
+    private func sidebarContent(for mode: WorkMode, project: ProjectStore) -> NSView? {
+        switch mode {
+        case .workspaces:
+            return workspaces
+        case .sessions, .files:
+            if let view = providedSidebars[mode] { return view }
+            let provider = mode == .sessions ? hooks.sessions : hooks.files
+            let view = provider?.makeSidebar(for: project)
+            providedSidebars[mode] = view
+            return view
+        }
+    }
+
+    override package func layout() {
+        super.layout()
+        let padding = Metrics.sidebarPadding
+        let width = bounds.width - padding * 2
+        var y = padding
+        for item in modeItems {
+            item.frame = NSRect(x: padding, y: y, width: width, height: Metrics.modeRowHeight)
+            y += Metrics.modeRowHeight + DesignTokens.Space.s2
+        }
+        typealias Dims = SidebarMetrics
+        y += Dims.dividerMargin - DesignTokens.Space.s2
+        divider.frame = NSRect(x: padding + Dims.dividerInset, y: y, width: width - Dims.dividerInset * 2, height: 1)
+        y += 1 + Dims.dividerMargin
+        let bottom = gitLogButton.isHidden ? padding : padding + Metrics.modeRowHeight + Dims.bottomGap
+        gitLogButton.frame = NSRect(
+            x: padding,
+            y: bounds.height - padding - Metrics.modeRowHeight,
+            width: width,
+            height: Metrics.modeRowHeight
+        )
+        scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - bottom))
+        if let document = scroll.documentView {
+            let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
+            document.frame = NSRect(x: 0, y: 0, width: width, height: max(height, scroll.frame.height))
+        }
+    }
+}
+
+/// One mode item: icon, title, worst status dot, count.
+private final class ModeItem: Surface {
+    let mode: WorkMode
+    var onPick: (() -> Void)?
+    var isSelected = false {
+        didSet {
+            background = isSelected ? Theme.Color.surfaceSelected : nil
+            title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+            count.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        }
+    }
+    private let icon: IconView
+    private let title: TextLabel
+    private let dot = StatusDotView(diameter: Metrics.dotMedium)
+    private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    init(_ mode: WorkMode, title: String, icon: Icon, key: String) {
+        self.mode = mode
+        self.icon = IconView(icon, size: SidebarMetrics.itemIcon, color: Theme.Color.textBody)
+        self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        toolTip = "\(title) (\(key))"
+        count.alignment = .right
+        [self.icon, self.title, dot, count].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(dot style: DotStyle, count text: String) {
+        dot.style = style
+        count.stringValue = text
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        icon.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+        typealias Dims = SidebarMetrics
+        let iconSize = Dims.itemIcon
+        icon.frame = NSRect(x: Dims.itemPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
+        let countWidth = max(Dims.countMinWidth, count.fittingWidth)
+        place(count, x: bounds.width - Dims.itemPadding - countWidth, height: height, width: countWidth)
+        let dotSize = Metrics.dotMedium
+        dot.frame = NSRect(
+            x: bounds.width - Dims.itemPadding - countWidth - Dims.itemGap - dotSize,
+            y: (height - dotSize) / 2,
+            width: dotSize,
+            height: dotSize
+        )
+        let titleX = Dims.itemPadding + iconSize + Dims.itemGap
+        place(title, x: titleX, height: height, width: dot.frame.minX - titleX - Dims.itemGap)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPick?()
+    }
+}
+
+/// The status bar: where the active tab runs, its branch, agents by status, panes and shell.
+package final class StatusBarView: Surface {
+    private weak var project: ProjectStore?
+    private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let right = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private var loop: ObservationLoop?
+
+    /// Creates the bar for `project`.
+    package init(project: ProjectStore) {
+        self.project = project
+        super.init(background: Theme.Color.surfaceTitlebar)
+        dividers = [.top]
+        right.alignment = .right
+        [location, branch, counts, right].forEach(addSubview)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        guard let project else { return }
+        let tab = project.activeTab
+        let workspace = tab.map(project.workspace(of:)) ?? project.main
+        let root = project.project.root.standardizedFileURL.pathComponents
+        let path = workspace.path.standardizedFileURL.pathComponents
+        let relative = path.starts(with: root) ? path.dropFirst(root.count) : []
+        location.stringValue = "This Mac · " + ([project.project.name] + relative).joined(separator: "/")
+        branch.attributedStringValue = branchText(project, workspace: workspace)
+        counts.attributedStringValue = countsText(project.counts)
+        let panes = tab?.orderedPanes.count ?? 0
+        let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
+        right.stringValue = paneText + "      " + PaneView.shellName(project.app?.settings.shell)
+        needsLayout = true
+    }
+
+    private func branchText(_ project: ProjectStore, workspace: WorkspaceModel) -> NSAttributedString {
+        let font = DesignTokens.Text.monoSmall.nsFont
+        guard project.repository.isGit else {
+            return NSAttributedString(
+                string: "no git",
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        }
+        let text = NSMutableAttributedString(
+            string: "⎇ ",
+            attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
+        )
+        let name = workspace.isMain ? project.mainName : "\(workspace.folderName) → \(project.mainName)"
+        text.append(
+            NSAttributedString(
+                string: name,
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        )
+        return text
+    }
+
+    private func countsText(_ counts: AgentCounts) -> NSAttributedString {
+        let font = DesignTokens.Text.monoSmall.nsFont
+        let text = NSMutableAttributedString()
+        func add(_ color: RGBA, _ words: String) {
+            if text.length > 0 {
+                text.append(NSAttributedString(string: "      ", attributes: [.font: font]))
+            }
+            text.append(NSAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: color.nsColor]))
+            text.append(
+                NSAttributedString(
+                    string: words,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
+            )
+        }
+        if counts.working > 0 { add(Theme.Color.statusWorking, "\(counts.working) working") }
+        if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }
+        if counts.failures.count == 1, let word = counts.failures.first {
+            add(Theme.Color.statusError, "1 \(word)")
+        } else if counts.failures.count > 1 {
+            add(Theme.Color.statusError, "\(counts.failures.count) errors")
+        }
+        return text
+    }
+
+    override package func layout() {
+        super.layout()
+        let height = bounds.height
+        typealias Dims = SidebarMetrics
+        var x = Dims.statusPadding
+        for label in [location, branch, counts] {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + Dims.statusGap - Dims.labelSlack
+        }
+        let width = right.fittingWidth
+        place(right, x: bounds.width - Dims.statusPadding - width, height: height, width: width)
+    }
+}

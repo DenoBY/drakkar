@@ -1,0 +1,86 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// A work area another part of the app draws: the Sessions and Files modes.
+@MainActor
+package protocol WorkAreaProvider: AnyObject {
+    /// Content of the sidebar under the mode items; `nil` leaves it empty (as Sessions does).
+    func makeSidebar(for project: ProjectStore) -> NSView?
+    /// The whole work area right of the sidebar.
+    func makeWorkArea(for project: ProjectStore) -> NSView
+}
+
+/// What the Commit window is asked to do.
+package struct CommitRequest {
+    /// Every changed file checked, as for the first commit of a new repository.
+    package var allFiles: Bool
+    /// Message to prefill, such as `Initial commit`.
+    package var message: String?
+    /// Runs after the commit was made (`true`) or the window was closed (`false`).
+    package var completion: (Bool) -> Void
+
+    package init(allFiles: Bool, message: String?, completion: @escaping (Bool) -> Void) {
+        self.allFiles = allFiles
+        self.message = message
+        self.completion = completion
+    }
+}
+
+/// Places where later parts of the app plug into the project window.
+///
+/// Every hook is optional: a menu item or button whose hook is `nil` does nothing. The composition
+/// root fills them when it builds the window.
+@MainActor
+package final class WindowHooks {
+    // MARK: - Review and workspace actions (U4)
+
+    /// Review ⌘R: the changes of a workspace, or of the main checkout.
+    package var review: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Merge into main… from a workspace row.
+    package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Push branch from a workspace row.
+    package var pushWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Push and create PR… from a workspace row.
+    package var pullRequest: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Delete workspace… from a workspace row.
+    package var deleteWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
+
+    // MARK: - Git (U5)
+
+    /// Commit… ⌘K in the main checkout; also the first commit of a new repository.
+    package var commit: ((ProjectStore, CommitRequest) -> Void)?
+    /// Push… ⇧⌘K.
+    package var push: ((ProjectStore) -> Void)?
+    /// Update project ⌥⌘T.
+    package var updateProject: ((ProjectStore) -> Void)?
+    /// New branch… ⌥⌘N.
+    package var newBranch: ((ProjectStore) -> Void)?
+    /// Checkout tag or revision….
+    package var checkoutRevision: ((ProjectStore) -> Void)?
+    /// A branch row of the branch menu (its `›` actions).
+    package var branchActions: ((ProjectStore, BranchRef) -> Void)?
+    /// The Git log panel at the bottom of the Workspaces area (⌘9); `nil` leaves the slot empty.
+    package var gitLogPanel: ((ProjectStore) -> NSView)?
+
+    // MARK: - Modes and tabs (U6, U7)
+
+    /// The Sessions mode (⌘2).
+    package var sessions: (any WorkAreaProvider)?
+    /// The Files mode (⌘3).
+    package var files: (any WorkAreaProvider)?
+    /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
+    package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
+    /// Open file ⌘P.
+    package var openFile: ((ProjectStore) -> Void)?
+    /// Find in files ⇧⌘F.
+    package var findInFiles: ((ProjectStore) -> Void)?
+
+    // MARK: - App (U8)
+
+    /// Settings ⌘,; the argument names a page such as `agents`, `nil` for the last one.
+    package var openSettings: ((String?) -> Void)?
+
+    /// Creates hooks that do nothing until they are set.
+    package init() {}
+}

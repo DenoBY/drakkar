@@ -1,0 +1,136 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The panes of one tab in splits, following the tab's pane tree.
+///
+/// A split or a closed pane changes the existing `SplitView` in place, so divider positions stay;
+/// any other change of the tree builds the splits again.
+final class TabContentView: FlippedView {
+    let tab: TabModel
+    private weak var project: ProjectStore?
+    private let pool: TerminalPool
+    private let hooks: WindowHooks
+    private var splitView: SplitView?
+    private var paneViews: [UUID: PaneView] = [:]
+    private var builtTree: PaneTree?
+    private var custom: NSView?
+    private var loop: ObservationLoop?
+
+    init(tab: TabModel, project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
+        self.tab = tab
+        self.project = project
+        self.pool = pool
+        self.hooks = hooks
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.Color.borderDivider.nsColor.cgColor
+        if case .custom(let content) = tab.content {
+            let view = hooks.tabContent[content.kind]?(project, tab) ?? EmptyStateView(title: content.title)
+            addSubview(view)
+            custom = view
+        } else {
+            loop = ObservationLoop { [weak self] in self?.reconcile() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Gives keyboard focus to the focused pane's terminal.
+    func focus() {
+        guard let pane = tab.focusedPane, let view = paneViews[pane.id]?.terminalView else { return }
+        window?.makeFirstResponder(view)
+    }
+
+    /// Focuses the next (`1`) or previous (`-1`) pane, wrapping around.
+    func moveFocus(by offset: Int) {
+        if offset > 0 { splitView?.focusNext() } else { splitView?.focusPrevious() }
+    }
+
+    override func layout() {
+        super.layout()
+        // Splits are built at a real size: dividers placed in a zero-sized view stay collapsed.
+        if tab.tree != builtTree, !bounds.isEmpty {
+            DispatchQueue.main.async { [weak self] in self?.reconcile() }
+        }
+        splitView?.frame = bounds
+        custom?.frame = bounds
+    }
+
+    private func paneView(_ id: UUID) -> PaneView? {
+        if let view = paneViews[id] { return view }
+        guard let pane = tab.panes[id], let project else { return nil }
+        let view = PaneView(pane: pane, tab: tab, project: project, pool: pool, hooks: hooks)
+        paneViews[id] = view
+        return view
+    }
+
+    private func reconcile() {
+        let tree = tab.tree
+        guard tree != builtTree, !bounds.isEmpty else { return }
+        defer { builtTree = tree }
+        guard let tree else {
+            splitView?.removeFromSuperview()
+            splitView = nil
+            paneViews.removeAll()
+            return
+        }
+        if let old = builtTree, let splitView, applyIncrementally(from: old, to: tree, in: splitView) {
+            return
+        }
+        rebuild(tree)
+    }
+
+    /// Applies one added or one removed pane to the existing splits; false when the change is bigger.
+    private func applyIncrementally(from old: PaneTree, to new: PaneTree, in splitView: SplitView) -> Bool {
+        let oldLeaves = Set(old.leaves)
+        let newLeaves = Set(new.leaves)
+        let added = newLeaves.subtracting(oldLeaves)
+        let removed = oldLeaves.subtracting(newLeaves)
+        if added.count == 1, removed.isEmpty, let id = added.first {
+            for target in old.leaves {
+                for axis in [SplitAxis.sideBySide, .stacked] where old.inserting(id, beside: target, axis: axis) == new
+                {
+                    guard let targetView = paneViews[target], let newView = paneView(id) else { return false }
+                    splitView.split(targetView, direction: axis == .sideBySide ? .right : .down, adding: newView)
+                    return true
+                }
+            }
+            return false
+        }
+        if removed.count == 1, added.isEmpty, let id = removed.first, old.removing(id) == new,
+            let view = paneViews[id]
+        {
+            splitView.remove(view)
+            paneViews[id] = nil
+            focus()
+            return true
+        }
+        return false
+    }
+
+    private func rebuild(_ tree: PaneTree) {
+        splitView?.removeFromSuperview()
+        let alive = Set(tree.leaves)
+        paneViews = paneViews.filter { alive.contains($0.key) }
+        guard let first = paneView(tree.firstLeaf) else { return }
+        let splitView = SplitView(pane: first)
+        splitView.frame = bounds
+        addSubview(splitView)
+        self.splitView = splitView
+        build(tree, anchor: first, in: splitView)
+    }
+
+    /// Splits `anchor`, which stands for the first leaf of `node`, until it holds the whole subtree.
+    private func build(_ node: PaneTree, anchor: PaneView, in splitView: SplitView) {
+        guard case .split(let axis, _, let first, let second) = node,
+            let secondAnchor = paneView(second.firstLeaf)
+        else { return }
+        splitView.split(anchor, direction: axis == .sideBySide ? .right : .down, adding: secondAnchor)
+        build(first, anchor: anchor, in: splitView)
+        build(second, anchor: secondAnchor, in: splitView)
+    }
+}
