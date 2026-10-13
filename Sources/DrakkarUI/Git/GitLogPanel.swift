@@ -4,9 +4,7 @@ import DrakkarState
 
 /// Sizes of the Git log panel, from the Git panel of `Main.dc.html` and `CommitDiff.dc.html`.
 private enum LogPanelMetrics {
-    /// Branches 200 wide, details 260; the log takes the rest.
-    static let treeWidth: CGFloat = 200
-    static let detailsWidth: CGFloat = 260
+    /// Branches 200 wide, details 260 by default (see `PanelLimits.gitColumns`); the log takes the rest.
     static let treePadding: CGFloat = 6
     static let treeRow: CGFloat = 24
     static let treeIndent: CGFloat = 16
@@ -73,10 +71,22 @@ final class GitLogPanel: FlippedView {
     private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
     private var collapsed: Set<String> = []
     private var loop: ObservationLoop?
+    private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
+    private weak var project: ProjectStore?
+    private let treeHandle = DividerHandle(.horizontal)
+    private let detailsHandle = DividerHandle(.horizontal)
+    /// Widths of the columns when the current drag began.
+    private var dragStart: CGFloat = 0
+    /// Widths the user dragged the columns to, `nil` for the default; the layout keeps them in limits.
+    ///
+    /// Come from the app state, and from the edge itself while it is dragged.
+    private var wantedTreeWidth: Double?
+    private var wantedDetailsWidth: Double?
 
-    init(store: GitLogStore, diff: CommitDiffStore, feature: GitFeature) {
+    init(store: GitLogStore, diff: CommitDiffStore, project: ProjectStore, feature: GitFeature) {
         self.store = store
+        self.project = project
         self.diff = diff
         self.feature = feature
         let commit = ChromeButton("Commit…", style: .link)
@@ -89,7 +99,16 @@ final class GitLogPanel: FlippedView {
         super.init(frame: .zero)
         commit.onPress = { [weak self] in self?.commitFirst() }
         setUp()
+        wantedTreeWidth = project.app?.gitTreeWidth
+        wantedDetailsWidth = project.app?.gitDetailsWidth
         loop = ObservationLoop { [weak self] in self?.render() }
+        // Apart from `render`: the widths change alone, when a drag in any window ends.
+        sizeLoop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            wantedTreeWidth = project.app?.gitTreeWidth
+            wantedDetailsWidth = project.app?.gitDetailsWidth
+            needsLayout = true
+        }
         Task { await store.reload() }
     }
 
@@ -145,6 +164,45 @@ final class GitLogPanel: FlippedView {
         detailsEdge.identifier = NSUserInterfaceItemIdentifier("detailsEdge")
         addSubview(treeEdge, positioned: .below, relativeTo: nil)
         addSubview(detailsEdge, positioned: .below, relativeTo: nil)
+        addSubview(treeHandle)
+        addSubview(detailsHandle)
+        setUpHandles()
+    }
+
+    private func setUpHandles() {
+        treeHandle.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStart = columnWidths.tree
+        }
+        treeHandle.onDrag = { [weak self] offset in
+            guard let self else { return }
+            wantedTreeWidth = Double(dragStart + offset)
+            needsLayout = true
+        }
+        // Other windows and the saved state follow once, when the drag ends.
+        treeHandle.onEnd = { [weak self] in
+            guard let self else { return }
+            project?.app?.resizeGitTree(to: Double(columnWidths.tree))
+        }
+        treeHandle.onReset = { [weak self] in self?.project?.app?.resizeGitTree(to: nil) }
+        detailsHandle.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStart = columnWidths.details
+        }
+        detailsHandle.onDrag = { [weak self] offset in
+            guard let self else { return }
+            wantedDetailsWidth = Double(dragStart - offset)
+            needsLayout = true
+        }
+        detailsHandle.onEnd = { [weak self] in
+            guard let self else { return }
+            project?.app?.resizeGitDetails(to: Double(columnWidths.details))
+        }
+        detailsHandle.onReset = { [weak self] in self?.project?.app?.resizeGitDetails(to: nil) }
+    }
+
+    private var columnWidths: (tree: CGFloat, details: CGFloat) {
+        PanelLimits.gitColumns(tree: wantedTreeWidth, details: wantedDetailsWidth, totalWidth: bounds.width)
     }
 
     // MARK: - Render
@@ -153,6 +211,8 @@ final class GitLogPanel: FlippedView {
         reloadWhenGitMoved()
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
+        treeHandle.isHidden = !hasCommits
+        detailsHandle.isHidden = !hasCommits
         [treeScroll, bar, tableScroll, detailsScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
         let filters = store.filters
@@ -627,8 +687,15 @@ final class GitLogPanel: FlippedView {
         typealias Dims = LogPanelMetrics
         let height = bounds.height
         empty.frame = bounds
-        let treeWidth = Dims.treeWidth
-        let detailsWidth = Dims.detailsWidth
+        let (treeWidth, detailsWidth) = columnWidths
+        let thickness = Metrics.resizeHandleThickness
+        treeHandle.frame = NSRect(x: treeWidth - (thickness + 1) / 2, y: 0, width: thickness, height: height)
+        detailsHandle.frame = NSRect(
+            x: bounds.width - detailsWidth - (thickness - 1) / 2,
+            y: 0,
+            width: thickness,
+            height: height
+        )
         let logX = treeWidth
         let logWidth = max(0, bounds.width - treeWidth - detailsWidth)
         for edge in subviews where edge.identifier != nil {
