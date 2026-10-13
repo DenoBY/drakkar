@@ -64,6 +64,7 @@ enum MainMenu {
                     item("Select All", #selector(NSText.selectAll(_:)), "a"),
                     .separator(),
                     item("Find…", #selector(EditorMenuCommands.findInFile(_:)), "f"),
+                    item("Replace…", #selector(EditorMenuCommands.replaceInFile(_:)), "f", [.command, .option]),
                 ]
             )
         )

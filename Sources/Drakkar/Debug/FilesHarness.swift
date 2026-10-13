@@ -10,8 +10,9 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, conflict, diff,
-/// gitlog, gitlog-nosidebar.
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, replace,
+/// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar. `DRAKKAR_WINDOW_WIDTH=<points>` sets the
+/// window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
     private let store: AppStore
@@ -92,6 +93,11 @@ final class FilesHarness {
         if let conn = files.tabs.first { files.activate(conn) }
         await settle(1.0)
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { return }
+        if let width = ProcessInfo.processInfo.environment["DRAKKAR_WINDOW_WIDTH"].flatMap(Double.init) {
+            var frame = window.frame
+            frame.size.width = width
+            window.setFrame(frame, display: true)
+        }
         window.makeKeyAndOrderFront(nil)
         await apply(files: files, project: project, window: window)
     }
@@ -107,12 +113,10 @@ final class FilesHarness {
         case "find":
             files.search.query = TextQuery("reconnect")
             hooks.findInFiles?(project)
-        case "findbar":
-            button(titled: "Find", in: window.contentView)?.onPress?()
-            await settle(0.2)
-            type("reconnect", in: window)
-            await settle(0.2)
-            button(titled: "Find", in: window.contentView)?.onPress?()
+        case "findbar", "replace":
+            await openFindBar(replace: state == "replace", in: window)
+        case "savefailed":
+            await failSave(files: files)
         case "scrolled", "lsp":
             await moveCaret(files: files, window: window)
         case "deleted":
@@ -175,13 +179,41 @@ final class FilesHarness {
         )
     }
 
-    private func button(titled title: String, in view: NSView?) -> ChromeButton? {
+    /// Opens the find bar as Edit › Find… or Edit › Replace… does, there being no button for it,
+    /// and looks for `reconnect`.
+    private func openFindBar(replace: Bool, in window: NSWindow) async {
+        let action =
+            replace ? #selector(EditorMenuCommands.replaceInFile(_:)) : #selector(EditorMenuCommands.findInFile(_:))
+        guard let code = codeView(in: window.contentView) else { return }
+        window.makeFirstResponder(code)
+        NSApp.sendAction(action, to: code, from: nil)
+        await settle(0.2)
+        type("reconnect", in: window)
+        await settle(0.2)
+        // Again from the code: the find bar keeps the typed query and shows its matches.
+        window.makeFirstResponder(code)
+        NSApp.sendAction(action, to: code, from: nil)
+    }
+
+    /// Types into the buffer and saves into a folder that refuses writing, as a full disk or a
+    /// lost permission would; the folder opens again once the save failed.
+    private func failSave(files: FilesStore) async {
+        guard let document = files.active else { return }
+        let folder = document.url.deletingLastPathComponent().path(percentEncoded: false)
+        let manager = FileManager.default
+        let mode = (try? manager.attributesOfItem(atPath: folder)[.posixPermissions] as? Int) ?? 0o755
+        try? manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        files.edited(document, text: document.buffer.replacingOccurrences(of: "self.reconnect()", with: "self.retry()"))
+        await files.save(document)
+        try? manager.setAttributes([.posixPermissions: mode], ofItemAtPath: folder)
+    }
+
+    /// The visible code view: the text view that takes the editor's menu commands.
+    private func codeView(in view: NSView?) -> NSView? {
         guard let view else { return nil }
-        if let button = view as? ChromeButton, button.title == title, !button.isHiddenOrHasHiddenAncestor {
-            return button
-        }
+        if view is any EditorMenuCommands, !view.isHiddenOrHasHiddenAncestor { return view }
         for child in view.subviews {
-            if let found = button(titled: title, in: child) { return found }
+            if let found = codeView(in: child) { return found }
         }
         return nil
     }
