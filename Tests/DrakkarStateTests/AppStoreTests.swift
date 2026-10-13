@@ -367,6 +367,25 @@ struct ProjectStoreTests {
         #expect(agent?.tree?.ratios == [0.3])
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
     }
+
+    @Test("Dragged sidebar and Git log sizes are saved, restored, and reset to the default")
+    func panelSizes() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        harness.store.resizeSidebar(to: 360)
+        harness.store.resizeGitLog(to: 200)
+        let state = harness.store.snapshot()
+        #expect(state.panels == PanelSizes(sidebarWidth: 360, gitLogHeight: 200))
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.sidebarWidth == 360)
+        #expect(again.store.gitLogHeight == 200)
+
+        again.store.resizeSidebar(to: nil)
+        #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
+    }
 }
 
 @MainActor

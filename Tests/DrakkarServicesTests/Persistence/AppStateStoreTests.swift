@@ -126,6 +126,49 @@ struct AppStateStoreTests {
         #expect(loaded.closedProjects.isEmpty)
     }
 
+    @Test("Dragged panel sizes survive a save and load")
+    func panels() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(sidebarWidth: 340, gitLogHeight: 220)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
+    }
+
+    @Test("A version 3 file without panel sizes loads with the default sizes")
+    func noPanels() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "closedProjects": []}"#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        #expect(loaded.panels == PanelSizes())
+    }
+
+    @Test("A panel size that cannot be read falls back to the default, keeping the rest of the file")
+    func unreadablePanels() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
+             "windows": [], "panels": {"sidebarWidth": "wide", "gitLogHeight": 200}}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        #expect(loaded.projects.map(\.name) == ["notes"])
+        #expect(loaded.panels == PanelSizes(gitLogHeight: 200))
+
+        let broken = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": [1, 2]}"#,
+            to: "broken.json"
+        )
+        #expect(try await FileAppStateStore(file: broken).load()?.panels == PanelSizes())
+    }
+
     @Test("A file from a newer Drakkar is refused, not overwritten by defaults")
     func newerVersion() async throws {
         let folder = try TempFolder()

@@ -11,7 +11,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog.
+/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, resized, resized-files.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -192,6 +192,11 @@ final class WindowHarness {
             if let fix { project.beginRename(.workspace(fix.path)) }
         case "gitlog":
             project.toggleGitLog()
+        case "resized", "resized-files":
+            store.resizeSidebar(to: 360)
+            store.resizeGitLog(to: 480)
+            project.toggleGitLog()
+            if state == "resized-files" { project.show(.files) }
         case "exited":
             if let tab = ring.flatMap(project.tab(for:)) { project.activate(tab) }
         default:

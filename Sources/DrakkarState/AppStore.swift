@@ -71,6 +71,10 @@ package final class AppStore {
     package var keyWindowID: UUID? {
         didSet { visibilityChanged() }
     }
+    /// Width the user dragged the sidebar to, the same in every window; `nil` for the default.
+    package internal(set) var sidebarWidth: Double?
+    /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
+    package internal(set) var gitLogHeight: Double?
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -251,6 +255,24 @@ package final class AppStore {
     package func windowMoved(_ window: WindowModel, to frame: WindowGeometry) {
         guard window.frame != frame else { return }
         window.frame = frame
+        scheduleSave()
+    }
+
+    /// Keeps the sidebar width the user dragged to, for every window and the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeSidebar(to width: Double?) {
+        guard sidebarWidth != width else { return }
+        sidebarWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the Git log height the user dragged to, for every window and the next launch.
+    ///
+    /// - Parameter height: Height in points, already within limits; `nil` goes back to the default.
+    package func resizeGitLog(to height: Double?) {
+        guard gitLogHeight != height else { return }
+        gitLogHeight = height
         scheduleSave()
     }
 
@@ -521,7 +543,8 @@ package final class AppStore {
             projectPreferences: preferences,
             closedProjects: savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
-            }
+            },
+            panels: PanelSizes(sidebarWidth: sidebarWidth, gitLogHeight: gitLogHeight)
         )
     }
 
@@ -559,6 +582,8 @@ package final class AppStore {
         knownProjects = state.projects
         groups = state.groups
         preferences = state.projectPreferences
+        sidebarWidth = state.panels.sidebarWidth
+        gitLogHeight = state.panels.gitLogHeight
         keepLayouts(state.closedProjects)
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)

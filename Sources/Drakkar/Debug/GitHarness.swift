@@ -12,7 +12,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit, amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
-/// checkout-query, log, log-filtered, log-branch, diff.
+/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, diff.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -138,9 +138,25 @@ final class GitHarness {
             log.select(commit.hash)
             await settle()
             feature.openDiff(project, commit: commit, path: log.selectedFiles.first?.path ?? "")
+        case "log-resized", "log-toggled":
+            await resizePanels(project, toggle: state == "log-toggled")
         default:
             break
         }
+    }
+
+    /// The sizes a drag of the sidebar's and the Git log's edges leaves; with `toggle`, both panels
+    /// are then hidden (⌘B, ⌘9) and shown again, and must come back at the dragged sizes.
+    private func resizePanels(_ project: ProjectStore, toggle: Bool) async {
+        store.resizeSidebar(to: 360)
+        store.resizeGitLog(to: 480)
+        guard toggle else { return }
+        await settle()
+        project.toggleSidebar()
+        project.toggleGitLog()
+        await settle()
+        project.toggleSidebar()
+        project.toggleGitLog()
     }
 
     /// New workspace in a repository without commits, then Commit all files… as its dialog does.

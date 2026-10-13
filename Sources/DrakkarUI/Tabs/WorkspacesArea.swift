@@ -4,9 +4,14 @@ import DrakkarState
 
 /// Sizes of the Git log slot, from the Git panel of `Main.dc.html`.
 ///
-/// The panel is 340 tall; its header is 34 with the "—" button 28×26 at `padding: 0 8px`.
-private enum GitLogMetrics {
+/// The panel is 340 tall by default; its header is 34 with the "—" button 28×26 at `padding: 0 8px`.
+/// The drag limits are not on the board: set when its top edge became draggable.
+enum GitLogMetrics {
     static let height: CGFloat = 340
+    /// Lowest the panel can be dragged to: the header and a few rows of the log.
+    static let minHeight: CGFloat = 120
+    /// Height a dragged panel always leaves the tab strip and the panes above it.
+    static let workAreaReserve: CGFloat = 160
     static let headerHeight: CGFloat = 34
     static let titleWidth: CGFloat = 60
     static let hideWidth: CGFloat = 28
@@ -28,8 +33,14 @@ package final class WorkspacesArea: FlippedView {
     private let content = FlippedView()
     private var tabViews: [UUID: TabContentView] = [:]
     private var gitLog: GitLogSlot?
+    private let logEdge = DividerHandle(.vertical)
+    /// Height of the Git log when the current drag of its top edge began.
+    private var dragStartHeight: CGFloat = 0
+    /// Height the user dragged the Git log to, `nil` for the default; the layout keeps it in limits.
+    private var wantedLogHeight: Double?
     private var empty: EmptyStateView?
     private var loop: ObservationLoop?
+    private var sizeLoop: ObservationLoop?
     private var shownTabID: UUID?
 
     /// Creates the area for `project`.
@@ -43,7 +54,25 @@ package final class WorkspacesArea: FlippedView {
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         addSubview(strip)
         addSubview(content)
+        addSubview(logEdge)
+        logEdge.isHidden = true
+        logEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartHeight = gitLog?.frame.height ?? 0
+        }
+        logEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            let height = PanelLimits.gitLogHeight(Double(dragStartHeight + offset), areaHeight: bounds.height)
+            self.project?.app?.resizeGitLog(to: Double(height))
+        }
+        logEdge.onReset = { [weak project] in project?.app?.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
+        // Apart from `render`: a drag changes the height many times a second.
+        sizeLoop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            wantedLogHeight = self.project?.app?.gitLogHeight
+            needsLayout = true
+        }
     }
 
     @available(*, unavailable)
@@ -116,19 +145,29 @@ package final class WorkspacesArea: FlippedView {
         let open = project.isGitLogOpen && project.repository.isGit
         if open, gitLog == nil {
             let slot = GitLogSlot(body: hooks.gitLogPanel?(project)) { [weak project] in project?.toggleGitLog() }
-            addSubview(slot)
+            addSubview(slot, positioned: .below, relativeTo: logEdge)
             gitLog = slot
         } else if !open, let gitLog {
             gitLog.removeFromSuperview()
             self.gitLog = nil
         }
+        logEdge.isHidden = gitLog == nil
     }
 
     override package func layout() {
         super.layout()
         strip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.tabStripHeight)
-        let logHeight: CGFloat = gitLog == nil ? 0 : min(GitLogMetrics.height, bounds.height / 2)
+        let logHeight: CGFloat =
+            gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: bounds.height)
         gitLog?.frame = NSRect(x: 0, y: bounds.height - logHeight, width: bounds.width, height: logHeight)
+        // Centred on the panel's top divider, its first point.
+        let thickness = Metrics.resizeHandleThickness
+        logEdge.frame = NSRect(
+            x: 0,
+            y: bounds.height - logHeight - (thickness - 1) / 2,
+            width: bounds.width,
+            height: thickness
+        )
         content.frame = NSRect(
             x: 0,
             y: Metrics.tabStripHeight,
