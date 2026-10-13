@@ -10,6 +10,8 @@ import DrakkarState
 package final class GitFeature {
     private let services: GitScreenServices
     private var projects: [ObjectIdentifier: ProjectGit] = [:]
+    /// What runs after a commit or pushes a workspace; set by ``install(in:)``.
+    private weak var hooks: WindowHooks?
 
     /// Creates the feature on the services the stores need beyond the project's `GitClient`.
     package init(services: GitScreenServices) {
@@ -18,6 +20,7 @@ package final class GitFeature {
 
     /// Fills the Git hooks of the project window.
     package func install(in hooks: WindowHooks) {
+        self.hooks = hooks
         hooks.commit = { [weak self] project, request in
             Task { await self?.showCommit(project, request: request) }
         }
@@ -129,6 +132,7 @@ package final class GitFeature {
         }
         let store = CommitStore(
             project: project,
+            copy: request.copy,
             services: services,
             allFiles: request.allFiles,
             message: request.message
@@ -138,11 +142,17 @@ package final class GitFeature {
             guard let self, let project else { return }
             self.dismissed(project)
             request.completion(committed)
-            if committed {
-                Task { await self.state(of: project).log.reload() }
-            }
-            if committed, push {
-                Task { await self.showPush(project, force: store.isAmending && store.lastCommitIsPushed) }
+            guard committed else { return }
+            // The window may have switched copies since it opened.
+            let copy = store.copy
+            Task { await self.state(of: project).log.reload() }
+            self.hooks?.committed?(project, copy)
+            guard push else { return }
+            if copy.isMain || store.upstream != nil {
+                Task { await self.showPush(project, copy: copy, force: store.isAmending && store.lastCommitIsPushed) }
+            } else {
+                // A workspace's first push goes out under its readable name, as its row's Push branch does.
+                self.hooks?.pushWorkspace?(project, copy)
             }
         }
         guard present(dialog, for: project, focus: focus) else {
@@ -157,14 +167,22 @@ package final class GitFeature {
     /// Opens Push….
     ///
     /// - Parameters:
-    ///   - project: The project whose main checkout is pushed.
+    ///   - project: The project pushed from.
+    ///   - copy: The copy whose branch is pushed; the main checkout when `nil`.
     ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
     /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
     @discardableResult
-    package func showPush(_ project: ProjectStore, force: Bool = false) async -> PushStore? {
+    package func showPush(_ project: ProjectStore, copy: WorkspaceModel? = nil, force: Bool = false) async -> PushStore?
+    {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
-        let store = PushStore(project: project, details: services.details, force: force, updateMode: state.updateMode)
+        let store = PushStore(
+            project: project,
+            copy: copy,
+            details: services.details,
+            force: force,
+            updateMode: state.updateMode
+        )
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()

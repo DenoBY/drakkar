@@ -7,6 +7,10 @@ import DrakkarState
 enum GitMetrics {
     /// The branch icon in titles: 13 points, 6 before the name.
     static let titleIcon: CGFloat = 13
+    /// The `▾` of a branch that opens a menu, as on the Files copy chip.
+    static let pickChevron: CGFloat = 10
+    /// The copy menu of the Commit window, as wide as the Files one.
+    static let copyMenuWidth: CGFloat = 256
     /// Rows of file lists: 28 points.
     static let fileRow: CGFloat = 28
     /// The tick box of file lists, drawn like the form checkbox.
@@ -144,15 +148,49 @@ enum GitFormat {
 
 /// `⎇ main → origin/main  4 files · +128 −34` after a dialog title.
 package final class BranchTitle: FlippedView {
+    /// Opens a menu from the branch, which then shows `▾` like the Files copy chip; `nil` keeps it plain text.
+    package var onPick: (() -> Void)? {
+        didSet {
+            chevron.isHidden = onPick == nil
+            pickArea.showsPointingHand = onPick != nil
+            needsLayout = true
+        }
+    }
+    /// Highlights the branch while its menu is open.
+    package var isPickOn = false {
+        didSet { pickArea.background = isPickOn ? Theme.Color.surfaceSelected : nil }
+    }
+    private let pickArea = Surface(cornerRadius: DesignTokens.Radius.sm)
     private let icon = IconView(.branch, size: GitMetrics.titleIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let chevron = IconView(.chevronDown, size: GitMetrics.pickChevron, color: Theme.Color.textMuted)
     private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let trailing = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
 
     /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:trailingSummary:)``.
     package init() {
         super.init(frame: .zero)
-        [icon, name, summary, trailing].forEach(addSubview)
+        chevron.isHidden = true
+        [pickArea, icon, name, chevron, summary, trailing].forEach(addSubview)
+    }
+
+    /// The branch, as a menu anchor.
+    package var pickFrame: NSRect { pickArea.frame }
+
+    override package func hitTest(_ point: NSPoint) -> NSView? {
+        guard onPick != nil, let local = superview.map({ convert(point, from: $0) }) else {
+            return super.hitTest(point)
+        }
+        return pickArea.frame.contains(local) ? self : super.hitTest(point)
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let onPick, pickArea.frame.contains(point) {
+            onPick()
+        } else {
+            super.mouseDown(with: event)
+        }
     }
 
     @available(*, unavailable)
@@ -201,7 +239,23 @@ package final class BranchTitle: FlippedView {
         )
         var x = GitMetrics.titleIcon + DesignTokens.Space.s6
         place(name, x: x, height: height, width: name.fittingWidth)
-        x += name.fittingWidth + DesignTokens.Space.s10 - DesignTokens.Space.s4
+        x += name.fittingWidth
+        if onPick != nil {
+            x += DesignTokens.Space.s2
+            chevron.frame = NSRect(
+                x: x,
+                y: (height - GitMetrics.pickChevron) / 2,
+                width: GitMetrics.pickChevron,
+                height: GitMetrics.pickChevron
+            )
+            x += GitMetrics.pickChevron
+            // The chip's padding reaches past the icon, so the branch stays where plain text has it.
+            let padding = DesignTokens.Space.s6
+            pickArea.frame = NSRect(x: -padding, y: 0, width: x + padding * 2, height: height)
+            x += padding
+        }
+        pickArea.isHidden = onPick == nil
+        x += DesignTokens.Space.s10 - DesignTokens.Space.s4
         // The dialog lets the accessory run 6 points past its right inset.
         let right = bounds.width - DesignTokens.Space.s6
         let trailingWidth = trailing.stringValue.isEmpty ? 0 : trailing.fittingWidth

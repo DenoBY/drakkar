@@ -10,7 +10,8 @@ import Foundation
 /// screenshots with `Commit.dc.html`, `BranchActions.dc.html` and `CommitDiff.dc.html`.
 ///
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
-/// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit, amend,
+/// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
+/// commit-workspace (in the first workspace), amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
 /// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, diff.
 @MainActor
@@ -87,9 +88,10 @@ final class GitHarness {
             let message =
                 "feat(daemon): own one pty per session\n\nTabs reattach after the app restarts; the daemon keeps\n"
                 + "the shells and replays their output."
+            let copy = state == "commit-workspace" ? project.workspaces.first ?? project.main : project.main
             let commit = await feature.showCommit(
                 project,
-                request: CommitRequest(allFiles: false, message: message) { _ in }
+                request: CommitRequest(copy: copy, allFiles: false, message: message) { _ in }
             )
             commit?.setAmending(state == "amend")
         case "push":
@@ -165,7 +167,7 @@ final class GitHarness {
         await settle()
         hooks.commit?(
             project,
-            CommitRequest(allFiles: true, message: "Initial commit") { committed in
+            CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                 Task { @MainActor in
                     if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
                 }

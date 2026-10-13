@@ -36,6 +36,10 @@ package final class ReviewCoordinator {
             self?.store(for: project).reviewActiveCopy()
         }
         hooks.reviewMode = mode
+        hooks.committed = { [weak self] project, copy in
+            guard let store = self?.store(for: project), store.target === copy else { return }
+            store.reload()
+        }
         hooks.merge = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
             Task { await store.beginMerge(workspace) }
@@ -84,9 +88,9 @@ package final class ReviewCoordinator {
         )
     }
 
+    /// Commit… of the conflict dialog: the main checkout's uncommitted changes stand in the merge's way.
     fileprivate func commit(_ project: ProjectStore) {
-        let store = store(for: project)
-        hooks?.commit?(project, CommitRequest(allFiles: false, message: nil) { [weak store] _ in store?.reload() })
+        hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in })
     }
 
     fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
@@ -179,6 +183,10 @@ private final class ReviewModeProvider: WorkAreaProvider {
             fileList: fileList(for: project),
             actions: coordinator.actions(for: project)
         )
+    }
+
+    func shownCopy(of project: ProjectStore) -> WorkspaceModel? {
+        coordinator?.store(for: project).target
     }
 
     private func fileList(for project: ProjectStore) -> ReviewFileList {

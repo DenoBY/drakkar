@@ -62,6 +62,12 @@ enum CommitDialog {
             buttons: canPush ? [cancel, push, commit] : [cancel, commit]
         )
         dialog.requiresCommandForDefault = true
+        if !store.isFirstCommit, !store.project.workspaces.isEmpty {
+            title.onPick = { [weak title] in
+                guard let title else { return }
+                showCopyMenu(store: store, from: title)
+            }
+        }
         var finished = false
         let finish: (Bool, Bool) -> Void = { [weak dialog] committed, andPush in
             guard !finished else { return }
@@ -103,6 +109,7 @@ enum CommitDialog {
                 )
             )
             title.show(branch: store.branch, summary: summary, trailing: store.isFirstCommit ? "first commit" : nil)
+            push.toolTip = "Commit, then push \(store.branch)"
             commit.title = commitTitle(store, files: files)
             commit.isEnabled = store.canCommit
             push.title =
@@ -112,6 +119,28 @@ enum CommitDialog {
             dialog?.needsLayout = true
         }
         return (dialog, body.firstField)
+    }
+
+    /// The copies to commit in, under the branch in the title; picking one reads its changes.
+    private static func showCopyMenu(store: CommitStore, from title: BranchTitle) {
+        guard let window = title.window else { return }
+        let project = store.project
+        let entries: [MenuEntry] = store.copies.map { copy in
+            var item = MenuItem(copy.isMain ? project.mainName : copy.name, icon: .branch) { [weak store] in
+                guard let store else { return }
+                Task { await store.pick(copy) }
+            }
+            item.iconColor = Theme.Color.statusRemote
+            item.monoTitle = true
+            item.note = copy.isMain ? "your branch" : "workspace"
+            item.hint = copy.branch
+            item.isSelected = copy === store.copy
+            return .item(item)
+        }
+        let menu = PopupMenu(entries, width: GitMetrics.copyMenuWidth)
+        title.isPickOn = true
+        let anchor = title.convert(title.pickFrame, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak title] in title?.isPickOn = false }
     }
 
     private static func commitTitle(_ store: CommitStore, files: String) -> String {
@@ -286,7 +315,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
                 note.color = Theme.Color.statusWaiting
                 noteDot.style = .waiting
             } else {
-                let ahead = store.project.ahead > 0 ? " (\(store.branch) ↑\(store.project.ahead))" : ""
+                let ahead = store.ahead > 0 ? " (\(store.branch) ↑\(store.ahead))" : ""
                 note.stringValue = "\(hash) is only on this Mac\(ahead), so a normal push is enough."
                 note.color = Theme.Color.textMuted
                 noteDot.style = .done

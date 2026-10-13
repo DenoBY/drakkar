@@ -160,8 +160,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         view.show(in: window)
     }
 
+    /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.
     private func commit(_ project: ProjectStore, allFiles: Bool) {
-        hooks.commit?(project, CommitRequest(allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in })
+        let copy = allFiles ? project.main : hooks.currentCopy(of: project)
+        hooks.commit?(
+            project,
+            CommitRequest(copy: copy, allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in }
+        )
     }
 
     private func showNewWorkspaceDialog(for project: ProjectStore) {
@@ -338,7 +343,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         hooks.reviewActiveCopy?(project)
     }
 
-    /// Opens Commit for the main checkout (⌘K).
+    /// Opens Commit for the copy of the current context (⌘K).
     @objc package func commitChanges(_ sender: Any?) {
         guard let project, project.repository.isGit else { return }
         commit(project, allFiles: false)

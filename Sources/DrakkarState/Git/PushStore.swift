@@ -42,6 +42,8 @@ package final class PushStore {
     }
 
     package let project: ProjectStore
+    /// The copy whose branch is pushed: the main checkout or a workspace.
+    package let copy: WorkspaceModel
     package private(set) var phase = Phase.loading
     /// The local branch, `nil` when HEAD is detached.
     package private(set) var branch: String?
@@ -59,6 +61,8 @@ package final class PushStore {
     package var updateMode: UpdateMode
     /// Overwrites the remote branch, after an amend of a pushed commit.
     package let force: Bool
+    /// Changed files in the copy, stashed around an update after a rejected push.
+    package private(set) var uncommittedCount = 0
     /// Why the window cannot push, or why the last try failed.
     package private(set) var error: String?
 
@@ -70,8 +74,22 @@ package final class PushStore {
     private static let outgoingLimit = 500
 
     /// Creates the window's model; ``load()`` fills it.
-    package init(project: ProjectStore, details: any GitDetails, force: Bool = false, updateMode: UpdateMode = .merge) {
+    ///
+    /// - Parameters:
+    ///   - project: The project pushed from.
+    ///   - copy: The copy whose branch is pushed; the main checkout when `nil`.
+    ///   - details: Upstream, remote and range reads.
+    ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
+    ///   - updateMode: How a rejected push brings the remote's commits in.
+    package init(
+        project: ProjectStore,
+        copy: WorkspaceModel? = nil,
+        details: any GitDetails,
+        force: Bool = false,
+        updateMode: UpdateMode = .merge
+    ) {
         self.project = project
+        self.copy = copy ?? project.main
         self.details = details
         self.force = force
         self.updateMode = updateMode
@@ -89,7 +107,7 @@ package final class PushStore {
 
     /// Reads the branch, its target on the remote and the commits that would go there.
     package func load() async {
-        let root = project.project.root
+        let root = copy.path
         let git = project.services.git
         do {
             let status = try await git.status(in: root)
@@ -99,6 +117,7 @@ package final class PushStore {
                 return
             }
             self.branch = branch
+            uncommittedCount = status.changes.count
             if let upstream = try await details.upstream(of: branch, in: root), let short = status.upstream {
                 hasUpstream = true
                 remote = upstream.remote
@@ -151,7 +170,7 @@ package final class PushStore {
                     .commit(hash),
                     paths: [],
                     contextLines: 0,
-                    in: project.project.root
+                    in: copy.path
                 )
                 files[hash] = diffs.map(GitFileEntry.init(diff:))
             } catch {
@@ -193,7 +212,7 @@ package final class PushStore {
         guard phase == .rejected, let branch else { return nil }
         phase = .updating
         error = nil
-        let root = project.project.root
+        let root = copy.path
         do {
             try await project.services.git.pull(updateMode.pullMode, in: root)
         } catch {
@@ -239,12 +258,12 @@ package final class PushStore {
                 setUpstream: !hasUpstream,
                 forceWithLease: force
             ),
-            in: project.project.root
+            in: copy.path
         )
     }
 
     private func loadIncoming() async {
-        let root = project.project.root
+        let root = copy.path
         let git = project.services.git
         do {
             try await git.fetch(in: root)
