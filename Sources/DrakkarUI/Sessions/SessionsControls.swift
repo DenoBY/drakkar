@@ -10,6 +10,8 @@ enum SessionGlyph {
     static let close = "M6 6l12 12M18 6 6 18"
     static let search = "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
     static let tick = "m5 12 5 5 9-10"
+    /// Stroke of the glyphs on their 24-point grid.
+    static let lineWidth: CGFloat = 2
 
     /// Every glyph above, parsed once.
     private static let paths: [String: CGPath] = Dictionary(
@@ -22,7 +24,7 @@ enum SessionGlyph {
     }
 
     /// Strokes `data` into `rect` with the boards' round caps.
-    static func draw(_ data: String, in rect: NSRect, color: NSColor, width: CGFloat = 2) {
+    static func draw(_ data: String, in rect: NSRect, color: NSColor, width: CGFloat = lineWidth) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = min(rect.width, rect.height) / 24
         context.saveGState()

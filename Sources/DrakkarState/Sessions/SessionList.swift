@@ -29,14 +29,22 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
     package var branch = SessionBranchFilter.all
     /// Only sessions running now.
     package var liveOnly = false
+    /// Only starred sessions; it narrows like the others and never brings back a hidden one.
+    package var favouritesOnly = false
     /// Sessions started by tools through the SDK; hidden by default.
     package var showsSDK = false
 
-    package init(text: String = "", branch: SessionBranchFilter = .all, liveOnly: Bool = false, showsSDK: Bool = false)
-    {
+    package init(
+        text: String = "",
+        branch: SessionBranchFilter = .all,
+        liveOnly: Bool = false,
+        favouritesOnly: Bool = false,
+        showsSDK: Bool = false
+    ) {
         self.text = text
         self.branch = branch
         self.liveOnly = liveOnly
+        self.favouritesOnly = favouritesOnly
         self.showsSDK = showsSDK
     }
 
@@ -47,7 +55,7 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
 
     /// True when a filter that Clear filters resets narrows the list; the sdk toggle is not one.
     package var narrows: Bool {
-        !query.isEmpty || branch != .all || liveOnly
+        !query.isEmpty || branch != .all || liveOnly || favouritesOnly
     }
 }
 
@@ -100,6 +108,8 @@ package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
     package var liveness: SessionLiveness
     /// Time in the last column: `now`, `15:20`, `Sun 21:40`, `2 Oct`.
     package var when: String
+    /// Starred in this project: ★ after the title.
+    package var isFavourite = false
 
     package var id: String { summary.id }
 
@@ -159,6 +169,8 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     package var live: Int
     /// Sessions started through the SDK.
     package var sdk: Int
+    /// Favourites among the sessions the filters looked at, for the Favourites toggle.
+    package var favourites: Int
     /// Git branches of the sessions the filters looked at, the one with the newest session first.
     package var branches: [SessionBranchCount]
     /// Sessions the filters looked at that ran in agent workspaces, removed ones included.
@@ -193,8 +205,10 @@ package nonisolated struct SessionListing: Sendable, Hashable {
                 case .branch(let name): row.summary.branch == name
                 }
             return matchesText && matchesBranch && (!filter.liveOnly || row.liveness.isLive)
+                && (!filter.favouritesOnly || row.isFavourite)
         }
         branches = Self.branches(of: pool)
+        favourites = pool.count(where: \.isFavourite)
         inWorkspaces = pool.count { $0.place.isWorkspace }
         var byDay: [SessionDay: [SessionRow]] = [:]
         for row in listed {

@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The filters row above the Sessions list: text ⌘F, branch, Live only, sdk sessions, and the count.
+/// The filters row above the Sessions list: text ⌘F, branch, Favourites, Live only, sdk sessions,
+/// and the count.
 final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     /// Keys typed in the text field that move in the list: ↑ ↓ and ↵.
     var onListKey: ((ListKey) -> Void)?
@@ -30,6 +31,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     /// The last listing shown, whose branches and counts the Branch menu lists.
     private var listing: SessionListing?
     private var currentBranch = ""
+    private let favourites = FilterToggle("Favourites", mark: .star, hint: "Only favourite sessions")
     private let liveOnly = FilterToggle("Live only", hint: "Only sessions running now")
     private let sdk = FilterToggle(
         "sdk sessions",
@@ -50,10 +52,11 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         branch.emptyValue = "All"
         branch.onClick = { [weak self] in self?.toggleBranchMenu() }
         branch.onClear = { [weak store] in store?.filter.branch = .all }
+        favourites.onFlip = { [weak store] in store?.filter.favouritesOnly.toggle() }
         liveOnly.onFlip = { [weak store] in store?.filter.liveOnly.toggle() }
         sdk.onFlip = { [weak store] in store?.filter.showsSDK.toggle() }
         shown.alignment = .right
-        [queryBox, branch, liveOnly, sdk, shown].forEach(addSubview)
+        [queryBox, branch, favourites, liveOnly, sdk, shown].forEach(addSubview)
     }
 
     /// Puts the cursor in the text filter (⌘F).
@@ -73,6 +76,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.listing = listing
         currentBranch = mainName
         showBranch()
+        let keys = FavouriteStar.keys(in: store.project.app?.settings.keymap ?? [:])
+        favourites.toolTip = "Only favourite sessions (\(keys) stars the selected one)"
+        favourites.show(isOn: filter.favouritesOnly, count: listing.favourites)
         liveOnly.show(isOn: filter.liveOnly, count: listing.live)
         sdk.show(isOn: filter.showsSDK, count: listing.sdk)
         shown.stringValue = "\(listing.rows.count) of \(listing.searched)"
@@ -210,7 +216,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         layoutQuery()
         x = queryBox.frame.maxX + Dims.filtersGap
         var controls: [NSView] = branch.isHidden ? [] : [branch]
-        controls += [liveOnly, sdk]
+        controls += [favourites, liveOnly, sdk]
         for control in controls {
             let size = control.fittingSize
             control.frame = NSRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height)
@@ -262,6 +268,9 @@ final class GlyphView: NSView {
     var color: RGBA {
         didSet { needsDisplay = true }
     }
+    var lineWidth = SessionGlyph.lineWidth {
+        didSet { needsDisplay = true }
+    }
 
     init(_ data: String, color: RGBA) {
         self.data = data
@@ -279,19 +288,27 @@ final class GlyphView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        SessionGlyph.draw(data, in: bounds, color: color.nsColor)
+        SessionGlyph.draw(data, in: bounds, color: color.nsColor, width: lineWidth)
     }
 }
 
-/// A toggle button with a checkbox and a count: `☐ Live only 3`.
+/// A toggle button with a checkbox or a star and a count: `☐ Live only 3`, `☆ Favourites 3`.
 private final class FilterToggle: Panel {
+    /// What shows the toggle is on: a ticked box, or a star filled in accent text.
+    enum Mark {
+        case checkbox
+        case star
+    }
+
     var onFlip: (() -> Void)?
     private let title: String
+    private let mark: Mark
     private var isOn = false
     private var count = 0
 
-    init(_ title: String, hint: String) {
+    init(_ title: String, mark: Mark = .checkbox, hint: String) {
         self.title = title
+        self.mark = mark
         super.init(border: Theme.Color.borderControl, radius: DesignTokens.Radius.sm)
         toolTip = hint
     }
@@ -331,6 +348,24 @@ private final class FilterToggle: Panel {
         typealias Dims = SessionListMetrics
         let side = Dims.toggleBox
         let box = NSRect(x: Dims.togglePadding, y: (bounds.height - side) / 2, width: side, height: side)
+        switch mark {
+        case .checkbox: drawCheckbox(in: box)
+        case .star: FavouriteStar.draw(in: box, isFavourite: isOn)
+        }
+        var x = box.maxX + Dims.toggleGap
+        let titleSize = (title as NSString).size(withAttributes: titleAttributes)
+        (title as NSString).draw(
+            at: NSPoint(x: x, y: (bounds.height - titleSize.height) / 2),
+            withAttributes: titleAttributes
+        )
+        x += ceil(titleSize.width) + Dims.toggleGap
+        let countText = "\(count)" as NSString
+        let countSize = countText.size(withAttributes: countAttributes)
+        countText.draw(at: NSPoint(x: x, y: (bounds.height - countSize.height) / 2), withAttributes: countAttributes)
+    }
+
+    private func drawCheckbox(in box: NSRect) {
+        typealias Dims = SessionListMetrics
         let inset = Dims.toggleBoxBorder / 2
         let shape = NSBezierPath(
             roundedRect: box.insetBy(dx: inset, dy: inset),
@@ -352,16 +387,6 @@ private final class FilterToggle: Panel {
                 width: Dims.tickStroke
             )
         }
-        var x = box.maxX + Dims.toggleGap
-        let titleSize = (title as NSString).size(withAttributes: titleAttributes)
-        (title as NSString).draw(
-            at: NSPoint(x: x, y: (bounds.height - titleSize.height) / 2),
-            withAttributes: titleAttributes
-        )
-        x += ceil(titleSize.width) + Dims.toggleGap
-        let countText = "\(count)" as NSString
-        let countSize = countText.size(withAttributes: countAttributes)
-        countText.draw(at: NSPoint(x: x, y: (bounds.height - countSize.height) / 2), withAttributes: countAttributes)
     }
 
     override func resetCursorRects() {

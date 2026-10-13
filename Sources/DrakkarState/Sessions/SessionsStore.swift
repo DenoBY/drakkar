@@ -18,8 +18,16 @@ package final class SessionsStore {
     /// False until the first list arrived.
     package private(set) var isLoaded = false
     package var filter = SessionFilter() {
-        didSet { if filter != oldValue { renamingID = nil } }
+        didSet {
+            if filter != oldValue { renamingID = nil }
+            if filter.favouritesOnly != oldValue.favouritesOnly {
+                let isOn = filter.favouritesOnly
+                project.updatePreferences { $0.favouritesOnly = isOn }
+            }
+        }
     }
+    /// Ids of the sessions starred in this project; kept with the app state, not in Claude Code's files.
+    package private(set) var favourites: Set<String> = []
     /// The selected row; its actions show on it.
     package private(set) var selectedID: String?
     /// The row whose title is a rename field.
@@ -42,9 +50,13 @@ package final class SessionsStore {
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
-    /// Creates the store of `project`; nothing is read until ``resume()``.
+    /// Creates the store of `project` with its saved favourites; nothing is read until ``resume()``.
     package init(project: ProjectStore) {
         self.project = project
+        if let saved = project.app?.preferences(for: project.project.root) {
+            favourites = Set(saved.favouriteSessions)
+            filter.favouritesOnly = saved.favouritesOnly
+        }
     }
 
     isolated deinit {
@@ -112,6 +124,7 @@ package final class SessionsStore {
 
     private func received(_ list: [SessionSummary]) {
         isLoaded = true
+        pruneFavourites(keeping: list)
         guard list != summaries else { return }
         summaries = list
         if let viewer, let fresh = list.first(where: { $0.id == viewer.summary.id }) {
@@ -158,7 +171,8 @@ package final class SessionsStore {
                 summary: summary,
                 place: places.place(of: summary.cwd),
                 liveness: project.liveness(of: summary.id, live: liveSessions),
-                when: ""
+                when: "",
+                isFavourite: favourites.contains(summary.id)
             )
         }
     }
@@ -182,9 +196,42 @@ package final class SessionsStore {
         select(rows[min(max(index + offset, 0), rows.count - 1)].id)
     }
 
-    /// Resets the text, branch and Live only filters; the sdk toggle stays.
+    /// Resets the text, branch, Live only and Favourites filters; the sdk toggle stays.
     package func clearFilters() {
         filter = SessionFilter(showsSDK: filter.showsSDK)
+    }
+
+    // MARK: - Favourites
+
+    /// Stars a session, or takes its star off (★, Add to / Remove from favourites, ⌥⇧F).
+    ///
+    /// The star follows the session id: a rename keeps it, Continue and Fork start a new id.
+    package func toggleFavourite(_ id: String) {
+        if favourites.remove(id) == nil { favourites.insert(id) }
+        saveFavourites()
+    }
+
+    /// The session ⌥⇧F stars: the one open on the Session screen, or the selected row of the list.
+    package var favouriteTarget: String? {
+        if let viewer { return viewer.summary.id }
+        guard let rows = listed?.rows else { return nil }
+        return selectedRow(in: rows)?.id
+    }
+
+    /// Drops the stars of sessions whose transcripts are gone.
+    ///
+    /// An empty list is no proof: an unreadable `~/.claude` lists nothing, and would erase every star.
+    private func pruneFavourites(keeping list: [SessionSummary]) {
+        guard !favourites.isEmpty, !list.isEmpty else { return }
+        let kept = favourites.intersection(list.map(\.id))
+        guard kept != favourites else { return }
+        favourites = kept
+        saveFavourites()
+    }
+
+    private func saveFavourites() {
+        let ids = favourites.sorted()
+        project.updatePreferences { $0.favouriteSessions = ids }
     }
 
     // MARK: - Row actions
@@ -276,7 +323,8 @@ package final class SessionsStore {
             summary: session,
             place: project.place(of: session),
             liveness: liveness,
-            when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar)
+            when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar),
+            isFavourite: favourites.contains(session.id)
         )
     }
 }

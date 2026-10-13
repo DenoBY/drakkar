@@ -26,12 +26,15 @@ final class SessionListScreen: Panel {
             },
             cancelRename: { [weak store] in store?.cancelRename() },
             select: { [weak store] row in store?.select(row.id) },
-            open: { [weak store] row in store?.open(row) }
+            open: { [weak store] row in store?.open(row) },
+            toggleFavourite: { [weak store] row in store?.toggleFavourite(row.id) },
+            favouriteKeys: { [weak store] in FavouriteStar.keys(in: store?.project.app?.settings.keymap ?? [:]) }
         )
         list = SessionListView(actions: actions)
         empty = EmptyResult()
         super.init(fill: Theme.Color.surfaceTerminal)
         empty.onClear = { [weak store] in store?.clearFilters() }
+        empty.onShowAll = { [weak store] in store?.filter.favouritesOnly = false }
         [list, empty, filters].forEach(addSubview)
         list.onKey = { [weak self] event in self?.handle(event) ?? false }
         filters.onListKey = { [weak self] key in self?.handle(key) }
@@ -64,7 +67,8 @@ final class SessionListScreen: Panel {
         let isEmpty = store.isLoaded && rows.isEmpty
         empty.isHidden = !isEmpty
         list.isHidden = isEmpty
-        if isEmpty { empty.show(store.filter, searched: listing.searched) }
+        empty.keymap = project.app?.settings.keymap ?? [:]
+        if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
         if selected?.id != revealedID {
             revealedID = selected?.id
             list.revealSelection()
@@ -123,19 +127,29 @@ enum SessionKey {
     static let downArrow: UInt16 = 125
 }
 
-/// Nothing left after the filters: what was searched, and Clear filters.
+/// Nothing left after the filters: what was searched, and Clear filters; or, with Favourites on
+/// and nothing starred, how to star a session and Show all sessions.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
+    var onShowAll: (() -> Void)?
+    /// The keymap the ⌥⇧F of the hint follows.
+    var keymap: [String: String] = [:]
     private let icon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
     private let title = TextLabel("", style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let clear = SessionButton("Clear filters", padding: SessionListMetrics.clearButtonPadding)
+    private var isNoFavourites = false
 
     init() {
         super.init(frame: .zero)
         title.alignment = .center
         hint.alignment = .center
-        clear.onPress = { [weak self] in self?.onClear?() }
+        hint.maximumNumberOfLines = 0
+        hint.lineBreakMode = .byWordWrapping
+        clear.onPress = { [weak self] in
+            guard let self else { return }
+            if self.isNoFavourites { self.onShowAll?() } else { self.onClear?() }
+        }
         [icon, title, hint, clear].forEach(addSubview)
     }
 
@@ -146,7 +160,22 @@ private final class EmptyResult: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ filter: SessionFilter, searched: Int) {
+    func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
+        isNoFavourites = filter.favouritesOnly && !hasFavourites
+        if isNoFavourites {
+            icon.data = Icon.star.pathData
+            icon.lineWidth = Icon.star.strokeWidth
+            title.stringValue = "No favourite sessions yet"
+            hint.attributedStringValue = Self.wrapped(
+                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu, "
+                    + "or \(FavouriteStar.keys(in: keymap)).",
+                lineHeight: SessionListMetrics.emptyHintLine
+            )
+            clear.title = "Show all sessions"
+            clear.isHidden = false
+            needsLayout = true
+            return
+        }
         var parts: [String] = []
         if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
         switch filter.branch {
@@ -154,12 +183,34 @@ private final class EmptyResult: NSView {
         case .workspaces: parts.append("workspaces")
         case .branch(let name): parts.append(name)
         }
+        if filter.favouritesOnly { parts.append("favourites") }
         if filter.liveOnly { parts.append("live only") }
+        icon.data = SessionGlyph.search
+        icon.lineWidth = SessionGlyph.lineWidth
         title.stringValue = parts.isEmpty ? "No sessions yet" : "No sessions match " + parts.joined(separator: ", ")
         let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
-        hint.stringValue = "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden")
+        hint.attributedStringValue = Self.wrapped(
+            "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden"),
+            lineHeight: SessionListMetrics.emptyHintHeight
+        )
+        clear.title = "Clear filters"
         clear.isHidden = !filter.narrows
         needsLayout = true
+    }
+
+    private static func wrapped(_ text: String, lineHeight: CGFloat) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.minimumLineHeight = lineHeight
+        style.maximumLineHeight = lineHeight
+        return NSAttributedString(
+            string: text,
+            attributes: [
+                .font: DesignTokens.Text.small.nsFont,
+                .foregroundColor: Theme.Color.textMuted.nsColor,
+                .paragraphStyle: style,
+            ]
+        )
     }
 
     override func layout() {
@@ -170,8 +221,15 @@ private final class EmptyResult: NSView {
         y += Dims.emptyIcon + Dims.emptyGap
         title.frame = NSRect(x: 0, y: y, width: bounds.width, height: Dims.emptyTitleHeight)
         y += Dims.emptyTitleHeight + Dims.emptyGap
-        hint.frame = NSRect(x: 0, y: y, width: bounds.width, height: Dims.emptyHintHeight)
-        y += Dims.emptyHintHeight + Dims.emptyGap
+        let hintWidth = min(Dims.emptyHintWidth, bounds.width)
+        let hintHeight = ceil(
+            hint.attributedStringValue.boundingRect(
+                with: NSSize(width: hintWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin]
+            ).height
+        )
+        hint.frame = NSRect(x: (bounds.width - hintWidth) / 2, y: y, width: hintWidth, height: hintHeight)
+        y += hintHeight + Dims.emptyGap
         let width = clear.fittingWidth
         clear.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: Dims.clearButtonHeight)
     }

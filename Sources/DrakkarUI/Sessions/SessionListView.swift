@@ -14,6 +14,10 @@ struct SessionRowActions {
     var select: (SessionRow) -> Void
     /// ↵ or a double click: Go to tab for a session in a tab, View for the others.
     var open: (SessionRow) -> Void
+    /// ★ / ☆, the row menu's Add to / Remove from favourites.
+    var toggleFavourite: (SessionRow) -> Void
+    /// The shortcut the row menu shows for the favourite item, as `⌥⇧F`.
+    var favouriteKeys: () -> String
 }
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
@@ -192,6 +196,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         var title: String
         var hint: String
         var isEnabled = true
+        /// The key the row menu shows: ↵ for the default action.
+        var key: String?
         var run: () -> Void
     }
 
@@ -214,13 +220,14 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 ButtonSpec(
                     title: "Go to tab",
                     hint: "Running in a tab of this project (↵)",
+                    key: "↵",
                     run: { actions.goToTab(row) }
                 ),
                 fork,
             ]
         case .elsewhere:
             return [
-                ButtonSpec(title: "View", hint: "Read the conversation (↵); it runs outside Drakkar") {
+                ButtonSpec(title: "View", hint: "Read the conversation (↵); it runs outside Drakkar", key: "↵") {
                     actions.view(row)
                 },
                 fork,
@@ -232,7 +239,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
                 default: "your tab's folder"
                 }
             return [
-                ButtonSpec(title: "View", hint: "Read the conversation (↵)") { actions.view(row) },
+                ButtonSpec(title: "View", hint: "Read the conversation (↵)", key: "↵") { actions.view(row) },
                 ButtonSpec(
                     title: "Continue",
                     hint: row.continueProblem ?? "claude --resume in a new tab, in \(place)",
@@ -473,29 +480,72 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         )
     }
 
+    /// Where the title, its star slot and the `sdk` tag go in the title column.
+    ///
+    /// Every row keeps the slot, starred or not, so a star never moves the title or the tag.
+    private struct TitleLayout {
+        var title: NSRect
+        var star: NSRect
+        var tag: NSRect?
+    }
+
+    private func titleLayout(of row: SessionRow, in rect: NSRect, tag: NSAttributedString?) -> TitleLayout {
+        typealias Dims = SessionListMetrics
+        let tagWidth = tag.map { ceil($0.size().width) + Dims.tagPadding * 2 }
+        let line = row.summary.title.replacingOccurrences(of: "\n", with: " ")
+        let titleWidth = ceil((line as NSString).size(withAttributes: [.font: DesignTokens.Text.body.nsFont]).width)
+        var reserved = Dims.starGap + Dims.starSlot
+        if let tagWidth { reserved += Dims.tagGap + tagWidth }
+        var title = rect
+        title.size.width = min(titleWidth, max(0, rect.width - reserved))
+        let star = NSRect(
+            x: title.maxX + Dims.starGap,
+            y: rect.midY - Dims.starSlot / 2,
+            width: Dims.starSlot,
+            height: Dims.starSlot
+        )
+        let tagRect = tagWidth.map {
+            NSRect(x: star.maxX + Dims.tagGap, y: rect.midY - Dims.tagHeight / 2, width: $0, height: Dims.tagHeight)
+        }
+        return TitleLayout(title: title, star: star, tag: tagRect)
+    }
+
+    private func sdkTag(isSelected: Bool) -> NSAttributedString {
+        NSAttributedString(
+            string: "sdk",
+            attributes: [
+                .font: DesignTokens.Text.monoSmall.nsFont,
+                .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+            ]
+        )
+    }
+
+    /// The star of `row` where a click toggles it: ★ on a favourite, ☆ on the selected row.
+    private func starRect(of row: SessionRow, top: CGFloat) -> NSRect? {
+        let isSelected = row.id == selectedID
+        guard row.isFavourite || isSelected, !(isSelected && renamingID == row.id) else { return nil }
+        let columns = columns(in: rowRect(top: top), actionsWidth: isSelected ? overlayWidth : 0)
+        let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
+        return titleLayout(of: row, in: columns.title, tag: tag).star
+    }
+
     private func drawTitle(_ row: SessionRow, in rect: NSRect, isSelected: Bool) {
         typealias Dims = SessionListMetrics
-        var titleRect = rect
-        if row.summary.isSDK {
-            let tag = NSAttributedString(
-                string: "sdk",
-                attributes: [
-                    .font: DesignTokens.Text.monoSmall.nsFont,
-                    .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
-                ]
+        let tag = row.summary.isSDK ? sdkTag(isSelected: isSelected) : nil
+        let layout = titleLayout(of: row, in: rect, tag: tag)
+        if row.isFavourite || isSelected {
+            let icon = Dims.starIcon
+            FavouriteStar.draw(
+                in: NSRect(
+                    x: layout.star.midX - icon / 2,
+                    y: layout.star.midY - icon / 2,
+                    width: icon,
+                    height: icon
+                ),
+                isFavourite: row.isFavourite
             )
-            let tagWidth = ceil(tag.size().width) + Dims.tagPadding * 2
-            let titleWidth = ceil(
-                (row.summary.title as NSString).size(withAttributes: [.font: DesignTokens.Text.body.nsFont]).width
-            )
-            let available = rect.width - tagWidth - Dims.tagGap
-            titleRect.size.width = min(titleWidth, max(0, available))
-            let tagRect = NSRect(
-                x: titleRect.maxX + Dims.tagGap,
-                y: rect.midY - Dims.tagHeight / 2,
-                width: tagWidth,
-                height: Dims.tagHeight
-            )
+        }
+        if let tag, let tagRect = layout.tag {
             let path = NSBezierPath(
                 roundedRect: tagRect.insetBy(dx: SessionLine.width / 2, dy: SessionLine.width / 2),
                 xRadius: DesignTokens.Radius.xs,
@@ -510,7 +560,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             row.summary.title,
             font: DesignTokens.Text.body.nsFont,
             color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody,
-            in: titleRect
+            in: layout.title
         )
     }
 
@@ -615,9 +665,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     // MARK: - Mouse and keys
 
-    private func row(at point: NSPoint) -> SessionRow? {
+    private func row(at point: NSPoint) -> (row: SessionRow, top: CGFloat)? {
         for case .row(let row, let top) in entries where rowRect(top: top).contains(point) {
-            return row
+            return (row, top)
         }
         return nil
     }
@@ -628,12 +678,33 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        guard let row = row(at: convert(event.locationInWindow, from: nil)) else { return }
-        if event.clickCount == 2 {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let (row, top) = row(at: point) else { return }
+        if starRect(of: row, top: top)?.contains(point) == true {
+            actions.toggleFavourite(row)
+        } else if event.clickCount == 2 {
             actions.open(row)
         } else {
             actions.select(row)
         }
+    }
+
+    /// Selects the row and opens its menu: the row's buttons, then the favourite item.
+    override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let window, let (row, _) = row(at: convert(event.locationInWindow, from: nil)) else { return }
+        actions.select(row)
+        let favourite = MenuItem(
+            FavouriteStar.menuTitle(isFavourite: row.isFavourite),
+            key: actions.favouriteKeys()
+        ) { [actions] in actions.toggleFavourite(row) }
+        let items = buttonSpecs(for: row).map { spec in
+            var item = MenuItem(spec.title, key: spec.key, hint: spec.hint, action: spec.run)
+            item.isEnabled = spec.isEnabled
+            return MenuEntry.item(item)
+        }
+        PopupMenu(items + [.divider, .item(favourite)], width: SessionListMetrics.rowMenuWidth)
+            .show(in: window, anchor: nil, placement: .at(event.locationInWindow))
     }
 
     override func keyDown(with event: NSEvent) {

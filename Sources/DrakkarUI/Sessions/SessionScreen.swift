@@ -15,6 +15,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private let slash = TextLabel("/", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private let glyph = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let titleLabel = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let favourite = FavouriteButton()
     private let sessionBar = Panel(fill: Theme.Color.surfaceChrome, edges: [.bottom])
     private let info = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(
@@ -74,7 +75,11 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         titleLabel.font = DesignTokens.Text.bodyStrong.nsFont
         glyph.font = DesignTokens.Text.body.nsFont
         back.onPress = { [weak store] in store?.closeViewer() }
-        [back, slash, glyph, titleLabel].forEach(pathBar.addSubview)
+        favourite.onPress = { [weak store, weak viewer] in
+            guard let viewer else { return }
+            store?.toggleFavourite(viewer.summary.id)
+        }
+        [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
         findButton.keyHint = "⌘F"
         findButton.toolTip = "Find in the conversation (⌘F)"
         expandButton.keyHint = "⌃O"
@@ -119,7 +124,15 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private func render() {
         let summary = viewer.summary
         let row = store.row(of: summary)
-        titleLabel.stringValue = summary.title
+        if titleLabel.stringValue != summary.title {
+            titleLabel.stringValue = summary.title
+            // The star follows the end of the title.
+            needsLayout = true
+        }
+        favourite.show(
+            isFavourite: row.isFavourite,
+            keys: FavouriteStar.keys(in: store.project.app?.settings.keymap ?? [:])
+        )
         let promptCount = viewer.outline.count
         let branch = row.branch
         info.attributedStringValue = StatusText.make(
@@ -377,7 +390,17 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             pathBar.place(label, x: x, height: height, width: width)
             x += width + Dims.pathGap - SessionStatusMetrics.labelSlack
         }
-        pathBar.place(titleLabel, x: x, height: height, width: max(0, pathBar.bounds.width - Dims.barPadding - x))
+        let button = Dims.favouriteButton
+        let starSpace = Dims.pathGap + Dims.favouriteMargin + button
+        let available = max(0, pathBar.bounds.width - Dims.barPadding - x - starSpace)
+        let titleWidth = min(titleLabel.fittingWidth, available)
+        pathBar.place(titleLabel, x: x, height: height, width: titleWidth)
+        favourite.frame = NSRect(
+            x: x + titleWidth - SessionStatusMetrics.labelSlack + starSpace - button,
+            y: (height - button) / 2,
+            width: button,
+            height: button
+        )
     }
 
     private func layoutSessionBar() {

@@ -102,15 +102,30 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var setupCommand: String?
     /// Names the user gave workspaces with Rename, by the workspace's folder path.
     package var workspaceNames: [String: String]
+    /// Ids of the Claude Code sessions starred in the Sessions list, sorted.
+    ///
+    /// Drakkar keeps them itself: nothing is written into Claude Code's files.
+    package var favouriteSessions: [String]
+    /// Whether the Sessions list shows only the favourites.
+    package var favouritesOnly: Bool
 
+    // The favourites came without a new version: an older Drakkar that drops them only loses the stars.
     private enum CodingKeys: String, CodingKey {
-        case root, setupCommand, workspaceNames
+        case root, setupCommand, workspaceNames, favouriteSessions, favouritesOnly
     }
 
-    package init(root: URL, setupCommand: String? = nil, workspaceNames: [String: String] = [:]) {
+    package init(
+        root: URL,
+        setupCommand: String? = nil,
+        workspaceNames: [String: String] = [:],
+        favouriteSessions: [String] = [],
+        favouritesOnly: Bool = false
+    ) {
         self.root = root
         self.setupCommand = setupCommand
         self.workspaceNames = workspaceNames
+        self.favouriteSessions = favouriteSessions
+        self.favouritesOnly = favouritesOnly
     }
 
     package init(from decoder: any Decoder) throws {
@@ -118,11 +133,14 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         root = try container.decode(URL.self, forKey: .root)
         setupCommand = try container.decodeIfPresent(String.self, forKey: .setupCommand)
         workspaceNames = try container.decodeIfPresent([String: String].self, forKey: .workspaceNames) ?? [:]
+        // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
+        favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
+        favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
     }
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
-        setupCommand == nil && workspaceNames.isEmpty
+        setupCommand == nil && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
     }
 }
 
