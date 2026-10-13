@@ -45,6 +45,7 @@ struct Tokens: Decodable {
     let spacing: List
     let radius: List
     let size: List
+    let terminal: List
 }
 
 func fail(_ message: String) -> Never {
@@ -166,6 +167,13 @@ for (name, list, prefix) in [
     }
     out += "    }\n\n"
 }
+out += "    package enum Terminal {\n"
+for token in tokens.terminal.tokens {
+    guard Double(token.value) != nil else { fail("Bad number \(token.value) for \(token.name)") }
+    out += doc(token.usage, indent: "        ")
+    out += "        package static let \(identifier(token.name, dropping: "terminal")): Double = \(token.value)\n"
+}
+out += "    }\n\n"
 out.removeLast()
 out += "}\n"
 
