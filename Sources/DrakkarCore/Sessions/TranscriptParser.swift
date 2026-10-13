@@ -1,0 +1,311 @@
+import Foundation
+
+/// Parses a Claude Code session `.jsonl` into the blocks of its transcript.
+///
+/// Feed bytes as they are read (`append`) or lines one by one (`consume(line:)`); every line is
+/// decoded on its own and reduced at once, so a large file is never held whole. `items()` can be
+/// called at any time, for example after new lines were appended to a live session.
+///
+/// The format is not stable: unknown record types are skipped and a line that does not decode
+/// is ignored without failing the rest.
+package struct TranscriptParser: Sendable {
+    private var records: [TranscriptRecord] = []
+    private var splitter = JSONLineSplitter()
+
+    package init() {}
+
+    /// Parses a whole transcript.
+    package static func parse(_ data: Data) -> [TranscriptItem] {
+        var parser = TranscriptParser()
+        parser.append(data)
+        parser.finish()
+        return parser.items()
+    }
+
+    /// Feeds bytes read from the file; lines are decoded as soon as they are complete.
+    package mutating func append(_ chunk: Data) {
+        for line in splitter.append(chunk) {
+            consume(line: line)
+        }
+    }
+
+    /// Decodes the last line when the data did not end with a newline.
+    ///
+    /// Call it only at the real end of the file: a live session may still be writing that line.
+    package mutating func finish() {
+        if let line = splitter.finish() {
+            consume(line: line)
+        }
+    }
+
+    /// Feeds one complete line.
+    package mutating func consume(line: Data) {
+        guard let record = JSONDecoder.decodeLine(TranscriptRecord.self, from: line) else { return }
+        // Subagent records live in their own files now; older versions mixed them into the main one.
+        guard !record.isSidechain else { return }
+        records.append(record)
+    }
+
+    /// The transcript of the active branch, in file order.
+    package func items() -> [TranscriptItem] {
+        var builder = TranscriptBuilder()
+        let chain = activeChain()
+        for record in records where chain.isEmpty || record.uuid.map(chain.contains) == true {
+            builder.add(record)
+        }
+        return builder.finish()
+    }
+
+    /// UUIDs on the path from the last record back to the root.
+    ///
+    /// The file is a tree, not a log: a cancelled or edited prompt stays behind as a dead branch.
+    /// Claude Code shows only the branch of the last record. A compaction boundary has no
+    /// `parentUuid`; the walk goes on through `logicalParentUuid` so the history before it stays.
+    private func activeChain() -> Set<String> {
+        var parents: [String: String] = [:]
+        var leaf: String?
+        for record in records {
+            guard let uuid = record.uuid else { continue }
+            parents[uuid] = record.parentUUID ?? record.logicalParentUUID
+            leaf = uuid
+        }
+        var chain = Set<String>()
+        while let uuid = leaf, chain.insert(uuid).inserted {
+            leaf = parents[uuid]
+        }
+        return chain
+    }
+}
+
+/// Builds transcript items from the records of the active branch.
+private struct TranscriptBuilder {
+    private var items: [TranscriptItem] = []
+    /// Unanswered calls: `tool_use` id → index in `items`.
+    private var pending: [String: Int] = [:]
+    /// Every call seen, kept after its result: background task reports refer to calls by id.
+    private var calls: [String: ToolCall] = [:]
+    private var writtenLines: [String: Int] = [:]
+
+    mutating func add(_ record: TranscriptRecord) {
+        switch record.type {
+        case "user", "assistant":
+            addMessage(record)
+        case "attachment":
+            addAttachment(record)
+        case "system" where record.subtype == "compact_boundary":
+            items.append(.notice(text: "Conversation compacted", isError: false))
+        default:
+            break
+        }
+    }
+
+    /// Items with consecutive exploration calls folded.
+    func finish() -> [TranscriptItem] {
+        var folded: [TranscriptItem] = []
+        var group: [ToolCall] = []
+        for item in items {
+            // A failed call stays visible: red output is what people open a transcript for.
+            if case .toolCall(let call) = item, call.category.isExploration,
+                call.state != .failed, call.state != .rejected
+            {
+                group.append(call)
+                continue
+            }
+            if !group.isEmpty {
+                folded.append(.exploration(Exploration(calls: group)))
+                group = []
+            }
+            folded.append(item)
+        }
+        if !group.isEmpty {
+            folded.append(.exploration(Exploration(calls: group)))
+        }
+        return folded
+    }
+
+    // MARK: - Records
+
+    private mutating func addMessage(_ record: TranscriptRecord) {
+        if record.isMeta {
+            addImageAttachments(record.text())
+            return
+        }
+        // The summary written after a compaction is for the model, not something the user typed.
+        guard !record.isCompactSummary, let content = record.content else { return }
+        if record.type == "user" {
+            addUserMessage(record, blocks: content.blocks)
+        } else {
+            addAssistantMessage(record, blocks: content.blocks)
+        }
+    }
+
+    private mutating func addAssistantMessage(_ record: TranscriptRecord, blocks: [ContentBlock]) {
+        for block in blocks {
+            switch block.type {
+            case "text":
+                let text = cleanText(block.text)
+                if isInterruption(text) {
+                    items.append(.notice(text: "Interrupted by user", isError: false))
+                } else if !text.isEmpty {
+                    items.append(record.isAPIError ? .notice(text: text, isError: true) : .answer(markdown: text))
+                }
+            case "tool_use":
+                addToolUse(block)
+            default:
+                break
+            }
+        }
+    }
+
+    private mutating func addUserMessage(_ record: TranscriptRecord, blocks: [ContentBlock]) {
+        addTaskReports(record.text())
+        var promptParts: [String] = []
+        var interrupted = false
+        for block in blocks {
+            switch block.type {
+            case "text":
+                let text = cleanText(block.text)
+                if isInterruption(text) {
+                    // Claude Code writes the interruption as user text, though the user never typed it.
+                    interrupted = true
+                } else {
+                    promptParts.append(text)
+                }
+            case "tool_result":
+                addToolResult(block, result: record.toolUseResult)
+            default:
+                break
+            }
+        }
+        let prompt = TranscriptText.userDisplay(promptParts.joined(separator: "\n"))
+        if !prompt.isEmpty {
+            items.append(.prompt(text: prompt, date: TranscriptDate.parse(record.timestamp)))
+        }
+        if interrupted {
+            items.append(.notice(text: "Interrupted by user", isError: false))
+        }
+    }
+
+    private mutating func addAttachment(_ record: TranscriptRecord) {
+        guard let attachment = record.attachment, attachment.type == "queued_command" else { return }
+        let text = attachment.prompt?.text(separator: "\n") ?? ""
+        addTaskReports(text)
+        // A message the user typed while Claude was working; peers and task reports are not prompts.
+        let isHuman = attachment.originKind == "human" || (attachment.originKind == nil && attachment.isHumanTurn)
+        guard attachment.commandMode == "prompt", isHuman else { return }
+        let prompt = TranscriptText.userDisplay(TranscriptText.sanitize(text))
+        if !prompt.isEmpty {
+            items.append(.prompt(text: prompt, date: TranscriptDate.parse(record.timestamp)))
+        }
+    }
+
+    // MARK: - Tool calls
+
+    private mutating func addToolUse(_ block: ContentBlock) {
+        let name = block.name ?? ""
+        let call = ToolCall(id: block.id ?? "", name: name, argument: block.argument)
+        if let id = block.id {
+            pending[id] = items.count
+            calls[id] = call
+            writtenLines[id] = block.writtenLines
+        }
+        items.append(.toolCall(call))
+    }
+
+    private mutating func addToolResult(_ block: ContentBlock, result: ToolUseResult?) {
+        let id = block.toolUseID ?? ""
+        guard let index = pending.removeValue(forKey: id), case .toolCall(var call) = items[index] else {
+            // The call is in an earlier session or was compacted away: show the output alone.
+            if !block.resultText.isEmpty {
+                let state: ToolCall.State = block.isError ? .failed : .succeeded
+                items.append(
+                    .toolCall(ToolCall(id: id, name: "", argument: "", output: block.resultText, state: state))
+                )
+            }
+            return
+        }
+        call.output = block.resultText
+        call.state = block.isError ? .failed : .succeeded
+        if ToolOutput.isRejection(block.resultText) {
+            call.state = .rejected
+            call.output = ""
+        }
+        if call.name == ToolNames.askUserQuestion {
+            if block.isError || result?.message?.hasPrefix("User rejected") == true {
+                call.state = .rejected
+                call.output = ""
+            } else if let answers = result?.answers, !answers.isEmpty {
+                call.output = answers.map { "· \(oneLine($0.question)) → \(oneLine($0.answer))" }
+                    .joined(separator: "\n")
+            }
+        }
+        if result?.isAsync == true {
+            // Launch metadata (agent id, how to resume it) tells the reader nothing.
+            call.output = ""
+        }
+        call.summary = ToolNames.resultSummary(name: call.name, result: result)
+        calls[id] = call
+
+        if call.state == .succeeded, ToolNames.editTools.contains(call.name),
+            let patch = result?.patch, !patch.hunks.isEmpty
+        {
+            let path = result?.filePath ?? call.argument
+            items[index] = .edit(
+                FileEdit(id: id, path: path, hunks: patch.hunks, additions: patch.additions, deletions: patch.deletions)
+            )
+            return
+        }
+        if call.state == .succeeded, call.name == "Write", let lines = writtenLines[id] {
+            call.summary = "Wrote \(TranscriptText.plural(lines, "line"))"
+        }
+        items[index] = .toolCall(call)
+    }
+
+    private func oneLine(_ text: String) -> String {
+        TranscriptText.sanitize(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Notices and reports
+
+    private func cleanText(_ text: String?) -> String {
+        TranscriptText.sanitize(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func isInterruption(_ text: String) -> Bool {
+        text.hasPrefix("[Request interrupted by user") && text.hasSuffix("]") && !text.dropLast().contains("]")
+    }
+
+    /// `[Image: source: …/12.png]` in a meta record is how Claude Code logs an image of the prompt above.
+    private mutating func addImageAttachments(_ text: String) {
+        for match in text.matches(of: /\[Image: source: (.+?)\]/) {
+            let name = (String(match.output.1) as NSString).lastPathComponent
+            items.append(.attachment(label: "[Image #\((name as NSString).deletingPathExtension)]"))
+        }
+    }
+
+    /// Adds a report for every `<task-notification>` in `text`.
+    private mutating func addTaskReports(_ text: String) {
+        guard text.contains("<task-notification>") else { return }
+        for match in text.matches(of: /(?s)<task-notification>(.*?)<\/task-notification>/) {
+            let body = String(match.output.1)
+            let field = { (name: String) in TranscriptText.sanitize(TranscriptText.element(name, in: body) ?? "") }
+            let call = calls[field("tool-use-id")]
+            let status = field("status")
+            items.append(
+                .task(BackgroundTask(call: call, status: BackgroundTask.Status(status), summary: field("summary")))
+            )
+        }
+    }
+}
+
+/// Timestamps of transcript records.
+enum TranscriptDate {
+    private static let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let withoutFraction = Date.ISO8601FormatStyle()
+
+    /// The date of an ISO 8601 timestamp such as `2026-10-12T18:49:22.360Z`.
+    static func parse(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        return (try? withFraction.parse(text)) ?? (try? withoutFraction.parse(text))
+    }
+}
