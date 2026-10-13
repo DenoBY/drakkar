@@ -1,0 +1,115 @@
+import DrakkarCore
+import Foundation
+
+/// Git operations on a repository folder.
+///
+/// Every method takes the working copy to run in: the main checkout or a worktree.
+/// Paths in arguments and results are relative to that working copy's root.
+/// Methods throw `GitError`, or `CancellationError` when the task is cancelled.
+package protocol GitClient: Sendable {
+    // MARK: - Repository
+
+    /// Returns the root of the working copy that contains `folder`, `nil` outside a repository.
+    func repositoryRoot(containing folder: URL) async throws -> URL?
+
+    /// Creates an empty repository in `folder` (`git init`, no commit).
+    func initRepository(at folder: URL) async throws
+
+    /// Returns true when HEAD points to a commit.
+    func hasCommits(in repository: URL) async throws -> Bool
+
+    /// Returns the absolute path of a file inside the git directory, such as `info/exclude`.
+    ///
+    /// Shared files resolve to the main repository's git directory even from a worktree.
+    func gitPath(_ path: String, in repository: URL) async throws -> URL
+
+    // MARK: - Status and diff
+
+    /// Returns the branch and changed files of the working copy, untracked files included.
+    func status(in repository: URL) async throws -> StatusSnapshot
+
+    /// Returns the diff of `target`, limited to `paths` when not empty.
+    /// - Parameters:
+    ///   - target: What to compare.
+    ///   - paths: Paths to include, all when empty.
+    ///   - contextLines: Unchanged lines around each change.
+    ///   - repository: The working copy.
+    /// - Returns: One entry per changed file, in git's order.
+    /// - Throws: `GitError`.
+    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff]
+
+    /// Returns added and removed line counts per file for `target`.
+    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat]
+
+    /// Returns the best common ancestor of two revisions, `nil` when they share no history.
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String?
+
+    // MARK: - History
+
+    /// Returns commits in topological order, children before parents.
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit]
+
+    /// Returns local branches, remote branches and tags.
+    func refs(in repository: URL) async throws -> [BranchRef]
+
+    /// Returns a file's bytes at `revision`, `nil` when the file does not exist there.
+    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data?
+
+    // MARK: - Changes
+
+    /// Commits the working-tree state of `paths` and returns the new commit.
+    ///
+    /// Untracked and deleted paths are included. With empty `paths` the index is committed
+    /// as it is; with `amend` and empty `paths` only the message of the last commit changes.
+    func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String
+
+    /// Throws away uncommitted changes of `paths`: tracked files return to HEAD, untracked
+    /// files are deleted.
+    func discard(paths: [String], in repository: URL) async throws
+
+    // MARK: - Branches
+
+    /// Creates `name` at `startPoint` (HEAD when `nil`) and optionally switches to it.
+    func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws
+
+    /// Switches to a local branch, or creates a tracking branch for a remote one (`origin/x`).
+    func checkout(_ branch: String, track: Bool, in repository: URL) async throws
+
+    /// Deletes a local branch; `force` also deletes it when it is not merged.
+    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws
+
+    // MARK: - Remotes
+
+    /// Fetches all remotes and prunes deleted remote branches.
+    func fetch(in repository: URL) async throws
+
+    /// Brings the upstream into the current branch; uncommitted changes are stashed and put back.
+    func pull(_ mode: PullMode, in repository: URL) async throws
+
+    /// Sends a branch to a remote.
+    func push(_ request: PushRequest, in repository: URL) async throws
+
+    // MARK: - Merge
+
+    /// Checks whether `branch` merges cleanly into `target` without touching any files.
+    ///
+    /// `conflictedPaths` is never empty when the merge would stop.
+    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult
+
+    /// Merges `branch` into the branch checked out in `repository`.
+    ///
+    /// Checks for conflicts first and changes nothing when there are any. Uncommitted
+    /// changes are put into the stash for the merge and restored afterwards.
+    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome
+
+    // MARK: - Worktrees
+
+    /// Returns the working copies of the repository, the main checkout first.
+    func worktrees(in repository: URL) async throws -> [Worktree]
+
+    /// Creates a worktree at `path` on a new branch `branch` started from `base`.
+    func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws
+
+    /// Removes a worktree folder; `force` also removes it with uncommitted changes.
+    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws
+}

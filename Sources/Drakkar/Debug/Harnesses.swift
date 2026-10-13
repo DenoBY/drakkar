@@ -1,0 +1,31 @@
+import AppKit
+import DrakkarTerminal
+import os
+
+/// Debug windows that show one component alone: `DRAKKAR_HARNESS=<name> Drakkar.app/Contents/MacOS/Drakkar`.
+///
+/// Each UI task adds its harness in its own file and one `case` here.
+enum Harnesses {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    /// Keeps harness windows and their controllers alive.
+    private static var open: [AnyObject] = []
+
+    /// Shows the harness named `name`; returns false when there is no such harness.
+    static func show(_ name: String, terminalApp: TerminalApp) -> Bool {
+        let harness: AnyObject?
+        switch name {
+        case "terminal":
+            let spike = TerminalSpike(app: terminalApp)
+            spike.show()
+            harness = spike
+        default:
+            harness = nil
+        }
+        guard let harness else {
+            log.error("No harness named \(name, privacy: .public)")
+            return false
+        }
+        open.append(harness)
+        return true
+    }
+}

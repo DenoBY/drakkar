@@ -1,0 +1,69 @@
+import DrakkarCore
+import Foundation
+
+/// Claude Code's own folder: `~/.claude`, or `CLAUDE_CONFIG_DIR` when it is set.
+///
+/// Drakkar reads it and, by explicit user action only, appends rename records to transcripts.
+package struct ClaudeHome: Sendable, Hashable {
+    package var root: URL
+
+    package init(root: URL) {
+        self.root = root
+    }
+
+    /// The folder Claude Code uses with `environment`.
+    package init(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) {
+        if let configured = environment["CLAUDE_CONFIG_DIR"],
+            let url = URL(absolutePath: (configured as NSString).expandingTildeInPath, isDirectory: true)
+        {
+            root = url
+        } else {
+            root = home.appending(path: ".claude", directoryHint: .isDirectory)
+        }
+    }
+
+    /// Folder with one subfolder of session transcripts per working directory.
+    package var projects: URL {
+        root.appending(path: "projects", directoryHint: .isDirectory)
+    }
+
+    /// Registry of running Claude Code processes, one `<pid>.json` each.
+    package var sessions: URL {
+        root.appending(path: "sessions", directoryHint: .isDirectory)
+    }
+
+    /// Transcript folders of sessions that ran in `directory`.
+    ///
+    /// Claude Code names the folder after the real path of its working directory (`/private/tmp`,
+    /// not `/tmp`), while Drakkar may hold a path through a symlink; both spellings are returned.
+    package func projectFolders(for directory: URL) -> [URL] {
+        var names: [String] = []
+        for path in [Self.realPath(of: directory), Self.plainPath(of: directory)] {
+            let name = ProjectFolderName.encode(path)
+            if !names.contains(name) {
+                names.append(name)
+            }
+        }
+        return names.map { projects.appending(path: $0, directoryHint: .isDirectory) }
+    }
+
+    /// The path without a trailing slash, as Claude Code records a working directory.
+    static func plainPath(of directory: URL) -> String {
+        let path = directory.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    /// The path with symlinks resolved by `realpath(3)`.
+    ///
+    /// `URL.resolvingSymlinksInPath()` turns `/private/var` back into `/var`, the opposite of what
+    /// Claude Code (and git) print.
+    static func realPath(of directory: URL) -> String {
+        let path = plainPath(of: directory)
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+}

@@ -1,0 +1,78 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("File settings store")
+struct SettingsStoreTests {
+    @Test("Without a file the defaults are used and nothing is written")
+    func defaults() async throws {
+        let folder = try TempFolder()
+        let store = FileSettingsStore(folder: AppSupportFolder(url: folder.url))
+        #expect(await store.load() == Settings())
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: folder.url.appending(path: "settings.json").path(percentEncoded: false)
+            )
+        )
+    }
+
+    @Test("Saved settings are read back by a new store")
+    func saveAndLoad() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url.appending(path: "Drakkar", directoryHint: .isDirectory))
+        var settings = Settings()
+        settings.claudePath = "/opt/claude"
+        settings.fetchIntervalMinutes = 0
+        try await FileSettingsStore(folder: app).save(settings)
+        #expect(await FileSettingsStore(folder: app).load() == settings)
+    }
+
+    @Test("A file with unknown and broken values keeps the rest")
+    func tolerant() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(#"{"dockBadge": false, "cursor": "triangle", "newKey": 1}"#, to: "settings.json")
+        var expected = Settings()
+        expected.dockBadge = false
+        #expect(await FileSettingsStore(file: file).load() == expected)
+    }
+
+    @Test("A file that is not JSON gives the defaults")
+    func broken() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write("not json", to: "settings.json")
+        #expect(await FileSettingsStore(file: file).load() == Settings())
+    }
+
+    @Test("Change streams start with the current settings and get every save")
+    func changes() async throws {
+        let folder = try TempFolder()
+        let store = FileSettingsStore(folder: AppSupportFolder(url: folder.url))
+        var first = await store.changes().makeAsyncIterator()
+        var second = await store.changes().makeAsyncIterator()
+        #expect(await first.next() == Settings())
+        #expect(await second.next() == Settings())
+
+        var changed = Settings()
+        changed.copyOnSelect = true
+        try await store.save(changed)
+        #expect(await first.next() == changed)
+        #expect(await second.next() == changed)
+    }
+
+    @Test("A failed write still reaches listeners and is reported")
+    func failedWrite() async throws {
+        let folder = try TempFolder()
+        // A file where the folder should be makes the write fail.
+        let blocker = try folder.write("", to: "blocker")
+        let store = FileSettingsStore(file: blocker.appending(path: "settings.json"))
+        var changes = await store.changes().makeAsyncIterator()
+        _ = await changes.next()
+        var changed = Settings()
+        changed.dockBadge = false
+        await #expect(throws: PersistenceError.self) { try await store.save(changed) }
+        #expect(await changes.next() == changed)
+        #expect(await store.load() == changed)
+    }
+}

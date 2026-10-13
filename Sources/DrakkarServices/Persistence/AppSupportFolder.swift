@@ -1,0 +1,71 @@
+import Foundation
+
+/// The folder Drakkar keeps its own files in: settings, restore state, Claude Code hook settings.
+package struct AppSupportFolder: Sendable, Hashable {
+    package var url: URL
+
+    package init(url: URL) {
+        self.url = url
+    }
+
+    /// `~/Library/Application Support/Drakkar`.
+    package static func standard() -> AppSupportFolder {
+        AppSupportFolder(url: URL.applicationSupportDirectory.appending(path: "Drakkar", directoryHint: .isDirectory))
+    }
+
+    /// The URL of a file in the folder.
+    package func file(_ name: String) -> URL {
+        url.appending(path: name, directoryHint: .notDirectory)
+    }
+}
+
+/// A Drakkar file that could not be read or written.
+package enum PersistenceError: Error, Sendable, Hashable {
+    case readFailed(path: String, reason: String)
+    case writeFailed(path: String, reason: String)
+    /// The file is not JSON of the expected shape.
+    case invalidData(path: String, reason: String)
+    /// The file was written by a newer Drakkar; it is left untouched.
+    case unsupportedVersion(path: String, version: Int)
+}
+
+/// Whole-file reads and atomic writes of small JSON files.
+enum JSONFile {
+    /// The contents of `url`, `nil` when the file does not exist.
+    static func read(_ url: URL) throws(PersistenceError) -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw .readFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
+    /// Replaces `url` with `data` in one step, creating the folder when needed.
+    ///
+    /// The data goes to a temporary file that is then renamed, so a crash mid-write leaves the
+    /// old file intact instead of half a JSON document.
+    static func write(_ data: Data, to url: URL) throws(PersistenceError) {
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try data.write(to: url, options: .atomic)
+        } catch {
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
+    /// Encodes `value` for a file people may open: stable key order, readable layout.
+    static func encode(_ value: some Encodable, for url: URL) throws(PersistenceError) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        do {
+            return try encoder.encode(value)
+        } catch {
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+}

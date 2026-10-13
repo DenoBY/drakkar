@@ -1,0 +1,321 @@
+import DrakkarCore
+import Foundation
+import os
+
+/// `GitClient` that runs the `git` command line through a `ProcessRunner`.
+package struct CLIGitClient: GitClient {
+    /// Limit for commands that talk to a remote.
+    static let networkTimeout: Duration = .seconds(120)
+    /// Tree of an empty repository: the base of diffs before the first commit.
+    static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "git")
+
+    let runner: any ProcessRunner
+    private let executable: String
+
+    /// Creates a client that starts `executable` (looked up in `PATH`) through `runner`.
+    package init(runner: any ProcessRunner, executable: String = "git") {
+        self.runner = runner
+        self.executable = executable
+    }
+
+    // MARK: - Running git
+
+    /// Runs git in `repository` and throws on an exit status outside `accepting`.
+    @discardableResult
+    func git(
+        _ arguments: [String],
+        in repository: URL,
+        input: Data? = nil,
+        timeout: Duration? = nil,
+        accepting: Set<Int32> = [0]
+    ) async throws -> ProcessResult {
+        let request = ProcessRequest(
+            executable: executable,
+            // Non-ASCII paths come out as they are instead of octal escapes.
+            arguments: ["-c", "core.quotepath=off"] + arguments,
+            currentDirectory: repository,
+            environment: [
+                // No credential prompt: there is no terminal to answer it, the command would hang.
+                "GIT_TERMINAL_PROMPT": "0",
+                // Merges and rebases must never wait for an editor.
+                "GIT_EDITOR": "true",
+                // Background status calls must not take index.lock from the user's own git.
+                "GIT_OPTIONAL_LOCKS": "0",
+            ],
+            input: input,
+            timeout: timeout
+        )
+        let result: ProcessResult
+        do {
+            result = try await runner.run(request)
+        } catch ProcessError.executableNotFound {
+            throw GitError.gitNotFound
+        } catch ProcessError.timedOut {
+            throw GitError.timedOut(command: Self.commandName(arguments))
+        } catch ProcessError.launchFailed(_, let reason) {
+            throw GitError.commandFailed(command: Self.commandName(arguments), status: -1, message: reason)
+        }
+        guard accepting.contains(result.status) else {
+            let error = GitError.commandFailed(
+                command: Self.commandName(arguments),
+                status: result.status,
+                message: Self.firstLine(result.stderrText)
+            )
+            Self.log.error("git \(Self.commandName(arguments), privacy: .public) failed: \(result.stderrText)")
+            throw error
+        }
+        return result
+    }
+
+    private static func commandName(_ arguments: [String]) -> String {
+        arguments.first { !$0.hasPrefix("-") } ?? "git"
+    }
+
+    static func firstLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix("hint:") } ?? ""
+    }
+
+    static func trimmed(_ result: ProcessResult) -> String {
+        result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Ends options so paths starting with `-` are not read as flags.
+    static func pathspec(_ paths: [String]) -> [String] {
+        paths.isEmpty ? [] : ["--"] + paths
+    }
+
+    // MARK: - Repository
+
+    package func repositoryRoot(containing folder: URL) async throws -> URL? {
+        let result = try await git(["rev-parse", "--show-toplevel"], in: folder, accepting: [0, 128])
+        guard result.succeeded else { return nil }
+        return URL(filePath: Self.trimmed(result), directoryHint: .isDirectory)
+    }
+
+    package func initRepository(at folder: URL) async throws {
+        try await git(["init", "--quiet"], in: folder)
+    }
+
+    package func hasCommits(in repository: URL) async throws -> Bool {
+        try await git(["rev-parse", "--verify", "--quiet", "HEAD"], in: repository, accepting: [0, 1]).succeeded
+    }
+
+    package func gitPath(_ path: String, in repository: URL) async throws -> URL {
+        let printed = Self.trimmed(try await git(["rev-parse", "--git-path", path], in: repository))
+        // Printed relative to the working directory when the git directory is inside it.
+        return printed.hasPrefix("/") ? URL(filePath: printed) : repository.appending(path: printed)
+    }
+
+    // MARK: - Status and diff
+
+    package func status(in repository: URL) async throws -> StatusSnapshot {
+        GitParser.status(try await git(GitOutput.statusArguments, in: repository).stdoutText)
+    }
+
+    package func diff(
+        _ target: DiffTarget,
+        paths: [String],
+        contextLines: Int,
+        in repository: URL
+    ) async throws -> [FileDiff] {
+        let format = GitOutput.unifiedDiffArguments(contextLines: contextLines)
+        let arguments = try await diffArguments(target, format: format, in: repository)
+        return GitParser.unifiedDiff(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
+    }
+
+    package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        let arguments = try await diffArguments(target, format: GitOutput.numstatArguments, in: repository)
+        return GitParser.numstat(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
+    }
+
+    /// The diff command for `target` with `format` options, without paths.
+    func diffArguments(_ target: DiffTarget, format: [String], in repository: URL) async throws -> [String] {
+        switch target {
+        case .workingTree:
+            let base = try await hasCommits(in: repository) ? "HEAD" : Self.emptyTree
+            return ["diff"] + format + [base]
+        case .sinceMergeBase(let base):
+            return ["diff"] + format + ["--merge-base", base]
+        case .commit(let commit):
+            // `--diff-merges=first-parent` keeps a merge commit as one plain diff.
+            return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]
+        }
+    }
+
+    package func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? {
+        let result = try await git(["merge-base", first, second], in: repository, accepting: [0, 1])
+        return result.succeeded ? Self.trimmed(result) : nil
+    }
+
+    // MARK: - History
+
+    package func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
+        GitParser.log(try await git(Self.logArguments(query), in: repository).stdoutText)
+    }
+
+    static func logArguments(_ query: LogQuery) -> [String] {
+        // `log.showSignature` in the user's config would mix gpg output into the records.
+        var arguments = ["log"] + GitParser.logArguments + ["--no-show-signature", "--no-color"]
+        arguments += ["--max-count=\(query.limit)", "--skip=\(query.skip)"]
+        if let author = query.author {
+            arguments += ["--fixed-strings", "--author=\(author)"]
+        }
+        if let since = query.since {
+            arguments.append("--since=@\(Int(since.timeIntervalSince1970))")
+        }
+        if let until = query.until {
+            arguments.append("--until=@\(Int(until.timeIntervalSince1970))")
+        }
+        switch query.scope {
+        case .head:
+            arguments.append("HEAD")
+        case .all:
+            // The stash's WIP commits are not history; --exclude must come before --all.
+            arguments += ["--exclude=refs/stash", "--all"]
+        case .revisions(let revisions):
+            arguments += revisions
+        }
+        // Always end with `--` so a revision named like a file is not read as a path.
+        return arguments + ["--"] + query.paths
+    }
+
+    package func refs(in repository: URL) async throws -> [BranchRef] {
+        GitParser.branchRefs(try await git(GitParser.branchRefArguments, in: repository).stdoutText)
+    }
+
+    package func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        let object =
+            switch revision {
+            case .index: ":\(path)"
+            case .ref(let ref): "\(ref):\(path)"
+            }
+        let exists = try await git(["cat-file", "-e", object], in: repository, accepting: [0, 1, 128])
+        guard exists.succeeded else { return nil }
+        return try await git(["cat-file", "blob", object], in: repository).stdout
+    }
+
+    // MARK: - Changes
+
+    package func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String {
+        var arguments = ["commit", "--quiet", "--file=-"]
+        if amend { arguments.append("--amend") }
+        if paths.isEmpty {
+            if amend { arguments.append("--only") }
+        } else {
+            // `commit -- <paths>` refuses untracked paths, and `add -A` also records deletions.
+            try await git(["add", "--all"] + Self.pathspec(paths), in: repository)
+            arguments += Self.pathspec(paths)
+        }
+        try await git(arguments, in: repository, input: Data(message.utf8))
+        return Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
+    }
+
+    package func discard(paths: [String], in repository: URL) async throws {
+        guard !paths.isEmpty else { return }
+        let changes = try await status(in: repository).changes
+        let wanted = Set(paths)
+        var untracked: [String] = []
+        var tracked: [String] = []
+        // A file changed both in the index and the work tree comes as two changes.
+        for change in changes where wanted.contains(change.path) {
+            if change.kind == .untracked {
+                untracked.append(change.path)
+            } else {
+                for path in [change.path, change.oldPath].compactMap(\.self) where !tracked.contains(path) {
+                    tracked.append(path)
+                }
+            }
+        }
+        if !tracked.isEmpty {
+            guard try await hasCommits(in: repository) else { throw GitError.noCommits }
+            try await git(
+                ["restore", "--source=HEAD", "--staged", "--worktree"] + Self.pathspec(tracked),
+                in: repository
+            )
+        }
+        if !untracked.isEmpty {
+            try await git(["clean", "--force", "--quiet"] + Self.pathspec(untracked), in: repository)
+        }
+    }
+
+    // MARK: - Branches
+
+    package func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {
+        let command = checkout ? ["switch", "--create", name] : ["branch", name]
+        try await git(command + (startPoint.map { [$0] } ?? []), in: repository)
+    }
+
+    package func checkout(_ branch: String, track: Bool, in repository: URL) async throws {
+        try await git(["checkout", "--quiet"] + (track ? ["--track"] : []) + [branch], in: repository)
+    }
+
+    package func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {
+        try await git(["branch", force ? "-D" : "-d", name], in: repository)
+    }
+
+    // MARK: - Remotes
+
+    package func fetch(in repository: URL) async throws {
+        try await git(["fetch", "--all", "--prune", "--quiet"], in: repository, timeout: Self.networkTimeout)
+    }
+
+    package func pull(_ mode: PullMode, in repository: URL) async throws {
+        let modeFlag = mode == .rebase ? "--rebase" : "--no-rebase"
+        try await git(
+            ["pull", modeFlag, "--autostash", "--no-edit", "--quiet"],
+            in: repository,
+            timeout: Self.networkTimeout
+        )
+    }
+
+    package func push(_ request: PushRequest, in repository: URL) async throws {
+        let result = try await git(
+            Self.pushArguments(request),
+            in: repository,
+            timeout: Self.networkTimeout,
+            accepting: [0, 1]
+        )
+        if let rejection = GitParser.pushRejection(result.stdoutText) {
+            throw GitError.pushRejected(rejection)
+        }
+        guard result.succeeded else {
+            throw GitError.commandFailed(
+                command: "push",
+                status: result.status,
+                message: Self.firstLine(result.stderrText)
+            )
+        }
+    }
+
+    static func pushArguments(_ request: PushRequest) -> [String] {
+        var arguments = ["push", "--porcelain"]
+        if request.setUpstream { arguments.append("--set-upstream") }
+        if request.forceWithLease { arguments.append("--force-with-lease") }
+        let destination = request.remoteBranch ?? request.branch
+        return arguments + [request.remote, "refs/heads/\(request.branch):refs/heads/\(destination)"]
+    }
+
+    // MARK: - Worktrees
+
+    package func worktrees(in repository: URL) async throws -> [Worktree] {
+        GitParser.worktrees(try await git(GitOutput.worktreeArguments, in: repository).stdoutText)
+    }
+
+    package func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {
+        try await git(
+            ["worktree", "add", "--quiet", "-b", branch, path.path(percentEncoded: false), base],
+            in: repository
+        )
+    }
+
+    package func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {
+        try await git(
+            ["worktree", "remove"] + (force ? ["--force"] : []) + [path.path(percentEncoded: false)],
+            in: repository
+        )
+    }
+}
