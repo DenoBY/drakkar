@@ -434,9 +434,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 /// `Review ● fix-reattach → main  PR #12 · open  +56 −8 · 3 files  claude · needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
-        .init(title: "Whole file", key: "a", hint: "Every line of the file, changes inline"),
-        .init(title: "Changes", key: "a", hint: "Only changed hunks, the rest folded"),
-        .init(title: "Final", key: "v", hint: "The code as it will be: no +/−, markers in the margin"),
+        .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
+        .init(title: "Changes", key: "h", hint: "Only changed hunks, the rest folded"),
+        .init(title: "Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
     ])
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     var onPullRequest: ((URL) -> Void)?
