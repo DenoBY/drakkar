@@ -196,8 +196,7 @@ final class GitLogPanel: FlippedView {
         case .last7Days: "Last 7 days"
         case .last30Days: "Last 30 days"
         case .range(let from, let to):
-            "\(from.formatted(.dateTime.day(.twoDigits).month(.twoDigits))) – \(to.formatted(.dateTime.day(.twoDigits).month(.twoDigits)))"
-                .replacingOccurrences(of: "/", with: ".")
+            "\(GitFormat.day(from, withYear: false)) – \(GitFormat.day(to, withYear: false))"
         }
     }
 

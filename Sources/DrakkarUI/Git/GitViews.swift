@@ -77,20 +77,22 @@ enum GitColors {
 enum GitFormat {
     /// `Today 17:01`, `Yesterday 09:12`, `11.10.26, 20:53`.
     static func date(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         if calendar.isDate(date, inSameDayAs: now) { return "Today \(time)" }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
             calendar.isDate(date, inSameDayAs: yesterday)
         {
             return "Yesterday \(time)"
         }
-        return "\(day(date)), \(time)"
+        return "\(day(date, calendar: calendar)), \(time)"
     }
 
-    /// `11.10.26`.
-    static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year(.twoDigits))
-            .replacingOccurrences(of: "/", with: ".")
+    /// `11.10.26`, or `11.10` without the year; the boards write days this way whatever the locale.
+    static func day(_ date: Date, withYear: Bool = true, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.day, .month, .year], from: date)
+        let day = String(format: "%02d.%02d", parts.day ?? 0, parts.month ?? 0)
+        return withYear ? day + String(format: ".%02d", (parts.year ?? 0) % 100) : day
     }
 
     /// `+12 −4` in green and red; `muted` uses body text, as on a selected row.
