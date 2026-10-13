@@ -107,15 +107,8 @@ final class FilesHarness {
             type("reconnect", in: window)
             await settle(0.2)
             button(titled: "Find", in: window.contentView)?.onPress?()
-        case "scrolled":
-            guard let document = files.active else { return }
-            files.open(document.path, in: document.copy, at: .line(60, column: 8, length: 0))
-        case "lsp":
-            guard let document = files.active else { return }
-            await settle(4)
-            files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
-            await settle(0.3)
-            type("\n            self.reco", in: window)
+        case "scrolled", "lsp":
+            await moveCaret(files: files, window: window)
         case "deleted":
             await deleteUnderEdits(files: files)
         case "conflict", "diff":
@@ -124,6 +117,19 @@ final class FilesHarness {
         default:
             break
         }
+    }
+
+    /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`).
+    private func moveCaret(files: FilesStore, window: NSWindow) async {
+        guard let document = files.active else { return }
+        guard state == "lsp" else {
+            files.open(document.path, in: document.copy, at: .line(60, column: 8, length: 0))
+            return
+        }
+        await settle(4)
+        files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
+        await settle(0.3)
+        type("\n            self.reco", in: window)
     }
 
     /// Types into the buffer, then deletes the file on disk, as an agent's `rm` would.
