@@ -1,0 +1,252 @@
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import Foundation
+import Synchronization
+
+/// A repository the fake git describes.
+struct FakeRepository: Sendable {
+    var isGit = true
+    var hasCommits = true
+    var branch = "main"
+    var changes = 2
+    var workspaces: [String] = []
+}
+
+/// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
+final class FakeGit: GitClient, Sendable {
+    let repository: Mutex<FakeRepository>
+    let root: URL
+
+    init(root: URL, repository: FakeRepository = FakeRepository()) {
+        self.root = root
+        self.repository = Mutex(repository)
+    }
+
+    func repositoryRoot(containing folder: URL) async throws -> URL? {
+        repository.withLock { $0.isGit } ? root : nil
+    }
+
+    func initRepository(at folder: URL) async throws {
+        repository.withLock {
+            $0.isGit = true
+            $0.hasCommits = false
+        }
+    }
+
+    func hasCommits(in repository: URL) async throws -> Bool { self.repository.withLock { $0.hasCommits } }
+    func gitPath(_ path: String, in repository: URL) async throws -> URL { repository.appending(path: ".git/\(path)") }
+
+    func status(in repository: URL) async throws -> StatusSnapshot {
+        let state = self.repository.withLock { $0 }
+        let changes = (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
+        return StatusSnapshot(branch: state.branch, head: state.hasCommits ? "abc" : nil, ahead: 1, changes: changes)
+    }
+
+    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
+        []
+    }
+
+    func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        [DiffStat(path: "f", additions: 5, deletions: 2)]
+    }
+
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { [] }
+    func refs(in repository: URL) async throws -> [BranchRef] { [] }
+    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }
+
+    func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String {
+        self.repository.withLock { $0.hasCommits = true }
+        return "def"
+    }
+
+    func discard(paths: [String], in repository: URL) async throws {}
+    func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
+    func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
+    func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
+    func fetch(in repository: URL) async throws {}
+    func pull(_ mode: PullMode, in repository: URL) async throws {}
+    func push(_ request: PushRequest, in repository: URL) async throws {}
+
+    func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
+        MergeTreeResult(tree: nil, conflictedPaths: [])
+    }
+
+    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
+    func worktrees(in repository: URL) async throws -> [Worktree] { [] }
+    func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {}
+}
+
+/// Worktrees from the fake repository; `failNext` makes the next creation fail like git does.
+final class FakeWorktrees: WorktreeManager, Sendable {
+    let git: FakeGit
+    let failNext = Mutex(false)
+    let createdOptions = Mutex<[WorkspaceOptions]>([])
+
+    init(git: FakeGit) {
+        self.git = git
+    }
+
+    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
+        "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
+    }
+
+    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+        let name = options.name ?? "ws-1"
+        if failNext.withLock({ value in
+            defer { value = false }; return value
+        }) {
+            throw WorktreeError.git(
+                .commandFailed(
+                    command: "worktree add",
+                    status: 128,
+                    message: "fatal: '\(name)' is already checked out at '…'"
+                )
+            )
+        }
+        createdOptions.withLock { $0.append(options) }
+        git.repository.withLock { $0.workspaces.append(name) }
+        return CreatedWorkspace(workspace: workspace(name, in: project))
+    }
+
+    func workspaces(in project: URL) async throws -> [Workspace] {
+        let names = git.repository.withLock { $0.workspaces }
+        // A worktree outside the workspaces folder is not a workspace of the project.
+        let elsewhere = Workspace(name: "other", path: URL(filePath: "/elsewhere/other/"), branch: "x", isMain: false)
+        return [Workspace(name: "main", path: project, branch: "main", isMain: true), elsewhere]
+            + names.map { workspace($0, in: project) }
+    }
+
+    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {}
+
+    private func workspace(_ name: String, in project: URL) -> Workspace {
+        Workspace(
+            name: name,
+            path: project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory),
+            branch: "worktree-\(name)",
+            isMain: false
+        )
+    }
+}
+
+final class FakeLocator: ClaudeLocator, Sendable {
+    let missing = Mutex(false)
+
+    func locate(configuredPath: String?) async -> ClaudeLocation {
+        missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
+    }
+
+    func forget() async {}
+}
+
+struct FakeHookServer: HookServer {
+    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+
+    func start() async throws(HookServerError) -> HookEndpoint {
+        HookEndpoint(url: URL(filePath: "/hook"), token: "t")
+    }
+
+    func stop() async {}
+}
+
+struct FakeSessions: SessionStore {
+    func sessions(in directories: [URL]) async -> [SessionSummary] { [] }
+    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        AsyncThrowingStream { _ in }
+    }
+    func liveSessions() async -> [LiveSession] { [] }
+    func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+}
+
+final class FakeSettings: SettingsStore, Sendable {
+    let current = Mutex(Settings())
+
+    func load() async -> Settings { current.withLock { $0 } }
+    func save(_ settings: Settings) async throws(PersistenceError) { current.withLock { $0 = settings } }
+    func changes() async -> AsyncStream<Settings> { AsyncStream { _ in } }
+}
+
+final class FakeAppState: AppStateStore, Sendable {
+    let saved = Mutex<AppState?>(nil)
+
+    func load() async throws(PersistenceError) -> AppState? { saved.withLock { $0 } }
+    func save(_ state: AppState) async throws(PersistenceError) { saved.withLock { $0 = state } }
+}
+
+final class FakeNotifier: Notifier, Sendable {
+    let posted = Mutex<[AgentNotification]>([])
+
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { true }
+    func post(_ notification: AgentNotification) async { posted.withLock { $0.append(notification) } }
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}
+
+struct FakeWatcher: FileWatcher {
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> { AsyncStream { _ in } }
+
+    func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
+        AsyncThrowingStream { _ in }
+    }
+}
+
+/// An app store on fakes, with a project folder that exists on disk.
+@MainActor
+struct Harness {
+    let store: AppStore
+    let git: FakeGit
+    let worktrees: FakeWorktrees
+    let locator = FakeLocator()
+    let notifier = FakeNotifier()
+    let appState = FakeAppState()
+    let settings = FakeSettings()
+    let root: URL
+
+    init(repository: FakeRepository = FakeRepository()) {
+        root = FileManager.default.temporaryDirectory.appending(path: "drakkar-state-\(UUID().uuidString)/project")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        git = FakeGit(root: root, repository: repository)
+        worktrees = FakeWorktrees(git: git)
+        store = AppStore(
+            services: StoreServices(
+                git: git,
+                worktrees: worktrees,
+                claudeLocator: locator,
+                hookServer: FakeHookServer(),
+                sessions: FakeSessions(),
+                settings: settings,
+                appState: appState,
+                notifier: notifier,
+                fileWatcher: FakeWatcher(),
+                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                environment: [:]
+            )
+        )
+    }
+
+    /// Starts the store and opens the project folder.
+    func open() async -> ProjectStore {
+        await store.start(launchDirectory: nil)
+        return await store.open(root)
+    }
+}
+
+/// Waits until `condition` holds, for work the stores start in tasks.
+@MainActor
+func eventually(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+}

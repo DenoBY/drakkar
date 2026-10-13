@@ -118,7 +118,12 @@ package final class Checkbox: FlippedView {
         let x = side + DesignTokens.Space.s8
         place(label, x: x, height: bounds.height, width: label.fittingWidth)
         if let note {
-            place(note, x: x + label.fittingWidth + DesignTokens.Space.s6, height: bounds.height, width: note.fittingWidth)
+            place(
+                note,
+                x: x + label.fittingWidth + DesignTokens.Space.s6,
+                height: bounds.height,
+                width: note.fittingWidth
+            )
         }
     }
 
@@ -352,7 +357,10 @@ package final class DiffStatChip: Surface {
 
     /// Shows `+a −d`, or `±0` when both are zero.
     ///
-    /// - Parameter muted: Both counts in body colour, as on the selected row.
+    /// - Parameters:
+    ///   - additions: Lines added.
+    ///   - deletions: Lines removed.
+    ///   - muted: Both counts in body colour, as on the selected row.
     package func show(additions: Int, deletions: Int, muted: Bool) {
         let text = NSMutableAttributedString()
         let font = DesignTokens.Text.monoSmall.nsFont
@@ -363,7 +371,10 @@ package final class DiffStatChip: Surface {
         } else {
             if additions > 0 {
                 text.append(
-                    NSAttributedString(string: "+\(additions)", attributes: [.font: font, .foregroundColor: add.nsColor])
+                    NSAttributedString(
+                        string: "+\(additions)",
+                        attributes: [.font: font, .foregroundColor: add.nsColor]
+                    )
                 )
             }
             if deletions > 0 {

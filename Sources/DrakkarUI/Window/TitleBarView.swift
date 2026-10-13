@@ -188,7 +188,11 @@ package final class TitleBarView: Surface {
             let refs = await project.branchRefs()
             guard let self else { return }
             let entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
-            let menu = PopupMenu(entries, width: Metrics.branchMenuWidth, searchPlaceholder: "Search branches and actions")
+            let menu = PopupMenu(
+                entries,
+                width: Metrics.branchMenuWidth,
+                searchPlaceholder: "Search branches and actions"
+            )
             let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
             menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
                 self?.branchButton.isOn = false
@@ -319,7 +323,8 @@ private final class BranchButton: ChromeButton {
     }
 
     var fittingWidth: CGFloat {
-        var width = DesignTokens.Space.s10 * 2 + 14 + DesignTokens.Space.s8 + name.fittingWidth + DesignTokens.Space.s8 + 10
+        var width =
+            DesignTokens.Space.s10 * 2 + 14 + DesignTokens.Space.s8 + name.fittingWidth + DesignTokens.Space.s8 + 10
         if !counts.stringValue.isEmpty { width += DesignTokens.Space.s8 + counts.fittingWidth }
         return ceil(width)
     }
@@ -357,10 +362,14 @@ enum BranchMenu {
     static func entries(for project: ProjectStore, refs: [BranchRef], hooks: WindowHooks) -> [MenuEntry] {
         var entries: [MenuEntry] = []
         func action(_ title: String, _ icon: Icon, _ key: String?, _ run: ((ProjectStore) -> Void)?) {
-            entries.append(.item(MenuItem(title, icon: icon, key: key) { [weak project] in
-                guard let project else { return }
-                run?(project)
-            }))
+            entries.append(
+                .item(
+                    MenuItem(title, icon: icon, key: key) { [weak project] in
+                        guard let project else { return }
+                        run?(project)
+                    }
+                )
+            )
         }
         action("Update project", .update, "⌥⌘T", hooks.updateProject)
         action("Commit…", .commit, "⌘K") { project in
@@ -381,7 +390,7 @@ enum BranchMenu {
             .filter { inWorkspace[$0.name] == nil }.prefix(3)
         func branchRow(_ ref: BranchRef, depth: Int, note: String?, title: String? = nil) -> MenuEntry {
             let name = title ?? ref.name
-            let favourite = ["main", "master"].contains(name)
+            let favourite = ref.kind == .local && ["main", "master"].contains(name)
             var item = MenuItem(name, icon: favourite ? .star : .branch) { [weak project] in
                 guard let project else { return }
                 hooks.branchActions?(project, ref)
@@ -423,7 +432,9 @@ enum BranchMenu {
             for remote in byRemote.keys.sorted() {
                 group(remote, depth: 1, icon: .folder)
                 for ref in byRemote[remote] ?? [] {
-                    entries.append(branchRow(ref, depth: 2, note: nil, title: String(ref.name.dropFirst(remote.count + 1))))
+                    entries.append(
+                        branchRow(ref, depth: 2, note: nil, title: String(ref.name.dropFirst(remote.count + 1)))
+                    )
                 }
             }
         }

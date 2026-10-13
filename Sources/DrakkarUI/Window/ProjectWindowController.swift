@@ -322,8 +322,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         case #selector(toggleProjectSidebar(_:)):
             menuItem.title = project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
             return true
-        case #selector(toggleGitLog(_:)):
-            return git
         default:
             return true
         }

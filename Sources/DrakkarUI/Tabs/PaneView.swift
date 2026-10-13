@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
-/// One pane of a tab: a header with the program and its status, the terminal, and Drakkar's strip
-/// after an agent exited. A pane whose `claude` is missing shows the "claude not found" message.
+/// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited.
+///
+/// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
 package final class PaneView: Surface {
     let pane: PaneModel
     private weak var project: ProjectStore?
@@ -206,7 +207,11 @@ private final class ExitStrip: Surface {
     private let glyph = TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent)
     private let title = TextLabel("claude exited", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let note = TextLabel("Its last output is above.", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let note = TextLabel(
+        "Its last output is above.",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
     private let key = TextLabel("↵ restart", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shell = ChromeButton("Open shell here", style: .secondary)
     private let restart = ChromeButton("Restart", style: .primary)

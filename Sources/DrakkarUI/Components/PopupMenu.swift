@@ -59,7 +59,13 @@ package enum MenuEntry {
     case item(MenuItem)
     case divider
     /// Caps label with an optional glyph and mono name on the right: `TAB ✻ fix-reattach`.
-    case header(String, trailingGlyph: String? = nil, glyphColor: RGBA = Theme.Color.textMuted, trailingIcon: Icon? = nil, trailing: String? = nil)
+    case header(
+        String,
+        trailingGlyph: String? = nil,
+        glyphColor: RGBA = Theme.Color.textMuted,
+        trailingIcon: Icon? = nil,
+        trailing: String? = nil
+    )
 }
 
 /// A menu drawn like the boards: 10-point corners, 28-point rows, icons, shortcuts and notes.
@@ -172,7 +178,12 @@ package final class PopupMenu: Surface {
             origin.y = max(DesignTokens.Space.s8, host.bounds.height - DesignTokens.Space.s8 - height)
         }
         frame = NSRect(origin: origin, size: NSSize(width: menuWidth, height: height))
-        host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: searchField ?? self)
+        host.present(
+            self,
+            scrim: false,
+            dismissOnOutsideClick: { [weak self] in self?.close() },
+            focus: searchField ?? self
+        )
     }
 
     /// Closes the menu without choosing.
@@ -247,7 +258,12 @@ package final class PopupMenu: Surface {
             )
             top += 32
         }
-        scrollView.frame = NSRect(x: padding, y: top, width: bounds.width - padding * 2, height: bounds.height - top - padding)
+        scrollView.frame = NSRect(
+            x: padding,
+            y: top,
+            width: bounds.width - padding * 2,
+            height: bounds.height - top - padding
+        )
     }
 
     private func highlight(_ index: Int?) {
@@ -352,7 +368,8 @@ private final class MenuRowView: Surface {
     init(item: MenuItem, filtering: Bool) {
         self.item = item
         let foreground =
-            item.isDestructive ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
+            item.isDestructive
+            ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
         let iconColor = item.isDestructive ? Theme.Color.statusError : item.iconColor
         if let icon = item.icon {
             iconView = IconView(icon, size: 14, color: iconColor, fill: item.iconFill)
@@ -370,7 +387,11 @@ private final class MenuRowView: Surface {
         title = TextLabel(item.title, font: font, color: foreground)
         let noteText = item.key ?? item.note
         note = noteText.map {
-            TextLabel($0, style: DesignTokens.Text.monoSmall, color: item.key != nil ? Theme.Color.textMuted : item.noteColor)
+            TextLabel(
+                $0,
+                style: DesignTokens.Text.monoSmall,
+                color: item.key != nil ? Theme.Color.textMuted : item.noteColor
+            )
         }
         more = item.showsMore ? TextLabel("›", style: DesignTokens.Text.body, color: Theme.Color.textMuted) : nil
         super.init(cornerRadius: DesignTokens.Radius.sm)

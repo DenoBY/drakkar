@@ -58,8 +58,12 @@ package final class SidebarView: Surface {
             item.isSelected = project.mode == item.mode
             switch item.mode {
             case .workspaces:
-                let status = project.workspacesStatus
-                item.show(dot: project.workspaces.isEmpty ? .hidden : status.dotStyle, count: countText(project.workspaces.count))
+                // The worst status of the whole project, as on the project tab.
+                let status = project.status
+                item.show(
+                    dot: project.tabs.isEmpty ? .hidden : status.dotStyle,
+                    count: countText(project.workspaces.count)
+                )
             case .sessions:
                 item.show(dot: .hidden, count: countText(project.sessionCount))
             case .files:
@@ -224,7 +228,12 @@ package final class StatusBarView: Surface {
             attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
         )
         let name = workspace.isMain ? project.mainName : "\(workspace.folderName) → \(project.mainName)"
-        text.append(NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]))
+        text.append(
+            NSAttributedString(
+                string: name,
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        )
         return text
     }
 
@@ -236,7 +245,12 @@ package final class StatusBarView: Surface {
                 text.append(NSAttributedString(string: "      ", attributes: [.font: font]))
             }
             text.append(NSAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: color.nsColor]))
-            text.append(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]))
+            text.append(
+                NSAttributedString(
+                    string: words,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
+            )
         }
         if counts.working > 0 { add(Theme.Color.statusWorking, "\(counts.working) working") }
         if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }

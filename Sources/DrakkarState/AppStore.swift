@@ -307,10 +307,19 @@ package final class AppStore {
         return nil
     }
 
-    private func pane(agentID: String) -> (ProjectStore, TabModel, PaneModel)? {
+    /// Where an agent runs: its project, tab and pane.
+    private struct AgentPlace {
+        let project: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+    }
+
+    private func place(ofAgent agentID: String) -> AgentPlace? {
         for project in projects {
             for tab in project.tabs {
-                if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) { return (project, tab, pane) }
+                if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
+                    return AgentPlace(project: project, tab: tab, pane: pane)
+                }
             }
         }
         return nil
@@ -329,7 +338,10 @@ package final class AppStore {
 
     /// Applies a hook event to the pane whose agent sent it.
     package func handle(_ event: HookEvent) {
-        guard let agentID = event.agentID, let (project, tab, pane) = pane(agentID: agentID) else { return }
+        guard let agentID = event.agentID, let place = place(ofAgent: agentID) else { return }
+        let project = place.project
+        let tab = place.tab
+        let pane = place.pane
         let before = pane.displayStatus
         pane.apply(event)
         let after = pane.displayStatus

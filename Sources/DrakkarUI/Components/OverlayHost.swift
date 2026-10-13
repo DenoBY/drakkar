@@ -52,7 +52,9 @@ package final class OverlayHost: FlippedView {
         addSubview(catcher)
         addSubview(view)
         let previous = window?.firstResponder
-        stack.append(Presented(view: view, catcher: catcher, previousResponder: previous, kind: scrim ? .dialog : .menu))
+        stack.append(
+            Presented(view: view, catcher: catcher, previousResponder: previous, kind: scrim ? .dialog : .menu)
+        )
         if let focus { window?.makeFirstResponder(focus) }
     }
 

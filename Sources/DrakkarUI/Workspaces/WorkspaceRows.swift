@@ -107,7 +107,11 @@ package final class WorkspaceRowView: Surface {
     override package func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
         )
         super.updateTrackingAreas()
     }
@@ -243,15 +247,21 @@ package final class WorkspaceErrorCard: Surface {
     private let showFolder = ChromeButton("Show folder", style: .secondary)
 
     init(_ error: WorkspaceCreationError) {
-        title = TextLabel("\(error.name) not created", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        explanation = TextLabel(error.explanation, style: DesignTokens.Text.caption, color: Theme.Color.textBody).wraps()
+        title = TextLabel(
+            "\(error.name) not created",
+            style: DesignTokens.Text.bodyStrong,
+            color: Theme.Color.textPrimary
+        )
+        explanation = TextLabel(error.explanation, style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+            .wraps()
         if let gitMessage = error.gitMessage {
             let box = Surface(
                 background: Theme.Color.surfaceTerminal,
                 border: Theme.Color.borderDivider,
                 cornerRadius: DesignTokens.Radius.sm
             )
-            let label = TextLabel(gitMessage, style: DesignTokens.Text.monoSmall, color: Theme.Color.textTerminal).wraps()
+            let label = TextLabel(gitMessage, style: DesignTokens.Text.monoSmall, color: Theme.Color.textTerminal)
+                .wraps()
             box.addSubview(label)
             message = box
             messageLabel = label
@@ -260,7 +270,11 @@ package final class WorkspaceErrorCard: Surface {
             messageLabel = nil
         }
         retry = ChromeButton("Use \(error.suggestedName)", style: .primary)
-        super.init(background: Theme.Color.surfaceChrome, border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
+        super.init(
+            background: Theme.Color.surfaceChrome,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.sm
+        )
         close.iconSize = 12
         close.toolTip = "Dismiss"
         retry.textFont = DesignTokens.Text.title.resized(to: 12)
@@ -303,16 +317,16 @@ package final class WorkspaceErrorCard: Surface {
         if let message, let messageLabel {
             let innerWidth = width - textX - 4 - 16
             let labelHeight = messageLabel.fittingHeight(width: innerWidth)
-            message.frame = NSRect(x: textX, y: y, width: width - textX - 4, height: labelHeight + 12)
+            message.frame = NSRect(x: textX, y: y, width: width - textX - 8, height: labelHeight + 12)
             messageLabel.frame = NSRect(x: 8, y: 6, width: innerWidth, height: labelHeight)
             y += labelHeight + 12 + 8
         }
-        let retryWidth = retry.intrinsicContentSize.width - 6
+        let retryWidth = retry.intrinsicContentSize.width
         retry.frame = NSRect(x: textX, y: y, width: retryWidth, height: 26)
         showFolder.frame = NSRect(
             x: textX + retryWidth + DesignTokens.Space.s6,
             y: y,
-            width: showFolder.intrinsicContentSize.width - 4,
+            width: showFolder.intrinsicContentSize.width,
             height: 26
         )
     }

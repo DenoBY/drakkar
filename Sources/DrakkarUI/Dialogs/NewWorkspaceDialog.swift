@@ -72,7 +72,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private let agents = SegmentedControl(
         [
             Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent, hint: "Claude Code starts in the new tab"),
-            Segment("shell", glyph: "❯", glyphColor: Theme.Color.textMuted, hint: "Just a shell in the new folder, no agent"),
+            Segment(
+                "shell",
+                glyph: "❯",
+                glyphColor: Theme.Color.textMuted,
+                hint: "Just a shell in the new folder, no agent"
+            ),
         ],
         selectedIndex: 0
     )
@@ -188,7 +193,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         guard let project else { return }
         let ref = refs.first { $0.name == base }
         let isWorkspaceBranch = project.workspaces.contains { $0.branch == base }
-        let extra = base == project.main.branch ? ref.map { String($0.target.prefix(7)) } : (isWorkspaceBranch ? "workspace" : nil)
+        let extra =
+            base == project.main.branch
+            ? ref.map { String($0.target.prefix(7)) } : (isWorkspaceBranch ? "workspace" : nil)
         baseButton.show(name: base, extra: extra ?? "")
         baseNote.attributedStringValue = baseNoteText(project)
 
@@ -209,7 +216,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             useFree.title = "Use \(project.freeName(basedOn: typedName))"
         }
         advanced.icon = advancedOpen ? .chevronDown : .chevronRight
-        let copied = copyFiles.isOn && !copyCandidates.isEmpty ? "copy " + copyCandidates.joined(separator: ", ") : "no files copied"
+        let copied =
+            copyFiles.isOn && !copyCandidates.isEmpty
+            ? "copy " + copyCandidates.joined(separator: ", ") : "no files copied"
         let setup = setupField.field.stringValue.isEmpty ? "" : " · setup: " + setupField.field.stringValue
         advancedSummary.stringValue = copied + setup
         advancedSummary.isHidden = advancedOpen
@@ -240,7 +249,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 )
             }
         } else if let workspace = project.workspaces.first(where: { $0.branch == base }) {
-            text.append(NSAttributedString(string: "Starts at the last commit of \(workspace.name). ", attributes: muted))
+            text.append(
+                NSAttributedString(string: "Starts at the last commit of \(workspace.name). ", attributes: muted)
+            )
             text.append(NSAttributedString(string: "Its uncommitted changes are not copied", attributes: strong))
             text.append(NSAttributedString(string: ".", attributes: muted))
         } else if base.contains("/") {
@@ -278,8 +289,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         let menu = PopupMenu(entries, width: max(300, baseButton.frame.width), searchPlaceholder: "Search branches")
         baseButton.isOpen = true
-        menu.show(in: window, anchor: baseButton.convert(baseButton.bounds, to: nil), placement: .belowLeading) {
-            [weak self] in self?.baseButton.isOpen = false
+        let anchor = baseButton.convert(baseButton.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.baseButton.isOpen = false
         }
     }
 
@@ -327,7 +338,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             set(takenText, NSRect(x: inset + 13, y: y, width: textWidth, height: 16))
             let openWidth = openTaken.intrinsicContentSize.width
             set(openTaken, NSRect(x: inset + 13 + textWidth + 12, y: y, width: openWidth, height: 16))
-            set(useFree, NSRect(x: inset + 13 + textWidth + 24 + openWidth, y: y, width: useFree.intrinsicContentSize.width, height: 16))
+            set(
+                useFree,
+                NSRect(
+                    x: inset + 13 + textWidth + 24 + openWidth,
+                    y: y,
+                    width: useFree.intrinsicContentSize.width,
+                    height: 16
+                )
+            )
             y += 16 + 16
         } else {
             let branchWidth = branchHint.fittingWidth
@@ -339,9 +358,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             y += notesHeight + 16
         }
 
-        let advancedWidth = advanced.intrinsicContentSize.width - 16
+        let advancedWidth = advanced.intrinsicContentSize.width
         set(advanced, NSRect(x: inset - 8, y: y, width: advancedWidth, height: 26))
-        set(advancedSummary, NSRect(x: inset - 8 + advancedWidth + 2, y: y + 5, width: inner - advancedWidth, height: 16))
+        set(
+            advancedSummary,
+            NSRect(x: inset - 8 + advancedWidth + 2, y: y + 5, width: inner - advancedWidth, height: 16)
+        )
         y += 26
         if advancedOpen {
             y += 10
@@ -362,9 +384,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     // MARK: - Name field
 
     func controlTextDidChange(_ notification: Notification) {
-        let wasTaken = nameField.isInvalid
         update()
-        if wasTaken != isTaken { onResize?() }
+        onResize?()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

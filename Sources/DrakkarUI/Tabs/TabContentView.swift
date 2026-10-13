@@ -92,7 +92,8 @@ final class TabContentView: FlippedView {
         let removed = oldLeaves.subtracting(newLeaves)
         if added.count == 1, removed.isEmpty, let id = added.first {
             for target in old.leaves {
-                for axis in [SplitAxis.sideBySide, .stacked] where old.inserting(id, beside: target, axis: axis) == new {
+                for axis in [SplitAxis.sideBySide, .stacked] where old.inserting(id, beside: target, axis: axis) == new
+                {
                     guard let targetView = paneViews[target], let newView = paneView(id) else { return false }
                     splitView.split(targetView, direction: axis == .sideBySide ? .right : .down, adding: newView)
                     return true

@@ -86,10 +86,10 @@ package class Surface: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for line in layer?.sublayers ?? [] {
-            // Layer coordinates are not flipped: y = 0 is the bottom edge.
+            // AppKit flips the layer geometry of a flipped view, so y = 0 is the top edge here too.
             switch line.name {
-            case "top": line.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
-            case "bottom": line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
+            case "top": line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
+            case "bottom": line.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
             case "left": line.frame = CGRect(x: 0, y: 0, width: 1, height: bounds.height)
             case "right": line.frame = CGRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height)
             default: break

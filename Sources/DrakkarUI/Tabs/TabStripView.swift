@@ -83,14 +83,13 @@ package final class TabStripView: Surface {
 
     // MARK: - Menus
 
-    private func placeName(_ project: ProjectStore, for tab: TabModel?) -> (String, Icon, RGBA) {
-        guard project.repository.isGit else { return ("IN THIS FOLDER", .folder, Theme.Color.textMuted) }
-        return ("IN YOUR BRANCH", .branch, Theme.Color.statusRemote)
+    private func placeName(_ project: ProjectStore) -> (String, Icon) {
+        project.repository.isGit ? ("IN YOUR BRANCH", .branch) : ("IN THIS FOLDER", .folder)
     }
 
     func showNewTabMenu() {
         guard let project, let window else { return }
-        let (title, icon, _) = placeName(project, for: nil)
+        let (title, icon) = placeName(project)
         let place = project.repository.isGit ? project.mainName : project.project.name
         var shell = MenuItem("Shell", glyph: "❯", key: "1", hint: "A shell in your main checkout") { [weak project] in
             project?.newTab(.shell)
@@ -111,9 +110,8 @@ package final class TabStripView: Surface {
             width: Metrics.newTabMenuWidth
         )
         newButton.isOn = true
-        menu.show(in: window, anchor: newButton.convert(newButton.bounds, to: nil), placement: .belowLeading) {
-            [weak self] in self?.newButton.isOn = false
-        }
+        let anchor = newButton.convert(newButton.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.newButton.isOn = false }
     }
 
     func showSplitMenu(_ axis: SplitAxis) {
@@ -138,9 +136,8 @@ package final class TabStripView: Surface {
             width: Metrics.rowMenuWidth
         )
         button.isOn = true
-        menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: .belowTrailing) {
-            [weak button] in button?.isOn = false
-        }
+        let anchor = button.convert(button.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak button] in button?.isOn = false }
     }
 
     private func showTabMenu(for tab: TabModel, at point: NSPoint) {
@@ -152,20 +149,21 @@ package final class TabStripView: Surface {
             hint: isWorkspace ? "Only the tab title; the workspace keeps its name" : nil
         ) { [weak project] in project?.beginRename(.tab(tab.id)) }
         rename.iconColor = Theme.Color.textBody
-        let right = MenuItem("Split right", icon: .splitRight, hint: "A shell or claude next to it, in the same copy") {
-            [weak self] in
+        let rightHint = "A shell or claude next to it, in the same copy"
+        let right = MenuItem("Split right", icon: .splitRight, hint: rightHint) { [weak self] in
             project.activate(tab)
             self?.showSplitMenu(.sideBySide)
         }
-        let down = MenuItem("Split down", icon: .splitDown, hint: "A shell or claude below it, in the same copy") {
-            [weak self] in
+        let downHint = "A shell or claude below it, in the same copy"
+        let down = MenuItem("Split down", icon: .splitDown, hint: downHint) { [weak self] in
             project.activate(tab)
             self?.showSplitMenu(.stacked)
         }
         let closeHint =
             tab.isBusy
             ? "Asks first: its agent is busy"
-            : (isWorkspace ? "The workspace stays in the sidebar; click it to open the tab again" : "Closes without asking")
+            : (isWorkspace
+                ? "The workspace stays in the sidebar; click it to open the tab again" : "Closes without asking")
         let close = MenuItem("Close tab", icon: .close, key: "⌘W", hint: closeHint) { [weak project] in
             project?.requestClose(tab)
         }
@@ -219,10 +217,15 @@ private final class TabButton: Surface {
             icon = IconView(.terminal, size: 13, color: Theme.Color.textMuted)
         }
         let nameColor =
-            isSelected ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
+            isSelected
+            ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
         name = TextLabel(project.title(of: tab), font: DesignTokens.Text.body.nsFont, color: nameColor)
         let panes = tab.orderedPanes.count
-        count = TextLabel(panes > 1 ? "\(panes) panes" : "", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+        count = TextLabel(
+            panes > 1 ? "\(panes) panes" : "",
+            style: DesignTokens.Text.caption,
+            color: Theme.Color.textMuted
+        )
         super.init(background: isSelected ? Theme.Color.surfaceTerminal : nil)
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
@@ -238,7 +241,11 @@ private final class TabButton: Surface {
     }
 
     private func startRename(_ project: ProjectStore) {
-        let field = FieldBox(text: project.title(of: tab), font: DesignTokens.Text.body.nsFont, padding: DesignTokens.Space.s6)
+        let field = FieldBox(
+            text: project.title(of: tab),
+            font: DesignTokens.Text.body.nsFont,
+            padding: DesignTokens.Space.s6
+        )
         field.showsFocus = true
         field.field.delegate = self
         addSubview(field)
@@ -284,7 +291,12 @@ private final class TabButton: Surface {
         x += nameWidth
         if dot.style != .hidden {
             x += DesignTokens.Space.s8
-            dot.frame = NSRect(x: x, y: (height - Metrics.dotMedium) / 2, width: Metrics.dotMedium, height: Metrics.dotMedium)
+            dot.frame = NSRect(
+                x: x,
+                y: (height - Metrics.dotMedium) / 2,
+                width: Metrics.dotMedium,
+                height: Metrics.dotMedium
+            )
             x += Metrics.dotMedium
         }
         if !count.stringValue.isEmpty {
@@ -315,9 +327,5 @@ extension TabButton: NSTextFieldDelegate {
         default:
             return false
         }
-    }
-
-    func controlTextDidEndEditing(_ notification: Notification) {
-        if project?.renaming == .tab(tab.id) { project?.cancelRename() }
     }
 }

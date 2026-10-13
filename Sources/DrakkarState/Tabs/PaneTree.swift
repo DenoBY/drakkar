@@ -69,7 +69,12 @@ package indirect enum PaneTree: Sendable, Hashable {
             switch (first.layout(state), second.layout(state)) {
             case (let first?, let second?):
                 return .split(
-                    SplitLayout(axis: axis == .sideBySide ? .sideBySide : .stacked, ratio: ratio, first: first, second: second)
+                    SplitLayout(
+                        axis: axis == .sideBySide ? .sideBySide : .stacked,
+                        ratio: ratio,
+                        first: first,
+                        second: second
+                    )
                 )
             case (let remaining?, nil), (nil, let remaining?): return remaining
             case (nil, nil): return nil

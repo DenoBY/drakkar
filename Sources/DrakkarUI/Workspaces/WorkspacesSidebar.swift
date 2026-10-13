@@ -1,6 +1,5 @@
 import AppKit
 import DrakkarCore
-import DrakkarServices
 import DrakkarState
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
@@ -16,14 +15,18 @@ package final class WorkspacesSidebar: FlippedView {
     private var tabRows: [UUID: TabRowView] = [:]
     private let workspacesTitle = SectionLabel()
     private let workspacesCount = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-    private let noWorkspaces = TextLabel("No workspaces yet", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let noWorkspaces = TextLabel(
+        "No workspaces yet",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
     private var rows: [URL: WorkspaceRowView] = [:]
     private let creatingRow = WorkspaceRowView()
     private var renameRow: (URL, WorkspaceRenameRow)?
     private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
     private let newWorkspace: SplitChromeButton
     private let noGit = NoGitBlock()
-    private var order: [(NSView, CGFloat, CGFloat)] = []
+    private var order: [Slot] = []
     private var loop: ObservationLoop?
 
     /// Creates the sidebar content for `project`.
@@ -65,10 +68,10 @@ package final class WorkspacesSidebar: FlippedView {
         guard let project else { return }
         let isGit = project.repository.isGit
         let activeTab = project.activeTab
-        var order: [(NSView, CGFloat, CGFloat)] = []
+        var order: [Slot] = []
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
-        order.append((ownTitle, 28, 0))
+        order.append(Slot(ownTitle, 28, 0))
         let mainStatus = project.mainStatus
         mainRow.show(
             WorkspaceRowContent(
@@ -81,7 +84,7 @@ package final class WorkspacesSidebar: FlippedView {
                 hint: "Switch to the last tab here"
             )
         )
-        order.append((mainRow, Metrics.workspaceRowHeight, 0))
+        order.append(Slot(mainRow, Metrics.workspaceRowHeight, 0))
 
         let mainTabs = project.mainTabs
         let alive = Set(mainTabs.map(\.id))
@@ -94,7 +97,7 @@ package final class WorkspacesSidebar: FlippedView {
                 let row = tabRows[tab.id] ?? makeTabRow(tab)
                 let kindName = tab.primaryKind == .claude ? "claude" : "shell"
                 row.show(tab: tab, title: tab.customTitle ?? kindName, isCurrent: activeTab === tab)
-                order.append((row, Metrics.subRowHeight, 0))
+                order.append(Slot(row, Metrics.subRowHeight, 0))
             }
         } else {
             tabRows.values.forEach { $0.removeFromSuperview() }
@@ -102,10 +105,10 @@ package final class WorkspacesSidebar: FlippedView {
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
-        if !noGit.isHidden { order.append((noGit, 92, 12)) }
+        if !noGit.isHidden { order.append(Slot(noGit, 92, 12)) }
 
         renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order)
-        for view in order.map(\.0) where view.superview !== self { addSubview(view) }
+        for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         self.order = order
         needsLayout = true
     }
@@ -114,7 +117,7 @@ package final class WorkspacesSidebar: FlippedView {
         _ project: ProjectStore,
         isGit: Bool,
         activeTab: TabModel?,
-        into order: inout [(NSView, CGFloat, CGFloat)]
+        into order: inout [Slot]
     ) {
         let views: [NSView] = [workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace]
         views.forEach { $0.isHidden = !isGit }
@@ -125,9 +128,9 @@ package final class WorkspacesSidebar: FlippedView {
         }
         workspacesTitle.text = "WORKSPACES"
         workspacesCount.stringValue = project.workspaces.isEmpty ? "" : "\(project.workspaces.count)"
-        order.append((workspacesTitle, 28, 12))
+        order.append(Slot(workspacesTitle, 28, 12))
         noWorkspaces.isHidden = !project.workspaces.isEmpty || project.creatingWorkspace != nil
-        if !noWorkspaces.isHidden { order.append((noWorkspaces, 28, 0)) }
+        if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, 28, 0)) }
 
         let alive = Set(project.workspaces.map(\.path))
         for (path, row) in rows where !alive.contains(path) {
@@ -146,7 +149,7 @@ package final class WorkspacesSidebar: FlippedView {
             let status = project.status(of: workspace)
             if workspace.path == renamingPath {
                 let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
-                order.append((row, row.height(forWidth: bounds.width), 0))
+                order.append(Slot(row, row.height(forWidth: bounds.width), 0))
                 rows[workspace.path]?.isHidden = true
                 continue
             }
@@ -167,7 +170,7 @@ package final class WorkspacesSidebar: FlippedView {
                     hint: tab?.isOpen == true ? nil : "No tab open · click to open it again"
                 )
             )
-            order.append((row, Metrics.workspaceRowHeight, 0))
+            order.append(Slot(row, Metrics.workspaceRowHeight, 0))
         }
 
         creatingRow.isHidden = project.creatingWorkspace == nil
@@ -183,16 +186,16 @@ package final class WorkspacesSidebar: FlippedView {
                     hint: nil
                 )
             )
-            order.append((creatingRow, Metrics.workspaceRowHeight, 0))
+            order.append(Slot(creatingRow, Metrics.workspaceRowHeight, 0))
         }
         if errorCard?.0 != project.workspaceError {
             errorCard?.1.removeFromSuperview()
             errorCard = project.workspaceError.map { ($0, makeErrorCard($0, project: project)) }
         }
         if let card = errorCard?.1 {
-            order.append((card, card.height(forWidth: bounds.width), 2))
+            order.append(Slot(card, card.height(forWidth: bounds.width), 2))
         }
-        order.append((newWorkspace, Metrics.modeRowHeight, 4))
+        order.append(Slot(newWorkspace, Metrics.modeRowHeight, 4))
     }
 
     // MARK: - Row factories
@@ -250,7 +253,9 @@ package final class WorkspacesSidebar: FlippedView {
                 path: project.app?.settings.worktreesFolder ?? ".worktrees",
                 directoryHint: .isDirectory
             )
-            let target = FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) ? folder : project.project.root
+            let target =
+                FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
+                ? folder : project.project.root
             NSWorkspace.shared.activateFileViewerSelecting([target])
         }
         addSubview(card)
@@ -262,10 +267,10 @@ package final class WorkspacesSidebar: FlippedView {
     override package func layout() {
         super.layout()
         var y: CGFloat = 0
-        for (view, height, margin) in order {
-            y += margin
-            let measured = measuredHeight(of: view, planned: height)
-            view.frame = NSRect(x: 0, y: y, width: bounds.width, height: measured)
+        for slot in order {
+            y += slot.margin
+            let measured = measuredHeight(of: slot.view, planned: slot.height)
+            slot.view.frame = NSRect(x: 0, y: y, width: bounds.width, height: measured)
             y += measured
         }
         let titleFrame = workspacesTitle.frame
@@ -282,7 +287,7 @@ package final class WorkspacesSidebar: FlippedView {
 
     /// Height of the content, for scrolling.
     var contentHeight: CGFloat {
-        order.reduce(0) { $0 + $1.1 + $1.2 }
+        order.reduce(0) { $0 + $1.height + $1.margin }
     }
 
     // MARK: - Menus
@@ -309,73 +314,88 @@ package final class WorkspacesSidebar: FlippedView {
     private func showMainMenu(at point: NSPoint) {
         guard let window, let project else { return }
         var items: [MenuEntry] = [
-            .item(MenuItem("Open tab", icon: .terminal, hint: "Switch to the last tab in your branch") { [weak project] in
-                project?.openMain()
-            })
+            .item(
+                MenuItem("Open tab", icon: .terminal, hint: "Switch to the last tab in your branch") { [weak project] in
+                    project?.openMain()
+                }
+            )
         ]
         if project.repository.isGit {
+            let hooks = self.hooks
+            let hint = "Uncommitted changes of your branch"
+            let review = MenuItem("Review", icon: .review, key: "⌘R", hint: hint) { [weak project] in
+                guard let project else { return }
+                hooks.review?(project, project.main)
+            }
+            items.append(.item(review))
             items.append(
-                .item(MenuItem("Review", icon: .review, key: "⌘R", hint: "Uncommitted changes of your branch") {
-                    [weak self, weak project] in
-                    guard let self, let project else { return }
-                    self.hooks.review?(project, project.main)
-                })
-            )
-            items.append(
-                .item(MenuItem("Commit…", icon: .commit, key: "⌘K") { [weak self, weak project] in
-                    guard let self, let project else { return }
-                    self.hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
-                })
+                .item(
+                    MenuItem("Commit…", icon: .commit, key: "⌘K") { [weak self, weak project] in
+                        guard let self, let project else { return }
+                        self.hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
+                    }
+                )
             )
         }
         items += revealItems(for: project.main.path)
         mainRow.isMenuOpen = true
-        PopupMenu(items, width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point)) {
-            [weak self] in self?.mainRow.isMenuOpen = false
-        }
+        let menu = PopupMenu(items, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in self?.mainRow.isMenuOpen = false }
     }
 
     private func showMenu(for workspace: WorkspaceModel, row: WorkspaceRowView, at point: NSPoint) {
         guard let window, let project else { return }
         let branch = workspace.branch ?? workspace.folderName
         let hooks = self.hooks
+        let openHint = "Switch to the ✻ \(workspace.name) tab"
+        let reviewHint = "Changes of \(workspace.name) against main"
+        let pushHint = "git push -u origin \(branch)"
         let entries: [MenuEntry] =
             [
-                .item(MenuItem("Open tab", icon: .terminal, hint: "Switch to the ✻ \(workspace.name) tab") {
-                    [weak project, weak workspace] in
-                    guard let workspace else { return }
-                    project?.open(workspace)
-                }),
-                .item(MenuItem("Review", icon: .review, key: "⌘R", hint: "Changes of \(workspace.name) against main") {
-                    [weak project, weak workspace] in
-                    guard let project, let workspace else { return }
-                    hooks.review?(project, workspace)
-                }),
-                .item(MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
-                    guard let project, let workspace else { return }
-                    hooks.merge?(project, workspace)
-                }),
-                .item(MenuItem("Push branch", icon: .push, hint: "git push -u origin \(branch)") {
-                    [weak project, weak workspace] in
-                    guard let project, let workspace else { return }
-                    hooks.pushWorkspace?(project, workspace)
-                }),
-                .item(MenuItem(
-                    "Push and create PR…",
-                    icon: .pullRequest,
-                    hint: "Push \(branch) and open a pull request on GitHub"
-                ) { [weak project, weak workspace] in
-                    guard let project, let workspace else { return }
-                    hooks.pullRequest?(project, workspace)
-                }),
-                .item(MenuItem(
-                    "Rename…",
-                    icon: .pencil,
-                    hint: "Renames it in the list and its tab; the branch and folder stay"
-                ) { [weak project, weak workspace] in
-                    guard let workspace else { return }
-                    project?.beginRename(.workspace(workspace.path))
-                }),
+                .item(
+                    MenuItem("Open tab", icon: .terminal, hint: openHint) { [weak project, weak workspace] in
+                        guard let workspace else { return }
+                        project?.open(workspace)
+                    }
+                ),
+                .item(
+                    MenuItem("Review", icon: .review, key: "⌘R", hint: reviewHint) { [weak project, weak workspace] in
+                        guard let project, let workspace else { return }
+                        hooks.review?(project, workspace)
+                    }
+                ),
+                .item(
+                    MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
+                        guard let project, let workspace else { return }
+                        hooks.merge?(project, workspace)
+                    }
+                ),
+                .item(
+                    MenuItem("Push branch", icon: .push, hint: pushHint) { [weak project, weak workspace] in
+                        guard let project, let workspace else { return }
+                        hooks.pushWorkspace?(project, workspace)
+                    }
+                ),
+                .item(
+                    MenuItem(
+                        "Push and create PR…",
+                        icon: .pullRequest,
+                        hint: "Push \(branch) and open a pull request on GitHub"
+                    ) { [weak project, weak workspace] in
+                        guard let project, let workspace else { return }
+                        hooks.pullRequest?(project, workspace)
+                    }
+                ),
+                .item(
+                    MenuItem(
+                        "Rename…",
+                        icon: .pencil,
+                        hint: "Renames it in the list and its tab; the branch and folder stay"
+                    ) { [weak project, weak workspace] in
+                        guard let workspace else { return }
+                        project?.beginRename(.workspace(workspace.path))
+                    }
+                ),
             ] + revealItems(for: workspace.path) + [
                 .divider,
                 .item(
@@ -394,22 +414,38 @@ package final class WorkspacesSidebar: FlippedView {
                 ),
             ]
         row.isMenuOpen = true
-        PopupMenu(entries, width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point)) {
-            [weak row] in row?.isMenuOpen = false
-        }
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
     }
 
     private func revealItems(for path: URL) -> [MenuEntry] {
         let display = (path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         return [
-            .item(MenuItem("Reveal in Finder", icon: .reveal, hint: display) {
-                NSWorkspace.shared.activateFileViewerSelecting([path])
-            }),
-            .item(MenuItem("Copy path", icon: .copy, hint: display) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(path.path(percentEncoded: false), forType: .string)
-            }),
+            .item(
+                MenuItem("Reveal in Finder", icon: .reveal, hint: display) {
+                    NSWorkspace.shared.activateFileViewerSelecting([path])
+                }
+            ),
+            .item(
+                MenuItem("Copy path", icon: .copy, hint: display) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(path.path(percentEncoded: false), forType: .string)
+                }
+            ),
         ]
+    }
+}
+
+/// A view of the sidebar with its planned height and the space above it.
+private struct Slot {
+    let view: NSView
+    let height: CGFloat
+    let margin: CGFloat
+
+    init(_ view: NSView, _ height: CGFloat, _ margin: CGFloat) {
+        self.view = view
+        self.height = height
+        self.margin = margin
     }
 }
 

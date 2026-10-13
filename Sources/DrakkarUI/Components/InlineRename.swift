@@ -7,7 +7,7 @@ import DrakkarCore
 package final class InlineRenameField: FlippedView {
     /// Runs with the trimmed new name on ↵; not called for an empty name.
     package var onCommit: ((String) -> Void)?
-    /// Runs on Esc, on the cancel link, and when the field loses focus.
+    /// Runs on Esc and on the cancel link; losing focus leaves the field open.
     package var onCancel: (() -> Void)?
 
     private let box: FieldBox
@@ -97,11 +97,6 @@ extension InlineRenameField: NSTextFieldDelegate {
             return false
         }
     }
-
-    package func controlTextDidEndEditing(_ notification: Notification) {
-        // A click elsewhere ends editing without saving, like Esc.
-        Task { @MainActor [weak self] in self?.cancel() }
-    }
 }
 
 /// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
@@ -115,6 +110,12 @@ package final class EmptyStateView: FlippedView {
     private let detail: TextLabel?
     private let actions: [NSView]
     private let contentWidth: CGFloat = 460
+
+    private struct Block {
+        let view: NSView
+        let height: CGFloat
+        let gap: CGFloat
+    }
 
     /// Creates the message.
     ///
@@ -137,7 +138,9 @@ package final class EmptyStateView: FlippedView {
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps() }
-        self.detail = detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps() }
+        self.detail = detail.map {
+            TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
+        }
         self.actions = actions
         super.init(frame: .zero)
         [self.glyph, self.dot, self.title, self.message, self.detail].compactMap(\.self).forEach(addSubview)
@@ -155,20 +158,28 @@ package final class EmptyStateView: FlippedView {
         super.layout()
         let width = min(contentWidth, bounds.width - 48)
         let left = (bounds.width - width) / 2
-        var blocks: [(NSView, CGFloat, CGFloat)] = []
-        if let glyph { blocks.append((glyph, glyph.fittingSize.height, 14)) }
-        blocks.append((title, 20, 8))
-        if let message { blocks.append((message, message.fittingHeight(width: width), 8)) }
-        if let detail { blocks.append((detail, detail.fittingHeight(width: width), 18)) }
+        var blocks: [Block] = []
+        if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: 14)) }
+        blocks.append(Block(view: title, height: 20, gap: 8))
+        if let message { blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: 8)) }
+        if let detail { blocks.append(Block(view: detail, height: detail.fittingHeight(width: width), gap: 18)) }
         let actionsHeight: CGFloat = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
-        let total = blocks.reduce(0) { $0 + $1.1 + $1.2 } + actionsHeight
+        let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight
         var y = ((bounds.height - total) / 2).rounded()
-        for (view, height, gap) in blocks {
+        for block in blocks {
+            let view = block.view
+            let height = block.height
+            let gap = block.gap
             if view === title {
                 let titleWidth = title.fittingWidth
                 let dotWidth: CGFloat = dot == nil ? 0 : Metrics.dotLarge + DesignTokens.Space.s8
                 let x = (bounds.width - titleWidth - dotWidth) / 2
-                dot?.frame = NSRect(x: x, y: y + (height - Metrics.dotLarge) / 2, width: Metrics.dotLarge, height: Metrics.dotLarge)
+                dot?.frame = NSRect(
+                    x: x,
+                    y: y + (height - Metrics.dotLarge) / 2,
+                    width: Metrics.dotLarge,
+                    height: Metrics.dotLarge
+                )
                 title.frame = NSRect(x: x + dotWidth, y: y, width: titleWidth, height: height)
             } else if view === glyph {
                 view.frame = NSRect(x: left, y: y, width: width, height: height)

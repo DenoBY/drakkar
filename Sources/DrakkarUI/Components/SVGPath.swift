@@ -43,9 +43,22 @@ package enum SVGPath {
         }
 
         private mutating func run(_ command: Character) -> Bool {
-            let relative = command.isLowercase
-            let origin = relative ? current : .zero
+            let origin = command.isLowercase ? current : .zero
             switch command.uppercased() {
+            case "M", "L", "H", "V": return straight(command.uppercased(), origin: origin)
+            case "C", "S", "Q", "T": return curve(command.uppercased(), origin: origin)
+            case "A": return arcCommand(origin: origin)
+            case "Z":
+                path.closeSubpath()
+                current = start
+                lastControl = nil
+                return true
+            default: return false
+            }
+        }
+
+        private mutating func straight(_ command: String, origin: CGPoint) -> Bool {
+            switch command {
             case "M":
                 guard let point = point(relativeTo: origin) else { return false }
                 path.move(to: point)
@@ -58,9 +71,20 @@ package enum SVGPath {
             case "H":
                 guard let x = number() else { return false }
                 line(to: CGPoint(x: x + origin.x, y: current.y))
-            case "V":
+            default:
                 guard let y = number() else { return false }
                 line(to: CGPoint(x: current.x, y: y + origin.y))
+            }
+            return true
+        }
+
+        /// The previous control point mirrored through the current point, for `S` and `T`.
+        private var reflectedControl: CGPoint {
+            lastControl.map { CGPoint(x: 2 * current.x - $0.x, y: 2 * current.y - $0.y) } ?? current
+        }
+
+        private mutating func curve(_ command: String, origin: CGPoint) -> Bool {
+            switch command {
             case "C":
                 guard let first = point(relativeTo: origin), let second = point(relativeTo: origin),
                     let end = point(relativeTo: origin)
@@ -70,8 +94,7 @@ package enum SVGPath {
                 current = end
             case "S":
                 guard let second = point(relativeTo: origin), let end = point(relativeTo: origin) else { return false }
-                let first = lastControl.map { CGPoint(x: 2 * current.x - $0.x, y: 2 * current.y - $0.y) } ?? current
-                path.addCurve(to: end, control1: first, control2: second)
+                path.addCurve(to: end, control1: reflectedControl, control2: second)
                 lastControl = second
                 current = end
             case "Q":
@@ -79,25 +102,22 @@ package enum SVGPath {
                 path.addQuadCurve(to: end, control: control)
                 lastControl = control
                 current = end
-            case "T":
+            default:
                 guard let end = point(relativeTo: origin) else { return false }
-                let control = lastControl.map { CGPoint(x: 2 * current.x - $0.x, y: 2 * current.y - $0.y) } ?? current
+                let control = reflectedControl
                 path.addQuadCurve(to: end, control: control)
                 lastControl = control
                 current = end
-            case "A":
-                guard let rx = number(), let ry = number(), let rotation = number(), let large = flag(),
-                    let sweep = flag(), let end = point(relativeTo: origin)
-                else { return false }
-                arc(to: end, radii: CGSize(width: rx, height: ry), rotation: rotation, large: large, sweep: sweep)
-                lastControl = nil
-            case "Z":
-                path.closeSubpath()
-                current = start
-                lastControl = nil
-            default:
-                return false
             }
+            return true
+        }
+
+        private mutating func arcCommand(origin: CGPoint) -> Bool {
+            guard let rx = number(), let ry = number(), let rotation = number(), let large = flag(),
+                let sweep = flag(), let end = point(relativeTo: origin)
+            else { return false }
+            arc(to: end, radii: CGSize(width: rx, height: ry), rotation: rotation, large: large, sweep: sweep)
+            lastControl = nil
             return true
         }
 
@@ -105,6 +125,29 @@ package enum SVGPath {
             path.addLine(to: point)
             current = point
             lastControl = nil
+        }
+
+        /// An ellipse with its axes turned by an angle.
+        private struct Ellipse {
+            let center: CGPoint
+            let rx: CGFloat
+            let ry: CGFloat
+            let cosPhi: CGFloat
+            let sinPhi: CGFloat
+
+            func point(at theta: CGFloat) -> CGPoint {
+                CGPoint(
+                    x: center.x + rx * cos(theta) * cosPhi - ry * sin(theta) * sinPhi,
+                    y: center.y + rx * cos(theta) * sinPhi + ry * sin(theta) * cosPhi
+                )
+            }
+
+            func derivative(at theta: CGFloat) -> CGPoint {
+                CGPoint(
+                    x: -rx * sin(theta) * cosPhi - ry * cos(theta) * sinPhi,
+                    y: -rx * sin(theta) * sinPhi + ry * cos(theta) * cosPhi
+                )
+            }
         }
 
         /// Adds an elliptical arc as cubic curves (SVG 1.1 implementation notes, F.6).
@@ -133,9 +176,15 @@ package enum SVGPath {
             if large == sweep { factor = -factor }
             let cx1 = factor * rx * y1 / ry
             let cy1 = -factor * ry * x1 / rx
-            let center = CGPoint(
-                x: cosPhi * cx1 - sinPhi * cy1 + (current.x + end.x) / 2,
-                y: sinPhi * cx1 + cosPhi * cy1 + (current.y + end.y) / 2
+            let ellipse = Ellipse(
+                center: CGPoint(
+                    x: cosPhi * cx1 - sinPhi * cy1 + (current.x + end.x) / 2,
+                    y: sinPhi * cx1 + cosPhi * cy1 + (current.y + end.y) / 2
+                ),
+                rx: rx,
+                ry: ry,
+                cosPhi: cosPhi,
+                sinPhi: sinPhi
             )
             let startAngle = angle(from: CGPoint(x: 1, y: 0), to: CGPoint(x: (x1 - cx1) / rx, y: (y1 - cy1) / ry))
             var delta = angle(
@@ -144,17 +193,22 @@ package enum SVGPath {
             )
             if !sweep && delta > 0 { delta -= 2 * .pi }
             if sweep && delta < 0 { delta += 2 * .pi }
+            addCurves(along: ellipse, from: startAngle, by: delta)
+            current = end
+        }
 
+        /// Approximates the arc of `ellipse` from `start` over `delta` radians with quarter-turn cubics.
+        private func addCurves(along ellipse: Ellipse, from start: CGFloat, by delta: CGFloat) {
             let segments = max(1, Int((abs(delta) / (.pi / 2)).rounded(.up)))
             let step = delta / CGFloat(segments)
             let kappa = 4 / 3 * tan(step / 4)
-            var theta = startAngle
+            var theta = start
             for _ in 0..<segments {
                 let next = theta + step
-                let p1 = ellipsePoint(center, rx, ry, cosPhi, sinPhi, theta)
-                let p2 = ellipsePoint(center, rx, ry, cosPhi, sinPhi, next)
-                let d1 = ellipseDerivative(rx, ry, cosPhi, sinPhi, theta)
-                let d2 = ellipseDerivative(rx, ry, cosPhi, sinPhi, next)
+                let p1 = ellipse.point(at: theta)
+                let p2 = ellipse.point(at: next)
+                let d1 = ellipse.derivative(at: theta)
+                let d2 = ellipse.derivative(at: next)
                 path.addCurve(
                     to: p2,
                     control1: CGPoint(x: p1.x + kappa * d1.x, y: p1.y + kappa * d1.y),
@@ -162,34 +216,6 @@ package enum SVGPath {
                 )
                 theta = next
             }
-            current = end
-        }
-
-        private func ellipsePoint(
-            _ center: CGPoint,
-            _ rx: CGFloat,
-            _ ry: CGFloat,
-            _ cosPhi: CGFloat,
-            _ sinPhi: CGFloat,
-            _ theta: CGFloat
-        ) -> CGPoint {
-            CGPoint(
-                x: center.x + rx * cos(theta) * cosPhi - ry * sin(theta) * sinPhi,
-                y: center.y + rx * cos(theta) * sinPhi + ry * sin(theta) * cosPhi
-            )
-        }
-
-        private func ellipseDerivative(
-            _ rx: CGFloat,
-            _ ry: CGFloat,
-            _ cosPhi: CGFloat,
-            _ sinPhi: CGFloat,
-            _ theta: CGFloat
-        ) -> CGPoint {
-            CGPoint(
-                x: -rx * sin(theta) * cosPhi - ry * cos(theta) * sinPhi,
-                y: -rx * sin(theta) * sinPhi + ry * cos(theta) * cosPhi
-            )
         }
 
         private func angle(from u: CGPoint, to v: CGPoint) -> CGFloat {

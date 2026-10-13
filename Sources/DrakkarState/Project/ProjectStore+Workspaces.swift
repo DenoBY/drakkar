@@ -42,7 +42,9 @@ extension ProjectStore {
             let created = try await services.worktrees.create(options, in: project.root, layout: layout)
             creatingWorkspace = nil
             adopt(workspaces.map(asWorkspace) + [created.workspace])
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path) }) {
+            if let workspace = workspaces.first(where: {
+                PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path)
+            }) {
                 addTab(in: workspace.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
             }
             reportProblems(of: created)
@@ -114,7 +116,7 @@ extension ProjectStore {
         workspaces.contains { $0.folderName == name || $0.name == name }
     }
 
-    /// A free name made from `name`: `ring-buffer-2`, `ring-buffer-3`…
+    /// A free name made from `name`, such as `ring-buffer-2`.
     package func freeName(basedOn name: String) -> String {
         var number = 2
         while isWorkspaceNameTaken("\(name)-\(number)") { number += 1 }
@@ -127,7 +129,9 @@ extension ProjectStore {
 
     private func reportProblems(of created: CreatedWorkspace) {
         var problems: [String] = []
-        if !created.missingPaths.isEmpty { problems.append("Not found: " + created.missingPaths.joined(separator: ", ")) }
+        if !created.missingPaths.isEmpty {
+            problems.append("Not found: " + created.missingPaths.joined(separator: ", "))
+        }
         if !created.failedCopies.isEmpty {
             problems.append("Not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
         }
@@ -140,7 +144,10 @@ extension ProjectStore {
             break
         }
         guard !problems.isEmpty else { return }
-        notice = .failure(title: "\(created.workspace.name) created with problems", detail: problems.joined(separator: " · "))
+        notice = .failure(
+            title: "\(created.workspace.name) created with problems",
+            detail: problems.joined(separator: " · ")
+        )
     }
 
     /// Turns a creation failure into the card's text.

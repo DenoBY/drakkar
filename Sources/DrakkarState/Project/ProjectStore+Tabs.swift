@@ -63,7 +63,9 @@ extension ProjectStore {
     @discardableResult
     package func openCustomTab(_ content: CustomTabContent, in workspace: WorkspaceModel? = nil) -> TabModel {
         if let open = tabs.first(where: {
-            if case .custom(let existing) = $0.content { return existing.kind == content.kind && existing.key == content.key }
+            if case .custom(let existing) = $0.content {
+                return existing.kind == content.kind && existing.key == content.key
+            }
             return false
         }) {
             activate(open)
@@ -178,7 +180,9 @@ extension ProjectStore {
 
     /// Applies the answer of the close dialog.
     ///
-    /// - Parameter dontAskAgain: From now on busy tabs close without asking and keep running.
+    /// - Parameters:
+    ///   - answer: Keep running, stop, or cancel.
+    ///   - dontAskAgain: From now on busy tabs close without asking and keep running.
     package func answerClose(_ answer: CloseAnswer, dontAskAgain: Bool = false) {
         guard case .close(let request) = dialog else { return }
         dialog = nil
@@ -271,7 +275,8 @@ extension ProjectStore {
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
         pane.exit = PaneExit(code: code, date: Date())
         pane.isStarting = false
-        pane.status = code == 0 ? .stopped : .exited(code: code)
+        // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
+        pane.status = .exited(code: code)
         app?.scheduleSave()
     }
 

@@ -35,7 +35,11 @@ enum MainMenu {
                     item("Reopen Closed Tab", #selector(ProjectWindowController.reopenClosedTab(_:)), "T"),
                     .separator(),
                     item("New Workspace", #selector(ProjectWindowController.newWorkspace(_:)), "n"),
-                    item("New Workspace with Options…", #selector(ProjectWindowController.newWorkspaceWithOptions(_:)), "N"),
+                    item(
+                        "New Workspace with Options…",
+                        #selector(ProjectWindowController.newWorkspaceWithOptions(_:)),
+                        "N"
+                    ),
                     .separator(),
                     item("Open Folder…", #selector(AppDelegate.openFolder(_:)), "o"),
                     item("Open File…", #selector(ProjectWindowController.openFileQuickly(_:)), "p"),
@@ -100,7 +104,12 @@ enum MainMenu {
                     item("Review Changes", #selector(ProjectWindowController.reviewChanges(_:)), "r"),
                     item("Commit…", #selector(ProjectWindowController.commitChanges(_:)), "k"),
                     item("Push…", #selector(ProjectWindowController.pushBranch(_:)), "K"),
-                    item("Update Project", #selector(ProjectWindowController.updateProject(_:)), "t", [.command, .option]),
+                    item(
+                        "Update Project",
+                        #selector(ProjectWindowController.updateProject(_:)),
+                        "t",
+                        [.command, .option]
+                    ),
                     item("New Branch…", #selector(ProjectWindowController.newBranch(_:)), "n", [.command, .option]),
                 ]
             )

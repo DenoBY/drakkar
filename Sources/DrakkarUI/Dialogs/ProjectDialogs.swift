@@ -47,7 +47,9 @@ enum ProjectDialogs {
             buttons: canKeep ? [cancel, stop, keep] : [cancel, stop]
         )
         cancel.onPress = { [weak project] in project?.answerClose(.cancel) }
-        stop.onPress = { [weak project, weak dontAsk] in project?.answerClose(.stop, dontAskAgain: dontAsk?.isOn ?? false) }
+        stop.onPress = { [weak project, weak dontAsk] in
+            project?.answerClose(.stop, dontAskAgain: dontAsk?.isOn ?? false)
+        }
         keep.onPress = { [weak project, weak dontAsk] in
             project?.answerClose(.keepRunning, dontAskAgain: dontAsk?.isOn ?? false)
         }

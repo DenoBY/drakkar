@@ -24,7 +24,6 @@ final class WindowHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
-        if state == "exited" { setenv("FAKE_CLAUDE_EXIT", "1", 1) }
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
         demo = DemoServices(root: root, claude: claude)
         store = AppStore(services: demo.services)
@@ -42,8 +41,18 @@ final class WindowHarness {
     }
 
     private func build() async {
-        for folder in ["drakkar/.worktrees/fix-reattach", "drakkar/.worktrees/ring-buffer", "drakkar/.worktrees/docs-update", "backend", "familiar", "notes"] {
+        for folder in [
+            "drakkar/.worktrees/fix-reattach", "drakkar/.worktrees/ring-buffer", "drakkar/.worktrees/docs-update",
+            "backend", "familiar", "notes",
+        ] {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
+        }
+        // The fake claude in ring-buffer exits with code 1 when this file is there.
+        let exitMarker = path("drakkar/.worktrees/ring-buffer/.exit")
+        if state == "exited" {
+            FileManager.default.createFile(atPath: exitMarker.path(percentEncoded: false), contents: nil)
+        } else {
+            try? FileManager.default.removeItem(at: exitMarker)
         }
         await store.start(launchDirectory: nil)
         let drakkar = await store.open(path("drakkar"))
@@ -76,7 +85,9 @@ final class WindowHarness {
             project.open(workspace)
             await settle(0.4)
         }
-        if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }), let tab = project.tab(for: fix) {
+        if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
+            let tab = project.tab(for: fix)
+        {
             project.activate(tab)
             project.split(.sideBySide, kind: .shell, in: tab)
             project.split(.stacked, kind: .shell, in: tab)
@@ -105,16 +116,25 @@ final class WindowHarness {
 
     private func apply(_ state: String, to project: ProjectStore) async {
         guard let controller = coordinator.frontController, let window = controller.window else { return }
-        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+        if openMenu(state, project: project, controller: controller, window: window) { return }
+        await runFlow(state, project: project, controller: controller, window: window)
+    }
+
+    /// Opens the menu a state shows; false when the state is not a menu.
+    private func openMenu(
+        _ state: String,
+        project: ProjectStore,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) -> Bool {
         switch state {
-        case "close":
-            if let fix, let tab = project.tab(for: fix) { project.requestClose(tab) }
         case "ctxrow":
             click(window, at: NSPoint(x: 150, y: 371), right: true)
         case "ctxmain":
             click(window, at: NSPoint(x: 150, y: 227), right: true)
         case "ctxtab":
-            if let fix, let tab = project.tab(for: fix), let x = tabX(project, tab) {
+            let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+            if let tab = fix.flatMap(project.tab(for:)), let x = tabX(project, tab) {
                 click(window, at: NSPoint(x: x, y: 70), right: true)
             }
         case "newtab":
@@ -122,17 +142,32 @@ final class WindowHarness {
         case "split":
             controller.splitRight(nil)
         case "wsmenu":
-            click(window, at: NSPoint(x: 254, y: 507), right: false)
+            let split = views(of: SplitChromeButton.self, in: window.contentView).first {
+                !$0.isHiddenOrHasHiddenAncestor
+            }
+            split?.more.onPress?()
         case "branch":
-            click(window, at: NSPoint(x: 1370, y: 21), right: false)
-        case "rename":
-            if let fix { project.beginRename(.workspace(fix.path)) }
+            press(in: window) { $0.toolTip == "Branch of the project in your main checkout" }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Runs the store actions that lead to a state: dialogs, errors, new workspaces.
+    private func runFlow(
+        _ state: String,
+        project: ProjectStore,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) async {
+        if changeTabs(state, project: project) { return }
+        switch state {
         case "nw", "nwtaken":
             controller.newWorkspaceWithOptions(nil)
-            if state == "nwtaken" {
-                await settle()
-                typeName("ring-buffer", in: window)
-            }
+            guard state == "nwtaken" else { return }
+            await settle()
+            typeName("ring-buffer", in: window)
         case "created":
             await project.newWorkspace(agent: .claude)
         case "notfound":
@@ -141,11 +176,28 @@ final class WindowHarness {
         case "wserror":
             await demo.failNextWorkspace()
             await project.newWorkspace(agent: .claude)
-        case "gitlog":
-            project.toggleGitLog()
         default:
             break
         }
+    }
+
+    /// Closes, renames or shows tabs for a state; false when the state needs something else.
+    private func changeTabs(_ state: String, project: ProjectStore) -> Bool {
+        let fix = project.workspaces.first { $0.folderName == "fix-reattach" }
+        let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
+        switch state {
+        case "close":
+            if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
+        case "rename":
+            if let fix { project.beginRename(.workspace(fix.path)) }
+        case "gitlog":
+            project.toggleGitLog()
+        case "exited":
+            if let tab = ring.flatMap(project.tab(for:)) { project.activate(tab) }
+        default:
+            return false
+        }
+        return true
     }
 
     private func nogit(_ project: ProjectStore) async {
@@ -184,6 +236,17 @@ final class WindowHarness {
                 window.sendEvent(event)
             }
         }
+    }
+
+    /// Presses the first visible button that `matches`, as a click would.
+    private func press(in window: NSWindow, where matches: (ChromeButton) -> Bool) {
+        let buttons = views(of: ChromeButton.self, in: window.contentView)
+        buttons.first { !$0.isHiddenOrHasHiddenAncestor && matches($0) }?.onPress?()
+    }
+
+    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return (root as? T).map { [$0] } ?? [] + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
     private func typeName(_ text: String, in window: NSWindow) {
@@ -243,13 +306,16 @@ private actor DemoGit: GitClient {
 
     private func project(of folder: URL) -> String {
         let components = folder.standardizedFileURL.pathComponents
-        guard let index = components.firstIndex(of: root.lastPathComponent), index + 1 < components.count else { return "" }
+        guard let index = components.firstIndex(of: root.lastPathComponent), index + 1 < components.count else {
+            return ""
+        }
         return components[index + 1]
     }
 
     func repositoryRoot(containing folder: URL) async throws -> URL? {
         let project = project(of: folder)
-        guard project == "drakkar" || project == "backend" || project == "familiar" || initialized.contains(project) else {
+        guard project == "drakkar" || project == "backend" || project == "familiar" || initialized.contains(project)
+        else {
             return nil
         }
         return root.appending(path: project, directoryHint: .isDirectory)
@@ -270,14 +336,23 @@ private actor DemoGit: GitClient {
             return StatusSnapshot(branch: "main", head: nil, changes: [FileChange(path: "todo.md", kind: .untracked)])
         }
         let changes = (0..<4).map { FileChange(path: "file\($0).py", kind: .modified) }
-        return StatusSnapshot(branch: "main", head: "a41c9e2", upstream: "origin/main", ahead: 2, changes: project == "drakkar" ? changes : [])
+        return StatusSnapshot(
+            branch: "main",
+            head: "a41c9e2",
+            upstream: "origin/main",
+            ahead: 2,
+            changes: project == "drakkar" ? changes : []
+        )
     }
 
-    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] { [] }
+    func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
+        []
+    }
 
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
         let numbers: [String: (Int, Int)] = [
-            "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3), "notes": (214, 0),
+            "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3),
+            "notes": (214, 0),
         ]
         guard let (additions, deletions) = numbers[name(repository)] else { return [] }
         return [DiffStat(path: "x", additions: additions, deletions: deletions)]
@@ -288,12 +363,42 @@ private actor DemoGit: GitClient {
 
     func refs(in repository: URL) async throws -> [BranchRef] {
         [
-            BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "a41c9e2f", upstream: "origin/main", isCurrent: true, date: Date()),
-            BranchRef(name: "ghostty-pin", fullName: "refs/heads/ghostty-pin", kind: .local, target: "b1", upstream: "origin/ghostty-pin", date: Date(timeIntervalSinceNow: -3600)),
-            BranchRef(name: "worktree-fix-reattach", fullName: "refs/heads/worktree-fix-reattach", kind: .local, target: "c1"),
-            BranchRef(name: "worktree-ring-buffer", fullName: "refs/heads/worktree-ring-buffer", kind: .local, target: "d1"),
+            BranchRef(
+                name: "main",
+                fullName: "refs/heads/main",
+                kind: .local,
+                target: "a41c9e2f",
+                upstream: "origin/main",
+                isCurrent: true,
+                date: Date()
+            ),
+            BranchRef(
+                name: "ghostty-pin",
+                fullName: "refs/heads/ghostty-pin",
+                kind: .local,
+                target: "b1",
+                upstream: "origin/ghostty-pin",
+                date: Date(timeIntervalSinceNow: -3600)
+            ),
+            BranchRef(
+                name: "worktree-fix-reattach",
+                fullName: "refs/heads/worktree-fix-reattach",
+                kind: .local,
+                target: "c1"
+            ),
+            BranchRef(
+                name: "worktree-ring-buffer",
+                fullName: "refs/heads/worktree-ring-buffer",
+                kind: .local,
+                target: "d1"
+            ),
             BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "a4"),
-            BranchRef(name: "origin/feature/worktree-fix", fullName: "refs/remotes/origin/feature/worktree-fix", kind: .remote, target: "e1"),
+            BranchRef(
+                name: "origin/feature/worktree-fix",
+                fullName: "refs/remotes/origin/feature/worktree-fix",
+                kind: .remote,
+                target: "e1"
+            ),
         ]
     }
 
@@ -424,12 +529,16 @@ private struct DemoSessions: SessionStore {
                     transcript: URL(filePath: "/")
                 )
             }
-            continuation.yield(directories.first?.lastPathComponent == "drakkar" ? summaries : Array(summaries.prefix(4)))
+            continuation.yield(
+                directories.first?.lastPathComponent == "drakkar" ? summaries : Array(summaries.prefix(4))
+            )
         }
     }
 
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> { AsyncThrowingStream { _ in } }
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        AsyncThrowingStream { _ in }
+    }
     func liveSessions() async -> [LiveSession] { [] }
     func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
