@@ -1,0 +1,126 @@
+import Foundation
+
+/// An arbitrary JSON value, `LSPAny` in the LSP specification.
+///
+/// LSP passes opaque data through the client (`CompletionItem.data`, settings, initialization
+/// options), so those fields are kept as values instead of typed models.
+package enum LSPAny: Sendable, Hashable, Codable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([LSPAny])
+    case object([String: LSPAny])
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([LSPAny].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: LSPAny].self))
+        }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value):
+            // Request ids and positions are integers; `1.0` would not match an id the server echoes.
+            if value.rounded() == value, abs(value) < 9e15 {
+                try container.encode(Int64(value))
+            } else {
+                try container.encode(value)
+            }
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+
+    /// The member `key` of an object, `nil` for other values or a missing key.
+    package subscript(key: String) -> LSPAny? {
+        if case .object(let object) = self { object[key] } else { nil }
+    }
+
+    /// The string, or `nil` for other values.
+    package var stringValue: String? {
+        if case .string(let value) = self { value } else { nil }
+    }
+
+    /// The number as an integer when it has no fractional part.
+    package var intValue: Int? {
+        guard case .number(let value) = self, value.rounded() == value, abs(value) < 9e15 else { return nil }
+        return Int(value)
+    }
+
+    /// The number, or `nil` for other values.
+    package var doubleValue: Double? {
+        if case .number(let value) = self { value } else { nil }
+    }
+
+    /// The boolean, or `nil` for other values.
+    package var boolValue: Bool? {
+        if case .bool(let value) = self { value } else { nil }
+    }
+
+    /// The elements, or `nil` for other values.
+    package var arrayValue: [LSPAny]? {
+        if case .array(let value) = self { value } else { nil }
+    }
+
+    /// The members, or `nil` for other values.
+    package var objectValue: [String: LSPAny]? {
+        if case .object(let value) = self { value } else { nil }
+    }
+
+    /// Whether the value is JSON `null`.
+    package var isNull: Bool { self == .null }
+
+    /// Converts the value to a model type by a JSON round trip.
+    ///
+    /// - Throws: `DecodingError` when the value does not have the model's shape.
+    package func decode<T: Decodable>(_ type: T.Type) throws -> T {
+        try JSONDecoder().decode(T.self, from: JSONEncoder().encode(self))
+    }
+
+    /// Converts a model to a value by a JSON round trip.
+    ///
+    /// - Throws: `EncodingError` when the model cannot be encoded.
+    package init(encoding model: some Encodable) throws {
+        self = try JSONDecoder().decode(LSPAny.self, from: JSONEncoder().encode(model))
+    }
+
+    /// The value at a dotted path such as `intelephense.files`, `nil` when a step is missing.
+    package func value(atPath path: String) -> LSPAny? {
+        var node: LSPAny? = self
+        for key in path.split(separator: ".") {
+            node = node?[String(key)]
+        }
+        return node
+    }
+}
+
+extension LSPAny: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
+    ExpressibleByFloatLiteral, ExpressibleByStringLiteral, ExpressibleByArrayLiteral,
+    ExpressibleByDictionaryLiteral
+{
+    package init(nilLiteral: ()) { self = .null }
+    package init(booleanLiteral value: Bool) { self = .bool(value) }
+    package init(integerLiteral value: Int) { self = .number(Double(value)) }
+    package init(floatLiteral value: Double) { self = .number(value) }
+    package init(stringLiteral value: String) { self = .string(value) }
+    package init(arrayLiteral elements: LSPAny...) { self = .array(elements) }
+    package init(dictionaryLiteral elements: (String, LSPAny)...) {
+        self = .object(Dictionary(elements) { _, last in last })
+    }
+}
