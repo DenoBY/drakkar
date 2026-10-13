@@ -6,6 +6,7 @@ package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout; a file from a newer Drakkar is not read.
     ///
     /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
+    /// `panels` came without a new version: an older Drakkar that drops it only resets the sizes.
     package static let currentVersion = 3
 
     package var version = Self.currentVersion
@@ -19,9 +20,11 @@ package struct AppState: Sendable, Hashable, Codable {
     package var projectPreferences: [ProjectPreferences]
     /// Tabs of projects that are not open in a window; they come back when the project opens.
     package var closedProjects: [ProjectLayout]
+    /// Sizes the user dragged the sidebar and the Git log to, shared by every window.
+    package var panels: PanelSizes
 
     private enum CodingKeys: String, CodingKey {
-        case version, projects, groups, windows, projectPreferences, closedProjects
+        case version, projects, groups, windows, projectPreferences, closedProjects, panels
     }
 
     package init(
@@ -29,13 +32,15 @@ package struct AppState: Sendable, Hashable, Codable {
         groups: [ProjectGroup] = [],
         windows: [WindowLayout] = [],
         projectPreferences: [ProjectPreferences] = [],
-        closedProjects: [ProjectLayout] = []
+        closedProjects: [ProjectLayout] = [],
+        panels: PanelSizes = PanelSizes()
     ) {
         self.projects = projects
         self.groups = groups
         self.windows = windows
         self.projectPreferences = projectPreferences
         self.closedProjects = closedProjects
+        self.panels = panels
     }
 
     package init(from decoder: any Decoder) throws {
@@ -46,6 +51,33 @@ package struct AppState: Sendable, Hashable, Codable {
         windows = try container.decode([WindowLayout].self, forKey: .windows)
         projectPreferences = try container.decodeIfPresent([ProjectPreferences].self, forKey: .projectPreferences) ?? []
         closedProjects = try container.decodeIfPresent([ProjectLayout].self, forKey: .closedProjects) ?? []
+        // Only sizes: a value this Drakkar cannot read falls back to the defaults rather than
+        // failing the whole file and losing the windows.
+        panels = (try? container.decodeIfPresent(PanelSizes.self, forKey: .panels)) ?? PanelSizes()
+    }
+}
+
+/// Sizes the user dragged the window's panels to; `nil` keeps the default size.
+package struct PanelSizes: Sendable, Hashable, Codable {
+    /// Width of the sidebar in points, one width in every mode so it does not jump.
+    package var sidebarWidth: Double?
+    /// Height of the Git log panel in points.
+    package var gitLogHeight: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case sidebarWidth, gitLogHeight
+    }
+
+    package init(sidebarWidth: Double? = nil, gitLogHeight: Double? = nil) {
+        self.sidebarWidth = sidebarWidth
+        self.gitLogHeight = gitLogHeight
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // A size this Drakkar cannot read is the default size, not a broken file.
+        sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
+        gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
     }
 }
 

@@ -15,7 +15,13 @@ package final class ProjectView: FlippedView {
     /// Status bars the Sessions and Files modes draw instead of the project's.
     private var providedBars: [WorkMode: NSView] = [:]
     private let statusBar: StatusBarView
+    private let sidebarEdge = DividerHandle(.horizontal)
+    /// Width of the sidebar when the current drag of its edge began.
+    private var dragStartWidth: CGFloat = 0
+    /// Width the user dragged the sidebar to, `nil` for the default; the layout keeps it in limits.
+    private var wantedSidebarWidth: Double?
     private var loop: ObservationLoop?
+    private var sizeLoop: ObservationLoop?
 
     /// Creates the view; `onNewWorkspaceWithOptions` opens the New workspace form.
     package init(
@@ -33,7 +39,24 @@ package final class ProjectView: FlippedView {
         addSubview(workspaces)
         addSubview(sidebar)
         addSubview(statusBar)
+        addSubview(sidebarEdge)
+        sidebarEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartWidth = sidebar.frame.width
+        }
+        sidebarEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            let width = PanelLimits.sidebarWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
+            project.app?.resizeSidebar(to: Double(width))
+        }
+        sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
+        // Apart from `render`, which also moves focus: a drag changes the width many times a second.
+        sizeLoop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            wantedSidebarWidth = project.app?.sidebarWidth
+            needsLayout = true
+        }
     }
 
     @available(*, unavailable)
@@ -47,6 +70,7 @@ package final class ProjectView: FlippedView {
     private func render() {
         let mode = project.mode
         sidebar.isHidden = project.isSidebarHidden
+        sidebarEdge.isHidden = project.isSidebarHidden
         workspaces.isHidden = mode != .workspaces
         if mode != .workspaces, provided[mode] == nil {
             let provider = mode == .sessions ? hooks.sessions : hooks.files
@@ -73,8 +97,11 @@ package final class ProjectView: FlippedView {
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
         for bar in providedBars.values { bar.frame = statusBar.frame }
         let height = bounds.height - barHeight
-        let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : Metrics.sidebarWidth
-        sidebar.frame = NSRect(x: 0, y: 0, width: Metrics.sidebarWidth, height: height)
+        let width = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: bounds.width)
+        let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : width
+        sidebar.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let thickness = Metrics.resizeHandleThickness
+        sidebarEdge.frame = NSRect(x: width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
         let area = NSRect(x: sidebarWidth, y: 0, width: bounds.width - sidebarWidth, height: height)
         workspaces.frame = area
         for view in provided.values { view.frame = area }

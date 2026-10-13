@@ -8,8 +8,16 @@ import DrakkarCore
 package enum Metrics {
     // MARK: - Window
 
-    /// Width of the sidebar in every mode, so it does not jump when the mode changes.
+    /// Default width of the sidebar, the same in every mode so it does not jump when the mode changes.
     package static let sidebarWidth: CGFloat = 280
+    /// Widths the sidebar can be dragged between.
+    ///
+    /// Not on the boards, which draw only the default: set when the edge became draggable.
+    package static let sidebarWidthRange: ClosedRange<CGFloat> = 200...480
+    /// Width a dragged sidebar always leaves the work area.
+    package static let workAreaMinWidth: CGFloat = 400
+    /// Thickness of the invisible strip that drags a panel's edge; the visible line stays 1 pt.
+    package static let resizeHandleThickness: CGFloat = 5
     /// Padding inside the sidebar.
     package static let sidebarPadding: CGFloat = 12
     /// Height of the inner tab strip above the panes.
