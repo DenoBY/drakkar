@@ -67,12 +67,13 @@ enum TranscriptText {
     /// Slash commands become `/name args`. Returns an empty string for records that are pure noise:
     /// command caveats, local command output, system reminders and background task reports.
     static func userDisplay(_ text: String) -> String {
-        var text = text
+        let (typed, pastes) = splitPastes(text)
+        var text = typed
         for tag in ["local-command-caveat", "local-command-stdout", "command-message", "task-notification"] {
             text = removingElements(tag, from: text)
         }
         text = removingElements("system-reminder", from: text).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return "" }
+        guard !text.isEmpty else { return pastes.isEmpty ? "" : pastedTitle }
         if let name = element("command-name", in: text) {
             let args = element("command-args", in: text) ?? ""
             return "\(name) \(args)".trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,6 +84,84 @@ enum TranscriptText {
                 .replacingOccurrences(of: "</\(tag)>", with: " ")
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The prompt text when the user typed nothing but pasted.
+    static let pastedTitle = "Pasted text"
+
+    /// Splits `<pasted_content id="…">…</pasted_content id="…">` blocks out of a prompt.
+    ///
+    /// Claude Code wraps every paste this way; the closing tag repeats the id attribute. A paste
+    /// without a closing tag runs to the end of the text. Bodies are cleaned by ``tidyPaste(_:)``;
+    /// a paste that is empty after that is dropped.
+    /// - Returns: The typed text with the pastes cut out (a space where each was) and the pastes in order.
+    static func splitPastes(_ text: String) -> (typed: String, pastes: [String]) {
+        let tag = "pasted_content"
+        guard text.contains("<\(tag)") else { return (text, []) }
+        var typed = ""
+        var pastes: [String] = []
+        var rest = text[...]
+        while let open = openingTag(tag, in: rest) {
+            typed += rest[..<open.lowerBound] + " "
+            let afterOpen = rest[open.upperBound...]
+            if let close = closingTag(tag, in: afterOpen) {
+                pastes.append(tidyPaste(String(afterOpen[..<close.lowerBound])))
+                rest = afterOpen[close.upperBound...]
+            } else {
+                pastes.append(tidyPaste(String(afterOpen)))
+                rest = ""
+            }
+        }
+        typed += rest
+        return (typed, pastes.filter { !$0.isEmpty })
+    }
+
+    /// A paste without blank lines at both ends and with runs of blank lines folded to one.
+    static func tidyPaste(_ text: String) -> String {
+        var lines: [Substring] = []
+        var blanks = 0
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = line.hasSuffix("\r") ? line.dropLast() : line
+            if line.allSatisfy(\.isWhitespace) {
+                blanks += 1
+                continue
+            }
+            if blanks > 0, !lines.isEmpty {
+                lines.append(contentsOf: repeatElement("", count: blanks >= 3 ? 1 : blanks))
+            }
+            blanks = 0
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// `<tag>` or `<tag attr="…">`, but not `<tag_other>`.
+    private static func openingTag(_ tag: String, in text: Substring) -> Range<String.Index>? {
+        var from = text.startIndex
+        while let start = text.range(of: "<\(tag)", range: from..<text.endIndex) {
+            let next = start.upperBound
+            if next < text.endIndex, text[next] == ">" || text[next].isWhitespace,
+                let end = text[next...].firstIndex(of: ">")
+            {
+                return start.lowerBound..<text.index(after: end)
+            }
+            from = next
+        }
+        return nil
+    }
+
+    private static func closingTag(_ tag: String, in text: Substring) -> Range<String.Index>? {
+        var from = text.startIndex
+        while let start = text.range(of: "</\(tag)", range: from..<text.endIndex) {
+            let next = start.upperBound
+            if next < text.endIndex, text[next] == ">" || text[next].isWhitespace,
+                let end = text[next...].firstIndex(of: ">")
+            {
+                return start.lowerBound..<text.index(after: end)
+            }
+            from = next
+        }
+        return nil
     }
 
     /// Trimmed contents of the first `<tag>…</tag>` in `text`.

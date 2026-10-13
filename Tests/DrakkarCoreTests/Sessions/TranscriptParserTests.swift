@@ -414,6 +414,34 @@ struct TranscriptParserTests {
         #expect(prompts == ["/model opus", "Check it"])
     }
 
+    @Test("Pasted blocks become tidy paste items after the prompt; typed words stay")
+    func pastedContent() {
+        let text =
+            "Why \n\n<pasted_content id=\"a1\">\n\n\nfirst\n\n\n\n\nsecond\n\n</pasted_content id=\"a1\">\n\n and "
+            + "<pasted_content id=\"b2\">\nthird\n</pasted_content id=\"b2\"> ?"
+        let items = parse([Fixture.user("u1", text)])
+        #expect(items.count == 3)
+        guard case .prompt(let prompt, _) = items[0] else {
+            Issue.record("no prompt")
+            return
+        }
+        #expect(prompt.split(whereSeparator: \.isWhitespace).joined(separator: " ") == "Why and ?")
+        #expect(items[1] == .paste(text: "first\n\nsecond"))
+        #expect(items[2] == .paste(text: "third"))
+    }
+
+    @Test("A paste without a closing tag runs to the end; a paste-only prompt keeps a title")
+    func unterminatedPaste() {
+        let items = parse([Fixture.user("u1", "<pasted_content id=\"x\">\nline 1\nline 2\n")])
+        #expect(items.count == 2)
+        guard case .prompt(let prompt, _) = items[0] else {
+            Issue.record("no prompt")
+            return
+        }
+        #expect(prompt == "Pasted text")
+        #expect(items[1] == .paste(text: "line 1\nline 2"))
+    }
+
     @Test("API errors are error notices, not answers")
     func apiError() {
         let items = parse([

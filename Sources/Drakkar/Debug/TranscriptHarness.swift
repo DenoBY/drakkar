@@ -64,6 +64,9 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         if isWide {
             window.title = "Transcript · wide"
             transcript.setItems(TranscriptWideSample.items)
+            if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {
+                transcript.setAllExpanded(true)
+            }
             if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
                 transcript.scrollToPrompt(prompt)
             }

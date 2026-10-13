@@ -24,6 +24,11 @@ struct TranscriptStyle {
     /// The narrowest the thumb of that scroll bar gets.
     static let stripThumbMinWidth = Theme.Space.s24
 
+    /// Tool output, 7.3:1 on the transcript background (the answer is 9.7:1).
+    private static let outputText = RGBA(hex: 0xB4BBC3)
+    /// Line numbers and rules, 4.9:1 (`text-faint` is 3:1, too dim for a transcript).
+    private static let faintText = RGBA(hex: 0x8A9096)
+
     init() {
         let terminal = Theme.Text.terminal
         let font = terminal.nsFont
@@ -64,10 +69,10 @@ struct TranscriptStyle {
         let token: RGBA =
             switch ink {
             case .primary: Theme.Color.textPrimary
-            case .body: Theme.Color.textBody
-            case .terminal: Theme.Color.textTerminal
+            case .body, .terminal: Theme.Color.termForeground
             case .muted: Theme.Color.textMuted
-            case .faint: Theme.Color.textFaint
+            case .output: Self.outputText
+            case .faint: Self.faintText
             case .done: Theme.Color.statusDone
             case .error: Theme.Color.statusError
             case .syntax(let role): role.color
