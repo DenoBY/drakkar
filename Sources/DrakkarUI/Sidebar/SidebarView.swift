@@ -193,7 +193,7 @@ private final class ModeItem: Surface {
     }
 }
 
-/// The status bar: the Git log toggle, where the active tab runs, its branch, agents by status,
+/// The status bar: the Git log toggle, where the active tab runs, its branch when it is not the title bar's, agents by status,
 /// panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
@@ -229,7 +229,10 @@ package final class StatusBarView: Surface {
         let path = workspace.path.standardizedFileURL.pathComponents
         let relative = path.starts(with: root) ? path.dropFirst(root.count) : []
         location.stringValue = "This Mac · " + ([project.project.name] + relative).joined(separator: "/")
-        branch.attributedStringValue = branchText(project, workspace: workspace)
+        // The title bar shows the main checkout's branch; the bar adds only a different one.
+        branch.attributedStringValue =
+            project.repository.isGit && workspace.isMain
+            ? NSAttributedString() : branchText(project, workspace: workspace)
         counts.attributedStringValue = countsText(project.counts)
         let panes = tab?.orderedPanes.count ?? 0
         var paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
@@ -292,7 +295,8 @@ package final class StatusBarView: Surface {
         let height = bounds.height
         typealias Dims = SidebarMetrics
         var x = Dims.statusPadding
-        for label in [location, branch, counts] {
+        for label in [location, branch, counts] where !label.attributedStringValue.string.isEmpty || label === location
+        {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
             x += width + Dims.statusGap - Dims.labelSlack

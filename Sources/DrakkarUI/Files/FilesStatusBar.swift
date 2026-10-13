@@ -8,6 +8,7 @@ import DrakkarState
 /// In a narrow window the items give way in the order of ``StatusBarFit``.
 package final class FilesStatusBar: Surface {
     private let store: FilesStore
+    private let project: ProjectStore
     private let copy = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let stat = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
@@ -22,6 +23,7 @@ package final class FilesStatusBar: Surface {
 
     init(store: FilesStore, project: ProjectStore) {
         self.store = store
+        self.project = project
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -48,6 +50,8 @@ package final class FilesStatusBar: Surface {
             )
         )
         copy.attributedStringValue = name
+        // The title bar shows the main checkout's branch; the bar adds only a different copy.
+        copy.isHidden = store.name(of: copyPath) == project.mainName
         let document = store.active
         let shows = document != nil
         [path, save, caret, language, format].forEach { $0.isHidden = !shows }
@@ -121,8 +125,8 @@ package final class FilesStatusBar: Surface {
         let widths = StatusBarWidths(
             available: bounds.width - start - padding,
             gap: gap,
-            copy: copy.fittingWidth,
-            copyMinimum: measure("⎇ …"),
+            copy: copy.isHidden ? 0 : copy.fittingWidth,
+            copyMinimum: copy.isHidden ? 0 : measure("⎇ …"),
             stat: stat.isHidden ? 0 : stat.fittingWidth,
             saveDot: shows ? save.dotWidth : 0,
             saveWord: shows ? save.wordWidth : 0,
@@ -142,8 +146,10 @@ package final class FilesStatusBar: Surface {
         language.toolTip = fit.showsFormat ? nil : format.stringValue
 
         var x = start
-        place(copy, x: x, height: height, width: fit.copyWidth)
-        x += fit.copyWidth + gap
+        if !copy.isHidden {
+            place(copy, x: x, height: height, width: fit.copyWidth)
+            x += fit.copyWidth + gap
+        }
         if shows {
             let pathWidth = measure(fit.path)
             place(path, x: x, height: height, width: pathWidth)
