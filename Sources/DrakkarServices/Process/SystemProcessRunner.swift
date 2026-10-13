@@ -1,0 +1,223 @@
+import Foundation
+import Synchronization
+
+/// `ProcessRunner` on Foundation's `Process`, reading stdout and stderr as they arrive.
+package struct SystemProcessRunner: ProcessRunner {
+    // Apps started from Finder get launchd's short PATH without Homebrew,
+    // where git and gh usually live.
+    private static let fallbackSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+    /// Time a process gets to close its pipes after it exits.
+    ///
+    /// A grandchild that inherited stdout (ssh under git, a daemon from a setup
+    /// script) would otherwise keep the run open forever.
+    private static let drainAfterExit: Duration = .milliseconds(500)
+
+    private let baseEnvironment: [String: String]
+
+    /// Creates a runner whose processes inherit `environment`.
+    package init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        self.baseEnvironment = environment
+    }
+
+    package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        AsyncThrowingStream { continuation in
+            let environment = baseEnvironment.merging(request.environment) { _, new in new }
+            guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
+                continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
+                return
+            }
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = request.arguments
+            process.environment = environment
+            if let directory = request.currentDirectory {
+                process.currentDirectoryURL = directory
+            }
+            let stdout = Pipe()
+            let stderr = Pipe()
+            let stdin = request.input.map { _ in Pipe() }
+            process.standardOutput = stdout
+            process.standardError = stderr
+            process.standardInput = stdin ?? FileHandle.nullDevice
+
+            let run = RunningProcess(
+                process: process,
+                pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
+                continuation: continuation,
+                name: request.executable
+            )
+            stdout.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stdout) }
+            stderr.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stderr) }
+            process.terminationHandler = { process in
+                run.exited(process.terminationStatus, drainFor: Self.drainAfterExit)
+            }
+            continuation.onTermination = { termination in
+                if case .cancelled = termination {
+                    run.terminate(grace: request.terminationGrace)
+                }
+            }
+
+            do {
+                try process.run()
+            } catch {
+                run.failedToLaunch(error)
+                return
+            }
+            if let stdin, let input = request.input {
+                Self.write(input, to: stdin.fileHandleForWriting)
+            }
+            if let timeout = request.timeout {
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) {
+                    run.timeOut(grace: request.terminationGrace)
+                }
+            }
+        }
+    }
+
+    /// Writes stdin off the caller's thread: a pipe holds only 64 KB, and the
+    /// process may not read until it has written its own output.
+    private static func write(_ data: Data, to handle: FileHandle) {
+        // A process that exits without reading stdin must not kill the app with SIGPIPE.
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        DispatchQueue.global().async {
+            // The process may close stdin early; that is its choice, not a failure of the run.
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        }
+    }
+
+    static func resolve(_ executable: String, searchPath: String?) -> URL? {
+        let fileManager = FileManager.default
+        if executable.contains("/") {
+            return fileManager.isExecutableFile(atPath: executable) ? URL(filePath: executable) : nil
+        }
+        let directories = (searchPath ?? "").split(separator: ":").map(String.init) + fallbackSearchPaths
+        for directory in directories where !directory.isEmpty {
+            let candidate = (directory as NSString).appendingPathComponent(executable)
+            if fileManager.isExecutableFile(atPath: candidate) {
+                return URL(filePath: candidate)
+            }
+        }
+        return nil
+    }
+}
+
+/// Book-keeping of one launched process: open pipes, exit status, termination.
+private final class RunningProcess: Sendable {
+    private struct State {
+        var openPipes: Int
+        var status: Int32?
+        var timedOut = false
+        var finished = false
+    }
+
+    private let process: Process
+    private let pipes: [FileHandle]
+    private let continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
+    private let name: String
+    private let state: Mutex<State>
+
+    init(
+        process: Process,
+        pipes: [FileHandle],
+        continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation,
+        name: String
+    ) {
+        self.process = process
+        self.pipes = pipes
+        self.continuation = continuation
+        self.name = name
+        self.state = Mutex(State(openPipes: pipes.count))
+    }
+
+    func read(_ handle: FileHandle, as event: (Data) -> ProcessEvent) {
+        let data = handle.availableData
+        guard data.isEmpty else {
+            continuation.yield(event(data))
+            return
+        }
+        handle.readabilityHandler = nil
+        let done = state.withLock { state in
+            state.openPipes -= 1
+            return state.openPipes == 0 && state.status != nil
+        }
+        if done { finish() }
+    }
+
+    func exited(_ status: Int32, drainFor drain: Duration) {
+        let done = state.withLock { state in
+            state.status = status
+            return state.openPipes == 0
+        }
+        if done {
+            finish()
+            return
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + drain.timeInterval) { [self] in
+            for pipe in pipes {
+                pipe.readabilityHandler = nil
+            }
+            finish()
+        }
+    }
+
+    func failedToLaunch(_ error: any Error) {
+        for pipe in pipes {
+            pipe.readabilityHandler = nil
+        }
+        state.withLock { $0.finished = true }
+        continuation.finish(
+            throwing: ProcessError.launchFailed(executable: name, reason: error.localizedDescription)
+        )
+    }
+
+    func timeOut(grace: Duration) {
+        let running = state.withLock { state in
+            guard state.status == nil else { return false }
+            state.timedOut = true
+            return true
+        }
+        if running { terminate(grace: grace) }
+    }
+
+    func terminate(grace: Duration) {
+        guard isRunning else { return }
+        process.terminate()
+        let pid = process.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace.timeInterval) { [self] in
+            if isRunning {
+                kill(pid, SIGKILL)
+            }
+        }
+    }
+
+    private var isRunning: Bool {
+        state.withLock { $0.status == nil } && process.isRunning
+    }
+
+    private func finish() {
+        let outcome: (status: Int32, timedOut: Bool)? = state.withLock { state in
+            guard !state.finished, let status = state.status else { return nil }
+            state.finished = true
+            return (status, state.timedOut)
+        }
+        guard let outcome else { return }
+        // Breaks the process → handler → self cycle.
+        process.terminationHandler = nil
+        if outcome.timedOut {
+            continuation.finish(throwing: ProcessError.timedOut(executable: name))
+        } else {
+            continuation.yield(.exited(outcome.status))
+            continuation.finish()
+        }
+    }
+}
+
+extension Duration {
+    /// The duration in seconds, for Dispatch and Foundation APIs.
+    var timeInterval: TimeInterval {
+        let (seconds, attoseconds) = components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
+    }
+}
