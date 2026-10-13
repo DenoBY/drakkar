@@ -163,7 +163,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         let candidate = matches[selected].candidate
         close()
         if inReview, candidate.mark?.isChange == true, let project = store.project {
-            actions?.review(project, candidate.copy)
+            actions?.review(project, candidate.copy, file: candidate.path)
             return
         }
         store.open(candidate.path, in: candidate.copy)

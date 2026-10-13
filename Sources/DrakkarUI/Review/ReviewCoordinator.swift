@@ -29,6 +29,9 @@ package final class ReviewCoordinator {
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }
+        hooks.reviewFile = { [weak self] project, workspace, file in
+            self?.store(for: project).review(workspace, file: file)
+        }
         hooks.reviewActiveCopy = { [weak self] project in
             self?.store(for: project).reviewActiveCopy()
         }

@@ -48,6 +48,23 @@ struct ReviewStoreTests {
         #expect(workspace.isMerged == false)
     }
 
+    @Test("A requested file wins over the one the copy left selected, on the same and on another copy")
+    func requestedFileWins() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
+        let setup = try #require(await reviewed(repository))
+        let review = setup.review
+        #expect(review.selection?.file.path == "a.py")
+        review.review(setup.workspace, file: "b.py")
+        _ = await eventually { review.selection?.file.path == "b.py" }
+        #expect(review.selection?.file.path == "b.py")
+        review.review(setup.project.main)
+        _ = await eventually { !review.isLoading }
+        review.review(setup.workspace, file: "a.py")
+        _ = await eventually { !review.isLoading && review.selection?.file.path == "a.py" }
+        #expect(review.selection?.file.path == "a.py")
+    }
+
     @Test("Notes are kept per copy, edited, removed and rendered as one markdown message")
     func notes() async throws {
         let setup = try #require(await reviewed())

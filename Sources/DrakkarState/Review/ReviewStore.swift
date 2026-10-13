@@ -48,6 +48,8 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
+    /// A file asked for while the target stays the same; the next load selects it.
+    @ObservationIgnored private var requestedFile: String?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
 
@@ -118,6 +120,20 @@ package final class ReviewStore {
         guard let project, project.repository.isGit else { return }
         pick(workspace)
         project.show(.review)
+    }
+
+    /// Shows `file` of `workspace` in the Review mode; the requested file wins over the one the copy left selected.
+    ///
+    /// A file without changes is not in the list: the review then keeps its own choice.
+    package func review(_ workspace: WorkspaceModel, file: String) {
+        guard let project, project.repository.isGit else { return }
+        if target === workspace, files.contains(where: { $0.path == file }) {
+            select(file)
+        } else {
+            lastFiles[Self.key(workspace)] = file
+            if target === workspace { requestedFile = file }
+        }
+        review(workspace)
     }
 
     /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
@@ -228,7 +244,8 @@ package final class ReviewStore {
         targetFacts = facts
         loadError = nil
         isLoading = false
-        let wanted = selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
+        let wanted = requestedFile ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
+        requestedFile = nil
         let keep = wanted.flatMap { path in files.first { $0.path == path } }
         if let file = keep ?? files.first {
             select(file.path)

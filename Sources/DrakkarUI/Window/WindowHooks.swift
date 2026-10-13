@@ -46,6 +46,8 @@ package final class WindowHooks {
 
     /// The Review mode on the changes of a workspace, or of the main checkout.
     package var review: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// The Review mode on one file of a workspace's or main checkout's changes.
+    package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
     /// Review ⌘R: the Review mode on the copy of the active tab.
     package var reviewActiveCopy: ((ProjectStore) -> Void)?
     /// Merge into main… from a workspace row.

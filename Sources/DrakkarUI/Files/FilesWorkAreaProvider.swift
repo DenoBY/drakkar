@@ -9,8 +9,8 @@ protocol FilesActions: AnyObject {
     func openQuickly(_ project: ProjectStore)
     /// Shows Find in files (⇧⌘F), limited to a folder when one is given.
     func findInFiles(_ project: ProjectStore, folder: String?)
-    /// Opens Review on a copy.
-    func review(_ project: ProjectStore, _ copy: URL)
+    /// Opens Review on a copy, on one file of it when given.
+    func review(_ project: ProjectStore, _ copy: URL, file: String?)
 }
 
 extension FilesActions {
@@ -156,9 +156,13 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         FindInFilesPanel(store: store).show(in: window)
     }
 
-    func review(_ project: ProjectStore, _ copy: URL) {
+    func review(_ project: ProjectStore, _ copy: URL, file: String?) {
         guard let workspace = project.workspace(at: copy) else { return }
         project.show(.workspaces)
-        hooks?.review?(project, workspace)
+        if let file, let reviewFile = hooks?.reviewFile {
+            reviewFile(project, workspace, file)
+        } else {
+            hooks?.review?(project, workspace)
+        }
     }
 }
