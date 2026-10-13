@@ -131,24 +131,77 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
         var state = Self.state
-        state.panels = PanelSizes(sidebarWidth: 340, gitLogHeight: 220, reviewFilesWidth: 320)
+        state.panels = PanelSizes(sidebarWidth: 340, gitLogHeight: 220)
         try await FileAppStateStore(folder: app).save(state)
         let loaded = try #require(try await FileAppStateStore(folder: app).load())
-        #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220, reviewFilesWidth: 320))
+        #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
-    @Test("Panel sizes saved before CHANGED FILES could be dragged load with its default width")
-    func panelsWithoutReviewFiles() async throws {
+    @Test("The width of the old Review tab's CHANGED FILES column is ignored when read")
+    func panelsWithReviewFiles() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
             {"version": 3, "projects": [], "groups": [], "windows": [],
-             "panels": {"sidebarWidth": 340, "gitLogHeight": 220}}
+             "panels": {"sidebarWidth": 340, "gitLogHeight": 220, "reviewFilesWidth": 320}}
             """#,
             to: "state.json"
         )
         let loaded = try #require(try await FileAppStateStore(file: file).load())
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
+    }
+
+    @Test("The mode and the Review position of a project survive a save and load")
+    func reviewMode() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.windows[0].projects[0].mode = "review"
+        state.windows[0].projects[0].review = ReviewPosition(target: Self.worktree, file: "Sources/Clock.swift")
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        let project = try #require(loaded.windows.first?.projects.first)
+        #expect(project.mode == "review")
+        #expect(project.review == ReviewPosition(target: Self.worktree, file: "Sources/Clock.swift"))
+    }
+
+    @Test("A project saved before Review was a mode loads with its tabs, no mode and no Review position")
+    func projectWithoutMode() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": [
+             {"root": "file:///Users/dev/Projects/sundial/", "workspaces": [
+              {"path": "file:///Users/dev/Projects/sundial/", "tabs": [
+               {"content": {"pane": {"kind": "shell", "directory": "file:///Users/dev/Projects/sundial/"}}}]}],
+              "selectedWorkspace": "file:///Users/dev/Projects/sundial/"}]}]}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        let project = try #require(loaded.windows.first?.projects.first)
+        #expect(project.workspaces.first?.tabs.count == 1)
+        #expect(project.mode == nil)
+        #expect(project.review == nil)
+    }
+
+    @Test("A Review position that cannot be read is dropped, keeping the project's tabs")
+    func unreadableReviewPosition() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": [
+             {"root": "file:///Users/dev/Projects/sundial/", "mode": 4, "review": {"file": 7}, "workspaces": [
+              {"path": "file:///Users/dev/Projects/sundial/", "tabs": [
+               {"content": {"pane": {"kind": "shell", "directory": "file:///Users/dev/Projects/sundial/"}}}]}]}]}]}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        let project = try #require(loaded.windows.first?.projects.first)
+        #expect(project.workspaces.first?.tabs.count == 1)
+        #expect(project.mode == nil)
+        #expect(project.review == nil)
     }
 
     @Test("A version 3 file without panel sizes loads with the default sizes")
