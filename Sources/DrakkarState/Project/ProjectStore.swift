@@ -89,9 +89,12 @@ package final class ProjectStore: Identifiable {
         activeTabID.flatMap(tab(id:))
     }
 
-    /// Tabs of the main checkout, open or in the background.
+    /// Terminal tabs of the main checkout, open or in the background.
+    ///
+    /// Tabs another part of the app draws (a commit diff, Review) are not counted or listed under
+    /// YOUR BRANCH.
     package var mainTabs: [TabModel] {
-        tabs.filter { $0.workspacePath == main.path }
+        tabs.filter { $0.workspacePath == main.path && $0.content == .panes }
     }
 
     /// The tab with `id`, open or in the background.

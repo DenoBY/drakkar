@@ -16,7 +16,7 @@ extension ProjectStore {
         guard tabs.contains(where: { $0 === tab }) else { return }
         if !tab.isOpen { tab.setOpen(true) }
         activeTabID = tab.id
-        if tab.workspacePath == main.path { lastMainTabID = tab.id }
+        if tab.workspacePath == main.path, tab.content == .panes { lastMainTabID = tab.id }
         mode = .workspaces
         app?.visibilityChanged()
         app?.scheduleSave()

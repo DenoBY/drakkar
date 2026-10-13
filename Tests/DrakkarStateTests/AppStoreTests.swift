@@ -220,6 +220,18 @@ struct ProjectStoreTests {
         #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
     }
 
+    @Test("Custom tabs are not main tabs: no row under YOUR BRANCH, not in its tab count")
+    func customTabsNotMain() async {
+        let harness = Harness()
+        let project = await harness.open()
+        let shell = project.activeTab
+        project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        #expect(project.mainTabs.count == 1)
+        #expect(project.mainNote == "uncommitted · 1 tab")
+        project.openMain()
+        #expect(project.activeTab === shell)
+    }
+
     @Test("A workspace's name and the project's setup script survive a restart; a gone folder's name is dropped")
     func preferences() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
