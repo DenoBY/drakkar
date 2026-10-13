@@ -12,6 +12,8 @@ enum DiskVersion: Equatable {
 extension FilesStore {
     /// Pause in typing after which unsaved edits go to disk on their own.
     static let autosaveDelay = Duration.milliseconds(1200)
+    /// How long a write runs before the status bar says Saving…; a quick write would only flicker.
+    static let savingIndicatorDelay = Duration.milliseconds(500)
 
     // MARK: - One disk operation at a time
 
@@ -85,7 +87,15 @@ extension FilesStore {
         document.buffer = text
         let dirty = text != document.savedText
         if document.isDirty != dirty { document.isDirty = dirty }
-        let state: EditorDocument.SaveState = dirty ? .unsaved : .saved
+        let state: EditorDocument.SaveState
+        if !dirty {
+            state = .saved
+        } else if case .failed = document.saveState {
+            // The failure stays in sight while typing goes on, until a write works.
+            state = document.saveState
+        } else {
+            state = .unsaved
+        }
         if document.saveState != state, document.conflict == nil { document.saveState = state }
         textChanged(document)
         document.saveTask?.cancel()
@@ -119,13 +129,16 @@ extension FilesStore {
             return
         }
         let encoded = document.format.encode(text, previous: document.savedText)
+        let slow = showSavingIfSlow(document)
         let outcome: WriteOutcome
         do {
             outcome = try await filesServices.files.write(encoded.data, to: document.url, ifUnchangedFrom: expected)
         } catch {
+            slow.cancel()
             document.saveState = .failed(Self.describe(error))
             return
         }
+        slow.cancel()
         switch outcome {
         case .written:
             document.savedText = text
@@ -138,7 +151,18 @@ extension FilesStore {
             await languageServerSaved(document)
             await refreshChanges(document)
         case .changed(let snapshot):
+            if document.saveState == .saving { document.saveState = .unsaved }
             raiseConflict(document, snapshot: snapshot)
+        }
+    }
+
+    /// Says Saving… once a write has run for ``savingIndicatorDelay``; the caller cancels the
+    /// task when the write ends.
+    private func showSavingIfSlow(_ document: EditorDocument) -> Task<Void, Never> {
+        Task { [weak document] in
+            try? await Task.sleep(for: Self.savingIndicatorDelay)
+            guard !Task.isCancelled, let document else { return }
+            document.saveState = .saving
         }
     }
 
@@ -345,7 +369,12 @@ extension FilesStore {
         let mark = listings[document.copy]?.marks[document.path]
         if mark == .untracked {
             let count = document.buffer.isEmpty ? 0 : Self.lines(document.buffer).count
-            document.changes = FileChangeSummary(additions: count, deletions: 0, against: "not in git", lines: [])
+            document.changes = FileChangeSummary(
+                additions: count,
+                deletions: 0,
+                against: FileChangeSummary.notInGit,
+                lines: []
+            )
             return
         }
         let isMain = document.copy == project.main.path

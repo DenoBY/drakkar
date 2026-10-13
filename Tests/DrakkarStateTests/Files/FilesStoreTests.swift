@@ -340,6 +340,45 @@ struct FilesStoreTests {
         #expect(store.tabs.contains { $0 === failing })
     }
 
+    @Test("A failed save stays Save failed while typing goes on, until a write works")
+    func failedSaveStays() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        files.failWrites.withLock { $0 = true }
+        store.edited(document, text: "mine\n")
+        await store.save(document)
+        #expect(document.saveState == .failed("disk full"))
+        store.edited(document, text: "mine, more\n")
+        #expect(document.saveState == .failed("disk full") && document.isDirty)
+        files.failWrites.withLock { $0 = false }
+        await store.save(document)
+        #expect(document.saveState == .saved && !document.isDirty)
+        #expect(files.text(url(project, "a.py")) == "mine, more\n")
+    }
+
+    @Test("Saving… shows only when a write runs longer than half a second")
+    func savingAfterDelay() async {
+        let (store, _, document) = await openLoaded("a.py", "base\n")
+        files.writeDelay.withLock { $0 = .milliseconds(150) }
+        store.edited(document, text: "quick\n")
+        let quick = Task { await store.save(document) }
+        var states: Set<EditorDocument.SaveState> = []
+        while document.saveState != .saved {
+            states.insert(document.saveState)
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await quick.value
+        #expect(!states.contains(.saving))
+
+        files.writeDelay.withLock { $0 = .milliseconds(900) }
+        store.edited(document, text: "slow\n")
+        let slow = Task { await store.save(document) }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(document.saveState == .unsaved)
+        #expect(await eventually { document.saveState == .saving })
+        await slow.value
+        #expect(document.saveState == .saved)
+    }
+
     @Test("Don't save closes the unsaved tabs without writing; a later save has nothing to write")
     func discard() async {
         let (store, project, document) = await openLoaded("a.py", "base\n")

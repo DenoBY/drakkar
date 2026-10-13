@@ -171,6 +171,21 @@ struct ProjectFilesTests {
         #expect(danglingType as? FileAttributeType == .typeSymbolicLink)
     }
 
+    @Test("A write into a read-only folder fails with a short reason for the banner")
+    func failedWriteReason() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("locked/a.txt", "base\n")
+        let locked = folder.url.appending(path: "locked").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked) }
+        let file = folder.url.appending(path: "locked/a.txt")
+        await #expect(throws: ProjectFilesError.failed("permission denied")) {
+            _ = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("base\n".utf8)))
+        }
+        #expect(SystemProjectFiles.writeFailure(CocoaError(.fileWriteOutOfSpace)) == "the disk is full")
+        #expect(SystemProjectFiles.writeFailure(POSIXError(.EROFS)) == "the disk is read-only")
+    }
+
     @Test("Find in files stops reading at the line limit")
     func searchLimit() async throws {
         let repository = try await TempRepository()
