@@ -23,10 +23,10 @@ package enum PanelLimits {
     ///
     /// - Parameters:
     ///   - wanted: Height the user dragged to, `nil` for the default.
-    ///   - areaHeight: Height of the Workspaces work area: tab strip, panes and the log.
+    ///   - areaHeight: Height of the current mode's work area and the log together.
     /// - Returns: The default height, at most half the area; or the dragged height, at least
-    ///   `GitLogMetrics.minHeight` and leaving `GitLogMetrics.workAreaReserve` above for the tab
-    ///   strip and the panes, which win in a very short window.
+    ///   `GitLogMetrics.minHeight` and leaving `GitLogMetrics.workAreaReserve` above for the work
+    ///   area, which wins in a very short window.
     package static func gitLogHeight(_ wanted: Double?, areaHeight: CGFloat) -> CGFloat {
         guard let wanted else { return max(0, min(GitLogMetrics.height, areaHeight / 2)) }
         let tallest = areaHeight - GitLogMetrics.workAreaReserve

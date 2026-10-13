@@ -2,10 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Everything of one project below the title bar: sidebar, work area of the current mode, status bar.
+/// Everything of one project below the title bar: sidebar, work area of the current mode with the
+/// Git log under it, status bar.
 ///
 /// The Workspaces area stays alive in the other modes, hidden, so the project's terminals keep
-/// running and keep their size.
+/// running and keep their size. The Git log belongs to the project, not to a mode: it stays open
+/// across mode changes.
 package final class ProjectView: FlippedView {
     package let project: ProjectStore
     private let hooks: WindowHooks
@@ -22,7 +24,16 @@ package final class ProjectView: FlippedView {
     ///
     /// Comes from the app state, and from the edge itself while it is dragged.
     private var wantedSidebarWidth: Double?
+    private var gitLog: GitLogSlot?
+    private let logEdge = DividerHandle(.vertical)
+    /// Height of the Git log when the current drag of its top edge began.
+    private var dragStartLogHeight: CGFloat = 0
+    /// Height the user dragged the Git log to, `nil` for the default; the layout keeps it in limits.
+    ///
+    /// Comes from the app state, and from the edge itself while it is dragged.
+    private var wantedLogHeight: Double?
     private var loop: ObservationLoop?
+    private var logLoop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
 
     /// Creates the view; `onNewWorkspaceWithOptions` opens the New workspace form.
@@ -41,6 +52,7 @@ package final class ProjectView: FlippedView {
         addSubview(workspaces)
         addSubview(sidebar)
         addSubview(statusBar)
+        addSubview(logEdge)
         addSubview(sidebarEdge)
         sidebarEdge.onBegin = { [weak self] in
             guard let self else { return }
@@ -58,11 +70,31 @@ package final class ProjectView: FlippedView {
             project.app?.resizeSidebar(to: wantedSidebarWidth)
         }
         sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
+        logEdge.isHidden = true
+        logEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartLogHeight = gitLog?.frame.height ?? 0
+        }
+        logEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            let height = PanelLimits.gitLogHeight(Double(dragStartLogHeight + offset), areaHeight: workHeight)
+            wantedLogHeight = Double(height)
+            needsLayout = true
+        }
+        logEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            project.app?.resizeGitLog(to: wantedLogHeight)
+        }
+        logEdge.onReset = { [weak project] in project?.app?.resizeGitLog(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`, which also moves focus: the width changes alone, when a drag in any window ends.
+        // Apart from `render`, which also moves focus: the repository state is read again after every
+        // git change, and focus must stay in the log's filter or the editor meanwhile.
+        logLoop = ObservationLoop { [weak self] in self?.updateGitLog() }
+        // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedSidebarWidth = project.app?.sidebarWidth
+            wantedLogHeight = project.app?.gitLogHeight
             needsLayout = true
         }
     }
@@ -74,6 +106,11 @@ package final class ProjectView: FlippedView {
 
     /// The Workspaces area, for menu commands on tabs and panes.
     package var workspacesArea: WorkspacesArea { workspaces }
+
+    /// Height of the work area and the Git log together: everything above the status bar.
+    private var workHeight: CGFloat {
+        bounds.height - Metrics.statusBarHeight
+    }
 
     private func render() {
         let mode = project.mode
@@ -88,7 +125,7 @@ package final class ProjectView: FlippedView {
             addSubview(view, positioned: .below, relativeTo: sidebar)
             provided[mode] = view
             if let bar = provider?.makeStatusBar(for: project) {
-                addSubview(bar)
+                addSubview(bar, positioned: .below, relativeTo: logEdge)
                 providedBars[mode] = bar
             }
         }
@@ -99,18 +136,42 @@ package final class ProjectView: FlippedView {
         needsLayout = true
     }
 
+    private func updateGitLog() {
+        let open = project.isGitLogOpen && project.repository.isGit
+        if open, gitLog == nil {
+            let slot = GitLogSlot(body: hooks.gitLogPanel?(project)) { [weak project] in project?.toggleGitLog() }
+            addSubview(slot, positioned: .below, relativeTo: sidebar)
+            gitLog = slot
+        } else if !open, let gitLog {
+            gitLog.removeFromSuperview()
+            self.gitLog = nil
+        }
+        logEdge.isHidden = gitLog == nil
+        needsLayout = true
+    }
+
     override package func layout() {
         super.layout()
         let barHeight = Metrics.statusBarHeight
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
         for bar in providedBars.values { bar.frame = statusBar.frame }
-        let height = bounds.height - barHeight
+        let height = workHeight
         let width = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: bounds.width)
         let sidebarWidth: CGFloat = sidebar.isHidden ? 0 : width
         sidebar.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let thickness = Metrics.resizeHandleThickness
         sidebarEdge.frame = NSRect(x: width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
-        let area = NSRect(x: sidebarWidth, y: 0, width: bounds.width - sidebarWidth, height: height)
+        let areaWidth = bounds.width - sidebarWidth
+        let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)
+        gitLog?.frame = NSRect(x: sidebarWidth, y: height - logHeight, width: areaWidth, height: logHeight)
+        // Centred on the panel's top divider, its first point.
+        logEdge.frame = NSRect(
+            x: sidebarWidth,
+            y: height - logHeight - (thickness - 1) / 2,
+            width: areaWidth,
+            height: thickness
+        )
+        let area = NSRect(x: sidebarWidth, y: 0, width: areaWidth, height: max(0, height - logHeight))
         workspaces.frame = area
         for view in provided.values { view.frame = area }
     }

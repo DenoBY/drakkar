@@ -8,8 +8,6 @@ private enum SidebarMetrics {
     /// Divider under the mode items: `margin: 8px 4px`.
     static let dividerMargin: CGFloat = 8
     static let dividerInset: CGFloat = 4
-    /// Space above the Git log button.
-    static let bottomGap: CGFloat = 16
     /// Mode item: `padding: 0 10px; gap: 10px`, icon 15, dot 7, count at least 16 wide.
     static let itemPadding: CGFloat = 10
     static let itemIcon: CGFloat = 15
@@ -22,8 +20,7 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3), the mode's content, and the
-/// Git log button at the bottom.
+/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3) and the mode's content.
 package final class SidebarView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
@@ -32,7 +29,6 @@ package final class SidebarView: Surface {
     private let scroll = NSScrollView()
     private let workspaces: WorkspacesSidebar
     private var providedSidebars: [WorkMode: NSView] = [:]
-    private let gitLogButton = ChromeButton("Git log", icon: .commit, style: .row)
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
@@ -59,11 +55,6 @@ package final class SidebarView: Surface {
         scroll.documentView = workspaces
         addSubview(divider)
         addSubview(scroll)
-        gitLogButton.keyHint = "⌘9"
-        gitLogButton.toolTip = "Show or hide the Git log (⌘9)"
-        gitLogButton.textColor = Theme.Color.textBody
-        gitLogButton.onPress = { [weak project] in project?.toggleGitLog() }
-        addSubview(gitLogButton)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -93,8 +84,6 @@ package final class SidebarView: Surface {
         let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
-        gitLogButton.isHidden = project.mode != .workspaces || !project.repository.isGit
-        gitLogButton.isOn = project.isGitLogOpen
         needsLayout = true
     }
 
@@ -128,14 +117,7 @@ package final class SidebarView: Surface {
         y += Dims.dividerMargin - DesignTokens.Space.s2
         divider.frame = NSRect(x: padding + Dims.dividerInset, y: y, width: width - Dims.dividerInset * 2, height: 1)
         y += 1 + Dims.dividerMargin
-        let bottom = gitLogButton.isHidden ? padding : padding + Metrics.modeRowHeight + Dims.bottomGap
-        gitLogButton.frame = NSRect(
-            x: padding,
-            y: bounds.height - padding - Metrics.modeRowHeight,
-            width: width,
-            height: Metrics.modeRowHeight
-        )
-        scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - bottom))
+        scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - padding))
         if let document = scroll.documentView {
             let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
             document.frame = NSRect(x: 0, y: 0, width: width, height: max(height, scroll.frame.height))
@@ -208,10 +190,11 @@ private final class ModeItem: Surface {
     }
 }
 
-/// The status bar: where the active tab runs, its branch, agents by status, panes with the focused
-/// one's grid, and the shell.
+/// The status bar: the Git log toggle, where the active tab runs, its branch, agents by status,
+/// panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
+    private let gitLog: GitLogToggle
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -221,10 +204,11 @@ package final class StatusBarView: Surface {
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
+        gitLog = GitLogToggle(project: project)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         right.alignment = .right
-        [location, branch, counts, right].forEach(addSubview)
+        [gitLog, location, branch, counts, right].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -301,7 +285,7 @@ package final class StatusBarView: Surface {
         super.layout()
         let height = bounds.height
         typealias Dims = SidebarMetrics
-        var x = Dims.statusPadding
+        var x = gitLog.layoutLeading(padding: Dims.statusPadding)
         for label in [location, branch, counts] {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)

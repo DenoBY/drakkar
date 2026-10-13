@@ -136,7 +136,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
-        FilesStatusBar(store: store(for: project))
+        FilesStatusBar(store: store(for: project), project: project)
     }
 
     // MARK: - FilesActions

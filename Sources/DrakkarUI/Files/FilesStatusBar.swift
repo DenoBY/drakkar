@@ -2,10 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The status bar in Files mode: the copy, the file, then the caret, language, format and the
-/// language server on the right.
+/// The status bar in Files mode: the Git log toggle, the copy, the file, then the caret, language,
+/// format and the language server on the right.
 package final class FilesStatusBar: Surface {
     private let store: FilesStore
+    private let gitLog: GitLogToggle
     private let copy = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let caret = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
@@ -14,12 +15,13 @@ package final class FilesStatusBar: Surface {
     private let server = ServerStatus()
     private var loop: ObservationLoop?
 
-    init(store: FilesStore) {
+    init(store: FilesStore, project: ProjectStore) {
         self.store = store
+        gitLog = GitLogToggle(project: project)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
-        [copy, path, caret, language, format, server].forEach(addSubview)
+        [gitLog, copy, path, caret, language, format, server].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -88,7 +90,7 @@ package final class FilesStatusBar: Surface {
         let height = bounds.height
         let padding = FilesMetrics.panelInset
         let gap = FilesMetrics.statusGap
-        var x = padding
+        var x = gitLog.layoutLeading(padding: padding)
         for label in [copy, path] where !label.isHidden {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
