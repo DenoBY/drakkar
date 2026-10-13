@@ -129,6 +129,21 @@ private final class SessionsArea: NSView {
     }
 }
 
+extension SessionsArea: SessionMenuCommands, NSMenuItemValidation {
+    func toggleFavouriteSession(_ sender: Any?) {
+        guard !isHiddenOrHasHiddenAncestor, let id = store.favouriteTarget else { return }
+        store.toggleFavourite(id)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(toggleFavouriteSession(_:)) else { return true }
+        let target = isHiddenOrHasHiddenAncestor ? nil : store.favouriteTarget
+        let isFavourite = target.map(store.favourites.contains) ?? false
+        menuItem.title = isFavourite ? "Remove from Favourites" : "Add to Favourites"
+        return target != nil
+    }
+}
+
 /// The status bar of the Sessions mode: counts on the list, the session's facts on the Session screen.
 private final class SessionsStatusBar: SessionsBarView {
     private let store: SessionsStore

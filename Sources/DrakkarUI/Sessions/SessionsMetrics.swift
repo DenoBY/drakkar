@@ -55,6 +55,13 @@ enum SessionListMetrics {
     static let tagPadding: CGFloat = 5
     static let tagHeight: CGFloat = 16
     static let tagGap: CGFloat = 8
+    /// The star slot after the title (`SessionFavourites.dc.html`): 18 square, 6 after the title,
+    /// a 13-point star.
+    static let starSlot: CGFloat = 18
+    static let starGap: CGFloat = 6
+    static let starIcon: CGFloat = 13
+    /// The right-click menu of a row.
+    static let rowMenuWidth: CGFloat = 232
     /// Row buttons: 24 tall, `padding: 0 10px`, `gap: 6px`; Esc has `padding: 0 8px`.
     static let actionHeight: CGFloat = 24
     static let actionPadding: CGFloat = 10
@@ -72,6 +79,9 @@ enum SessionListMetrics {
     static let emptyIcon: CGFloat = 22
     static let emptyTitleHeight: CGFloat = 20
     static let emptyHintHeight: CGFloat = 16
+    /// The hint of No favourite sessions yet: at most 420 wide, 18-point lines.
+    static let emptyHintWidth: CGFloat = 420
+    static let emptyHintLine: CGFloat = 18
     static let clearButtonHeight: CGFloat = 28
     static let clearButtonPadding: CGFloat = 12
 
@@ -95,6 +105,10 @@ enum SessionScreenMetrics {
     static let backGap: CGFloat = 4
     /// The glyph before the title: `margin-left: 4px`.
     static let glyphMargin: CGFloat = 4
+    /// The ★ toggle after the title: 22 square, `margin-left: 2px`, a 14-point star.
+    static let favouriteButton: CGFloat = 22
+    static let favouriteMargin: CGFloat = 2
+    static let favouriteIcon: CGFloat = 14
     /// Session bar and find bar: `min-height: 38px; padding: 0 16px; gap: 10px` (find bar `gap: 8px`).
     static let barHeight: CGFloat = 38
     static let barPadding: CGFloat = 16

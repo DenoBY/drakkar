@@ -56,8 +56,13 @@ private struct SessionsHarness {
     let files = FakeFiles()
     let root: URL
 
-    init(workspaces: [String] = [], branch: String = "main") {
-        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+    init(
+        workspaces: [String] = [],
+        branch: String = "main",
+        root: URL = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory),
+        appState: FakeAppState = FakeAppState()
+    ) {
+        self.root = root
         files.add(root, .folder)
         let git = FakeGit(root: root, repository: FakeRepository(branch: branch, workspaces: workspaces))
         store = AppStore(
@@ -68,7 +73,7 @@ private struct SessionsHarness {
                 hookServer: FakeHookServer(),
                 sessions: sessions,
                 settings: FakeSettings(),
-                appState: FakeAppState(),
+                appState: appState,
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: files,
@@ -118,12 +123,18 @@ private func summary(
     )
 }
 
-private func row(_ summary: SessionSummary, place: SessionPlace = .main, live: Bool = false) -> SessionRow {
+private func row(
+    _ summary: SessionSummary,
+    place: SessionPlace = .main,
+    live: Bool = false,
+    favourite: Bool = false
+) -> SessionRow {
     SessionRow(
         summary: summary,
         place: place,
         liveness: live ? .elsewhere(status: .working) : .ended,
-        when: ""
+        when: "",
+        isFavourite: favourite
     )
 }
 
@@ -173,6 +184,29 @@ struct SessionListingTests {
         #expect(SessionFilter(text: "x").narrows)
         #expect(SessionFilter(branch: .branch("main")).narrows)
         #expect(!SessionFilter(showsSDK: true).narrows)
+    }
+
+    @Test("Favourites narrow with the branch and text filters, keep the day order, and never bring back sdk ones")
+    func favouritesFilter() {
+        let rows = [
+            row(summary("a", title: "Pin the Ghostty commit", branch: "main", hoursAgo: 1), favourite: true),
+            row(summary("b", title: "Ring buffer", branch: "ring", hoursAgo: 30), favourite: true),
+            row(summary("c", title: "Ghostty resize", branch: "main", hoursAgo: 2)),
+            row(summary("d", title: "Tool", branch: "main", entrypoint: "sdk-cli"), favourite: true),
+        ]
+        func listing(_ filter: SessionFilter) -> SessionListing {
+            SessionListing(rows: rows, filter: filter, now: now, calendar: utc)
+        }
+        let favourites = listing(SessionFilter(favouritesOnly: true))
+        #expect(favourites.rows.map(\.id) == ["a", "b"])
+        #expect(favourites.groups.map(\.day) == [.today, .yesterday])
+        #expect(favourites.favourites == 2)
+        #expect(listing(SessionFilter()).favourites == 2)
+        #expect(listing(SessionFilter(showsSDK: true)).favourites == 3)
+        #expect(listing(SessionFilter(branch: .branch("main"), favouritesOnly: true)).rows.map(\.id) == ["a"])
+        #expect(listing(SessionFilter(text: "ghostty", favouritesOnly: true)).rows.map(\.id) == ["a"])
+        #expect(listing(SessionFilter(text: "ring", branch: .branch("main"), favouritesOnly: true)).rows.isEmpty)
+        #expect(SessionFilter(favouritesOnly: true).narrows)
     }
 
     @Test("A branch keeps the sessions that recorded it, not every session that ran in the checkout")
@@ -417,6 +451,72 @@ struct SessionsStoreTests {
         #expect(store.viewer?.summary.id == "b")
         #expect(store.viewer?.summary.title == "B")
         #expect(store.summaries.first { $0.id == "a" }?.title == "Renamed")
+        store.pause()
+    }
+
+    @Test("A star toggles on a session id, marks its row and is kept with the app state with the toggle")
+    func toggleFavourite() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("b", in: harness.folder(""))]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.listed?.rows.count == 2 })
+        store.toggleFavourite("b")
+        #expect(store.favourites == ["b"])
+        #expect(await eventually { store.listed?.rows.first { $0.id == "b" }?.isFavourite == true })
+        #expect(store.summaries.map { store.row(of: $0).isFavourite } == store.summaries.map { $0.id == "b" })
+        store.filter.favouritesOnly = true
+        #expect(await eventually { store.listed?.rows.map(\.id) == ["b"] })
+        var saved = harness.store.snapshot().projectPreferences.first
+        #expect(saved?.favouriteSessions == ["b"])
+        #expect(saved?.favouritesOnly == true)
+        store.toggleFavourite("b")
+        store.clearFilters()
+        #expect(store.favourites.isEmpty)
+        saved = harness.store.snapshot().projectPreferences.first
+        #expect(saved == nil)
+        store.pause()
+    }
+
+    @Test("Favourites and the toggle come back after a restart")
+    func restoreFavourites() async {
+        let first = SessionsHarness()
+        first.sessions.summaries.withLock { $0 = [summary("a", in: first.folder(""))] }
+        let firstStore = SessionsStore(project: await first.open())
+        firstStore.toggleFavourite("a")
+        firstStore.filter.favouritesOnly = true
+        let state = FakeAppState()
+        state.saved.withLock { $0 = first.store.snapshot() }
+        let second = SessionsHarness(root: first.root, appState: state)
+        let store = SessionsStore(project: await second.open())
+        #expect(store.favourites == ["a"])
+        #expect(store.filter.favouritesOnly)
+    }
+
+    @Test("A favourite whose transcript is gone is dropped when the list loads; an empty list drops nothing")
+    func pruneFavourites() async {
+        let root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        let state = FakeAppState()
+        state.saved.withLock {
+            $0 = AppState(projectPreferences: [ProjectPreferences(root: root, favouriteSessions: ["a", "gone"])])
+        }
+        let empty = SessionsHarness(root: root, appState: state)
+        let unread = SessionsStore(project: await empty.open())
+        unread.resume()
+        #expect(await eventually { unread.isLoaded })
+        #expect(unread.favourites == ["a", "gone"])
+        unread.pause()
+
+        let harness = SessionsHarness(root: root, appState: state)
+        harness.sessions.summaries.withLock { $0 = [summary("a", in: harness.folder(""))] }
+        let store = SessionsStore(project: await harness.open())
+        #expect(store.favourites == ["a", "gone"])
+        store.resume()
+        #expect(await eventually { store.favourites == ["a"] })
+        #expect(harness.store.snapshot().projectPreferences.first?.favouriteSessions == ["a"])
         store.pause()
     }
 

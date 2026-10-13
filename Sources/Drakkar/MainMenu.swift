@@ -78,6 +78,13 @@ enum MainMenu {
                     item("Files", #selector(ProjectWindowController.showFiles(_:)), "3"),
                     item("Review", #selector(ProjectWindowController.showReview(_:)), "4"),
                     .separator(),
+                    item(
+                        "Add to Favourites",
+                        #selector(SessionMenuCommands.toggleFavouriteSession(_:)),
+                        "f",
+                        [.option, .shift]
+                    ),
+                    .separator(),
                     item("Hide Sidebar", #selector(ProjectWindowController.toggleProjectSidebar(_:)), "b"),
                     item("Git Log", #selector(ProjectWindowController.toggleGitLog(_:)), "9"),
                     .separator(),
