@@ -72,8 +72,28 @@ package final class GitFeature {
         let state = state(of: project)
         guard let window = window(for: project), !state.isPresenting else { return false }
         state.isPresenting = true
-        dialog.show(in: window, focus: focus)
+        focusDialog(dialog, focus: focus, in: window)
         return true
+    }
+
+    /// Shows `dialog` with the window key and `focus` (the dialog itself by default) first responder.
+    ///
+    /// A dialog opened right after another one closed, or from a menu, can lose focus to the control that
+    /// regained it on that dismissal; focus is taken again once the current event settles.
+    private func focusDialog(_ dialog: DialogView, focus: NSView?, in window: NSWindow) {
+        if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+        dialog.show(in: window, focus: focus)
+        let target = focus ?? dialog
+        DispatchQueue.main.async { [weak dialog, weak target, weak window] in
+            guard let dialog, dialog.superview != nil, let target, let window else { return }
+            if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+            if let responder = window.firstResponder as? NSView,
+                responder === dialog || responder.isDescendant(of: dialog)
+            {
+                return
+            }
+            window.makeFirstResponder(target)
+        }
     }
 
     private func dismissed(_ project: ProjectStore) {
@@ -236,7 +256,7 @@ package final class GitFeature {
             dismissed(project)
             return
         }
-        dialog.show(in: window)
+        focusDialog(dialog, focus: nil, in: window)
     }
 
     /// Opens Update project; resolves to its model once it is shown and fetching.
