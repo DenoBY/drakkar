@@ -1,0 +1,145 @@
+import Foundation
+
+/// Where Claude Code sends hook events, and the token that proves a request came from Drakkar.
+package struct HookEndpoint: Sendable, Hashable {
+    /// `http://127.0.0.1:<port>/hook` of the running `HookServer`.
+    package var url: URL
+    package var token: String
+
+    package init(url: URL, token: String) {
+        self.url = url
+        self.token = token
+    }
+}
+
+/// The settings file passed to `claude --settings` that reports agent status to Drakkar.
+///
+/// The file holds only hooks; `statusLine` and everything else stay with the user's own
+/// `~/.claude/settings.json`, which Claude Code merges with this file.
+package enum HookSettings {
+    /// Name of the file in the Application Support folder.
+    package static let fileName = "claude-hooks.json"
+
+    /// Header carrying `DRAKKAR_TOKEN`.
+    package static let tokenHeader = "X-Drakkar-Token"
+    /// Header carrying `DRAKKAR_AGENT_ID`.
+    package static let agentHeader = "X-Drakkar-Agent"
+
+    /// Events sent over HTTP: everything `HookEvent.agentStatus` reads, plus `SessionEnd`.
+    ///
+    /// `Notification` is left out on purpose: it arrives 6–60 s late and would undo newer events.
+    package static let httpEvents = [
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PermissionRequest",
+        "Elicitation",
+        "ElicitationResult",
+        "Stop",
+        "StopFailure",
+        "SessionEnd",
+    ]
+
+    /// Seconds Claude Code waits for Drakkar before going on; the default of 600 would freeze an
+    /// agent for ten minutes if Drakkar hung.
+    static let timeoutSeconds = 5
+
+    /// The settings JSON for `endpoint`.
+    ///
+    /// Schema of `type: "http"` hooks, checked against https://code.claude.com/docs/en/hooks
+    /// (Claude Code 2.1.296): `url`, `headers` whose values interpolate only the variables named
+    /// in `allowedEnvVars`, `timeout` in seconds. The JSON input is the POST body; an empty 2xx
+    /// reply changes nothing, and a failed request is a non-blocking error. `SessionStart`
+    /// supports only `command` and `mcp_tool` hooks, so it posts the same body with `curl`.
+    package static func json(for endpoint: HookEndpoint) -> Data {
+        var hooks: [String: [Matcher]] = [:]
+        let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
+        for event in httpEvents {
+            hooks[event] = [Matcher(hooks: [http])]
+        }
+        hooks["SessionStart"] = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // The value holds only strings and integers; encoding cannot fail.
+        return (try? encoder.encode(File(hooks: hooks))) ?? Data()
+    }
+
+    /// Posts the hook input to `DRAKKAR_HOOK_URL`.
+    ///
+    /// The output goes nowhere and the exit status is always 0: whatever a `SessionStart` hook
+    /// prints is added to Claude's context.
+    ///
+    /// The headers reach curl as a config on descriptor 3, written by a POSIX `sh` here-document,
+    /// so the token never shows in the argument list `ps` prints. Stdin stays the hook input.
+    static let sessionStartCommand = [
+        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
+        #"curl -s -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
+            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" >/dev/null 2>&1 3<<DRAKKAR_HEADERS"#,
+        #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
+        #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
+        "DRAKKAR_HEADERS",
+        "exit 0",
+    ].joined(separator: "\n")
+
+    /// Writes the settings for `endpoint` into `folder`, replacing the file of an earlier launch.
+    ///
+    /// - Returns: The path to pass to `claude --settings`.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package static func write(for endpoint: HookEndpoint, in folder: AppSupportFolder) throws(PersistenceError) -> URL {
+        let file = folder.file(fileName)
+        try JSONFile.write(json(for: endpoint), to: file)
+        return file
+    }
+
+    private struct File: Encodable {
+        var hooks: [String: [Matcher]]
+    }
+
+    /// A matcher group; without `matcher` it fires on every occurrence of the event.
+    private struct Matcher: Encodable {
+        var hooks: [Handler]
+    }
+
+    private enum Handler: Encodable {
+        case http(url: String, timeout: Int)
+        case command(String, timeout: Int)
+
+        private enum CodingKeys: String, CodingKey {
+            case type, url, headers, allowedEnvVars, timeout, command
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .http(let url, let timeout):
+                try container.encode("http", forKey: .type)
+                try container.encode(url, forKey: .url)
+                try container.encode(
+                    [
+                        HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
+                        HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
+                    ],
+                    forKey: .headers
+                )
+                try container.encode([ClaudeEnvironment.token, ClaudeEnvironment.agentID], forKey: .allowedEnvVars)
+                try container.encode(timeout, forKey: .timeout)
+            case .command(let command, let timeout):
+                try container.encode("command", forKey: .type)
+                try container.encode(command, forKey: .command)
+                try container.encode(timeout, forKey: .timeout)
+            }
+        }
+    }
+}
+
+/// Environment variables Drakkar sets for `claude` in a pane.
+package enum ClaudeEnvironment {
+    /// Id of the pane; comes back in hook requests so events reach the right tab.
+    package static let agentID = "DRAKKAR_AGENT_ID"
+    /// Secret of the running Drakkar; requests without it are refused.
+    package static let token = "DRAKKAR_TOKEN"
+    /// URL of the hook server, for the `SessionStart` command hook.
+    package static let hookURL = "DRAKKAR_HOOK_URL"
+}

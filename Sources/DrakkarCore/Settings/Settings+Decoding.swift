@@ -1,0 +1,68 @@
+import Foundation
+
+extension Settings {
+    enum CodingKeys: String, CodingKey {
+        case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, checkForUpdates
+        case interfaceFontSize, terminalFont, terminalFontSize
+        case shell, scrollbackLines, cursor, optionKey, copyOnSelect
+        case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
+        case worktreesFolder, branchPrefix, deleteBranchWhenMerged, fetchIntervalMinutes
+        case reviewOpenMode, hideNoiseInFileTree, shortcutsFollowKeyPosition
+        case keymap
+    }
+
+    /// Decodes settings written by any version of Drakkar.
+    ///
+    /// A missing key, a value of the wrong type or an unknown enum case falls back to the default,
+    /// so a settings file from an older or newer version never resets every other setting.
+    ///
+    /// - Throws: `DecodingError` only when the data is not a JSON object.
+    package init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        values.update(&onStart, .onStart)
+        values.update(&askBeforeQuitWhileWorking, .askBeforeQuitWhileWorking)
+        values.update(&askBeforeClosingRunningPane, .askBeforeClosingRunningPane)
+        values.update(&checkForUpdates, .checkForUpdates)
+        values.update(&interfaceFontSize, .interfaceFontSize)
+        values.update(&terminalFont, .terminalFont)
+        values.update(&terminalFontSize, .terminalFontSize)
+        values.update(&shell, .shell)
+        values.update(&scrollbackLines, .scrollbackLines)
+        values.update(&cursor, .cursor)
+        values.update(&optionKey, .optionKey)
+        values.update(&copyOnSelect, .copyOnSelect)
+        values.update(&claudePath, .claudePath)
+        values.update(&notifyWhenNeedsYou, .notifyWhenNeedsYou)
+        values.update(&notifyWhenFinished, .notifyWhenFinished)
+        values.update(&dockBadge, .dockBadge)
+        values.update(&worktreesFolder, .worktreesFolder)
+        values.update(&branchPrefix, .branchPrefix)
+        values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
+        values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
+        values.update(&reviewOpenMode, .reviewOpenMode)
+        values.update(&hideNoiseInFileTree, .hideNoiseInFileTree)
+        values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
+        values.update(&keymap, .keymap)
+    }
+}
+
+extension KeyedDecodingContainer where Key == Settings.CodingKeys {
+    /// Replaces `value` with the decoded one when the key holds a value of the right type.
+    fileprivate func update<T: Decodable>(_ value: inout T, _ key: Key) {
+        // A bad value keeps the default: one broken setting must not cost the others.
+        if let decoded = try? decodeIfPresent(T.self, forKey: key) {
+            value = decoded
+        }
+    }
+
+    /// Replaces an optional `value`; an explicit `null` clears it.
+    fileprivate func update<T: Decodable>(_ value: inout T?, _ key: Key) {
+        guard contains(key) else { return }
+        if (try? decodeNil(forKey: key)) == true {
+            value = nil
+        } else if let decoded = try? decode(T.self, forKey: key) {
+            value = decoded
+        }
+    }
+}

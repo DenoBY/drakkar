@@ -1,0 +1,177 @@
+import DrakkarCore
+import Foundation
+
+/// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
+package struct AppState: Sendable, Hashable, Codable {
+    /// Version of the file layout; a file from a newer Drakkar is not read.
+    package static let currentVersion = 1
+
+    package var version = Self.currentVersion
+    /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
+    package var projects: [Project]
+    /// Welcome groups in display order, empty ones included.
+    package var groups: [ProjectGroup]
+    /// Open windows, front to back.
+    package var windows: [WindowLayout]
+
+    package init(projects: [Project] = [], groups: [ProjectGroup] = [], windows: [WindowLayout] = []) {
+        self.projects = projects
+        self.groups = groups
+        self.windows = windows
+    }
+}
+
+/// A group of projects on Welcome.
+package struct ProjectGroup: Sendable, Hashable, Codable {
+    package var name: String
+    package var isCollapsed: Bool
+
+    package init(name: String, isCollapsed: Bool = false) {
+        self.name = name
+        self.isCollapsed = isCollapsed
+    }
+}
+
+/// A window frame in screen coordinates, in points.
+package struct WindowFrame: Sendable, Hashable, Codable {
+    package var x: Double
+    package var y: Double
+    package var width: Double
+    package var height: Double
+
+    package init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
+/// A window with its project tabs.
+package struct WindowLayout: Sendable, Hashable, Codable {
+    package var frame: WindowFrame?
+    /// Project tabs in the title bar, left to right.
+    package var projects: [ProjectLayout]
+    /// Root of the selected project tab.
+    package var selectedProject: URL?
+
+    package init(frame: WindowFrame? = nil, projects: [ProjectLayout] = [], selectedProject: URL? = nil) {
+        self.frame = frame
+        self.projects = projects
+        self.selectedProject = selectedProject
+    }
+}
+
+/// An open project: its workspaces with their tabs.
+package struct ProjectLayout: Sendable, Hashable, Codable {
+    package var root: URL
+    package var workspaces: [WorkspaceLayout]
+    /// Path of the workspace shown in the window.
+    package var selectedWorkspace: URL?
+
+    package init(root: URL, workspaces: [WorkspaceLayout] = [], selectedWorkspace: URL? = nil) {
+        self.root = root
+        self.workspaces = workspaces
+        self.selectedWorkspace = selectedWorkspace
+    }
+}
+
+/// The tabs open in one workspace.
+package struct WorkspaceLayout: Sendable, Hashable, Codable {
+    package var path: URL
+    package var tabs: [TabLayout]
+    /// Index of the selected tab in `tabs`.
+    package var selectedTab: Int?
+
+    package init(path: URL, tabs: [TabLayout] = [], selectedTab: Int? = nil) {
+        self.path = path
+        self.tabs = tabs
+        self.selectedTab = selectedTab
+    }
+}
+
+/// A tab and the panes it is split into.
+package struct TabLayout: Sendable, Hashable, Codable {
+    /// Title the user gave the tab, `nil` for the automatic one.
+    package var title: String?
+    package var content: PaneLayout
+
+    package init(title: String? = nil, content: PaneLayout) {
+        self.title = title
+        self.content = content
+    }
+}
+
+/// A pane, or two-way split of panes, as `SplitView` tiles them.
+package indirect enum PaneLayout: Sendable, Hashable, Codable {
+    case pane(PaneState)
+    case split(SplitLayout)
+
+    private enum CodingKeys: String, CodingKey {
+        case pane, split
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let pane = try container.decodeIfPresent(PaneState.self, forKey: .pane) {
+            self = .pane(pane)
+        } else {
+            self = .split(try container.decode(SplitLayout.self, forKey: .split))
+        }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .pane(let pane): try container.encode(pane, forKey: .pane)
+        case .split(let split): try container.encode(split, forKey: .split)
+        }
+    }
+
+    /// Every pane, top-left to bottom-right.
+    package var panes: [PaneState] {
+        switch self {
+        case .pane(let pane): [pane]
+        case .split(let split): split.first.panes + split.second.panes
+        }
+    }
+}
+
+/// Two panes side by side or stacked.
+package struct SplitLayout: Sendable, Hashable, Codable {
+    /// How the two halves sit.
+    package enum Axis: String, Sendable, Hashable, Codable {
+        /// Side by side, `first` on the left.
+        case sideBySide
+        /// Stacked, `first` on top.
+        case stacked
+    }
+
+    package var axis: Axis
+    /// Share of the space `first` takes, from 0 to 1.
+    package var ratio: Double
+    package var first: PaneLayout
+    package var second: PaneLayout
+
+    package init(axis: Axis, ratio: Double = 0.5, first: PaneLayout, second: PaneLayout) {
+        self.axis = axis
+        self.ratio = ratio
+        self.first = first
+        self.second = second
+    }
+}
+
+/// What a pane runs, enough to start it again.
+package struct PaneState: Sendable, Hashable, Codable {
+    package var kind: AgentKind
+    /// Working directory of the pane.
+    package var directory: URL
+    /// Claude Code session to resume, `nil` for a shell or a session that never started.
+    package var sessionID: String?
+
+    package init(kind: AgentKind, directory: URL, sessionID: String? = nil) {
+        self.kind = kind
+        self.directory = directory
+        self.sessionID = sessionID
+    }
+}
