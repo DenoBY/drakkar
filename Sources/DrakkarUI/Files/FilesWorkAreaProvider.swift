@@ -11,6 +11,8 @@ protocol FilesActions: AnyObject {
     func findInFiles(_ project: ProjectStore, folder: String?)
     /// Opens Review on a copy, on one file of it when given.
     func review(_ project: ProjectStore, _ copy: URL, file: String?)
+    /// Puts the caret into the editor of the active tab (Return in the tree).
+    func focusEditor(_ project: ProjectStore)
 }
 
 extension FilesActions {
@@ -164,5 +166,9 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         } else {
             hooks?.review?(project, workspace)
         }
+    }
+
+    func focusEditor(_ project: ProjectStore) {
+        (workAreas[project.id]?.view as? FilesWorkArea)?.focusActiveEditor()
     }
 }

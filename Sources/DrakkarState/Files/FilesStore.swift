@@ -424,4 +424,6 @@ package struct DeleteRequest: Sendable, Hashable {
     package var isFolder: Bool
     /// True when a tab shows the file, or a file inside the folder.
     package var closesTabs: Bool
+    /// Files the tree lists inside the folder; 0 for a file.
+    package var fileCount = 0
 }

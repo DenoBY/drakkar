@@ -9,8 +9,32 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
     package var group: String
     /// The shortcut of the app menu, as `⇧⌘K`.
     package var defaultKeys: String
-    /// Action of the menu item, as `commitChanges:`.
+    /// Action of the menu item, as `commitChanges:`; a command outside the app menu names its own.
     package var selector: String
+}
+
+/// An item of the Files tree's row menu: it acts on the selected row while the tree has the keyboard.
+package enum TreeCommand: String, CaseIterable, Sendable {
+    case copyPath = "treeCopyPath"
+    case copyReference = "treeCopyReference"
+    case reveal = "treeReveal"
+    case rename = "treeRename"
+    case delete = "treeDelete"
+
+    /// The Settings › Keymap row of the command.
+    package var command: KeyCommand {
+        switch self {
+        case .copyPath: command("Copy path", "⇧⌘C", "copyTreePath:")
+        case .copyReference: command("Copy @path for claude", "⌥⇧⌘C", "copyTreeReference:")
+        case .reveal: command("Reveal in Finder", "⌥⌘R", "revealTreeRow:")
+        case .rename: command("Rename…", "⇧F6", "renameTreeRow:")
+        case .delete: command("Delete…", "⌘⌫", "deleteTreeRow:")
+        }
+    }
+
+    private func command(_ name: String, _ keys: String, _ selector: String) -> KeyCommand {
+        KeyCommand(id: rawValue, name: name, group: "FILES TREE", defaultKeys: keys, selector: selector)
+    }
 }
 
 /// A shortcut as Drakkar writes it: modifier glyphs in the order ⌃⌥⇧⌘, then the key.
@@ -35,7 +59,7 @@ package struct Shortcut: Sendable, Hashable {
         NSUpArrowFunctionKey: "↑", NSDownArrowFunctionKey: "↓", NSLeftArrowFunctionKey: "←",
         NSRightArrowFunctionKey: "→", 0x0D: "↵", 0x09: "⇥", 0x20: "Space", 0x7F: "⌫", NSDeleteFunctionKey: "⌦",
         NSHomeFunctionKey: "↖", NSEndFunctionKey: "↘", NSPageUpFunctionKey: "⇞", NSPageDownFunctionKey: "⇟",
-    ]
+    ].merging((1...12).map { (NSF1FunctionKey + $0 - 1, "F\($0)") }) { named, _ in named }
 
     package init(modifiers: NSEvent.ModifierFlags, key: String) {
         self.modifiers = modifiers.intersection([.control, .option, .shift, .command])
@@ -51,17 +75,21 @@ package struct Shortcut: Sendable, Hashable {
             rest = rest.dropFirst()
         }
         guard !rest.isEmpty else { return nil }
-        self.init(modifiers: modifiers, key: String(rest).lowercased())
+        // A letter is stored lowercase; a named key such as `F6` keeps its case.
+        self.init(modifiers: modifiers, key: rest.count == 1 ? rest.lowercased() : String(rest))
     }
 
     /// The shortcut of a key press, `nil` for a press without ⌘, ⌃ or ⌥ (that is typing).
+    ///
+    /// F1–F12 are no typing: ⇧F6 is a shortcut on its own.
     package init?(event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.control, .option, .shift, .command])
-        guard !modifiers.isDisjoint(with: [.command, .control, .option]),
-            let characters = event.shortcutCharacters, let scalar = characters.unicodeScalars.first
-        else { return nil }
-        let key = Self.namedKeys[Int(scalar.value)] ?? characters.lowercased()
-        self.init(modifiers: modifiers, key: key)
+        guard let characters = event.shortcutCharacters, let scalar = characters.unicodeScalars.first else {
+            return nil
+        }
+        let isFunctionKey = (NSF1FunctionKey...NSF12FunctionKey).contains(Int(scalar.value))
+        guard isFunctionKey || !modifiers.isDisjoint(with: [.command, .control, .option]) else { return nil }
+        self.init(modifiers: modifiers, key: Self.namedKeys[Int(scalar.value)] ?? characters.lowercased())
     }
 
     /// `⇧⌘K`.
@@ -79,9 +107,11 @@ package struct Shortcut: Sendable, Hashable {
     }
 }
 
-/// The commands of the app menu that Settings › Keymap lists.
+/// The commands that Settings › Keymap lists: the app menu's, then the Files tree's.
 package enum Keymap {
-    package static let commands: [KeyCommand] = [
+    package static let commands: [KeyCommand] = menuCommands + TreeCommand.allCases.map(\.command)
+
+    private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
         KeyCommand(id: "open", name: "Open folder", group: "WINDOW", defaultKeys: "⌘O", selector: "openFolder:"),
         KeyCommand(
@@ -180,6 +210,17 @@ package enum Keymap {
     /// The shortcut of `command`: the user's from `keymap`, or the default.
     package static func keys(of command: KeyCommand, in keymap: [String: String]) -> String {
         keymap[command.id] ?? command.defaultKeys
+    }
+
+    /// The shortcut of a tree command as its menu item shows it, as `⇧⌘C`.
+    package static func keys(of command: TreeCommand, in keymap: [String: String]) -> String {
+        Shortcut(keys(of: command.command, in: keymap))?.text ?? ""
+    }
+
+    /// The tree command whose shortcut `event` presses.
+    package static func treeCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeCommand? {
+        guard let pressed = Shortcut(event: event) else { return nil }
+        return TreeCommand.allCases.first { Shortcut(keys(of: $0.command, in: keymap)) == pressed }
     }
 
     /// Sets the shortcuts of the app menu's items from `keymap`; commands it does not name get their default.

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import DrakkarState
 
 extension NSEvent {
     /// The key's characters without modifiers as an ASCII-capable layout types them, for matching
@@ -8,7 +9,10 @@ extension NSEvent {
     /// Shift stays applied, so ⇧⌘] gives `}` in any layout.
     package var shortcutCharacters: String? {
         guard let characters = charactersIgnoringModifiers else { return nil }
-        guard !characters.unicodeScalars.allSatisfy(\.isASCII) else { return characters }
+        // Arrows and F-keys come as the same private-use characters in every layout.
+        guard !characters.unicodeScalars.allSatisfy({ $0.isASCII || (0xF700...0xF8FF).contains($0.value) }) else {
+            return characters
+        }
         return Self.asciiCharacters(keyCode: keyCode, shift: modifierFlags.contains(.shift)) ?? characters
     }
 
@@ -38,5 +42,19 @@ extension NSEvent {
         }
         guard status == noErr, length > 0 else { return nil }
         return String(utf16CodeUnits: characters, count: length)
+    }
+
+    /// The tree move of an arrow, Home or End press; ⌥↑ and ⌥↓ jump to the ends.
+    package var treeKey: TreeKey? {
+        let modifiers = modifierFlags.intersection([.command, .control, .option, .shift])
+        switch (specialKey, modifiers) {
+        case (.upArrow, []): return .up
+        case (.downArrow, []): return .down
+        case (.leftArrow, []): return .left
+        case (.rightArrow, []): return .right
+        case (.home, []), (.upArrow, .option): return .first
+        case (.end, []), (.downArrow, .option): return .last
+        default: return nil
+        }
     }
 }

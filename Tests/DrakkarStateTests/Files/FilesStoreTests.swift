@@ -224,6 +224,45 @@ struct FilesStoreTests {
         #expect(store.tabs.isEmpty)
     }
 
+    @Test("A folder knows its files and first change; Delete… counts the files inside")
+    func folderContents() async {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        var listing = FilesStore.Listing()
+        listing.files = ["src/b.py", "src/a.py", "src/sub/c.py", "srcx/d.py", "e.py"]
+        listing.marks = ["src/sub/c.py": .modified, "src/b.py": .untracked, "e.py": .modified, "src/z.py": .ignored]
+        listing.isLoaded = true
+        store.listings[copy] = listing
+        #expect(store.files(in: "src") == ["src/a.py", "src/b.py", "src/sub/c.py"])
+        #expect(store.firstChange(in: "src") == "src/b.py")
+        #expect(store.firstChange(in: "srcx") == nil)
+        let folder = FileTreeRow(id: "src/", name: "src", depth: 0, isFolder: true, isExpanded: false, mark: nil)
+        store.requestDelete(folder)
+        #expect(store.deleteRequest?.fileCount == 3)
+        #expect(store.deleteRequest?.isFolder == true)
+    }
+
+    @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
+    func treeKeys() async {
+        let (store, project) = await makeStore()
+        var listing = FilesStore.Listing()
+        listing.files = ["src/app/a.py", "src/app/b.py", "src/c.py", "z.py"]
+        listing.isLoaded = true
+        store.listings[project.main.path] = listing
+        store.expanded[project.main.path] = ["src", "src/app"]
+        let rows = store.rows
+        #expect(rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/app/b.py", "src/c.py", "z.py"])
+        let nodes = rows.map(\.node)
+        let index = { (id: String) in rows.firstIndex { $0.id == id } }
+        let file = index("src/app/b.py")
+        #expect(TreeNavigation.step(.left, from: file, in: nodes) == index("src/app/").map(TreeStep.move))
+        #expect(TreeNavigation.step(.left, from: index("src/"), in: nodes) == index("src/").map(TreeStep.collapse))
+        #expect(
+            TreeNavigation.step(.right, from: index("src/app/"), in: nodes) == index("src/app/a.py").map(TreeStep.move)
+        )
+        #expect(TreeNavigation.step(.down, from: index("src/c.py"), in: nodes) == index("z.py").map(TreeStep.move))
+    }
+
     @Test("Closing tabs picks the neighbour; Go to definition history walks back")
     func tabs() async {
         let (store, project) = await makeStore()

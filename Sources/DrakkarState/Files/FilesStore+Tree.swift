@@ -88,7 +88,29 @@ extension FilesStore {
     package func requestDelete(_ row: FileTreeRow) {
         let copy = copyPath
         let closes = tabs.contains { $0.copy == copy && ($0.path == row.path || $0.path.hasPrefix(row.path + "/")) }
-        deleteRequest = DeleteRequest(copy: copy, path: row.path, isFolder: row.isFolder, closesTabs: closes)
+        let inside = row.isFolder ? files(in: row.path).count : 0
+        deleteRequest = DeleteRequest(
+            copy: copy,
+            path: row.path,
+            isFolder: row.isFolder,
+            closesTabs: closes,
+            fileCount: inside
+        )
+    }
+
+    // MARK: - Folder contents
+
+    /// The listed files under `folder` of the shown copy, sorted; ignored ones are not listed.
+    package func files(in folder: String) -> [String] {
+        let prefix = folder + "/"
+        return (listings[copyPath]?.files ?? []).filter { $0.hasPrefix(prefix) }.sorted()
+    }
+
+    /// The first changed file under `folder` of the shown copy, by path; `nil` when nothing in it changed.
+    package func firstChange(in folder: String) -> String? {
+        let prefix = folder + "/"
+        let marks = listings[copyPath]?.marks ?? [:]
+        return marks.filter { $0.key.hasPrefix(prefix) && $0.value.isChange }.keys.min()
     }
 
     /// Answers the Delete question.

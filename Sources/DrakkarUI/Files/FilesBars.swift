@@ -575,6 +575,10 @@ enum TrashDialog {
         let path = TextLabel(absolutePath, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         path.lineBreakMode = .byTruncatingMiddle
         var parts: [NSView] = [first, path]
+        if request.isFolder, request.fileCount > 0 {
+            let files = request.fileCount == 1 ? "The 1 file inside goes" : "The \(request.fileCount) files inside go"
+            parts.append(TextLabel("\(files) with it.", style: DesignTokens.Text.small, color: Theme.Color.textBody))
+        }
         if request.closesTabs {
             parts.append(TextLabel("Its tab closes too.", style: DesignTokens.Text.small, color: Theme.Color.textMuted))
         }

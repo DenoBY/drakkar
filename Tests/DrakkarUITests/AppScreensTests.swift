@@ -24,6 +24,35 @@ struct AppScreensTests {
         #expect(Set(Keymap.commands.map(\.id)).count == Keymap.commands.count)
     }
 
+    @Test("Tree shortcuts match their key presses, F-keys included, and follow the user's keymap")
+    func treeShortcuts() throws {
+        func press(_ characters: String, _ modifiers: NSEvent.ModifierFlags, keyCode: UInt16) throws -> NSEvent {
+            try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: modifiers,
+                    timestamp: 0,
+                    windowNumber: 0,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: keyCode
+                )
+            )
+        }
+        let f6 = String(Character(try #require(UnicodeScalar(NSF6FunctionKey))))
+        #expect(Shortcut("⇧F6")?.text == "⇧F6")
+        #expect(Keymap.treeCommand(pressedBy: try press(f6, .shift, keyCode: 97), in: [:]) == .rename)
+        #expect(Keymap.treeCommand(pressedBy: try press(f6, [], keyCode: 97), in: [:]) == nil)
+        #expect(Keymap.treeCommand(pressedBy: try press("C", [.shift, .command], keyCode: 8), in: [:]) == .copyPath)
+        let delete = try press("\u{7F}", .command, keyCode: 51)
+        #expect(Keymap.treeCommand(pressedBy: delete, in: [:]) == .delete)
+        #expect(Keymap.treeCommand(pressedBy: delete, in: ["treeDelete": "⌥⌘⌫"]) == nil)
+        #expect(Keymap.keys(of: .copyReference, in: [:]) == "⌥⇧⌘C")
+    }
+
     @Test("The keymap sets the menu items it knows and leaves the others alone")
     func keymapApplies() throws {
         let menu = NSMenu()
