@@ -16,7 +16,7 @@ package struct Settings: Sendable, Hashable, Codable {
     // Appearance
     package var interfaceFontSize: Double = 13
     package var terminalFont = DesignTokens.Font.mono
-    package var terminalFontSize: Double = 13
+    package var terminalFontSize: Double = 12
 
     // Terminal
     /// Shell path, `nil` for the login shell.
