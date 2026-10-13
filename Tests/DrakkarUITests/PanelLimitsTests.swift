@@ -40,23 +40,4 @@ struct PanelLimitsTests {
         #expect(PanelLimits.gitLogHeight(200, areaHeight: 250) == 90)
         #expect(PanelLimits.gitLogHeight(200, areaHeight: 100) == 0)
     }
-
-    @Test("Review's CHANGED FILES keeps its default 240 until dragged")
-    func reviewFilesDefault() {
-        #expect(PanelLimits.reviewFilesWidth(nil, totalWidth: 1160) == 240)
-    }
-
-    @Test("A dragged CHANGED FILES column stays between 160 and 560")
-    func reviewFilesRange() {
-        #expect(PanelLimits.reviewFilesWidth(360, totalWidth: 1160) == 360)
-        #expect(PanelLimits.reviewFilesWidth(60, totalWidth: 1160) == 160)
-        #expect(PanelLimits.reviewFilesWidth(900, totalWidth: 1160) == 560)
-    }
-
-    @Test("CHANGED FILES leaves the diff 400 wide, but never gets narrower than 160")
-    func reviewFilesLeaveDiff() {
-        #expect(PanelLimits.reviewFilesWidth(560, totalWidth: 800) == 400)
-        #expect(PanelLimits.reviewFilesWidth(nil, totalWidth: 600) == 200)
-        #expect(PanelLimits.reviewFilesWidth(300, totalWidth: 480) == 160)
-    }
 }

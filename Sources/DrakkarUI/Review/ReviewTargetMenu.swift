@@ -1,0 +1,289 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES in the order of the
+/// Workspaces sidebar, each with its agent status and `+N −M`.
+///
+/// ↑↓ move, Return or a click picks, Esc or a click outside closes (`ReviewMode.dc.html`, state 3).
+final class ReviewTargetMenu: Surface {
+    private let onPick: (WorkspaceModel) -> Void
+    private var rows: [TargetRow] = []
+    private var highlighted: Int?
+    private var onClose: (() -> Void)?
+    private weak var host: OverlayHost?
+    private var contentHeight: CGFloat = 0
+
+    /// Creates the menu of the copies of `project`, the target of `store` marked.
+    ///
+    /// `onPick` runs after the menu closed.
+    init(project: ProjectStore, store: ReviewStore, onPick: @escaping (WorkspaceModel) -> Void) {
+        self.onPick = onPick
+        super.init(
+            background: Theme.Color.surfaceChrome,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.lg
+        )
+        build(project: project, store: store)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func build(project: ProjectStore, store: ReviewStore) {
+        let current = store.target
+        typealias Dims = ReviewMetrics
+        let padding = Dims.targetMenuPadding
+        let width = Dims.targetMenuWidth - padding * 2
+        var y = padding
+        func header(_ title: String) {
+            let label = MenuCaps(title)
+            label.frame = NSRect(x: padding, y: y, width: width, height: Dims.targetHeaderHeight)
+            addSubview(label)
+            y += Dims.targetHeaderHeight
+        }
+        func row(_ workspace: WorkspaceModel) {
+            var look = ReviewTargetLook(workspace, in: project)
+            if workspace === current { look.useCounts(of: store) }
+            let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
+            row.frame = NSRect(x: padding, y: y, width: width, height: Dims.targetRowHeight)
+            row.onHover = { [weak self, weak row] in
+                guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
+                self.highlight(index)
+            }
+            row.onPick = { [weak self, weak row] in
+                guard let row else { return }
+                self?.pick(row.workspace)
+            }
+            addSubview(row)
+            rows.append(row)
+            y += Dims.targetRowHeight
+        }
+        header("YOUR BRANCH")
+        row(project.main)
+        if !project.workspaces.isEmpty {
+            let divider = Surface(background: Theme.Color.borderControl)
+            y += Dims.targetDividerMargin
+            divider.frame = NSRect(
+                x: padding + Dims.targetDividerInset,
+                y: y,
+                width: width - Dims.targetDividerInset * 2,
+                height: 1
+            )
+            addSubview(divider)
+            y += 1 + Dims.targetDividerMargin
+            header("WORKSPACES")
+            project.workspaces.forEach(row)
+        }
+        let line = Surface(background: Theme.Color.borderDivider)
+        line.frame = NSRect(x: padding, y: y + Dims.targetDividerMargin, width: width, height: 1)
+        addSubview(line)
+        y += Dims.targetHintTop
+        var x = padding + Dims.targetRowLeft
+        for hint in ["↑↓ pick", "↵ review", "Esc close"] {
+            let label = TextLabel(hint, style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+            let hintWidth = label.fittingWidth
+            label.frame = NSRect(x: x, y: y, width: hintWidth, height: Dims.targetHintHeight)
+            addSubview(label)
+            x += hintWidth + Dims.targetHintGap
+        }
+        y += Dims.targetHintHeight + Dims.targetHintBottom + padding
+        contentHeight = y
+        highlight(rows.firstIndex { $0.isCurrent } ?? 0)
+    }
+
+    /// Shows the menu under `anchor` (window coordinates); `onClose` runs when it closes for any reason.
+    func show(in window: NSWindow, below anchor: NSRect, onClose: @escaping () -> Void) {
+        guard let host = OverlayHost.of(window) else { return }
+        host.dismissMenus()
+        self.host = host
+        self.onClose = onClose
+        let rect = host.convert(anchor, from: nil)
+        let width = ReviewMetrics.targetMenuWidth
+        var origin = NSPoint(x: rect.minX, y: rect.maxY + ReviewMetrics.targetMenuGap)
+        origin.x = max(DesignTokens.Space.s8, min(origin.x, host.bounds.width - width - DesignTokens.Space.s8))
+        let height = min(contentHeight, host.bounds.height - origin.y - DesignTokens.Space.s8)
+        frame = NSRect(origin: origin, size: NSSize(width: width, height: max(0, height)))
+        host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: self)
+    }
+
+    /// Closes the menu without picking.
+    func close() {
+        guard let host else { return }
+        self.host = nil
+        host.dismiss(self)
+        onClose?()
+        onClose = nil
+    }
+
+    private func pick(_ workspace: WorkspaceModel) {
+        close()
+        onPick(workspace)
+    }
+
+    private func highlight(_ index: Int?) {
+        for (offset, row) in rows.enumerated() { row.isHighlighted = offset == index }
+        highlighted = index
+    }
+
+    // MARK: - Keyboard
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.specialKey {
+        case .downArrow?:
+            highlight(((highlighted ?? -1) + 1) % max(rows.count, 1))
+        case .upArrow?:
+            highlight(((highlighted ?? rows.count) - 1 + rows.count) % max(rows.count, 1))
+        case .carriageReturn?, .enter?:
+            if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted].workspace) }
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+}
+
+/// A caps group label of the target menu: YOUR BRANCH, WORKSPACES.
+private final class MenuCaps: FlippedView {
+    private let label: TextLabel
+
+    init(_ title: String) {
+        label = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+        label.attributedStringValue = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: DesignTokens.Text.labelCaps.nsFont,
+                .foregroundColor: Theme.Color.textMuted.nsColor,
+                .kern: DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking,
+            ]
+        )
+        super.init(frame: .zero)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let height = label.fittingSize.height
+        label.frame = NSRect(
+            x: ReviewMetrics.targetRowLeft,
+            y: (bounds.height - height) / 2,
+            width: bounds.width - ReviewMetrics.targetRowLeft,
+            height: height
+        )
+    }
+}
+
+/// A target: status dot, name over its note, and the `+N −M` chip, outlined in the accent on the
+/// current target.
+private final class TargetRow: Surface {
+    let workspace: WorkspaceModel
+    let isCurrent: Bool
+    var onHover: (() -> Void)?
+    var onPick: (() -> Void)?
+    var isHighlighted = false {
+        didSet {
+            background = isHighlighted ? Theme.Color.surfaceSelected : nil
+            name.color = isHighlighted ? Theme.Color.textPrimary : Theme.Color.textBody
+        }
+    }
+    private let dot: StatusDotView
+    private let name: TextLabel
+    private let note: TextLabel
+    private let stat: Surface
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    init(workspace: WorkspaceModel, look: ReviewTargetLook, isCurrent: Bool) {
+        self.workspace = workspace
+        self.isCurrent = isCurrent
+        dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
+        name = TextLabel(look.name, font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
+        note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
+        stat = Surface(
+            border: isCurrent ? Theme.Color.accent : Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.xs
+        )
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
+        stat.addSubview(counts)
+        showsPointingHand = true
+        setAccessibilityRole(.menuItem)
+        setAccessibilityLabel("\(look.name), \(look.note)")
+        [dot, name, note, stat].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = ReviewMetrics
+        let height = bounds.height
+        let dotSize = Dims.targetDot
+        dot.frame = NSRect(x: Dims.targetRowLeft, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        let countsWidth = counts.fittingWidth
+        let statWidth = countsWidth + Dims.targetStatPadding * 2
+        let statX = bounds.width - Dims.targetRowRight - statWidth
+        stat.frame = NSRect(
+            x: statX,
+            y: (height - Dims.targetStatHeight) / 2,
+            width: statWidth,
+            height: Dims.targetStatHeight
+        )
+        let countsHeight = counts.fittingSize.height
+        counts.frame = NSRect(
+            x: Dims.targetStatPadding,
+            y: (Dims.targetStatHeight - countsHeight) / 2,
+            width: countsWidth,
+            height: countsHeight
+        )
+        let textX = Dims.targetRowLeft + Dims.targetDot + Dims.targetRowGap
+        let textWidth = max(0, statX - Dims.targetRowGap - textX)
+        let nameHeight = name.fittingSize.height
+        let top = (height - nameHeight - Dims.targetNoteLine) / 2
+        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
+        note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+    }
+
+    // The click catcher under the menu shows the arrow over the whole window; the row on top wins
+    // the cursor update.
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.pointingHand.set()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHover?()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onPick?()
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+}

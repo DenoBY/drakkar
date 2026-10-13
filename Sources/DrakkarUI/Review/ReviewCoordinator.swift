@@ -2,14 +2,15 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Plugs Review into the project window: ⌘R, the workspace row's Merge, Push, PR and Delete, the
-/// Review tab, and the dialogs and notices of each project's ``ReviewStore``.
+/// Plugs Review into the project window: the Review mode (⌘4, ⌘R), the workspace row's Merge, Push,
+/// PR and Delete, and the dialogs and notices of each project's ``ReviewStore``.
 @MainActor
 package final class ReviewCoordinator {
     private let center: ReviewCenter
     private let pool: TerminalPool
     private weak var hooks: WindowHooks?
     private var presenters: [ObjectIdentifier: Presenter] = [:]
+    private lazy var mode = ReviewModeProvider(coordinator: self)
 
     /// Creates the coordinator; ``install(in:)`` connects it to the window hooks.
     package init(center: ReviewCenter, pool: TerminalPool) {
@@ -17,7 +18,7 @@ package final class ReviewCoordinator {
         self.pool = pool
     }
 
-    /// Fills the Review hooks and registers the Review tab.
+    /// Fills the Review hooks and registers the Review mode.
     package func install(in hooks: WindowHooks) {
         self.hooks = hooks
         center.sendToAgent = { [weak self] project, pane, text in
@@ -28,6 +29,10 @@ package final class ReviewCoordinator {
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }
+        hooks.reviewActiveCopy = { [weak self] project in
+            self?.store(for: project).reviewActiveCopy()
+        }
+        hooks.reviewMode = mode
         hooks.merge = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
             Task { await store.beginMerge(workspace) }
@@ -43,14 +48,9 @@ package final class ReviewCoordinator {
             guard let store = self?.store(for: project) else { return }
             Task { await store.beginDelete(workspace) }
         }
-        hooks.tabIcons[ReviewStore.tabKind] = .review
-        hooks.tabContent[ReviewStore.tabKind] = { [weak self] project, _ in
-            guard let self else { return EmptyStateView(title: "Review") }
-            return ReviewView(store: self.store(for: project), project: project, actions: self.actions(for: project))
-        }
     }
 
-    private func store(for project: ProjectStore) -> ReviewStore {
+    fileprivate func store(for project: ProjectStore) -> ReviewStore {
         let store = center.store(for: project)
         presenters = presenters.filter { $0.value.project != nil }
         if presenters[ObjectIdentifier(store)] == nil {
@@ -142,6 +142,52 @@ package final class ReviewCoordinator {
         let controllers = NSApp.windows.compactMap { $0.windowController as? ProjectWindowController }
         let holding = controllers.filter { controller in controller.model.projects.contains { $0 === project } }
         return (holding.first { $0.project === project } ?? holding.first)?.window
+    }
+}
+
+/// The Review mode of a project window: the target chip and CHANGED FILES in the sidebar, the diff
+/// in the work area.
+///
+/// The window asks for the two halves one after the other when the mode first shows; the first
+/// makes CHANGED FILES and parks it, the second takes it, so both halves share one tree.
+@MainActor
+private final class ReviewModeProvider: WorkAreaProvider {
+    private weak var coordinator: ReviewCoordinator?
+    private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]
+
+    struct WeakProject {
+        weak var value: ProjectStore?
+    }
+
+    init(coordinator: ReviewCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    func makeSidebar(for project: ProjectStore) -> NSView? {
+        guard let coordinator else { return nil }
+        let store = coordinator.store(for: project)
+        store.resume()
+        return ReviewSidebarView(store: store, project: project, fileList: fileList(for: project))
+    }
+
+    func makeWorkArea(for project: ProjectStore) -> NSView {
+        guard let coordinator else { return EmptyStateView(title: "Review") }
+        let store = coordinator.store(for: project)
+        store.resume()
+        return ReviewView(
+            store: store,
+            project: project,
+            fileList: fileList(for: project),
+            actions: coordinator.actions(for: project)
+        )
+    }
+
+    private func fileList(for project: ProjectStore) -> ReviewFileList {
+        parked = parked.filter { $0.value.project.value != nil }
+        if let waiting = parked.removeValue(forKey: ObjectIdentifier(project)) { return waiting.list }
+        let list = ReviewFileList()
+        parked[ObjectIdentifier(project)] = (WeakProject(value: project), list)
+        return list
     }
 }
 

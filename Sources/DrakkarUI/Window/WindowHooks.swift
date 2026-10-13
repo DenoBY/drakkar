@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// A work area another part of the app draws: the Sessions and Files modes.
+/// A work area another part of the app draws: the Sessions, Files and Review modes.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
     /// Content of the sidebar under the mode items; `nil` leaves it empty (as Sessions does).
@@ -44,8 +44,10 @@ package struct CommitRequest {
 package final class WindowHooks {
     // MARK: - Review and workspace actions (U4)
 
-    /// Review ⌘R: the changes of a workspace, or of the main checkout.
+    /// The Review mode on the changes of a workspace, or of the main checkout.
     package var review: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Review ⌘R: the Review mode on the copy of the active tab.
+    package var reviewActiveCopy: ((ProjectStore) -> Void)?
     /// Merge into main… from a workspace row.
     package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push branch from a workspace row.
@@ -78,6 +80,8 @@ package final class WindowHooks {
     package var sessions: (any WorkAreaProvider)?
     /// The Files mode (⌘3).
     package var files: (any WorkAreaProvider)?
+    /// The Review mode (⌘4).
+    package var reviewMode: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
@@ -98,4 +102,15 @@ package final class WindowHooks {
 
     /// Creates hooks that do nothing until they are set.
     package init() {}
+
+    /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window
+    /// draws itself.
+    package func provider(for mode: WorkMode) -> (any WorkAreaProvider)? {
+        switch mode {
+        case .workspaces: nil
+        case .sessions: sessions
+        case .files: files
+        case .review: reviewMode
+        }
+    }
 }

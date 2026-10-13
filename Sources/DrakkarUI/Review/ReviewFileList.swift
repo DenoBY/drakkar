@@ -2,17 +2,21 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The CHANGED FILES column: a folder tree of the changed files, note counts and line counts.
+/// CHANGED FILES in the sidebar of the Review mode: a folder tree of the changed files, note counts and
+/// line counts.
 ///
 /// A click puts the keyboard here: arrows move through the rows, a file shows in the diff as it is reached.
-/// The current row is bright while the column has the keyboard and dim while the diff has it; →, Return
+/// The current row is bright while the tree has the keyboard and dim while the diff has it; →, Return
 /// and Tab on a file hand the keyboard to the diff.
 package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
     /// Called when a key asks to go into the diff.
     var onEnterDiff: (() -> Void)?
+    /// Keys the tree does not use, such as the diff's own keys; true when handled.
+    var onOtherKey: ((NSEvent) -> Bool)?
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let scrollView = NSScrollView()
     private let list = FlippedView()
     private var collapsed: Set<String> = []
@@ -32,8 +36,7 @@ package final class ReviewFileList: Surface {
     }
 
     init() {
-        super.init(background: Theme.Color.surfaceSidebar)
-        dividers = [.right]
+        super.init()
         header.attributedStringValue = NSAttributedString(
             string: "CHANGED FILES",
             attributes: [
@@ -47,9 +50,8 @@ package final class ReviewFileList: Surface {
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = list
-        addSubview(header)
-        addSubview(count)
-        addSubview(scrollView)
+        noFiles.isHidden = true
+        [header, count, noFiles, scrollView].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -58,7 +60,14 @@ package final class ReviewFileList: Surface {
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
-    func show(_ files: [ReviewFile], selected: String?, notes: [String: Int]) {
+    ///
+    /// - Parameters:
+    ///   - files: The changed files.
+    ///   - selected: The file in the diff.
+    ///   - notes: Notes per path.
+    ///   - isLoading: True while the changes are read: an empty list says nothing yet.
+    func show(_ files: [ReviewFile], selected: String?, notes: [String: Int], isLoading: Bool = false) {
+        noFiles.isHidden = !files.isEmpty || isLoading
         let wanted = Shown(files: files, selected: selected, notes: notes)
         if shown == wanted { return }
         if selected != shown?.selected {
@@ -154,7 +163,8 @@ package final class ReviewFileList: Surface {
     override package func keyDown(with event: NSEvent) {
         if handleDiffKey(event) { return }
         guard let key = Self.treeKey(of: event) else {
-            super.keyDown(with: event)
+            // The diff's own keys work from the tree too; the diff sits outside the sidebar.
+            if onOtherKey?(event) != true { super.keyDown(with: event) }
             return
         }
         let index = rows.firstIndex { $0.path == currentPath }
@@ -237,10 +247,13 @@ package final class ReviewFileList: Surface {
         let padding = ReviewMetrics.filesPadding
         let rowHeight = ReviewMetrics.fileRowHeight
         let inner = bounds.width - padding * 2
-        place(header, x: padding * 2, top: padding, height: rowHeight, width: inner - padding * 2)
+        let textInset = padding + ReviewMetrics.fileRowPadding
+        let headerTop = ReviewMetrics.filesTop
+        place(header, x: textInset, top: headerTop, height: rowHeight, width: inner - textInset)
         let countWidth = count.fittingWidth
-        place(count, x: bounds.width - padding * 2 - countWidth, top: padding, height: rowHeight, width: countWidth)
-        let top = padding + rowHeight + ReviewMetrics.filesHeaderBottom
+        place(count, x: bounds.width - textInset - countWidth, top: headerTop, height: rowHeight, width: countWidth)
+        let top = headerTop + rowHeight + ReviewMetrics.filesHeaderBottom
+        place(noFiles, x: textInset, top: top, height: ReviewMetrics.noFilesHeight, width: inner - textInset)
         scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))
         if list.frame.width != inner { resizeRows(to: inner) }
     }

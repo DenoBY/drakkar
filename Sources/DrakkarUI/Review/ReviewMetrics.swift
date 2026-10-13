@@ -1,7 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Review tab and its dialogs, read off the approved board `.claude/boards/Git.dc.html`.
+/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`
+/// and `.claude/boards/ReviewMode.dc.html`.
 enum ReviewMetrics {
     // MARK: - Header
 
@@ -23,14 +24,10 @@ enum ReviewMetrics {
 
     // MARK: - Files
 
-    /// The CHANGED FILES column by default: `flex: 1 1 240px`.
-    static let filesWidth: CGFloat = 240
-    /// Widths the column can be dragged between, and the width it always leaves the diff.
-    ///
-    /// Not on the board, which draws only the default: set when the column's edge became draggable.
-    static let filesWidthRange: ClosedRange<CGFloat> = 160...560
-    static let diffMinWidth: CGFloat = 400
-    static let filesPadding: CGFloat = 8
+    /// CHANGED FILES in the sidebar: `margin: 0 -4px; padding: 8px` inside the sidebar's 12 puts the
+    /// rows 4 inside the sidebar's content (`ReviewMode.dc.html`).
+    static let filesPadding: CGFloat = 4
+    static let filesTop: CGFloat = 8
     static let fileRowHeight: CGFloat = 26
     static let fileRowGap: CGFloat = 1
     static let fileRowPadding: CGFloat = 8
@@ -40,6 +37,40 @@ enum ReviewMetrics {
     static let chevron: CGFloat = 10
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
+    /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
+    static let noFilesHeight: CGFloat = 26
+
+    // MARK: - Target
+
+    /// The target chip on top of the sidebar: 28 tall, `padding: 0 6px; gap: 8px`, 4 above the tree.
+    static let targetChipHeight: CGFloat = 28
+    static let targetChipPadding: CGFloat = 6
+    static let targetChipGap: CGFloat = 8
+    static let targetChipBottom: CGFloat = 4
+    static let targetDot: CGFloat = 8
+    static let targetChevron: CGFloat = 10
+    /// The target menu: 300 wide, `top: 32px` under the chip's top, `padding: 6px`.
+    static let targetMenuWidth: CGFloat = 300
+    static let targetMenuGap: CGFloat = 4
+    static let targetMenuPadding: CGFloat = 6
+    /// A row: at least 44 tall, `padding: 4px 8px 4px 10px`, columns `10px 1fr auto` 10 apart.
+    static let targetRowHeight: CGFloat = 44
+    static let targetRowLeft: CGFloat = 10
+    static let targetRowRight: CGFloat = 8
+    static let targetRowGap: CGFloat = 10
+    static let targetNoteLine: CGFloat = 16
+    /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.
+    static let targetStatHeight: CGFloat = 24
+    static let targetStatPadding: CGFloat = 6
+    /// Group headers 26 tall, `padding: 0 10px`; the divider `margin: 4px 6px`.
+    static let targetHeaderHeight: CGFloat = 26
+    static let targetDividerMargin: CGFloat = 4
+    static let targetDividerInset: CGFloat = 6
+    /// The hint row: `padding: 8px 10px 4px; margin-top: 4px`, 12 between hints.
+    static let targetHintTop: CGFloat = 12
+    static let targetHintBottom: CGFloat = 4
+    static let targetHintHeight: CGFloat = 16
+    static let targetHintGap: CGFloat = 12
 
     // MARK: - Diff
 

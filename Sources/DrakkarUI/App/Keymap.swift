@@ -107,6 +107,7 @@ package enum Keymap {
         ),
         KeyCommand(id: "sessions", name: "Sessions", group: "WINDOW", defaultKeys: "⌘2", selector: "showSessions:"),
         KeyCommand(id: "files", name: "Files", group: "WINDOW", defaultKeys: "⌘3", selector: "showFiles:"),
+        KeyCommand(id: "reviewMode", name: "Review", group: "WINDOW", defaultKeys: "⌘4", selector: "showReview:"),
         KeyCommand(id: "openFile", name: "Open file", group: "WINDOW", defaultKeys: "⌘P", selector: "openFileQuickly:"),
         KeyCommand(
             id: "findInFiles",
