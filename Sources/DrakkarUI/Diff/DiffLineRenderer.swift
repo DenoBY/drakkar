@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import DrakkarCore
 
 /// A background behind part of a line: a changed word or a search hit.
 package struct LineHighlight: Sendable, Hashable {
@@ -71,14 +72,14 @@ package struct DiffLineRenderer {
     ///
     /// - Parameters:
     ///   - text: The line without its terminator.
-    ///   - color: Colour of code outside syntax spans.
-    ///   - spans: Syntax colours.
+    ///   - color: Colour of code outside syntax tokens.
+    ///   - tokens: Syntax colours, ranges relative to the line.
     ///   - highlights: Backgrounds, drawn in order; later ones win where they overlap.
     /// - Returns: The line with its glyphs laid out.
     package func line(
         _ text: String,
         color: NSColor,
-        spans: [SyntaxSpan],
+        tokens: [SyntaxToken],
         highlights: [LineHighlight]
     ) -> Line {
         let string = NSMutableAttributedString(
@@ -86,9 +87,9 @@ package struct DiffLineRenderer {
             attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
         )
         let length = string.length
-        for span in spans {
-            guard let range = Self.clamp(span.range, to: length) else { continue }
-            string.addAttribute(.foregroundColor, value: span.role.color, range: range)
+        for token in tokens {
+            guard let range = Self.clamp(token.range, to: length) else { continue }
+            string.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
         }
         for highlight in highlights {
             guard let textColor = highlight.textColor, let range = Self.clamp(highlight.range, to: length) else {

@@ -57,12 +57,7 @@ package struct DiffMetrics {
     /// - Parameter numberColumns: Which line numbers the gutter shows.
     package init(numberColumns: NumberColumns = .oldAndNew) {
         let style = Theme.Text.code
-        // `TextStyle.nsFont` resolves the family through the system font's descriptor, which
-        // never finds an installed family; the font manager does. A proportional fallback
-        // would break the columns, so the last resort is the system monospaced font.
-        let font =
-            NSFontManager.shared.font(withFamily: style.family, traits: [], weight: 5, size: style.size)
-            ?? NSFont.monospacedSystemFont(ofSize: style.size, weight: .regular)
+        let font = style.nsFont
         codeFont = font
         foldFont = Theme.Text.small.nsFont
         advance = ("0" as NSString).size(withAttributes: [.font: font]).width

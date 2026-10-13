@@ -15,7 +15,7 @@ final class DiffContentView: NSView {
     var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, padding: 0)
     var columns: DiffColumns
     var mode = DiffMode.changes
-    var highlighter: any SyntaxHighlighter = PlainSyntaxHighlighter()
+    var highlighter: DiffHighlighter?
     var noteLines: Set<DiffLineID> = []
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
     /// Shown centred when there are no rows: a binary file, a deleted file in Final.
@@ -107,7 +107,7 @@ final class DiffContentView: NSView {
         return renderer.line(
             line.text,
             color: Theme.Color.textTerminal.nsColor,
-            spans: highlighter.spans(in: line.text),
+            tokens: highlighter?.tokens(for: line.id, text: line.text) ?? [],
             highlights: highlights
         )
     }

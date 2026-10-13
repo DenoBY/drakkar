@@ -63,6 +63,9 @@ package final class DiffView: NSView {
             accessories.values.forEach { $0.removeFromSuperview() }
             accessories = [:]
             scopes = Self.scopes(of: document)
+            let highlighter = document.map(DiffHighlighter.init(document:))
+            content.highlighter = highlighter
+            sticky.highlighter = highlighter
             reloadRows()
             scrollToY(0)
         }
@@ -75,16 +78,6 @@ package final class DiffView: NSView {
             let top = topLine()
             reloadRows()
             restoreTopLine(top)
-        }
-    }
-
-    /// Colours the code; plain until the highlighting engine lands.
-    package var highlighter: any SyntaxHighlighter = PlainSyntaxHighlighter() {
-        didSet {
-            content.highlighter = highlighter
-            sticky.highlighter = highlighter
-            content.invalidateLines()
-            sticky.invalidate()
         }
     }
 
