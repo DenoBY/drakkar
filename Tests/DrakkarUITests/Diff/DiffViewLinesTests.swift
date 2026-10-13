@@ -49,6 +49,20 @@ private final class Recorder: DiffViewDelegate {
     }
 }
 
+/// The three copy keys: ⌘C, ⇧⌘C and ⌥⇧⌘C.
+enum CopyKey: CaseIterable, Sendable {
+    case code, reference, referenceWithCode
+
+    @MainActor
+    func copy(in view: DiffView) {
+        switch self {
+        case .code: view.copy(nil)
+        case .reference: view.copyReference()
+        case .referenceWithCode: view.copyReferenceWithCode()
+        }
+    }
+}
+
 @Suite("Diff line cursor and picks")
 struct DiffViewLinesTests {
     @Test("A pick of removed and added rows refers to the new lines they stand for")
@@ -58,7 +72,6 @@ struct DiffViewLinesTests {
         let pick = try #require(view.pick)
         #expect(pick.rows.map(\.kind) == [.removed, .removed, .added])
         #expect(pick.excerpt.reference == "@app.py#L51")
-        #expect(pick.caption == "3 lines")
         #expect(pick.block.hasPrefix("```diff\n-    stop(now=True)\n-    wait()\n+    stop(now=False)\n```"))
     }
 
@@ -79,7 +92,6 @@ struct DiffViewLinesTests {
         let view = makeView()
         view.placeCursor(on: .new(50))
         #expect(view.pick?.excerpt.reference == "@app.py#L50")
-        #expect(view.pick?.caption == "Line")
         view.goToChange(forward: true)
         #expect(view.pick?.rows.first?.id == .old(51))
         view.goToChange(forward: true)
@@ -101,7 +113,7 @@ struct DiffViewLinesTests {
         #expect(view.pick?.rows.first?.id == .new(52))
     }
 
-    @Test("Copying goes to the clipboard and is confirmed; the selection stays")
+    @Test("Copying goes to the clipboard and is confirmed")
     func copying() {
         let view = makeView()
         let recorder = Recorder()
@@ -112,12 +124,40 @@ struct DiffViewLinesTests {
         view.selectLines(from: .new(51), to: .new(53))
         view.copyReference()
         #expect(board.string(forType: .string) == "@app.py#L51-53")
+        view.selectLines(from: .new(51), to: .new(53))
         view.copy(nil)
         #expect(board.string(forType: .string) == "    stop(now=False)\n    done()\n    log()")
+        view.selectLines(from: .new(51), to: .new(53))
         view.copyReferenceWithCode()
         #expect(board.string(forType: .string)?.hasPrefix("@app.py#L51-53\n```diff\n+") == true)
         #expect(recorder.copies == ["Copied @app.py#L51-53", "Copied the code of L51-53", "Copied @app.py#L51-53"])
-        #expect(view.pick?.isSelection == true)
+    }
+
+    @Test(
+        "Every copy drops the selection and leaves the cursor on its last row",
+        arguments: [CopyKey.code, .reference, .referenceWithCode]
+    )
+    func copyingDropsSelection(key: CopyKey) {
+        let view = makeView()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        view.pasteboard = board
+        // Picked upwards: the cursor starts on the top row and ends on the bottom one.
+        view.selectLines(from: .new(53), to: .old(51))
+        key.copy(in: view)
+        #expect(view.pick?.rows.map(\.id) == [.new(53)])
+    }
+
+    @Test("After a copy the next one takes only the cursor's line")
+    func copyAfterCopy() {
+        let view = makeView()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        view.pasteboard = board
+        view.selectLines(from: .new(50), to: .new(52))
+        view.copy(nil)
+        view.copyReference()
+        #expect(board.string(forType: .string) == "@app.py#L52")
     }
 
     @Test("A note on several rows asks for a range note, on one row for a line note")

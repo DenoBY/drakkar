@@ -37,15 +37,8 @@ package struct DiffPick: Sendable, Hashable {
     package var excerpt: DiffExcerpt
     /// The picked rows top to bottom.
     package var rows: [DiffRowLine]
-    /// True when a selection picked the rows, false for the cursor's line.
-    package var isSelection: Bool
     /// The rows as a fenced block: a `diff` block when they have changes and the view shows them.
     package var block: String
-
-    /// `Line` for one line, `3 lines` for a selection: the caption of the reference in the file header.
-    package var caption: String {
-        isSelection && rows.count > 1 ? "\(rows.count) lines" : "Line"
-    }
 }
 
 private enum LineKey {
@@ -67,13 +60,10 @@ extension DiffView {
     package var pick: DiffPick? {
         guard let document, options.lines != .none else { return nil }
         let indices: [Int]
-        let isSelection: Bool
         if let range = selectedRange() {
             indices = DiffNavigation.picked(from: range.lowerBound, to: range.upperBound, in: stops)
-            isSelection = true
         } else if let index = textPick.flatMap({ rowIndexByID[$0.line] }) ?? cursorIndex() {
             indices = [index]
-            isSelection = false
         } else {
             return nil
         }
@@ -86,7 +76,7 @@ extension DiffView {
             }
         )
         let block = excerpt.block(asDiff: mode != .final && excerpt.hasChanges, newFileLines: document.newFileLines)
-        return DiffPick(excerpt: excerpt, rows: picked.map(\.1), isSelection: isSelection, block: block)
+        return DiffPick(excerpt: excerpt, rows: picked.map(\.1), block: block)
     }
 
     /// Gives the diff the keyboard, the cursor where it was in this file or on the first change.
@@ -158,7 +148,7 @@ extension DiffView {
 
     // MARK: Rows of the cursor and selection
 
-    /// Hands the cursor, selection and picked text to the rows, and tells the delegate.
+    /// Hands the cursor, selection and picked text to the rows.
     func showPicks() {
         guard options.lines != .none else { return }
         content.cursorRow = cursorIndex()
@@ -166,7 +156,6 @@ extension DiffView {
         content.textSelection = textPick.flatMap { pick in
             rowIndexByID[pick.line].map { DiffTextSelection(row: $0, range: pick.range) }
         }
-        delegate?.diffViewPickDidChange(self)
     }
 
     func cursorIndex() -> Int? {
@@ -400,7 +389,7 @@ extension DiffView {
 
     // MARK: Copying
 
-    /// Copies the picked code: text picked in a row, else the lines (⌘C); the selection stays.
+    /// Copies the picked code: text picked in a row, else the lines (⌘C).
     @objc package func copy(_ sender: Any?) {
         guard options.lines != .none else { return }
         if let textPick, let index = rowIndexByID[textPick.line], let line = rows[index].line {
@@ -409,6 +398,7 @@ extension DiffView {
             let upper = min(textPick.range.upperBound, text.length)
             let picked = text.substring(with: NSRange(location: lower, length: upper - lower))
             put(picked, title: "Copied “\(Self.shortened(picked))”", detail: "paste with ⌘V")
+            endPick(on: line.id)
             return
         }
         guard let pick, let document else { return }
@@ -417,12 +407,14 @@ extension DiffView {
             title: "Copied the code of \(pick.excerpt.label)",
             detail: "\(pick.excerpt.reference) · paste with ⌘V"
         )
+        endPick(on: pick.rows.last?.id)
     }
 
     /// Copies the reference, `@path#L47-49` (⇧⌘C).
     package func copyReference() {
         guard let pick else { return }
         put(pick.excerpt.reference, title: "Copied \(pick.excerpt.reference)", detail: "paste with ⌘V")
+        endPick(on: pick.rows.last?.id)
     }
 
     /// Copies the reference and the rows under it (⌥⇧⌘C).
@@ -433,6 +425,7 @@ extension DiffView {
             title: "Copied \(pick.excerpt.reference)",
             detail: (mode != .final && pick.excerpt.hasChanges ? "with the diff" : "with the code") + " · paste with ⌘V"
         )
+        endPick(on: pick.rows.last?.id)
     }
 
     /// Picks every row of the file in this view (⌘A).
@@ -461,6 +454,14 @@ extension DiffView {
         copyNotice = notice
     }
 
+    /// Drops the selection after a copy: the cursor stays on the last copied row, the keyboard in the diff.
+    private func endPick(on line: DiffLineID?) {
+        if let line { cursor = .line(line) }
+        clearSelection()
+        if !hasKeyboard { window?.makeFirstResponder(self) }
+        revealCursor(margin: 0)
+    }
+
     private static func shortened(_ text: String) -> String {
         let limit = 30
         let line = text.replacingOccurrences(of: "\n", with: " ")
@@ -474,7 +475,6 @@ extension DiffView {
         guard let window, let pick else { return }
         let reference = pick.excerpt.reference
         var entries: [MenuEntry] = [
-            .header("LINES", trailing: reference),
             menuItem("Copy", .copy, key: "⌘C", hint: "The code of \(pick.excerpt.label)") { $0.copy(nil) },
             menuItem("Copy reference", .link, key: "⇧⌘C", hint: reference) { $0.copyReference() },
             menuItem("Copy reference with code", .code, key: "⌥⇧⌘C", hint: "The reference and the rows") {

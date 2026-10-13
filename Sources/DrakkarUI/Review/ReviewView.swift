@@ -311,10 +311,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         window?.makeFirstResponder(fileList) ?? false
     }
 
-    func diffViewPickDidChange(_ diffView: DiffView) {
-        fileHeader.showReference(diffView.hasKeyboard ? diffView.pick : nil)
-    }
-
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
         updateNoteInsets()
@@ -608,35 +604,19 @@ private final class PullRequestChip: Surface {
 
 // MARK: - File header
 
-/// `M daemon/conn.py +31 −8` over the diff, with Edit i; while the diff has the keyboard, the
-/// reference ⇧⌘C copies on the right: `3 lines @daemon/conn.py#L47-49`.
+/// `M daemon/conn.py +31 −8` over the diff, with Edit i.
 private final class FileHeader: Surface {
     let edit = ChromeButton("Edit", style: .outline)
     private let letter = TextLabel("", font: ReviewType.letter, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let stat = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let referenceCaption = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let reference = BaseChip()
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
         edit.keyHint = "i"
         edit.toolTip = "Open this file in the editor tab"
-        reference.label.color = Theme.Color.textPrimary
-        reference.toolTip = "What ⇧⌘C copies"
-        referenceCaption.isHidden = true
-        reference.isHidden = true
-        [letter, path, stat, referenceCaption, reference, edit].forEach(addSubview)
-    }
-
-    /// Shows the reference of the picked lines, or hides it for `nil`.
-    func showReference(_ pick: DiffPick?) {
-        referenceCaption.isHidden = pick == nil
-        reference.isHidden = pick == nil
-        referenceCaption.stringValue = pick?.caption ?? ""
-        reference.label.stringValue = pick?.excerpt.reference ?? ""
-        needsLayout = true
+        [letter, path, stat, edit].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -683,21 +663,7 @@ private final class FileHeader: Surface {
             width: editWidth,
             height: ReviewMetrics.editButtonHeight
         )
-        var right = editX - gap
-        if !reference.isHidden {
-            let chipWidth = min(reference.fittingSize.width, max(0, right - x) / 2)
-            right -= chipWidth
-            reference.frame = NSRect(
-                x: right,
-                y: (bounds.height - ReviewMetrics.baseChipHeight) / 2,
-                width: chipWidth,
-                height: ReviewMetrics.baseChipHeight
-            )
-            right -= ReviewMetrics.referenceGap + referenceCaption.fittingWidth
-            place(referenceCaption, x: right, height: bounds.height, width: referenceCaption.fittingWidth)
-            right -= gap
-        }
-        let pathWidth = min(path.fittingWidth, max(0, right - x - stat.fittingWidth))
+        let pathWidth = min(path.fittingWidth, max(0, editX - gap - x - stat.fittingWidth))
         place(path, x: x, height: bounds.height, width: pathWidth)
         x += pathWidth + gap - DesignTokens.Space.s4
         place(stat, x: x, height: bounds.height, width: stat.fittingWidth)
