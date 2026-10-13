@@ -177,6 +177,13 @@ package final class PopupMenu: Surface, OverlayMenu {
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = list
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(listScrolled),
+            name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
         addSubview(scrollView)
         if let searchField {
             let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
@@ -193,6 +200,55 @@ package final class PopupMenu: Surface, OverlayMenu {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    // MARK: - Cursor
+
+    // The search field's editor and the window under the menu set their own cursors, and cursor
+    // rects of overlapping views leave the winner undefined. The menu decides by where the mouse
+    // is: I-beam over the search field, the hand over an enabled row, the arrow elsewhere.
+
+    override package func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+        updateCursor()
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A menu opened under a resting mouse gets no mouse event; ask once it is on screen.
+        DispatchQueue.main.async { [weak self] in self?.updateCursor() }
+    }
+
+    override package func cursorUpdate(with event: NSEvent) { updateCursor() }
+    override package func mouseEntered(with event: NSEvent) { updateCursor() }
+    override package func mouseMoved(with event: NSEvent) { updateCursor() }
+
+    @objc private func listScrolled() {
+        updateCursor()
+    }
+
+    private func cursor(at point: NSPoint) -> NSCursor {
+        if let searchField, searchField.frame.insetBy(dx: -4, dy: -4).contains(point) { return .iBeam }
+        let inList = scrollView.convert(point, from: self)
+        guard scrollView.bounds.contains(inList) else { return .arrow }
+        let listPoint = list.convert(point, from: self)
+        if let row = rows.first(where: { $0.frame.contains(listPoint) }), row.item.isEnabled { return .pointingHand }
+        return .arrow
+    }
+
+    private func updateCursor() {
+        guard let window, window.isVisible else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(point) else { return }
+        cursor(at: point).set()
     }
 
     /// Shows the menu next to `anchor` in its window.
@@ -286,6 +342,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             if view.isHidden != isHidden { view.isHidden = isHidden }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
+        updateCursor()
     }
 
     /// The entries shown, top to bottom: while searching, the matching items and the groups and
