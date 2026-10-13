@@ -3,7 +3,7 @@ import Foundation
 /// A running Claude Code process from its registry file `~/.claude/sessions/<pid>.json`.
 ///
 /// Claude Code keeps one file per live process. A file can outlive its process after a crash, so
-/// the reader checks that `pid` is still alive before trusting it.
+/// `SessionStore` in DrakkarServices checks that `pid` is still alive before trusting it.
 package struct LiveSession: Sendable, Hashable {
     /// What the process is doing, as Claude Code reports it.
     package enum Status: Sendable, Hashable {
@@ -90,7 +90,7 @@ package struct LiveSession: Sendable, Hashable {
         self.init(
             pid: pid,
             sessionID: sessionID,
-            cwd: raw.cwd.map { URL(filePath: $0, directoryHint: .isDirectory) },
+            cwd: raw.cwd.flatMap { URL(absolutePath: $0, isDirectory: true) },
             status: Status(raw.status),
             waitingFor: raw.waitingFor,
             kind: Kind(raw.kind),
