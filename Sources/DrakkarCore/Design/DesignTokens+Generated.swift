@@ -221,4 +221,11 @@ extension DesignTokens {
         /// Workspace list rows.
         package static let row: Double = 52
     }
+
+    package enum Terminal {
+        /// libghostty minimum-contrast; 1 is off. Ghostty turns any text below the ratio pure white, so grey hints would glare.
+        package static let minContrast: Double = 1
+        /// libghostty faint-opacity: alpha of SGR 2 (faint) text, which Claude Code uses for hints and tool results.
+        package static let faintOpacity: Double = 0.5
+    }
 }

@@ -13,6 +13,9 @@ enum Harnesses {
     /// Harness builders by name; each returns the object to keep alive, `nil` when it failed to open.
     private static let builders: [String: (TerminalApp) -> AnyObject?] = [
         "terminal": { app in
+            if ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] == "claude-like" {
+                return ClaudeLikeHarness(app: app).shown()
+            }
             let spike = TerminalSpike(app: app)
             spike.show()
             return spike
