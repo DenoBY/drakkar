@@ -349,7 +349,7 @@ package final class WorkspacesSidebar: FlippedView {
         if project.repository.isGit {
             let hooks = self.hooks
             let hint = "Uncommitted changes of your branch"
-            let review = MenuItem("Review", icon: .review, key: "⌘R", hint: hint) { [weak project] in
+            let review = MenuItem("Review", icon: .review, hint: hint) { [weak project] in
                 guard let project else { return }
                 hooks.review?(project, project.main)
             }
@@ -387,7 +387,7 @@ package final class WorkspacesSidebar: FlippedView {
                     }
                 ),
                 .item(
-                    MenuItem("Review", icon: .review, key: "⌘R", hint: reviewHint) { [weak project, weak workspace] in
+                    MenuItem("Review", icon: .review, hint: reviewHint) { [weak project, weak workspace] in
                         guard let project, let workspace else { return }
                         hooks.review?(project, workspace)
                     }

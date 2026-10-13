@@ -46,7 +46,7 @@ package struct MenuItem {
     package var iconColor: RGBA = Theme.Color.textBody
     /// Fill of the icon, such as the star of the current branch.
     package var iconFill: RGBA?
-    /// Shortcut on the right, in mono: `⌘R`.
+    /// Shortcut on the right, in mono: `⌘K`.
     package var key: String?
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?

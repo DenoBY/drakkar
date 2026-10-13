@@ -43,39 +43,7 @@ struct ReviewModeTests {
         #expect(project.reviewPosition == ReviewPosition(target: fix.path, file: "b.py"))
     }
 
-    @Test("⌘R reviews the copy of the active tab: the workspace's, or your branch for a tab of yours")
-    func reviewActiveCopy() async throws {
-        let harness = ReviewHarness(Self.twoFiles)
-        let (project, review) = await harness.open()
-        let fix = try #require(project.workspaces.first)
-        project.open(fix)
-        #expect(project.mode == .workspaces)
-        review.reviewActiveCopy()
-        #expect(project.mode == .review)
-        #expect(review.target === fix)
-
-        project.openMain()
-        #expect(project.mode == .workspaces)
-        review.reviewActiveCopy()
-        #expect(review.target === project.main)
-    }
-
-    @Test("⌘R in the Review mode stays on the target and its file")
-    func reviewActiveCopyInReview() async throws {
-        let harness = ReviewHarness(Self.twoFiles)
-        let (project, review) = await harness.open()
-        let fix = try #require(project.workspaces.first)
-        project.open(fix)
-        review.review(project.main)
-        #expect(await loaded(review))
-        review.select("b.py")
-        #expect(await eventually { review.selection?.file.path == "b.py" })
-        review.reviewActiveCopy()
-        #expect(review.target === project.main)
-        #expect(review.selection?.file.path == "b.py")
-    }
-
-    @Test("Sending notes or the status link leaves for the agent's tab; ⌘R comes back to the same file")
+    @Test("Sending notes or the status link leaves for the agent's tab; coming back shows the same file")
     func backFromAgent() async throws {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, review) = await harness.open()
@@ -88,7 +56,7 @@ struct ReviewModeTests {
         review.openAgentTab()
         #expect(project.mode == .workspaces)
         #expect(project.activeTab.map(project.workspace(of:)) === fix)
-        review.reviewActiveCopy()
+        review.review(fix)
         #expect(project.mode == .review)
         #expect(await loaded(review))
         #expect(review.selection?.file.path == "b.py")
@@ -149,7 +117,7 @@ struct ReviewModeTests {
         project.repository = .plainFolder
         project.show(.review)
         #expect(project.mode == .workspaces)
-        review.reviewActiveCopy()
+        review.review(project.main)
         #expect(project.mode == .workspaces)
         #expect(review.target == nil)
     }

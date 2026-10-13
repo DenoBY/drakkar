@@ -34,7 +34,7 @@ package class ChromeButton: NSControl {
         case link
         /// Icon only, muted; filled while ``ChromeButton/isOn``.
         case toolbar
-        /// Control border, primary text, icon and key hint: `Review ⌘R`.
+        /// Control border, primary text, icon and key hint: `Commit ⌘K`.
         case outline
         /// Left-aligned row with an icon, accent text: `+ New workspace`.
         case row
@@ -53,7 +53,7 @@ package class ChromeButton: NSControl {
     package var icon: Icon? {
         didSet { contentChanged() }
     }
-    /// Shortcut shown after the title in mono, such as `⌘R`.
+    /// Shortcut shown after the title in mono, such as `⌘K`.
     package var keyHint: String? {
         didSet { contentChanged() }
     }

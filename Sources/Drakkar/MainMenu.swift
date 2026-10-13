@@ -65,7 +65,7 @@ enum MainMenu {
                     item("Select All", #selector(NSText.selectAll(_:)), "a"),
                     .separator(),
                     item("Find…", #selector(EditorMenuCommands.findInFile(_:)), "f"),
-                    item("Replace…", #selector(EditorMenuCommands.replaceInFile(_:)), "f", [.command, .option]),
+                    item("Replace…", #selector(EditorMenuCommands.replaceInFile(_:)), "r"),
                 ]
             )
         )
@@ -107,7 +107,6 @@ enum MainMenu {
             submenu(
                 "Git",
                 [
-                    item("Review Changes", #selector(ProjectWindowController.reviewChanges(_:)), "r"),
                     item("Commit…", #selector(ProjectWindowController.commitChanges(_:)), "k"),
                     item("Push…", #selector(ProjectWindowController.pushBranch(_:)), "K"),
                     item(

@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The find bar of an editor (⌘F, ⌥⌘F with Replace): this file only; In project hands the
+/// The find bar of an editor (⌘F, ⌘R with Replace): this file only; In project hands the
 /// query to Find in files.
 package final class FindBar: Surface, NSTextFieldDelegate {
     var onChange: (() -> Void)?
@@ -83,8 +83,8 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         )
         chevron.color = Theme.Color.textMuted
         chevronRight.color = Theme.Color.textMuted
-        chevron.toolTip = "Replace (⌥⌘F)"
-        chevronRight.toolTip = "Replace (⌥⌘F)"
+        chevron.toolTip = "Replace (⌘R)"
+        chevronRight.toolTip = "Replace (⌘R)"
         chevron.onPress = { [weak self] in self?.showsReplace.toggle() }
         chevronRight.onPress = { [weak self] in self?.showsReplace.toggle() }
         replaceIcon.color = Theme.Color.textMuted

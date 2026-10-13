@@ -5,7 +5,7 @@ import DrakkarState
 /// The work area's hooks into an editor: what the pane cannot do alone.
 @MainActor
 protocol EditorPaneOwner: AnyObject {
-    /// Opens the find bar, with the replace row for ⌥⌘F.
+    /// Opens the find bar, with the replace row for ⌘R.
     func paneWantsFind(replace: Bool)
     /// Moves to the next or previous match of the find bar.
     func paneWantsFindNext(backwards: Bool)
