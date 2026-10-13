@@ -121,6 +121,13 @@ func noticeLinkInside() throws {
 @Test("A copied path is cut in the middle on its notice, keeping both ends")
 func copyNoticeDetail() {
     #expect(CopyNotice.detail(for: "@src/") == "@src/ · paste with ⌘V")
+    let measure: (String) -> CGFloat = { CGFloat($0.count) }
+    let path = "/Users/me/Projects/shop/Billing/Cost.php"
+    let fitted = CopyNotice.fit(path, room: 40, measure: measure)
+    #expect(fitted.count <= 40 && fitted.hasSuffix(" · paste with ⌘V"))
+    #expect(fitted.contains("…") && !fitted.contains("\n"))
+    let tight = CopyNotice.fit(path, room: 20, measure: measure)
+    #expect(tight.hasSuffix("\npaste with ⌘V") && !tight.contains("·") && tight.split(separator: "\n")[0].count <= 20)
     let long = "/Users/deno/Projects/drakkar/Sources/DrakkarUI/Components/CopyNotice.swift"
     let cut = CopyNotice.middleTruncated(long, limit: 20)
     #expect(cut.count == 20)

@@ -237,6 +237,16 @@ package final class NoticeView: Surface {
         return result
     }
 
+    /// Width of one line of the detail in a notice `width` wide.
+    package static func detailRoom(width: CGFloat) -> CGFloat {
+        max(0, width - NoticeMetrics.paddingLeft - NoticeMetrics.textX - NoticeMetrics.paddingRight - 1)
+    }
+
+    /// Width `text` takes on one line of the detail.
+    package static func detailTextWidth(_ text: String) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: DesignTokens.Text.small.nsFont]).width)
+    }
+
     /// Muted text that wraps with the board's 18-point lines.
     private static func detailLabel(_ text: String) -> TextLabel {
         let style = DesignTokens.Text.small

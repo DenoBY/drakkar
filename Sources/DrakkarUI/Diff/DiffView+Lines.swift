@@ -405,7 +405,7 @@ extension DiffView {
         put(
             pick.excerpt.code(newFileLines: document.newFileLines),
             title: "Copied the code of \(pick.excerpt.label)",
-            detail: "\(pick.excerpt.reference) · paste with ⌘V"
+            detail: CopyNotice.detail(for: pick.excerpt.reference, width: copyNoticeWidth)
         )
         endPick(on: pick.rows.last?.id)
     }
