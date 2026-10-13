@@ -209,4 +209,13 @@ extension NSView {
         let childHeight = min(size.height, height)
         child.frame = NSRect(x: x, y: top + (height - childHeight) / 2, width: childWidth, height: childHeight)
     }
+
+    /// True when the mouse is over the view in the key window.
+    ///
+    /// A view made under a resting mouse gets no `mouseEntered`, so hover tracking asks this when
+    /// its tracking area is set up.
+    package var isMouseInside: Bool {
+        guard let window, window.isKeyWindow else { return false }
+        return bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
 }
