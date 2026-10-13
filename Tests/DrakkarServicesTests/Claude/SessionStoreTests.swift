@@ -168,7 +168,8 @@ struct SessionStoreTests {
     @Test("A transcript longer than the head and shorter than the tail is indexed")
     func midSize() async throws {
         let fixture = try Fixture()
-        let filler = Lines.assistant("a1", parent: "u1", String(repeating: "x", count: 100 * 1024), cwd: fixture.rootPath)
+        let long = String(repeating: "x", count: 100 * 1024)
+        let filler = Lines.assistant("a1", parent: "u1", long, cwd: fixture.rootPath)
         try fixture.transcript(
             "mid",
             in: fixture.rootPath,
