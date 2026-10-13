@@ -2,13 +2,24 @@ import DrakkarCore
 import Foundation
 
 /// Which sessions the Branch filter of the Sessions list keeps.
-package nonisolated enum SessionBranchFilter: Sendable, Hashable, CaseIterable {
+package nonisolated enum SessionBranchFilter: Sendable, Hashable {
     /// Every session.
     case all
-    /// Sessions in the project's own checkout on the branch it has now.
-    case main
     /// Sessions in agent workspaces, removed ones included.
     case workspaces
+    /// Sessions whose git branch is this one, wherever they ran.
+    case branch(String)
+}
+
+/// A branch of the Branch filter's menu: a branch some sessions ran on, and how many did.
+package nonisolated struct SessionBranchCount: Sendable, Hashable {
+    package var name: String
+    package var sessions: Int
+
+    package init(name: String, sessions: Int) {
+        self.name = name
+        self.sessions = sessions
+    }
 }
 
 /// The filters row of the Sessions list; every filter applies at once.
@@ -148,6 +159,10 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     package var live: Int
     /// Sessions started through the SDK.
     package var sdk: Int
+    /// Git branches of the sessions the filters looked at, the one with the newest session first.
+    package var branches: [SessionBranchCount]
+    /// Sessions the filters looked at that ran in agent workspaces, removed ones included.
+    package var inWorkspaces: Int
 
     /// Rows that pass the filters, in list order.
     package var rows: [SessionRow] {
@@ -159,12 +174,9 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     /// - Parameters:
     ///   - rows: Every session of the project with its place and liveness, in any order.
     ///   - filter: The filters row.
-    ///   - mainBranch: The branch of the project's own checkout, `nil` without git. The checkout
-    ///     changes branches, so ``SessionBranchFilter/main`` leaves out sessions that ran there on
-    ///     another one.
     ///   - now: The current time, which decides the day headings.
     ///   - calendar: Calendar and time zone of the headings.
-    package init(rows: [SessionRow], filter: SessionFilter, mainBranch: String?, now: Date, calendar: Calendar) {
+    package init(rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) {
         let sorted = rows.sorted { $0.summary.updatedAt > $1.summary.updatedAt }
         let pool = sorted.filter { filter.showsSDK || !$0.summary.isSDK }
         let query = filter.query.lowercased()
@@ -175,11 +187,15 @@ package nonisolated struct SessionListing: Sendable, Hashable {
             let matchesBranch =
                 switch filter.branch {
                 case .all: true
-                case .main: row.place == .main && (mainBranch == nil || row.summary.branch == mainBranch)
                 case .workspaces: row.place.isWorkspace
+                // The project's checkout changes branches; the branch a session recorded tells
+                // which one it ran on, its folder does not.
+                case .branch(let name): row.summary.branch == name
                 }
             return matchesText && matchesBranch && (!filter.liveOnly || row.liveness.isLive)
         }
+        branches = Self.branches(of: pool)
+        inWorkspaces = pool.count { $0.place.isWorkspace }
         var byDay: [SessionDay: [SessionRow]] = [:]
         for row in listed {
             byDay[SessionDates.day(of: row.summary.updatedAt, now: now, calendar: calendar), default: []].append(row)
@@ -190,6 +206,18 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         total = interactive.count
         live = interactive.filter(\.liveness.isLive).count
         sdk = sorted.count - interactive.count
+    }
+
+    /// Branches of `rows`, newest first, in the order their newest sessions come.
+    private static func branches(of rows: [SessionRow]) -> [SessionBranchCount] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for row in rows {
+            guard let name = row.summary.branch, !name.isEmpty else { continue }
+            if counts[name] == nil { order.append(name) }
+            counts[name, default: 0] += 1
+        }
+        return order.map { SessionBranchCount(name: $0, sessions: counts[$0] ?? 0) }
     }
 }
 
@@ -274,20 +302,14 @@ extension SessionListing {
     /// - Parameters:
     ///   - rows: Every session with its place and liveness; the time column is filled here.
     ///   - filter: The filters row.
-    ///   - mainBranch: The branch of the project's own checkout, `nil` without git.
     ///   - now: The current time, which decides the day headings and the times.
     ///   - calendar: Calendar and time zone of the headings and the times.
     /// - Returns: The listing; partial when the task is cancelled, as a newer change does.
     @concurrent
-    package static func make(
-        _ rows: [SessionRow],
-        filter: SessionFilter,
-        mainBranch: String?,
-        now: Date,
-        calendar: Calendar
-    ) async -> SessionListing {
-        SessionListing(rows: rows, filter: filter, mainBranch: mainBranch, now: now, calendar: calendar)
-            .timed(now: now, calendar: calendar)
+    package static func make(_ rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) async
+        -> SessionListing
+    {
+        SessionListing(rows: rows, filter: filter, now: now, calendar: calendar).timed(now: now, calendar: calendar)
     }
 
     /// The listing with the time column of every listed row: only those, a filter leaves few.

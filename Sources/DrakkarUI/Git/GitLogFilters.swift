@@ -39,6 +39,8 @@ private enum FilterMetrics {
 /// One filter of the log: `Branch ▾`, or `Branch: main ×` once set.
 package final class FilterChip: ClickableSurface {
     var onClear: (() -> Void)?
+    /// Value shown while the filter is off, as `Branch: All ▾`; `nil` shows the name alone.
+    var emptyValue: String?
     private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let value = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let chevron = IconView(.chevronDown, size: FilterMetrics.chevron, color: Theme.Color.textMuted)
@@ -62,9 +64,10 @@ package final class FilterChip: ClickableSurface {
     }
 
     func show(value text: String?, isOpen: Bool) {
-        label.stringValue = text == nil ? name : "\(name):"
-        value.stringValue = text ?? ""
-        value.isHidden = text == nil
+        let shown = text ?? emptyValue
+        label.stringValue = shown == nil ? name : "\(name):"
+        value.stringValue = shown ?? ""
+        value.isHidden = shown == nil
         chevron.isHidden = text != nil
         clear.isHidden = text == nil
         background = isOpen || text != nil ? Theme.Color.surfaceSelected : nil
@@ -74,13 +77,19 @@ package final class FilterChip: ClickableSurface {
     var fittingWidth: CGFloat {
         typealias Dims = FilterMetrics
         var width = Dims.chipPadding + label.fittingWidth
-        if value.isHidden {
+        if !value.isHidden {
+            width += DesignTokens.Space.s4 + min(value.fittingWidth, Dims.valueMaxWidth)
+        }
+        if clear.isHidden {
             width += DesignTokens.Space.s4 + Dims.chevron + Dims.chipPadding
         } else {
-            width += DesignTokens.Space.s4 + min(value.fittingWidth, Dims.valueMaxWidth) + Dims.chipClearPadding
-            width += Dims.clear + Dims.clearRight
+            width += Dims.chipClearPadding + Dims.clear + Dims.clearRight
         }
         return ceil(width)
+    }
+
+    override package var fittingSize: NSSize {
+        NSSize(width: fittingWidth, height: FilterMetrics.chipHeight)
     }
 
     override package func layout() {
@@ -89,7 +98,12 @@ package final class FilterChip: ClickableSurface {
         var x = Dims.chipPadding
         place(label, x: x, height: bounds.height, width: label.fittingWidth)
         x += label.fittingWidth + DesignTokens.Space.s4
-        if value.isHidden {
+        if !value.isHidden {
+            let width = min(value.fittingWidth, Dims.valueMaxWidth)
+            place(value, x: x, height: bounds.height, width: width)
+            x += width + DesignTokens.Space.s4
+        }
+        if clear.isHidden {
             chevron.frame = NSRect(
                 x: x,
                 y: (bounds.height - Dims.chevron) / 2,
@@ -97,8 +111,6 @@ package final class FilterChip: ClickableSurface {
                 height: Dims.chevron
             )
         } else {
-            let width = min(value.fittingWidth, Dims.valueMaxWidth)
-            place(value, x: x, height: bounds.height, width: width)
             clear.frame = NSRect(
                 x: bounds.width - Dims.clearRight - Dims.clear,
                 y: (bounds.height - Dims.clear) / 2,

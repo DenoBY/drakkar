@@ -64,7 +64,7 @@ final class SessionListScreen: Panel {
         let isEmpty = store.isLoaded && rows.isEmpty
         empty.isHidden = !isEmpty
         list.isHidden = isEmpty
-        if isEmpty { empty.show(store.filter, mainName: project.mainName, searched: listing.searched) }
+        if isEmpty { empty.show(store.filter, searched: listing.searched) }
         if selected?.id != revealedID {
             revealedID = selected?.id
             list.revealSelection()
@@ -146,13 +146,13 @@ private final class EmptyResult: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ filter: SessionFilter, mainName: String, searched: Int) {
+    func show(_ filter: SessionFilter, searched: Int) {
         var parts: [String] = []
         if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
         switch filter.branch {
         case .all: break
-        case .main: parts.append(mainName)
         case .workspaces: parts.append("workspaces")
+        case .branch(let name): parts.append(name)
         }
         if filter.liveOnly { parts.append("live only") }
         title.stringValue = parts.isEmpty ? "No sessions yet" : "No sessions match " + parts.joined(separator: ", ")
