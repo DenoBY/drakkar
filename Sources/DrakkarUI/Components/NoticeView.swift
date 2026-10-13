@@ -85,10 +85,12 @@ package final class NoticeView: Surface {
     ///   - window: The window to show it in.
     ///   - bottomInset: Distance from the window's bottom edge.
     ///   - width: Width of the notice; Review's push and pull request notices are wider.
+    ///   - lifetime: How long it stays before it fades; a copy confirmation goes sooner.
     package func show(
         in window: NSWindow,
         bottomInset: CGFloat = Metrics.statusBarHeight + DesignTokens.Space.s16,
-        width: CGFloat = Metrics.noticeWidth
+        width: CGFloat = Metrics.noticeWidth,
+        lifetime: Duration = Metrics.noticeLifetime
     ) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
@@ -102,7 +104,7 @@ package final class NoticeView: Surface {
         autoresizingMask = [.minXMargin, .minYMargin]
         host.presentNotice(self)
         fadeTask = Task { [weak self] in
-            try? await Task.sleep(for: Metrics.noticeLifetime)
+            try? await Task.sleep(for: lifetime)
             guard !Task.isCancelled else { return }
             self?.fadeOut()
         }
