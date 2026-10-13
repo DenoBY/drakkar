@@ -344,6 +344,14 @@ package final class DiffView: NSView {
         }
     }
 
+    /// Runs a key of the diff's own (a, v, ], [, Return) pressed while a view beside it has the keyboard.
+    ///
+    /// - Returns: False for any other key, arrows and paging among them: those stay with the view that has the keyboard.
+    package func performCommandKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        return handleCommandKey(event)
+    }
+
     private func handleMovementKey(_ event: NSEvent) -> Bool {
         let clip = scrollView.contentView.bounds
         let page = clip.height - metrics.rowHeight

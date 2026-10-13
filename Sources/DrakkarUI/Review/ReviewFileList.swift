@@ -3,6 +3,8 @@ import DrakkarCore
 import DrakkarState
 
 /// The CHANGED FILES column: a folder tree of the changed files, note counts and line counts.
+///
+/// A click puts the keyboard here: arrows move through the rows, a file shows in the diff as it is reached.
 package final class ReviewFileList: Surface {
     var onSelect: ((String) -> Void)?
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
@@ -11,6 +13,13 @@ package final class ReviewFileList: Surface {
     private let list = FlippedView()
     private var collapsed: Set<String> = []
     private var shown: Shown?
+    private var rows: [ReviewTreeRow] = []
+    /// Path of the highlighted row when the keyboard or a click left it on a folder or on a file not
+    /// shown yet; `nil` follows the shown file.
+    private var cursor: String?
+    /// The file this list asked to show and the store has not shown yet: when it arrives the cursor stays
+    /// where the keyboard took it since; any other selection brings the cursor to the shown file.
+    private var picked: String?
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
@@ -48,6 +57,9 @@ package final class ReviewFileList: Surface {
     func show(_ files: [ReviewFile], selected: String?, notes: [String: Int]) {
         let wanted = Shown(files: files, selected: selected, notes: notes)
         if shown == wanted { return }
+        if selected != shown?.selected {
+            if selected == picked { picked = nil } else { cursor = nil }
+        }
         shown = wanted
         count.stringValue = "\(files.count)"
         needsLayout = true
@@ -59,7 +71,9 @@ package final class ReviewFileList: Surface {
         list.subviews.forEach { $0.removeFromSuperview() }
         var y: CGFloat = 0
         let width = bounds.width - ReviewMetrics.filesPadding * 2
-        for row in ReviewTree.rows(shown.files, collapsed: collapsed) {
+        let current = cursor ?? shown.selected
+        rows = ReviewTree.rows(shown.files, collapsed: collapsed)
+        for row in rows {
             let view: NSView
             switch row {
             case .folder(let path, let name, let depth, let fileCount):
@@ -70,18 +84,23 @@ package final class ReviewFileList: Surface {
                     depth: depth,
                     count: fileCount,
                     notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
-                    open: !collapsed.contains(path)
+                    open: !collapsed.contains(path),
+                    selected: path == current
                 )
-                folder.onToggle = { [weak self] in self?.toggle(path) }
+                folder.onToggle = { [weak self] in
+                    self?.cursor = path
+                    self?.toggle(path)
+                    self?.takeFocus()
+                }
                 view = folder
             case .file(let file, let depth):
                 let fileRow = FileRow(
                     file,
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
-                    selected: file.path == shown.selected
+                    selected: file.path == current
                 )
-                fileRow.onSelect = { [weak self] in self?.onSelect?(file.path) }
+                fileRow.onSelect = { [weak self] in self?.pick(row) }
                 view = fileRow
             }
             // No autoresizing: `layout` rebuilds the rows at a new width, and a mask would widen
@@ -96,6 +115,64 @@ package final class ReviewFileList: Surface {
     private func toggle(_ folder: String) {
         if collapsed.contains(folder) { collapsed.remove(folder) } else { collapsed.insert(folder) }
         rebuild()
+    }
+
+    // MARK: - Keyboard
+
+    override package var acceptsFirstResponder: Bool { true }
+
+    override package func keyDown(with event: NSEvent) {
+        guard let key = Self.treeKey(of: event) else {
+            super.keyDown(with: event)
+            return
+        }
+        let current = cursor ?? shown?.selected
+        let index = rows.firstIndex { $0.path == current }
+        // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
+        switch TreeNavigation.step(key, from: index, in: rows.map { $0.node(collapsed: collapsed) }) {
+        case .move(let target):
+            pick(rows[target])
+            scrollToCursor()
+        case .expand(let folder), .collapse(let folder):
+            toggle(rows[folder].path)
+        case nil:
+            break
+        }
+    }
+
+    private static func treeKey(of event: NSEvent) -> TreeKey? {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        switch (event.specialKey, modifiers) {
+        case (.upArrow, []): return .up
+        case (.downArrow, []): return .down
+        case (.leftArrow, []): return .left
+        case (.rightArrow, []): return .right
+        case (.home, []), (.upArrow, .option): return .first
+        case (.end, []), (.downArrow, .option): return .last
+        default: return nil
+        }
+    }
+
+    /// Puts the cursor on `row`; a file shows in the diff.
+    private func pick(_ row: ReviewTreeRow) {
+        cursor = row.path
+        if case .file(let file, _) = row {
+            picked = file.path
+            onSelect?(file.path)
+        }
+        rebuild()
+        // After `onSelect`: closing a note editor hands the keyboard to the diff.
+        takeFocus()
+    }
+
+    private func takeFocus() {
+        if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+    }
+
+    private func scrollToCursor() {
+        guard let index = rows.firstIndex(where: { $0.path == cursor }) else { return }
+        let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
+        list.scrollToVisible(NSRect(x: 0, y: CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight))
     }
 
     override package func layout() {
@@ -127,7 +204,7 @@ private final class FolderRow: Surface {
     private let notes: TextLabel?
     private let count: TextLabel
 
-    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool) {
+    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool, selected: Bool) {
         self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
@@ -138,7 +215,7 @@ private final class FolderRow: Surface {
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        super.init(cornerRadius: DesignTokens.Radius.sm)
+        super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
         [chevron, icon, self.name, self.count].forEach(addSubview)
         showsPointingHand = true
         if let notes = self.notes { addSubview(notes) }
@@ -175,10 +252,10 @@ private final class FolderRow: Surface {
     }
 }
 
-/// A file row: change letter, name, notes, `+a −d`.
+/// A file row: file icon, name in the colour of its change, notes, `+a −d`.
 private final class FileRow: Surface {
     var onSelect: (() -> Void)?
-    private let letter: TextLabel
+    private let icon = IconView(.file, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let notes: TextLabel?
     private let stat: TextLabel
@@ -186,8 +263,7 @@ private final class FileRow: Surface {
 
     init(_ file: ReviewFile, depth: Int, notes: Int, selected: Bool) {
         self.depth = depth
-        letter = TextLabel(file.letter, font: ReviewType.letter, color: Self.letterColor(file.kind))
-        name = TextLabel(file.name, font: Typography.row, color: Theme.Color.textPrimary)
+        name = TextLabel(file.name, font: Typography.row, color: Self.nameColor(file.kind))
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         if file.isBinary {
@@ -201,11 +277,12 @@ private final class FileRow: Surface {
         }
         super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        [letter, name, stat].forEach(addSubview)
+        [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
-        toolTip = file.path
+        let change = "\(file.path) · \(Self.word(file))"
+        toolTip = change
         setAccessibilityRole(.button)
-        setAccessibilityLabel(file.path)
+        setAccessibilityLabel(change)
     }
 
     @available(*, unavailable)
@@ -213,20 +290,34 @@ private final class FileRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    static func letterColor(_ kind: FileChangeKind) -> RGBA {
+    /// The colour the Files tree gives the file's mark; a deleted file, which that tree never shows, is red.
+    static func nameColor(_ kind: FileChangeKind) -> RGBA {
         switch kind {
-        case .added, .untracked, .copied: Theme.Color.statusDone
-        case .deleted, .conflicted: Theme.Color.statusError
+        case .added, .copied: Theme.Color.statusDone
+        case .untracked, .deleted, .conflicted: Theme.Color.statusError
         case .modified, .renamed: Theme.Color.statusWorking
+        }
+    }
+
+    /// The change in words for the tooltip, as the Files tree words its marks.
+    static func word(_ file: ReviewFile) -> String {
+        switch file.kind {
+        case .added: "added"
+        case .copied: file.oldPath.map { "copied from \($0)" } ?? "copied"
+        case .untracked: "not in git"
+        case .modified: "modified"
+        case .deleted: "deleted"
+        case .renamed: file.oldPath.map { "renamed from \($0)" } ?? "renamed"
+        case .conflicted: "conflicted"
         }
     }
 
     override func layout() {
         super.layout()
-        let gap = DesignTokens.Space.s8
-        var x = rowStart(depth) + ReviewMetrics.chevron + DesignTokens.Space.s6
-        place(letter, x: x, height: bounds.height, width: ReviewMetrics.letterWidth)
-        x += ReviewMetrics.letterWidth + gap
+        let gap = DesignTokens.Space.s6
+        var x = rowStart(depth) + ReviewMetrics.chevron + gap
+        place(icon, x: x, height: bounds.height)
+        x += ReviewMetrics.folderIcon + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding - stat.fittingWidth
         place(stat, x: right, height: bounds.height, width: stat.fittingWidth)
         if let notes {

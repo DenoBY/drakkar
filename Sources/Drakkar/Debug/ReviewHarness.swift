@@ -12,6 +12,8 @@ import os
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, notes, final, main, ring, endmenu, merge, squash, conflict, delete, discard, pr, prsignedout,
 /// prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
+/// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
+/// with an added, an untracked, a deleted and a renamed file),
 /// resized (CHANGED FILES dragged to 360). Git runs for real (a bare `origin` sits next
 /// to the project); claude is a stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout,
 /// missing) sets up.
@@ -105,7 +107,7 @@ final class ReviewHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         let reviewStore = center.store(for: project)
         let target =
-            ["main", "discard", "mergeddeleted", "tree"].contains(state)
+            ["main", "discard", "mergeddeleted", "tree", "treekeys", "treefolder", "statuses"].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
         guard let fix = workspace("fix-reattach", in: project), let shown = workspace(reviewed, in: project) else {
@@ -135,7 +137,15 @@ final class ReviewHarness {
         default:
             break
         }
+        await pressInFileList(Self.treeKeys[state] ?? [])
     }
+
+    /// Keys of the treekeys states: from Invoice.php to Plan.php, Providers, Providers closed,
+    /// AiTaskService.php, and for treefolder back up to Providers.
+    private static let treeKeys: [String: [TreeArrow]] = [
+        "treekeys": [.down, .down, .left, .down],
+        "treefolder": [.down, .down, .left, .down, .up],
+    ]
 
     /// Runs the states that end a workspace: merge, push, pull request; false for any other state.
     private func runFinish(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel, project: ProjectStore)
@@ -255,6 +265,52 @@ final class ReviewHarness {
         }
     }
 
+    private enum TreeArrow {
+        case up, down, left
+
+        var keyCode: UInt16 {
+            switch self {
+            case .up: 126
+            case .down: 125
+            case .left: 123
+            }
+        }
+
+        var character: Int {
+            switch self {
+            case .up: NSUpArrowFunctionKey
+            case .down: NSDownArrowFunctionKey
+            case .left: NSLeftArrowFunctionKey
+            }
+        }
+    }
+
+    /// Gives CHANGED FILES the keyboard and sends it arrow keys through the harness's own window.
+    private func pressInFileList(_ keys: [TreeArrow]) async {
+        guard !keys.isEmpty,
+            let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
+            let list = views(of: ReviewFileList.self, in: window.contentView).first
+        else { return }
+        window.makeFirstResponder(list)
+        for key in keys {
+            let character = UnicodeScalar(key.character).map { String(Character($0)) } ?? ""
+            let event = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [.numericPad, .function],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: character,
+                charactersIgnoringModifiers: character,
+                isARepeat: false,
+                keyCode: key.keyCode
+            )
+            if let event { window.sendEvent(event) }
+            await settle(0.3)
+        }
+    }
+
     private func pressSplitMore() {
         guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
             return
@@ -278,7 +334,7 @@ final class ReviewHarness {
         let request = ProcessRequest(
             executable: "/bin/zsh",
             arguments: ["-c", Self.script],
-            environment: ["DEMO": root.path(percentEncoded: false), "STATE": state]
+            environment: ["DEMO": root.path(percentEncoded: false), "STATE": state.hasPrefix("tree") ? "tree" : state]
         )
         let result = try await runner.run(request)
         if result.status != 0 {
@@ -379,6 +435,12 @@ final class ReviewHarness {
           mkdir -p tests/Unit/Ai
           printf '<?php\n\nclass Codex\n{\n}\n' > app/Domains/Ai/Providers/Codex.php
           printf '<?php\n\nclass AiTaskServiceTest\n{\n}\n' > tests/Unit/Ai/AiTaskServiceTest.php
+        fi
+        if [ "$STATE" = statuses ]; then
+          printf 'def staged():\n    return 3\n' > daemon/staged.py
+          git add daemon/staged.py
+          git rm -q docs/plan.md
+          git mv tests/test_daemon.py tests/test_connection.py
         fi
         """#
 }
