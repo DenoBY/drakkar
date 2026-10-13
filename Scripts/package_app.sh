@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 
 CONFIG=${1:-release}
 VERSION=${VERSION:-0.0.0}
-BUNDLE_ID=dev.drakkar
+# Agent and test builds pass their own id: macOS asks for notifications once per id.
+BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 APP=build/Drakkar.app
 
 Scripts/build_ghosttykit.sh
