@@ -1,0 +1,637 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// What a row of the Sessions list can do, on its buttons and by key.
+struct SessionRowActions {
+    var view: (SessionRow) -> Void
+    var goToTab: (SessionRow) -> Void
+    var continueSession: (SessionRow) -> Void
+    var fork: (SessionRow) -> Void
+    var beginRename: (SessionRow) -> Void
+    var rename: (SessionRow, String) -> Void
+    var cancelRename: () -> Void
+    var select: (SessionRow) -> Void
+    /// ↵ or a double click: Go to tab for a session in a tab, View for the others.
+    var open: (SessionRow) -> Void
+}
+
+/// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
+final class SessionListView: NSView {
+    /// Keys the list does not handle itself: ↑ ↓ ↵ Esc go to the screen.
+    var onKey: ((NSEvent) -> Bool)?
+    private let scroll = NSScrollView()
+    private let canvas: SessionListCanvas
+
+    init(actions: SessionRowActions) {
+        canvas = SessionListCanvas(actions: actions)
+        super.init(frame: .zero)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = canvas
+        addSubview(scroll)
+        canvas.onKey = { [weak self] event in self?.onKey?(event) ?? false }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    /// Shows the rows; `query` is highlighted in titles and branches.
+    func show(_ groups: [SessionGroup], selectedID: String?, renamingID: String?, query: String) {
+        canvas.show(groups, selectedID: selectedID, renamingID: renamingID, query: query)
+        resizeCanvas()
+    }
+
+    /// Scrolls so the selected row is in view.
+    func revealSelection() {
+        guard let rect = canvas.selectedRect else { return }
+        canvas.scrollToVisible(rect.insetBy(dx: 0, dy: -SessionListMetrics.headingHeight))
+    }
+
+    /// Gives the list the keyboard.
+    func focus() {
+        window?.makeFirstResponder(canvas)
+    }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        resizeCanvas()
+    }
+
+    private func resizeCanvas() {
+        let width = scroll.contentSize.width
+        let height = max(canvas.contentHeight, scroll.contentSize.height)
+        if canvas.frame.size != NSSize(width: width, height: height) {
+            canvas.setFrameSize(NSSize(width: width, height: height))
+        }
+        canvas.needsLayout = true
+    }
+}
+
+/// Draws the headings and rows of the list; the selected row gets real buttons or the rename field.
+private final class SessionListCanvas: NSView, NSTextFieldDelegate {
+    var onKey: ((NSEvent) -> Bool)?
+    private let actions: SessionRowActions
+    private var entries: [Entry] = []
+    private var selectedID: String?
+    private var renamingID: String?
+    private var query = ""
+    private var buttons: [SessionButton] = []
+    private var buttonsRowID: String?
+    private var renameBox: FieldBox?
+    private let renameNote = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+    private(set) var contentHeight: CGFloat = 0
+
+    private enum Entry {
+        case heading(SessionDay, count: Int, top: CGFloat)
+        case row(SessionRow, top: CGFloat)
+    }
+
+    init(actions: SessionRowActions) {
+        self.actions = actions
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    // MARK: - Content
+
+    func show(_ groups: [SessionGroup], selectedID: String?, renamingID: String?, query: String) {
+        typealias Dims = SessionListMetrics
+        var entries: [Entry] = []
+        var y = Dims.listTop
+        for (index, group) in groups.enumerated() {
+            if index > 0 { y += Dims.headingGap }
+            entries.append(.heading(group.day, count: group.rows.count, top: y))
+            y += Dims.headingHeight
+            for row in group.rows {
+                entries.append(.row(row, top: y))
+                y += Dims.rowHeight
+            }
+        }
+        contentHeight = y + Dims.listBottom
+        self.entries = entries
+        self.selectedID = selectedID
+        self.renamingID = renamingID
+        self.query = query
+        updateOverlay()
+        needsDisplay = true
+    }
+
+    private var selectedRow: (row: SessionRow, top: CGFloat)? {
+        for case .row(let row, let top) in entries where row.id == selectedID {
+            return (row, top)
+        }
+        return nil
+    }
+
+    var selectedRect: NSRect? {
+        selectedRow.map { rowRect(top: $0.top) }
+    }
+
+    private func rowRect(top: CGFloat) -> NSRect {
+        let side = SessionListMetrics.listSide
+        return NSRect(x: side, y: top, width: max(0, bounds.width - side * 2), height: SessionListMetrics.rowHeight)
+    }
+
+    // MARK: - Overlay on the selected row
+
+    private func updateOverlay() {
+        guard let (row, _) = selectedRow else {
+            clearButtons()
+            closeRenameField()
+            return
+        }
+        if renamingID == row.id {
+            clearButtons()
+            openRenameField(for: row)
+        } else {
+            closeRenameField()
+            makeButtons(for: row)
+        }
+        needsLayout = true
+    }
+
+    private func makeButtons(for row: SessionRow) {
+        let specs = buttonSpecs(for: row)
+        let titles = specs.map(\.title)
+        guard buttonsRowID != row.id || buttons.map(\.title) != titles else {
+            for (button, spec) in zip(buttons, specs) {
+                button.isEnabled = spec.isEnabled
+                button.toolTip = spec.hint
+            }
+            return
+        }
+        clearButtons()
+        buttonsRowID = row.id
+        for spec in specs {
+            let button = SessionButton(spec.title, padding: SessionListMetrics.actionPadding, onPress: spec.run)
+            button.isEnabled = spec.isEnabled
+            button.toolTip = spec.hint
+            buttons.append(button)
+            addSubview(button)
+        }
+    }
+
+    private struct ButtonSpec {
+        var title: String
+        var hint: String
+        var isEnabled = true
+        var run: () -> Void
+    }
+
+    private func buttonSpecs(for row: SessionRow) -> [ButtonSpec] {
+        let actions = actions
+        var fork = ButtonSpec(
+            title: "Fork",
+            hint: row.liveness.isLive
+                ? "A new conversation from this one, in a new tab; the running one is not touched"
+                : "A new conversation from this one, in a new tab; this one stays as it is",
+            run: { actions.fork(row) }
+        )
+        if case .removedWorkspace(let name) = row.place {
+            fork.isEnabled = false
+            fork.hint = "Workspace \(name) was removed"
+        }
+        switch row.liveness {
+        case .inTab:
+            return [
+                ButtonSpec(
+                    title: "Go to tab",
+                    hint: "Running in a tab of this project (↵)",
+                    run: { actions.goToTab(row) }
+                ),
+                fork,
+            ]
+        case .elsewhere:
+            return [
+                ButtonSpec(title: "View", hint: "Read the conversation (↵); it runs outside Drakkar") {
+                    actions.view(row)
+                },
+                fork,
+            ]
+        case .ended:
+            let place =
+                switch row.place {
+                case .workspace(let name, _): "workspace \(name)"
+                default: "your tab's folder"
+                }
+            return [
+                ButtonSpec(title: "View", hint: "Read the conversation (↵)") { actions.view(row) },
+                ButtonSpec(
+                    title: "Continue",
+                    hint: row.continueProblem ?? "claude --resume in a new tab, in \(place)",
+                    isEnabled: row.continueProblem == nil,
+                    run: { actions.continueSession(row) }
+                ),
+                fork,
+                ButtonSpec(title: "Rename", hint: "Rename; same as /rename in Claude Code") {
+                    actions.beginRename(row)
+                },
+            ]
+        }
+    }
+
+    private func clearButtons() {
+        buttons.forEach { $0.removeFromSuperview() }
+        buttons = []
+        buttonsRowID = nil
+    }
+
+    private func openRenameField(for row: SessionRow) {
+        guard renameBox == nil else { return }
+        let box = FieldBox(
+            text: row.summary.title,
+            font: DesignTokens.Text.body.nsFont,
+            padding: SessionListMetrics.renamePadding
+        )
+        box.showsFocus = true
+        box.field.delegate = self
+        renameBox = box
+        addSubview(box)
+        renameNote.stringValue = "Claude Code shows it too (/rename)"
+        addSubview(renameNote)
+        let save = SessionButton("Rename ↵", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
+            self?.commitRename()
+        }
+        save.toolTip = "Save the name (↵)"
+        let cancel = SessionButton("Esc", padding: SessionListMetrics.escPadding) { [weak self] in
+            self?.actions.cancelRename()
+        }
+        cancel.toolTip = "Keep the old name (Esc)"
+        buttons = [save, cancel]
+        buttons.forEach(addSubview)
+        layoutSubtreeIfNeeded()
+        DispatchQueue.main.async { [weak self, weak box] in
+            guard let box else { return }
+            self?.window?.makeFirstResponder(box.field)
+            box.field.currentEditor()?.selectAll(nil)
+        }
+    }
+
+    private func closeRenameField() {
+        guard let box = renameBox else { return }
+        let hadFocus = box.field.currentEditor() != nil
+        box.removeFromSuperview()
+        renameNote.removeFromSuperview()
+        renameBox = nil
+        clearButtons()
+        if hadFocus { window?.makeFirstResponder(self) }
+    }
+
+    private func commitRename() {
+        guard let row = selectedRow?.row, let box = renameBox else { return }
+        actions.rename(row, box.field.stringValue)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commitRename()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            actions.cancelRename()
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: - Layout
+
+    /// Columns of a row: glyph, title, actions, branch, messages, status, when.
+    private struct Columns {
+        var glyph: NSRect
+        var title: NSRect
+        var actions: NSRect
+        var branch: NSRect
+        var messages: NSRect
+        var status: NSRect
+        var when: NSRect
+    }
+
+    private func columns(in rect: NSRect, actionsWidth: CGFloat) -> Columns {
+        typealias Dims = SessionListMetrics
+        let gap = Dims.columnGap
+        let inner = rect.insetBy(dx: Dims.rowPadding, dy: 0)
+        func column(_ x: CGFloat, _ width: CGFloat) -> NSRect {
+            NSRect(x: x, y: inner.minY, width: max(0, width), height: inner.height)
+        }
+        let when = column(inner.maxX - Dims.whenColumn, Dims.whenColumn)
+        let status = column(when.minX - gap - Dims.statusColumn, Dims.statusColumn)
+        let messages = column(status.minX - gap - Dims.messagesColumn, Dims.messagesColumn)
+        let branch = column(messages.minX - gap - Dims.branchColumn, Dims.branchColumn)
+        let actions = column(branch.minX - gap - actionsWidth, actionsWidth)
+        let glyph = column(inner.minX, Dims.glyphColumn)
+        let title = column(glyph.maxX + gap, actions.minX - gap - glyph.maxX - gap)
+        return Columns(
+            glyph: glyph,
+            title: title,
+            actions: actions,
+            branch: branch,
+            messages: messages,
+            status: status,
+            when: when
+        )
+    }
+
+    private var overlayWidth: CGFloat {
+        typealias Dims = SessionListMetrics
+        var width = buttons.map(\.fittingWidth).reduce(0, +) + CGFloat(max(0, buttons.count - 1)) * Dims.actionGap
+        if renameBox != nil { width += renameNote.fittingWidth + Dims.actionGap }
+        return width
+    }
+
+    override func layout() {
+        super.layout()
+        guard let (_, top) = selectedRow else { return }
+        typealias Dims = SessionListMetrics
+        let columns = columns(in: rowRect(top: top), actionsWidth: overlayWidth)
+        let buttonTop = top + (Dims.rowHeight - Dims.actionHeight) / 2
+        var x = columns.actions.minX
+        if let box = renameBox {
+            box.frame = NSRect(
+                x: columns.title.minX,
+                y: buttonTop,
+                width: columns.title.width,
+                height: Dims.actionHeight
+            )
+            let width = renameNote.fittingWidth
+            place(renameNote, x: x, top: top, height: Dims.rowHeight, width: width)
+            x += width + Dims.actionGap
+        }
+        for button in buttons {
+            let width = button.fittingWidth
+            button.frame = NSRect(x: x, y: buttonTop, width: width, height: Dims.actionHeight)
+            x += width + Dims.actionGap
+        }
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        for entry in entries {
+            switch entry {
+            case .heading(let day, let count, let top):
+                let rect = NSRect(x: 0, y: top, width: bounds.width, height: SessionListMetrics.headingHeight)
+                if rect.intersects(dirtyRect) { drawHeading(day, count: count, top: top) }
+            case .row(let row, let top):
+                let rect = rowRect(top: top)
+                if rect.intersects(dirtyRect) { drawRow(row, in: rect) }
+            }
+        }
+    }
+
+    private func drawHeading(_ day: SessionDay, count: Int, top: CGFloat) {
+        typealias Dims = SessionListMetrics
+        // The letter spacing follows every letter, the last one too, as in CSS.
+        let text = NSAttributedString(
+            string: day.title,
+            attributes: [
+                .font: DesignTokens.Text.labelCaps.nsFont,
+                .foregroundColor: Theme.Color.textMuted.nsColor,
+                .kern: Dims.headingKern,
+            ]
+        )
+        let size = text.size()
+        let x = Dims.listSide + Dims.rowPadding
+        text.draw(at: NSPoint(x: x, y: top + (Dims.headingHeight - size.height) / 2))
+        let countText = NSAttributedString(
+            string: "\(count)",
+            attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+        )
+        let countX = x + ceil(size.width) + Dims.headingCountGap
+        countText.draw(at: NSPoint(x: countX, y: top + (Dims.headingHeight - countText.size().height) / 2))
+    }
+
+    private func drawRow(_ row: SessionRow, in rect: NSRect) {
+        typealias Dims = SessionListMetrics
+        let isSelected = row.id == selectedID
+        if isSelected {
+            Theme.Color.surfaceSelected.nsColor.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
+        }
+        let columns = columns(in: rect, actionsWidth: isSelected ? overlayWidth : 0)
+        let meta = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        drawCentered(
+            NSAttributedString(
+                string: "✻",
+                attributes: [.font: Typography.glyph, .foregroundColor: Theme.Color.accent.nsColor]
+            ),
+            in: columns.glyph,
+            alignment: .center
+        )
+        if !(isSelected && renamingID == row.id) {
+            drawTitle(row, in: columns.title, isSelected: isSelected)
+        }
+        // Branch: ⎇ mark, then the name with the filter text marked.
+        let mark = NSAttributedString(
+            string: "⎇",
+            attributes: [.font: Dims.branchFont, .foregroundColor: Theme.Color.statusRemote.nsColor]
+        )
+        let markWidth = ceil(mark.size().width)
+        drawCentered(mark, in: columns.branch, alignment: .left)
+        var branchRect = columns.branch
+        branchRect.origin.x += markWidth + Dims.markGap
+        branchRect.size.width -= markWidth + Dims.markGap
+        drawMarked(row.branch, font: Dims.branchFont, color: meta, in: branchRect)
+        drawCentered(
+            NSAttributedString(
+                string: "\(row.summary.messageCount) messages",
+                attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: meta.nsColor]
+            ),
+            in: columns.messages,
+            alignment: .right
+        )
+        if let status = row.liveness.status { drawStatus(status, in: columns.status) }
+        let waiting = row.liveness.status == .needsYou
+        drawCentered(
+            NSAttributedString(
+                string: row.when,
+                attributes: [
+                    .font: DesignTokens.Text.monoSmall.nsFont,
+                    .foregroundColor: (waiting ? Theme.Color.statusWaiting : meta).nsColor,
+                ]
+            ),
+            in: columns.when,
+            alignment: .right
+        )
+    }
+
+    private func drawTitle(_ row: SessionRow, in rect: NSRect, isSelected: Bool) {
+        typealias Dims = SessionListMetrics
+        var titleRect = rect
+        if row.summary.isSDK {
+            let tag = NSAttributedString(
+                string: "sdk",
+                attributes: [
+                    .font: DesignTokens.Text.monoSmall.nsFont,
+                    .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+                ]
+            )
+            let tagWidth = ceil(tag.size().width) + Dims.tagPadding * 2
+            let titleWidth = ceil(
+                (row.summary.title as NSString).size(withAttributes: [.font: DesignTokens.Text.body.nsFont]).width
+            )
+            let available = rect.width - tagWidth - Dims.tagGap
+            titleRect.size.width = min(titleWidth, max(0, available))
+            let tagRect = NSRect(
+                x: titleRect.maxX + Dims.tagGap,
+                y: rect.midY - Dims.tagHeight / 2,
+                width: tagWidth,
+                height: Dims.tagHeight
+            )
+            let path = NSBezierPath(
+                roundedRect: tagRect.insetBy(dx: 0.5, dy: 0.5),
+                xRadius: DesignTokens.Radius.xs,
+                yRadius: DesignTokens.Radius.xs
+            )
+            Theme.Color.borderControl.nsColor.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            drawCentered(tag, in: tagRect, alignment: .center)
+        }
+        drawMarked(
+            row.summary.title,
+            font: DesignTokens.Text.body.nsFont,
+            color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody,
+            in: titleRect
+        )
+    }
+
+    /// One line of `text` truncated to `rect`, with every match of the filter text on a highlight.
+    private func drawMarked(_ text: String, font: NSFont, color: RGBA, in rect: NSRect) {
+        let line = text.replacingOccurrences(of: "\n", with: " ")
+        let attributed = NSMutableAttributedString(
+            string: line,
+            attributes: [.font: font, .foregroundColor: color.nsColor]
+        )
+        let ranges = matchRanges(in: line)
+        let height = attributed.size().height
+        let y = rect.midY - height / 2
+        for range in ranges {
+            attributed.addAttribute(.foregroundColor, value: Theme.Color.textPrimary.nsColor, range: range)
+            let before = attributed.attributedSubstring(from: NSRange(location: 0, length: range.location)).size().width
+            let width = attributed.attributedSubstring(from: range).size().width
+            var mark = NSRect(x: rect.minX + before, y: y, width: width, height: height)
+            mark = mark.intersection(rect.insetBy(dx: 0, dy: -height))
+            guard !mark.isEmpty else { continue }
+            Theme.Color.searchMatch.nsColor.setFill()
+            let radius = SessionListMetrics.highlightRadius
+            NSBezierPath(roundedRect: mark, xRadius: radius, yRadius: radius).fill()
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        attributed.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: attributed.length))
+        attributed.draw(
+            with: NSRect(x: rect.minX, y: y, width: rect.width, height: height),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        )
+    }
+
+    private func matchRanges(in text: String) -> [NSRange] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var ranges: [NSRange] = []
+        let source = text as NSString
+        var search = NSRange(location: 0, length: source.length)
+        while true {
+            let found = source.range(of: needle, options: .caseInsensitive, range: search)
+            guard found.location != NSNotFound, found.length > 0 else { break }
+            ranges.append(found)
+            let next = found.location + found.length
+            search = NSRange(location: next, length: source.length - next)
+        }
+        return ranges
+    }
+
+    private func drawStatus(_ status: AgentStatus, in rect: NSRect) {
+        typealias Dims = SessionListMetrics
+        let diameter = Metrics.dotLarge
+        let dot = NSRect(x: rect.minX, y: rect.midY - diameter / 2, width: diameter, height: diameter)
+        let style = status.dotStyle
+        if style == .working {
+            Theme.Color.statusWorkingHalo.nsColor.setFill()
+            NSBezierPath(ovalIn: dot.insetBy(dx: -Metrics.haloWidth, dy: -Metrics.haloWidth)).fill()
+        }
+        if let fill = style.fill {
+            fill.nsColor.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+        } else {
+            let inset = Metrics.idleRingWidth / 2
+            let ring = NSBezierPath(ovalIn: dot.insetBy(dx: inset, dy: inset))
+            ring.lineWidth = Metrics.idleRingWidth
+            Theme.Color.statusIdle.nsColor.setStroke()
+            ring.stroke()
+        }
+        let color = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
+        var wordRect = rect
+        wordRect.origin.x += diameter + Dims.markGap
+        wordRect.size.width -= diameter + Dims.markGap
+        drawCentered(
+            NSAttributedString(
+                string: status.word,
+                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: color.nsColor]
+            ),
+            in: wordRect,
+            alignment: .left
+        )
+    }
+
+    private func drawCentered(_ text: NSAttributedString, in rect: NSRect, alignment: NSTextAlignment) {
+        let size = text.size()
+        let x: CGFloat =
+            switch alignment {
+            case .center: rect.midX - size.width / 2
+            case .right: rect.maxX - size.width
+            default: rect.minX
+            }
+        // A box exactly as wide as the measured text truncates its last letter; round up instead.
+        text.draw(
+            with: NSRect(
+                x: max(rect.minX, x),
+                y: rect.midY - size.height / 2,
+                width: ceil(min(size.width, rect.width)),
+                height: size.height
+            ),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        )
+    }
+
+    // MARK: - Mouse and keys
+
+    private func row(at point: NSPoint) -> SessionRow? {
+        for case .row(let row, let top) in entries where rowRect(top: top).contains(point) {
+            return row
+        }
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let row = row(at: convert(event.locationInWindow, from: nil)) else { return }
+        if event.clickCount == 2 {
+            actions.open(row)
+        } else {
+            actions.select(row)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) != true { super.keyDown(with: event) }
+    }
+}

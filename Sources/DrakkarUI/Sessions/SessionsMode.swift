@@ -1,0 +1,178 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The Sessions mode (⌘2) of the project window: the list of sessions, or one session read in place.
+///
+/// The sidebar under the mode items stays empty, as the boards have it; the status bar shows the
+/// mode's counts and keys.
+package final class SessionsMode: WorkAreaProvider {
+    /// One store per project, shared by its work area and status bar; the work area keeps it alive.
+    private let stores = NSMapTable<ProjectStore, SessionsStore>.weakToWeakObjects()
+
+    /// Creates the provider for ``WindowHooks/sessions``.
+    package init() {}
+
+    private func store(for project: ProjectStore) -> SessionsStore {
+        if let store = stores.object(forKey: project) { return store }
+        let store = SessionsStore(project: project)
+        stores.setObject(store, forKey: project)
+        return store
+    }
+
+    package func makeSidebar(for project: ProjectStore) -> NSView? {
+        nil
+    }
+
+    package func makeWorkArea(for project: ProjectStore) -> NSView {
+        SessionsArea(store: store(for: project))
+    }
+
+    package func makeStatusBar(for project: ProjectStore) -> NSView? {
+        SessionsStatusBar(store: store(for: project))
+    }
+}
+
+/// The work area of the Sessions mode: the list, or the Session screen of the session being read.
+///
+/// The store follows the files on disk only while the area is on screen.
+private final class SessionsArea: NSView {
+    private let store: SessionsStore
+    private let list: SessionListScreen
+    private var screen: SessionScreen?
+    private var loop: ObservationLoop?
+    private var isFollowing = false
+
+    init(store: SessionsStore) {
+        self.store = store
+        list = SessionListScreen(store: store)
+        super.init(frame: .zero)
+        addSubview(list)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    private func render() {
+        let viewer = store.viewer
+        if let viewer, screen.map({ $0.viewer !== viewer }) ?? true {
+            screen?.removeFromSuperview()
+            let screen = SessionScreen(store: store, viewer: viewer)
+            addSubview(screen)
+            self.screen = screen
+            screen.frame = bounds
+            list.isHidden = true
+            screen.focusTranscript()
+        } else if viewer == nil, let screen {
+            screen.removeFromSuperview()
+            self.screen = nil
+            list.isHidden = false
+            list.focusList()
+        }
+    }
+
+    // MARK: - On screen or not
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        followIfVisible()
+        if window != nil, !isHiddenOrHasHiddenAncestor { focus() }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        followIfVisible()
+        focus()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        followIfVisible()
+    }
+
+    private func followIfVisible() {
+        let visible = window != nil && !isHiddenOrHasHiddenAncestor
+        guard visible != isFollowing else { return }
+        isFollowing = visible
+        if visible { store.resume() } else { store.pause() }
+    }
+
+    private func focus() {
+        // After the window has finished switching modes, or the terminal keeps the keyboard.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isHiddenOrHasHiddenAncestor else { return }
+            if let screen = self.screen { screen.focusTranscript() } else { self.list.focusList() }
+        }
+    }
+
+    // MARK: - Keys
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, event.charactersIgnoringModifiers == "f" {
+            if let screen { screen.setFind(open: true) } else { list.focusQuery() }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        list.frame = bounds
+        screen?.frame = bounds
+    }
+}
+
+/// The status bar of the Sessions mode: counts on the list, the session's facts on the Session screen.
+private final class SessionsStatusBar: SessionsBarView {
+    private let store: SessionsStore
+    private var loop: ObservationLoop?
+
+    init(store: SessionsStore) {
+        self.store = store
+        super.init()
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    private func render() {
+        let project = store.project
+        let branch = StatusText.make(
+            project.repository.isGit ? project.mainName : "no git",
+            mark: project.repository.isGit ? "⎇" : nil
+        )
+        guard let viewer = store.viewer else {
+            let listing = store.listing()
+            let sessions = listing.total == 1 ? "1 session" : "\(listing.total) sessions"
+            show(
+                left: [branch, StatusText.make("\(sessions) · \(listing.live) live")],
+                right: [StatusText.make("↑↓ select · ↵ view, or go to a live tab · Esc clear filters")]
+            )
+            return
+        }
+        let summary = viewer.summary
+        let row = store.row(of: summary)
+        let prompt =
+            viewer.currentPrompt.map { "prompt \($0 + 1) of \(viewer.outline.count)" }
+            ?? "\(viewer.outline.count) prompts"
+        show(
+            left: [
+                StatusText.make(row.branch, mark: "⎇"),
+                StatusText.make("claude · session \(viewer.shortID)", mark: "✻", markColor: Theme.Color.accent),
+                StatusText.make(prompt),
+            ],
+            right: [
+                StatusText.make("Esc back to sessions"),
+                StatusText.make(row.liveness.isLive ? "live" : "read-only"),
+                StatusText.make(
+                    SessionDates.span(from: summary.startedAt, to: summary.updatedAt, now: Date(), calendar: .current)
+                ),
+            ]
+        )
+    }
+}

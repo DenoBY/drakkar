@@ -1,0 +1,172 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The Sessions list (`AllSessions.dc.html`): filters row on top, sessions by day under it.
+final class SessionListScreen: Panel {
+    private let store: SessionsStore
+    private let filters: SessionFiltersBar
+    private let list: SessionListView
+    private let empty: EmptyResult
+    private var loop: ObservationLoop?
+    /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
+    private var revealedID: String?
+
+    init(store: SessionsStore) {
+        self.store = store
+        filters = SessionFiltersBar(store: store)
+        let actions = SessionRowActions(
+            view: { [weak store] row in store?.view(row.summary) },
+            goToTab: { [weak store] row in store?.project.goToTab(of: row.liveness) },
+            continueSession: { [weak store] row in store?.continueSession(row) },
+            fork: { [weak store] row in store?.fork(row) },
+            beginRename: { [weak store] row in store?.beginRename(row.id) },
+            rename: { [weak store] row, title in
+                Task { await store?.rename(row.id, to: title) }
+            },
+            cancelRename: { [weak store] in store?.cancelRename() },
+            select: { [weak store] row in store?.select(row.id) },
+            open: { [weak store] row in store?.open(row) }
+        )
+        list = SessionListView(actions: actions)
+        empty = EmptyResult()
+        super.init(fill: Theme.Color.surfaceTerminal)
+        empty.onClear = { [weak store] in store?.clearFilters() }
+        [list, empty, filters].forEach(addSubview)
+        list.onKey = { [weak self] event in self?.handle(event) ?? false }
+        filters.onListKey = { [weak self] key in self?.handle(key) }
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    /// Puts the cursor in the text filter (⌘F).
+    func focusQuery() {
+        filters.focusQuery()
+    }
+
+    /// Gives the list the keyboard, as the mode comes on screen.
+    func focusList() {
+        list.focus()
+    }
+
+    private func render() {
+        let project = store.project
+        let listing = store.listing()
+        let rows = listing.rows
+        let selected = store.selectedRow(in: rows)
+        filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
+        list.show(listing.groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        let isEmpty = store.isLoaded && rows.isEmpty
+        empty.isHidden = !isEmpty
+        list.isHidden = isEmpty
+        if isEmpty { empty.show(store.filter, searched: listing.searched) }
+        if selected?.id != revealedID {
+            revealedID = selected?.id
+            list.revealSelection()
+        }
+    }
+
+    // MARK: - Keys
+
+    private func handle(_ key: SessionFiltersBar.ListKey) {
+        let rows = store.listing().rows
+        switch key {
+        case .up: store.moveSelection(by: -1, in: rows)
+        case .down: store.moveSelection(by: 1, in: rows)
+        case .open: store.selectedRow(in: rows).map(store.open)
+        case .leave: list.focus()
+        }
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        let rows = store.listing().rows
+        switch event.keyCode {
+        case SessionKey.upArrow:
+            store.moveSelection(by: -1, in: rows)
+        case SessionKey.downArrow:
+            store.moveSelection(by: 1, in: rows)
+        case SessionKey.returnKey, SessionKey.enter:
+            store.selectedRow(in: rows).map(store.open)
+        case SessionKey.escape:
+            if store.renamingID != nil {
+                store.cancelRename()
+            } else {
+                store.clearFilters()
+            }
+        default:
+            return false
+        }
+        return true
+    }
+
+    override func layout() {
+        super.layout()
+        let barHeight = SessionListMetrics.filtersHeight
+        filters.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let body = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
+        list.frame = body
+        empty.frame = body
+    }
+}
+
+/// Key codes of the keys the Sessions screens handle.
+enum SessionKey {
+    static let returnKey: UInt16 = 36
+    static let enter: UInt16 = 76
+    static let escape: UInt16 = 53
+    static let upArrow: UInt16 = 126
+    static let downArrow: UInt16 = 125
+}
+
+/// Nothing left after the filters: what was searched, and Clear filters.
+private final class EmptyResult: NSView {
+    var onClear: (() -> Void)?
+    private let icon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
+    private let title = TextLabel("", style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
+    private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let clear = SessionButton("Clear filters", padding: SessionListMetrics.clearButtonPadding)
+
+    init() {
+        super.init(frame: .zero)
+        title.alignment = .center
+        hint.alignment = .center
+        clear.onPress = { [weak self] in self?.onClear?() }
+        [icon, title, hint, clear].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    func show(_ filter: SessionFilter, searched: Int) {
+        var parts: [String] = []
+        if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
+        switch filter.branch {
+        case .all: break
+        case .main: parts.append("main")
+        case .workspaces: parts.append("workspaces")
+        }
+        if filter.liveOnly { parts.append("live only") }
+        title.stringValue = parts.isEmpty ? "No sessions yet" : "No sessions match " + parts.joined(separator: ", ")
+        let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
+        hint.stringValue = "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden")
+        clear.isHidden = !filter.narrows
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = SessionListMetrics
+        var y = Dims.emptyTop
+        icon.frame = NSRect(x: (bounds.width - Dims.emptyIcon) / 2, y: y, width: Dims.emptyIcon, height: Dims.emptyIcon)
+        y += Dims.emptyIcon + Dims.emptyGap
+        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: Dims.emptyTitleHeight)
+        y += Dims.emptyTitleHeight + Dims.emptyGap
+        hint.frame = NSRect(x: 0, y: y, width: bounds.width, height: Dims.emptyHintHeight)
+        y += Dims.emptyHintHeight + Dims.emptyGap
+        let width = clear.fittingWidth
+        clear.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: Dims.clearButtonHeight)
+    }
+}
