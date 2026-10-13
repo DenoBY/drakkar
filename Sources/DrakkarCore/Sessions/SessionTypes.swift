@@ -76,7 +76,9 @@ package enum TranscriptItem: Sendable, Hashable {
     case exploration(Exploration)
     /// The report of a background task (agent, command, monitor) that finished later.
     case task(BackgroundTask)
-    /// A notice such as `Interrupted by user` or `Conversation compacted`.
+    /// The user pressed Esc during the turn; Claude Code prints `Interrupted by user` in red.
+    case interruption
+    /// A notice such as `Conversation compacted` or an API error.
     case notice(text: String, isError: Bool)
 }
 
@@ -152,6 +154,8 @@ package enum ToolCategory: Sendable, Hashable {
 package struct FileEdit: Sendable, Hashable {
     /// The `tool_use` id.
     package var id: String
+    /// The tool that made the change, as Claude Code records it: `Edit`, `MultiEdit`, `Write`.
+    package var tool: String
     /// Absolute path of the file.
     package var path: String
     /// Hunks cut to the first 200 lines; the counters cover the whole patch.
@@ -159,12 +163,18 @@ package struct FileEdit: Sendable, Hashable {
     package var additions: Int
     package var deletions: Int
 
-    package init(id: String, path: String, hunks: [Hunk], additions: Int, deletions: Int) {
+    package init(id: String, tool: String = "Edit", path: String, hunks: [Hunk], additions: Int, deletions: Int) {
         self.id = id
+        self.tool = tool
         self.path = path
         self.hunks = hunks
         self.additions = additions
         self.deletions = deletions
+    }
+
+    /// Name in the header: `Update` for `Edit` and `MultiEdit`, `Write` for a rewritten file.
+    package var displayName: String {
+        ToolNames.displayName(tool)
     }
 }
 

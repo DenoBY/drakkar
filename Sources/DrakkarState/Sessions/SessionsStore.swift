@@ -1,0 +1,308 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// The Sessions mode of one project: the list with its filters, and the session being read.
+///
+/// Sessions come from ``SessionStore`` for the project root and its workspaces; whether they run
+/// comes from the project's panes and Claude Code's registry of processes. The store follows the
+/// files on disk only between ``resume()`` and ``pause()``, while the mode is on screen.
+@Observable
+package final class SessionsStore {
+    /// Every session of the project's folders, newest first.
+    package private(set) var summaries: [SessionSummary] = []
+    /// Running Claude Code processes.
+    package private(set) var liveSessions: [LiveSession] = []
+    /// False until the first list arrived.
+    package private(set) var isLoaded = false
+    package var filter = SessionFilter() {
+        didSet { if filter != oldValue { renamingID = nil } }
+    }
+    /// The selected row; its actions show on it.
+    package private(set) var selectedID: String?
+    /// The row whose title is a rename field.
+    package private(set) var renamingID: String?
+    /// The session open on the Session screen; `nil` shows the list.
+    package private(set) var viewer: SessionViewer?
+
+    @ObservationIgnored package let project: ProjectStore
+    @ObservationIgnored private var services: StoreServices { project.services }
+    @ObservationIgnored private var summariesTask: Task<Void, Never>?
+    @ObservationIgnored private var liveTask: Task<Void, Never>?
+    @ObservationIgnored private var followedFolders: [URL] = []
+    @ObservationIgnored private var isFollowing = false
+    /// Changes on every resume and pause, so observations of an earlier round stop.
+    @ObservationIgnored private var followGeneration = 0
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+
+    /// Creates the store of `project`; nothing is read until ``resume()``.
+    package init(project: ProjectStore) {
+        self.project = project
+    }
+
+    isolated deinit {
+        summariesTask?.cancel()
+        liveTask?.cancel()
+    }
+
+    // MARK: - Following the files
+
+    /// Starts following transcripts and running processes, as the mode comes on screen.
+    package func resume() {
+        guard !isFollowing else { return }
+        isFollowing = true
+        followGeneration += 1
+        followSummaries(generation: followGeneration)
+        let updates = services.sessions.liveSessionUpdates()
+        liveTask = Task { [weak self] in
+            for await live in updates {
+                guard let self else { return }
+                if self.liveSessions != live { self.liveSessions = live }
+            }
+        }
+        viewer?.resume()
+    }
+
+    /// Stops following the files while the mode is off screen; what was read stays.
+    package func pause() {
+        isFollowing = false
+        followGeneration += 1
+        summariesTask?.cancel()
+        liveTask?.cancel()
+        summariesTask = nil
+        liveTask = nil
+        followedFolders = []
+        viewer?.pause()
+    }
+
+    /// Follows the transcripts of the project's folders, again whenever the folders change.
+    ///
+    /// Each observation fires once; one from before the last pause or resume carries an old
+    /// `generation` and stops instead of starting a second chain.
+    private func followSummaries(generation: Int) {
+        guard isFollowing, generation == followGeneration else { return }
+        // Workspaces come and go; the list follows their folders.
+        let folders = withObservationTracking {
+            project.sessionFolders
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followSummaries(generation: generation) }
+        }
+        guard folders != followedFolders || summariesTask == nil else { return }
+        followedFolders = folders
+        summariesTask?.cancel()
+        let updates = services.sessions.sessionUpdates(in: folders)
+        summariesTask = Task { [weak self] in
+            for await summaries in updates {
+                guard let self else { return }
+                self.received(summaries)
+            }
+        }
+    }
+
+    private func received(_ list: [SessionSummary]) {
+        isLoaded = true
+        guard list != summaries else { return }
+        summaries = list
+        if let viewer, let fresh = list.first(where: { $0.id == viewer.summary.id }) {
+            viewer.update(fresh)
+        }
+    }
+
+    // MARK: - The list
+
+    /// Rows of the list as the filters leave them, by day.
+    package func listing(now: Date = Date(), calendar: Calendar = .current) -> SessionListing {
+        let rows = summaries.map { row(of: $0, now: now, calendar: calendar) }
+        return SessionListing(rows: rows, filter: filter, now: now, calendar: calendar)
+    }
+
+    /// The selected row among `rows`, or the first one when the selection is filtered away.
+    package func selectedRow(in rows: [SessionRow]) -> SessionRow? {
+        rows.first { $0.id == selectedID } ?? rows.first
+    }
+
+    /// Selects a row.
+    package func select(_ id: String) {
+        guard selectedID != id else { return }
+        selectedID = id
+        renamingID = nil
+    }
+
+    /// Moves the selection up or down the list (↑ ↓).
+    package func moveSelection(by offset: Int, in rows: [SessionRow]) {
+        guard !rows.isEmpty else { return }
+        let index = rows.firstIndex { $0.id == selectedID } ?? (offset > 0 ? -1 : rows.count)
+        select(rows[min(max(index + offset, 0), rows.count - 1)].id)
+    }
+
+    /// Resets the text, branch and Live only filters; the sdk toggle stays.
+    package func clearFilters() {
+        filter = SessionFilter(showsSDK: filter.showsSDK)
+    }
+
+    // MARK: - Row actions
+
+    /// The default action of a row (↵): Go to tab for a session in a tab, View for the others.
+    package func open(_ row: SessionRow) {
+        if case .inTab = row.liveness {
+            project.goToTab(of: row.liveness)
+        } else {
+            view(row.summary)
+        }
+    }
+
+    /// Continues a session in a new tab (`claude --resume`).
+    package func continueSession(_ row: SessionRow) {
+        guard row.continueProblem == nil else { return }
+        project.reopen(row.summary, as: .continuing)
+    }
+
+    /// Starts a new conversation from a session in a new tab; the session stays as it is.
+    package func fork(_ row: SessionRow) {
+        if case .removedWorkspace = row.place { return }
+        project.reopen(row.summary, as: .fork)
+    }
+
+    /// Turns the title of a row into a field.
+    package func beginRename(_ id: String) {
+        selectedID = id
+        renamingID = id
+    }
+
+    /// Closes the rename field without renaming.
+    package func cancelRename() {
+        renamingID = nil
+    }
+
+    /// Renames a session as `/rename` does: a `custom-title` record appended to its transcript.
+    package func rename(_ id: String, to title: String) async {
+        renamingID = nil
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let session = summaries.first(where: { $0.id == id }), !trimmed.isEmpty, trimmed != session.title
+        else { return }
+        do {
+            try await services.sessions.rename(session, to: trimmed)
+        } catch {
+            Self.log.error("Rename failed: \(String(describing: error), privacy: .private)")
+            project.notice = .failure(title: "Session not renamed", detail: Self.message(of: error))
+            return
+        }
+        // Re-check after await: the list may have been reloaded with the new title already, and
+        // the Session screen may show another session by now.
+        guard let index = summaries.firstIndex(where: { $0.id == id }), summaries[index].title != trimmed else {
+            return
+        }
+        summaries[index].title = trimmed
+        summaries[index].titleSource = .custom
+        if let viewer, viewer.summary.id == id { viewer.update(summaries[index]) }
+    }
+
+    private static func message(of error: SessionStoreError) -> String {
+        switch error {
+        case .emptyTitle: "The name is empty."
+        case .readFailed(_, let reason), .writeFailed(_, let reason): reason
+        }
+    }
+
+    // MARK: - The Session screen
+
+    /// Opens a session on the Session screen (View).
+    package func view(_ session: SessionSummary) {
+        renamingID = nil
+        selectedID = session.id
+        let viewer = SessionViewer(summary: session, sessions: services.sessions)
+        self.viewer = viewer
+        if isFollowing { viewer.resume() }
+    }
+
+    /// Goes back to the list from the Session screen.
+    package func closeViewer() {
+        viewer?.pause()
+        viewer = nil
+    }
+
+    /// The row of a session: where it ran, whether it runs, its time.
+    package func row(of session: SessionSummary, now: Date = Date(), calendar: Calendar = .current) -> SessionRow {
+        let liveness = project.liveness(of: session.id, live: liveSessions)
+        let isBusy = liveness.status?.isBusy ?? false
+        return SessionRow(
+            summary: session,
+            place: project.place(of: session),
+            liveness: liveness,
+            when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar)
+        )
+    }
+}
+
+/// One session read on the Session screen; a live one grows as Claude Code writes.
+@Observable
+package final class SessionViewer {
+    package private(set) var summary: SessionSummary
+    /// The transcript; empty until it is read.
+    package private(set) var items: [TranscriptItem] = []
+    /// The prompts with what came of each, for the PROMPTS column.
+    package private(set) var outline: [PromptOutline] = []
+    package private(set) var isLoaded = false
+    /// Set when the transcript could not be read.
+    package private(set) var failure: String?
+    /// The prompt at the top of the conversation; the screen keeps it current for the status bar.
+    package var currentPrompt: Int?
+
+    @ObservationIgnored private let sessions: any SessionStore
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+
+    init(summary: SessionSummary, sessions: any SessionStore) {
+        self.summary = summary
+        self.sessions = sessions
+    }
+
+    isolated deinit {
+        task?.cancel()
+    }
+
+    /// Short id for the status bar: the first eight characters, as `7f3a2c1e`.
+    package var shortID: String {
+        String(summary.id.prefix(8))
+    }
+
+    func update(_ summary: SessionSummary) {
+        if self.summary != summary { self.summary = summary }
+    }
+
+    /// Reads the transcript and follows what is appended to it.
+    func resume() {
+        guard task == nil else { return }
+        let stream = sessions.followTranscript(at: summary.transcript)
+        task = Task { [weak self] in
+            do {
+                for try await items in stream {
+                    self?.show(items)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                Self.log.error("Transcript not read: \(String(describing: error), privacy: .private)")
+                self?.failure = "The transcript could not be read."
+                self?.isLoaded = true
+            }
+        }
+    }
+
+    func pause() {
+        task?.cancel()
+        task = nil
+    }
+
+    private func show(_ items: [TranscriptItem]) {
+        isLoaded = true
+        failure = nil
+        guard items != self.items else { return }
+        self.items = items
+        outline = PromptOutline.outline(of: items)
+    }
+}

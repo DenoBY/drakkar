@@ -11,7 +11,7 @@ nonisolated struct TranscriptBlockBuilder {
     static let planLines = 10
     /// A multi-line command shows this many lines in the call header, then `…`.
     static let argumentLines = 2
-    /// The notice ``TranscriptParser`` writes for Esc during a turn.
+    /// What Claude Code prints for Esc during a turn.
     static let interruption = "Interrupted by user"
 
     /// Paths inside it are shown relative to it.
@@ -36,10 +36,11 @@ nonisolated struct TranscriptBlockBuilder {
             return plain(self.exploration(exploration))
         case .task(let task):
             return plain(self.task(task))
-        case .notice(let text, let isError):
+        case .interruption:
             // Claude Code prints an interruption in red though it is no error; the board does too.
-            let isRed = isError || text == Self.interruption
-            return plain([output([run(text, isRed ? .error : .muted)], gap: .none)])
+            return plain([output([run(Self.interruption, .error)], gap: .none)])
+        case .notice(let text, let isError):
+            return plain([output([run(text, isError ? .error : .muted)], gap: .none)])
         }
     }
 
@@ -196,11 +197,12 @@ nonisolated struct TranscriptBlockBuilder {
 
     private func edit(_ edit: FileEdit) -> [TranscriptLine] {
         let path = displayPath(edit.path)
+        let name = edit.displayName
         let head = TranscriptLine(
-            [run("Update", .primary, bold: true), run("(\(path))", .terminal)],
+            [run(name, .primary, bold: true), run("(\(path))", .terminal)],
             level: 1,
             gutter: .dot(.done),
-            hanging: 7,
+            hanging: name.count + 1,
             gap: .item
         )
         var counts = [TranscriptWords.plural(edit.additions, "addition")]
