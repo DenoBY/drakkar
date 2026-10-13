@@ -145,7 +145,8 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     /// Output under `⎿`: the first lines, then a fold.
-    private func foldedOutput(_ text: String, ink: TranscriptInk, first gap: TranscriptGap = .none) -> [TranscriptLine] {
+    private func foldedOutput(_ text: String, ink: TranscriptInk, first gap: TranscriptGap = .none) -> [TranscriptLine]
+    {
         var rows = outputRows(text, ink: ink)
         guard !rows.isEmpty else { return [] }
         rows[0].gutter = .output
@@ -344,41 +345,36 @@ nonisolated enum TranscriptEditLines {
     private static func row(_ line: DiffLine, width: Int) -> TranscriptLine {
         let number = (line.kind == .removed ? line.oldNumber : line.newNumber) ?? 0
         let padded = String(repeating: " ", count: max(0, width - String(number).count)) + "\(number) "
-        let (sign, signInk, fill, wordMark): (String, TranscriptInk, TranscriptFill?, TranscriptMark?) =
-            switch line.kind {
-            case .added: ("+", .done, .added, .addedWord)
-            case .removed: ("−", .error, .removed, .removedWord)
-            case .context: (" ", .faint, nil, nil)
-            }
+        let style = DiffStyle(line.kind)
         var runs = [
             TranscriptRun(text: padded, ink: .faint),
-            TranscriptRun(text: sign + " ", ink: signInk),
+            TranscriptRun(text: style.sign + " ", ink: style.signInk),
         ]
-        runs += code(line, mark: wordMark)
-        return TranscriptLine(runs, level: 2, hanging: width + 3, fill: fill)
+        // Plain code, as on the Session board; only changed words are marked.
+        runs += TranscriptSyntax.runs(line.text, tokens: [], marks: line.changedRanges, mark: style.wordMark)
+        return TranscriptLine(runs, level: 2, hanging: width + 3, fill: style.fill)
     }
 
-    /// The code with changed words marked, when the diff has word ranges.
-    private static func code(_ line: DiffLine, mark: TranscriptMark?) -> [TranscriptRun] {
-        guard let mark, !line.changedRanges.isEmpty else {
-            return [TranscriptRun(text: line.text, ink: .terminal)]
-        }
-        let utf16 = Array(line.text.utf16)
-        var runs: [TranscriptRun] = []
-        var position = 0
-        func piece(_ range: Range<Int>) -> String {
-            String(decoding: utf16[range.clamped(to: 0..<utf16.count)], as: UTF16.self)
-        }
-        for range in line.changedRanges.sorted(by: { $0.lowerBound < $1.lowerBound }) where range.lowerBound >= position {
-            if range.lowerBound > position {
-                runs.append(TranscriptRun(text: piece(position..<range.lowerBound), ink: .terminal))
+    /// How a diff line of one kind looks.
+    private struct DiffStyle {
+        var sign: String
+        var signInk: TranscriptInk
+        var fill: TranscriptFill?
+        var wordMark: TranscriptMark?
+
+        init(_ kind: DiffLine.Kind) {
+            switch kind {
+            case .added: self.init(sign: "+", signInk: .done, fill: .added, wordMark: .addedWord)
+            case .removed: self.init(sign: "−", signInk: .error, fill: .removed, wordMark: .removedWord)
+            case .context: self.init(sign: " ", signInk: .faint, fill: nil, wordMark: nil)
             }
-            runs.append(TranscriptRun(text: piece(range), ink: .terminal, mark: mark))
-            position = range.upperBound
         }
-        if position < utf16.count {
-            runs.append(TranscriptRun(text: piece(position..<utf16.count), ink: .terminal))
+
+        init(sign: String, signInk: TranscriptInk, fill: TranscriptFill?, wordMark: TranscriptMark?) {
+            self.sign = sign
+            self.signInk = signInk
+            self.fill = fill
+            self.wordMark = wordMark
         }
-        return runs
     }
 }

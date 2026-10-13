@@ -7,7 +7,9 @@ import os
 ///
 /// Shows a real session from `~/.claude/projects`: `DRAKKAR_TRANSCRIPT=<path>`, or by default the
 /// most recent one of a middling size. `DRAKKAR_TRANSCRIPT=board` shows the conversation of the
-/// Session board instead, to compare with its render. `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
+/// Session board instead, to compare with its render (`DRAKKAR_TRANSCRIPT_FIND=<text>` and
+/// `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states, `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the
+/// prompt it opens at). `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
 /// small chunks, as a live session grows; `DRAKKAR_TRANSCRIPT_REPEAT=<n>` shows its items `n` times
 /// over, for a stress run. Keys: `/` find, `n` `N` matches, `[` `]` prompts,
 /// `g` `G` start and end, `⌃O` unfold all.
@@ -55,7 +57,14 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 
         if isBoard {
             transcript.setItems(TranscriptBoardSample.items)
-            transcript.scrollToPrompt(1)
+            if environment["DRAKKAR_TRANSCRIPT_UNFOLD"] == "1" {
+                transcript.setAllExpanded(true)
+            }
+            transcript.scrollToPrompt(environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap { Int($0) } ?? 1)
+            if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
+                searchField.stringValue = query
+                transcript.search(query)
+            }
         } else {
             load(
                 source.map { URL(fileURLWithPath: $0) },
@@ -189,7 +198,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 
     private func handle(_ event: NSEvent) -> Bool {
         guard let transcript else { return false }
-        if event.keyCode == 53, window?.firstResponder === searchField.currentEditor() {
+        if event.charactersIgnoringModifiers == "\u{1B}", window?.firstResponder === searchField.currentEditor() {
             window?.makeFirstResponder(transcript)
             return true
         }
@@ -198,9 +207,16 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
             refreshStatus()
             return true
         }
-        guard window?.firstResponder !== searchField.currentEditor() else { return false }
+        guard window?.firstResponder !== searchField.currentEditor(), navigate(event.characters, in: transcript)
+        else { return false }
+        refreshStatus()
+        return true
+    }
+
+    /// The keys of the Session board: `/` find, `n` `N`, `[` `]`, `g` `G`.
+    private func navigate(_ key: String?, in transcript: TranscriptView) -> Bool {
         let prompt = transcript.currentPrompt ?? -1
-        switch event.characters {
+        switch key {
         case "/":
             window?.makeFirstResponder(searchField)
         case "n":
@@ -218,7 +234,6 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         default:
             return false
         }
-        refreshStatus()
         return true
     }
 
@@ -300,15 +315,15 @@ private enum TranscriptBoardSample {
                     additions: 18,
                     deletions: 4,
                     lines: [
-                        (.context, 41, "class Session:"),
-                        (.removed, 42, "    def __init__(self, argv):"),
-                        (.added, 42, "    def __init__(self, argv, buffer_size=64_000):"),
-                        (.added, 43, "        self.pid, self.fd = pty.fork()"),
-                        (.added, 44, "        self.buffer = RingBuffer(buffer_size)"),
-                        (.context, 52, "    def attach(self, client):"),
-                        (.removed, 53, "        client.send(self.read_all())"),
-                        (.added, 53, "        self.clients.add(client)"),
-                        (.added, 54, "        client.send(self.buffer.snapshot())"),
+                        line(.context, 41, "class Session:"),
+                        line(.removed, 42, "    def __init__(self, argv):"),
+                        line(.added, 42, "    def __init__(self, argv, buffer_size=64_000):"),
+                        line(.added, 43, "        self.pid, self.fd = pty.fork()"),
+                        line(.added, 44, "        self.buffer = RingBuffer(buffer_size)"),
+                        line(.context, 52, "    def attach(self, client):"),
+                        line(.removed, 53, "        client.send(self.read_all())"),
+                        line(.added, 53, "        self.clients.add(client)"),
+                        line(.added, 54, "        client.send(self.buffer.snapshot())"),
                     ]
                 )
             ),
@@ -337,11 +352,11 @@ private enum TranscriptBoardSample {
                     additions: 2,
                     deletions: 1,
                     lines: [
-                        (.context, 52, "    def attach(self, client):"),
-                        (.added, 53, "        self.drain()"),
-                        (.context, 54, "        self.clients.add(client)"),
-                        (.removed, 55, "        client.send(self.buffer.snapshot())"),
-                        (.added, 55, "        client.send(self.buffer.snapshot(), replay=True)"),
+                        line(.context, 52, "    def attach(self, client):"),
+                        line(.added, 53, "        self.drain()"),
+                        line(.context, 54, "        self.clients.add(client)"),
+                        line(.removed, 55, "        client.send(self.buffer.snapshot())"),
+                        line(.added, 55, "        client.send(self.buffer.snapshot(), replay=True)"),
                     ]
                 )
             ),
@@ -378,15 +393,15 @@ private enum TranscriptBoardSample {
                     additions: 9,
                     deletions: 0,
                     lines: [
-                        (.added, 61, "def test_two_clients_share_screen(session, two_clients):"),
-                        (.added, 62, "    a, b = two_clients"),
-                        (.added, 63, "    session.attach(a)"),
-                        (.added, 64, "    session.attach(b)"),
-                        (.added, 65, "    session.write(b\"ls\\n\")"),
-                        (.added, 66, ""),
-                        (.added, 67, "    assert a.received == b.received"),
-                        (.added, 68, "    session.resize(80, 24)  # the smaller one"),
-                        (.added, 69, "    assert session.size == (80, 24)"),
+                        line(.added, 61, "def test_two_clients_share_screen(session, two_clients):"),
+                        line(.added, 62, "    a, b = two_clients"),
+                        line(.added, 63, "    session.attach(a)"),
+                        line(.added, 64, "    session.attach(b)"),
+                        line(.added, 65, "    session.write(b\"ls\\n\")"),
+                        line(.added, 66, ""),
+                        line(.added, 67, "    assert a.received == b.received"),
+                        line(.added, 68, "    session.resize(80, 24)  # the smaller one"),
+                        line(.added, 69, "    assert session.size == (80, 24)"),
                     ]
                 )
             ),
@@ -430,21 +445,22 @@ private enum TranscriptBoardSample {
         ToolCall(id: argument, name: name, argument: argument, output: output, summary: summary, state: .succeeded)
     }
 
+    private static func line(_ kind: DiffLine.Kind, _ number: Int, _ text: String) -> DiffLine {
+        DiffLine(
+            kind: kind,
+            text: text,
+            oldNumber: kind == .added ? nil : number,
+            newNumber: kind == .removed ? nil : number
+        )
+    }
+
     private static func edit(
         _ file: String,
         additions: Int,
         deletions: Int,
-        lines: [(DiffLine.Kind, Int, String)]
+        lines: [DiffLine]
     ) -> FileEdit {
-        let diffLines = lines.map { kind, number, text in
-            DiffLine(
-                kind: kind,
-                text: text,
-                oldNumber: kind == .added ? nil : number,
-                newNumber: kind == .removed ? nil : number
-            )
-        }
-        let hunk = Hunk(oldStart: 41, oldCount: 0, newStart: 41, newCount: 0, header: "", lines: diffLines)
+        let hunk = Hunk(oldStart: 41, oldCount: 0, newStart: 41, newCount: 0, header: "", lines: lines)
         return FileEdit(id: file, path: path(file), hunks: [hunk], additions: additions, deletions: deletions)
     }
 }

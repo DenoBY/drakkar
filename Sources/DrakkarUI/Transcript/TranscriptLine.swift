@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Colour roles of transcript text; ``TranscriptStyle`` maps them to theme tokens.
@@ -9,6 +10,8 @@ nonisolated enum TranscriptInk: Hashable {
     case faint
     case done
     case error
+    /// Code coloured by the syntax highlighter.
+    case syntax(SyntaxRole)
 }
 
 /// A background behind part of a line.

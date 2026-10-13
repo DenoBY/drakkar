@@ -68,10 +68,11 @@ final class TranscriptCanvas: NSView {
         }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         let hits = visibleHits(from: first, to: dirtyRect.maxY, geometry: geometry)
+        let pass = DrawPass(geometry: geometry, context: context, dirtyRect: dirtyRect)
         for index in first..<document.blocks.count {
             let top = geometry.paddingTop + document.tops[index]
             if top > dirtyRect.maxY { break }
-            drawBlock(index, top: top, dirtyRect: dirtyRect, hits: hits[index] ?? [], geometry: geometry, in: context)
+            drawBlock(index, top: top, hits: hits[index] ?? [], pass: pass)
         }
     }
 
@@ -100,14 +101,17 @@ final class TranscriptCanvas: NSView {
         return hits
     }
 
-    private func drawBlock(
-        _ index: Int,
-        top: CGFloat,
-        dirtyRect: NSRect,
-        hits: [(Int, TranscriptDocument.Match)],
-        geometry: TranscriptGeometry,
-        in context: CGContext
-    ) {
+    /// What one `draw(_:)` call draws into.
+    private struct DrawPass {
+        let geometry: TranscriptGeometry
+        let context: CGContext
+        let dirtyRect: NSRect
+    }
+
+    private func drawBlock(_ index: Int, top: CGFloat, hits: [(Int, TranscriptDocument.Match)], pass: DrawPass) {
+        let geometry = pass.geometry
+        let context = pass.context
+        let dirtyRect = pass.dirtyRect
         let block = document.blocks[index]
         let layout = block.layout
         if let card = layout.card {
@@ -132,7 +136,7 @@ final class TranscriptCanvas: NSView {
                 drawPromptMarker(content: block.content, rowTop: rowTop, geometry: geometry, in: context)
             }
             let rowHits = hits.filter { $0.1.line == row.line && $0.1.range.overlaps(row.range) }
-            drawRow(row, of: line, block: index, at: NSPoint(x: x, y: rowTop), hits: rowHits, in: context)
+            drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), hits: rowHits, in: context)
         }
     }
 
@@ -198,12 +202,12 @@ final class TranscriptCanvas: NSView {
 
     private func drawRow(
         _ row: TranscriptRow,
-        of line: TranscriptLine,
         block: Int,
         at origin: NSPoint,
         hits: [(Int, TranscriptDocument.Match)],
         in context: CGContext
     ) {
+        let line = document.blocks[block].content.lines[row.line]
         let currentRange = hits.first { $0.0 == currentMatch }.map { clip($0.1.range, to: row.range) }
         let ctLine: CTLine
         if let currentRange {
@@ -240,7 +244,13 @@ final class TranscriptCanvas: NSView {
     }
 
     /// Fills the background of `range` (offsets in the line) of `row`, drawn at `origin`.
-    private func fillRange(_ range: Range<Int>, of row: TranscriptRow, in ctLine: CTLine, origin: NSPoint, color: NSColor) {
+    private func fillRange(
+        _ range: Range<Int>,
+        of row: TranscriptRow,
+        in ctLine: CTLine,
+        origin: NSPoint,
+        color: NSColor
+    ) {
         guard !range.isEmpty else { return }
         let start = CTLineGetOffsetForStringIndex(ctLine, range.lowerBound - row.range.lowerBound, nil)
         let end = CTLineGetOffsetForStringIndex(ctLine, range.upperBound - row.range.lowerBound, nil)

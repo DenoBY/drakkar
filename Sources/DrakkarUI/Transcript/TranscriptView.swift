@@ -226,6 +226,9 @@ package final class TranscriptView: NSView {
         }
     }
 
+    /// Takes focus so the hosting screen can route its keys here.
+    override package var acceptsFirstResponder: Bool { true }
+
     // MARK: - Layout
 
     override package func layout() {

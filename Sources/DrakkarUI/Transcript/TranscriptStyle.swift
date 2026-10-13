@@ -22,31 +22,17 @@ struct TranscriptStyle {
 
     init() {
         let terminal = Theme.Text.terminal
-        let font = Self.monospaced(terminal)
+        let font = terminal.nsFont
         let fonts = NSFontManager.shared
         self.font = font
         boldFont = fonts.convert(font, toHaveTrait: .boldFontMask)
         italicFont = fonts.convert(font, toHaveTrait: .italicFontMask)
         boldItalicFont = fonts.convert(boldFont, toHaveTrait: .italicFontMask)
-        timeFont = Self.monospaced(Theme.Text.monoSmall)
+        timeFont = Theme.Text.monoSmall.nsFont
         charWidth = font.maximumAdvancement.width
         lineHeight = terminal.lineHeight.rounded()
         let glyphHeight = font.ascender - font.descender
         baseline = ((lineHeight - glyphHeight) / 2 + font.ascender).rounded()
-    }
-
-    /// The family of `style` when it is installed, the system monospaced face otherwise.
-    ///
-    /// The column maths needs a monospaced face; `TextStyle.nsFont` falls back to the proportional
-    /// system font, and it does not find an installed family either, so the family is looked up here.
-    private static func monospaced(_ style: TextStyle) -> NSFont {
-        let descriptor = NSFontDescriptor(fontAttributes: [.family: style.family])
-        if let font = NSFont(descriptor: descriptor, size: style.size), font.familyName == style.family,
-            font.isFixedPitch
-        {
-            return font
-        }
-        return NSFont.monospacedSystemFont(ofSize: style.size, weight: .regular)
     }
 
     func geometry(width: CGFloat) -> TranscriptGeometry {
@@ -79,6 +65,7 @@ struct TranscriptStyle {
             case .faint: Theme.Color.textFaint
             case .done: Theme.Color.statusDone
             case .error: Theme.Color.statusError
+            case .syntax(let role): role.color
             }
         return token.nsColor
     }

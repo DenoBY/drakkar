@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Markdown of Claude's answers as transcript lines: headings, lists, inline code, code blocks, tables.
@@ -79,8 +80,9 @@ nonisolated enum TranscriptMarkdown {
         return nil
     }
 
-    private static func string(_ bytes: ArraySlice<UInt8>) -> String {
-        String(decoding: bytes, as: UTF8.self)
+    /// Text of a slice cut at ASCII bytes, which is always valid UTF-8.
+    fileprivate static func string(_ bytes: ArraySlice<UInt8>) -> String {
+        String(validating: bytes, as: UTF8.self) ?? ""
     }
 
     /// True for a letter, digit, `_` or any byte of a non-ASCII character at `index`; false off the ends.
@@ -120,7 +122,7 @@ nonisolated enum TranscriptMarkdown {
         private var paragraph: [Substring] = []
         /// The next line starts a new paragraph and gets a gap above it.
         private var gapPending = false
-        private var inFence = false
+        private var fence: Fence?
 
         init(level: Int, base: TranscriptInk) {
             self.level = level
@@ -133,15 +135,19 @@ nonisolated enum TranscriptMarkdown {
             while index < raws.count {
                 let raw = raws[index]
                 index += 1
-                if Self.isFence(raw) {
+                if let tag = Self.fenceTag(raw) {
                     flush()
-                    inFence.toggle()
+                    if let fence {
+                        emitCode(fence)
+                        self.fence = nil
+                    } else {
+                        fence = Fence(language: SyntaxLanguage.forFenceTag(tag))
+                    }
                     gapPending = true
                     continue
                 }
-                if inFence {
-                    let run = TranscriptRun(text: "  " + raw, ink: .terminal)
-                    emit(TranscriptLine([run], level: level, fill: .code, wraps: false))
+                if fence != nil {
+                    fence?.lines.append(String(raw))
                     continue
                 }
                 if raw.utf8.allSatisfy({ $0 == .space || $0 == .tab || $0 == .carriageReturn }) {
@@ -162,14 +168,31 @@ nonisolated enum TranscriptMarkdown {
                 }
             }
             flush()
+            if let fence {
+                emitCode(fence)
+            }
         }
 
-        private static func isFence(_ raw: Substring) -> Bool {
-            guard raw.utf8.contains(.backtick) else { return false }
+        /// The info string of a code fence line (`python` in ```` ```python ````), `nil` for other lines.
+        private static func fenceTag(_ raw: Substring) -> String? {
+            guard raw.utf8.contains(.backtick) else { return nil }
             let trimmed = raw.drop(while: \.isWhitespace)
-            guard trimmed.hasPrefix("```") else { return false }
-            let info = trimmed.drop(while: { $0 == "`" })
-            return !info.contains("`") && !info.trimmingCharacters(in: .whitespaces).contains(" ")
+            guard trimmed.hasPrefix("```") else { return nil }
+            let info = trimmed.drop(while: { $0 == "`" }).trimmingCharacters(in: .whitespaces)
+            return info.contains("`") || info.contains(" ") ? nil : info
+        }
+
+        /// The lines of an open code block.
+        private struct Fence {
+            var language: SyntaxLanguage?
+            var lines: [String] = []
+        }
+
+        private mutating func emitCode(_ fence: Fence) {
+            for runs in TranscriptSyntax.lines(fence.lines, language: fence.language) {
+                let line = [TranscriptRun(text: "  ", ink: .terminal)] + runs
+                emit(TranscriptLine(line, level: level, fill: .code, wraps: false))
+            }
         }
 
         /// Emits a heading, list item, quote or rule; false for paragraph text.
@@ -185,19 +208,14 @@ nonisolated enum TranscriptMarkdown {
             let lead = bytes[start]
             // Prose: a letter or any other script.
             if lead >= 0x80 || (lead | 0x20 >= 0x61 && lead | 0x20 <= 0x7A) { return false }
-            let indent = String(decoding: bytes[..<start], as: UTF8.self)
+            let indent = TranscriptMarkdown.string(bytes[..<start])
             func rest(from index: Int) -> Substring {
-                Substring(String(decoding: bytes[min(index, bytes.count)...], as: UTF8.self))
+                Substring(TranscriptMarkdown.string(bytes[min(index, bytes.count)...]))
             }
-            if start == 0, lead == .hash {
-                var end = 0
-                while end < bytes.count, bytes[end] == .hash { end += 1 }
-                if end <= 6, end < bytes.count, bytes[end] == .space {
-                    flush()
-                    let text = rest(from: end + 1).trimmingCharacters(in: .whitespaces)
-                    emit(TranscriptLine(inline(text, base: .primary, bold: true), level: level))
-                    return true
-                }
+            if start == 0, let text = Self.heading(bytes) {
+                flush()
+                emit(TranscriptLine(inline(text, base: .primary, bold: true), level: level))
+                return true
             }
             if Self.isRule(bytes[start...]) {
                 flush()
@@ -216,7 +234,7 @@ nonisolated enum TranscriptMarkdown {
                 bytes[digitsEnd + 1] == .space
             {
                 flush()
-                let marker = indent + String(decoding: bytes[start...digitsEnd], as: UTF8.self) + " "
+                let marker = indent + TranscriptMarkdown.string(bytes[start...digitsEnd]) + " "
                 item(marker: Substring(marker), text: rest(from: digitsEnd + 2))
                 return true
             }
@@ -230,9 +248,19 @@ nonisolated enum TranscriptMarkdown {
             return false
         }
 
+        /// The text of `# Heading` up to `###### Heading`.
+        private static func heading(_ bytes: [UInt8]) -> String? {
+            var end = 0
+            while end < bytes.count, bytes[end] == .hash { end += 1 }
+            guard (1...6).contains(end), end < bytes.count, bytes[end] == .space else { return nil }
+            return TranscriptMarkdown.string(bytes[(end + 1)...]).trimmingCharacters(in: .whitespaces)
+        }
+
         /// `---`, `***`, `___` and spaced variants.
         private static func isRule(_ bytes: ArraySlice<UInt8>) -> Bool {
-            guard let first = bytes.first, first == .dash || first == .star || first == .underscore else { return false }
+            guard let first = bytes.first, first == .dash || first == .star || first == .underscore else {
+                return false
+            }
             var count = 0
             for byte in bytes where byte != .space && byte != .tab {
                 guard byte == first else { return false }
@@ -314,7 +342,9 @@ nonisolated enum TranscriptMarkdown {
                     runs.append(TranscriptRun(text: "│ ", ink: .faint))
                     runs += isHead ? cell.map { TranscriptRun(text: $0.text, ink: .primary, isBold: true) } : cell
                     let used = cell.reduce(0) { $0 + $1.text.count }
-                    runs.append(TranscriptRun(text: String(repeating: " ", count: widths[column] - used + 1), ink: base))
+                    runs.append(
+                        TranscriptRun(text: String(repeating: " ", count: widths[column] - used + 1), ink: base)
+                    )
                 }
                 runs.append(TranscriptRun(text: "│", ink: .faint))
                 return TranscriptLine(runs, level: level, wraps: false)
