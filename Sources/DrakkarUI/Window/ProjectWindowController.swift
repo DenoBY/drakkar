@@ -297,9 +297,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.show(.files)
     }
 
-    /// Switches to the Review mode (⌘4) on the copy it showed last.
+    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, the shown one in Files.
+    ///
+    /// In the Review mode it changes nothing: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
-        project?.show(.review)
+        guard let project, project.repository.isGit, project.mode != .review else { return }
+        hooks.review?(project, hooks.currentCopy(of: project))
     }
 
     /// Shows or hides the Git log (⌘9).
@@ -335,12 +338,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Shows the previous tab (⇧⌘[).
     @objc package func previousTab(_ sender: Any?) {
         selectTab(by: -1)
-    }
-
-    /// Opens the Review mode on the active tab’s copy (⌘R).
-    @objc package func reviewChanges(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.reviewActiveCopy?(project)
     }
 
     /// Opens Commit for the copy of the current context (⌘K).
@@ -392,7 +389,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let git = project.repository.isGit
         switch menuItem.action {
         case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)), #selector(toggleGitLog(_:)),
-            #selector(reviewChanges(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)),
+            #selector(showReview(_:)), #selector(commitChanges(_:)),
             #selector(pushBranch(_:)),
             #selector(updateProject(_:)), #selector(newBranch(_:)):
             return git

@@ -8,7 +8,7 @@ import os
 /// workspace ends (merge, push, pull request, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
-/// One review per project; the target picker in its sidebar and ⌘R point it at another copy.
+/// One review per project; the target picker in its sidebar and ⌘4 point it at another copy.
 @Observable
 package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
@@ -155,15 +155,6 @@ package final class ReviewStore {
         reload()
     }
 
-    /// Review ⌘R: the copy of the active tab, your branch when one of its tabs or no tab is active.
-    ///
-    /// In the Review mode it changes nothing: the review stays on its file and line.
-    package func reviewActiveCopy() {
-        guard let project else { return }
-        if project.mode == .review, target != nil { return }
-        review(project.activeTab.map(project.workspace(of:)) ?? project.main)
-    }
-
     /// Shows what the review showed before: the copy and file saved with the project, or your branch.
     ///
     /// Does nothing once a target is set.
@@ -225,7 +216,7 @@ package final class ReviewStore {
                 found.append(untracked.diff)
                 lines[change.path] = untracked.lines
             }
-            // Re-check after await: the target picker or ⌘R may have pointed the review elsewhere.
+            // Re-check after await: the target picker or ⌘4 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             apply(found, lines: lines, facts: facts)
             loadPullRequest(of: workspace, facts: facts)

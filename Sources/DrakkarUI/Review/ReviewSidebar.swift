@@ -143,7 +143,7 @@ package final class ReviewTargetChip: Surface {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        toolTip = "What to review: your branch or a workspace. ⌘R picks the one of the active tab"
+        toolTip = "What to review: your branch or a workspace. ⌘4 picks the one of the current context"
         showsPointingHand = true
         setAccessibilityRole(.popUpButton)
         [dot, label, chevron].forEach(addSubview)

@@ -398,7 +398,7 @@ package final class DiffStatChip: Surface {
     package init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         addSubview(label)
-        toolTip = "Review changes (⌘R)"
+        toolTip = "Review changes (⌘4)"
         showsPointingHand = true
     }
 

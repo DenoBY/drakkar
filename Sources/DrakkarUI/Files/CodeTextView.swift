@@ -7,7 +7,7 @@ import DrakkarState
 protocol CodeTextViewCommands: AnyObject {
     /// ⌘S.
     func codeViewSave()
-    /// ⌘F; with `replace`, ⌥⌘F.
+    /// ⌘F; with `replace`, ⌘R.
     func codeViewFind(replace: Bool)
     /// ⌘G and ⇧⌘G.
     func codeViewFindNext(backwards: Bool)
@@ -54,7 +54,7 @@ struct CodeMenuContext {
     func saveFile(_ sender: Any?)
     /// Edit › Find… (⌘F).
     func findInFile(_ sender: Any?)
-    /// Edit › Replace… (⌥⌘F).
+    /// Edit › Replace… (⌘R).
     func replaceInFile(_ sender: Any?)
 }
 
@@ -270,7 +270,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         commands?.codeViewFind(replace: false)
     }
 
-    /// Edit › Replace… (⌥⌘F).
+    /// Edit › Replace… (⌘R).
     package func replaceInFile(_ sender: Any?) {
         commands?.codeViewFind(replace: true)
     }
@@ -458,7 +458,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         }
         entries += [
             menuItem("Find…", key: "⌘F") { $0.commands?.codeViewFind(replace: false) },
-            menuItem("Replace…", key: "⌥⌘F", isEnabled: isEditable) { $0.commands?.codeViewFind(replace: true) },
+            menuItem("Replace…", key: "⌘R", isEnabled: isEditable) { $0.commands?.codeViewFind(replace: true) },
         ]
         guard let context else { return entries }
         entries.append(.divider)
@@ -466,7 +466,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             let changed = context.review == .changed
             let hint = changed ? nil : "No changes in this file"
             entries.append(
-                menuItem("Open in Review", key: "⌘R", hint: hint, isEnabled: changed) {
+                menuItem("Open in Review", hint: hint, isEnabled: changed) {
                     $0.commands?.codeViewOpenInReview()
                 }
             )
@@ -482,7 +482,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// A menu row that runs `action` on this view, if it is still there.
     private func menuItem(
         _ title: String,
-        key: String,
+        key: String? = nil,
         hint: String? = nil,
         isEnabled: Bool = true,
         action: @escaping (CodeTextView) -> Void

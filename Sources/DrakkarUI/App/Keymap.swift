@@ -202,7 +202,6 @@ package enum Keymap {
             defaultKeys: "⌘{",
             selector: "previousTab:"
         ),
-        KeyCommand(id: "review", name: "Review changes", group: "GIT", defaultKeys: "⌘R", selector: "reviewChanges:"),
         KeyCommand(id: "commit", name: "Commit…", group: "GIT", defaultKeys: "⌘K", selector: "commitChanges:"),
         KeyCommand(id: "push", name: "Push…", group: "GIT", defaultKeys: "⇧⌘K", selector: "pushBranch:"),
         KeyCommand(id: "update", name: "Update project", group: "GIT", defaultKeys: "⌥⌘T", selector: "updateProject:"),
