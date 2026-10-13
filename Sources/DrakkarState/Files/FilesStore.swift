@@ -81,11 +81,6 @@ package final class FilesStore {
         return [project.main] + project.workspaces
     }
 
-    /// Whether the copy picker is worth showing: only a project with workspaces has a choice of copies.
-    package var showsCopyPicker: Bool {
-        project.map { !$0.workspaces.isEmpty } ?? false
-    }
-
     /// The name of a copy: the branch of the checkout, a workspace's name.
     package func name(of copy: URL) -> String {
         guard let project else { return copy.lastPathComponent }

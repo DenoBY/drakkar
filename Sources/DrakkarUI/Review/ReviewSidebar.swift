@@ -82,7 +82,7 @@ final class ReviewSidebarView: FlippedView {
     }
 
     private func render() {
-        guard let project, let target = store.target, !project.workspaces.isEmpty else {
+        guard let project, let target = store.target else {
             chip.isHidden = true
             counts.isHidden = true
             return
@@ -110,7 +110,6 @@ final class ReviewSidebarView: FlippedView {
     override func layout() {
         super.layout()
         typealias Dims = ReviewMetrics
-        let hasChip = !chip.isHidden
         let countsWidth = counts.fittingWidth
         let countsRight = Dims.targetChipPadding
         place(
@@ -121,7 +120,7 @@ final class ReviewSidebarView: FlippedView {
         )
         let chipWidth = max(0, bounds.width - countsRight - countsWidth - DesignTokens.Space.s6)
         chip.frame = NSRect(x: 0, y: 0, width: chipWidth, height: Dims.targetChipHeight)
-        let top = hasChip ? Dims.targetChipHeight + Dims.targetChipBottom : 0
+        let top = Dims.targetChipHeight + Dims.targetChipBottom
         fileList.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
     }
 
