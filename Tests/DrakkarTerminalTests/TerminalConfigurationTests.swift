@@ -51,6 +51,9 @@ func colorsFromTokens() {
     let color = DesignTokens.Color.self
     #expect(config.contains("background = \(color.termBackground.hexString)"))
     #expect(config.contains("foreground = \(color.termForeground.hexString)"))
+    #expect(config.contains("foreground = #CFD6DE"))
+    #expect(config.contains("palette = 8=#7A8087"))
+    #expect(config.contains("faint-opacity = 0.7"))
     #expect(config.contains("cursor-color = \(color.termCursor.hexString)"))
     #expect(config.contains("selection-background = \(color.termSelection.hexString)"))
     #expect(config.contains("selection-foreground = cell-foreground"))
