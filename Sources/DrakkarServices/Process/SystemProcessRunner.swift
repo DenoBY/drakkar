@@ -13,16 +13,20 @@ package struct SystemProcessRunner: ProcessRunner {
     /// script) would otherwise keep the run open forever.
     private static let drainAfterExit: Duration = .milliseconds(500)
 
-    private let baseEnvironment: [String: String]
+    private let baseEnvironment: [String: String]?
 
     /// Creates a runner whose processes inherit `environment`.
-    package init(environment: [String: String] = SessionEnvironment.current) {
+    ///
+    /// - Parameter environment: The base environment, `nil` for the app's own, read at each start:
+    ///   runners made before `ShellEnvironment.load()` still see the user's shell variables.
+    package init(environment: [String: String]? = nil) {
         self.baseEnvironment = environment
     }
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         AsyncThrowingStream { continuation in
-            let environment = baseEnvironment.merging(request.environment) { _, new in new }
+            let base = baseEnvironment ?? SessionEnvironment.current
+            let environment = base.merging(request.environment) { _, new in new }
             guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
                 continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
                 return
