@@ -289,7 +289,7 @@ final class FilesWorkArea: FlippedView {
         guard let pane = activePane else { return }
         guard findBar.isOpen else {
             pane.codeView.matches = []
-            pane.codeView.currentMatch = nil
+            pane.markCurrentMatch(nil)
             return
         }
         let query = findBar.query
@@ -300,7 +300,7 @@ final class FilesWorkArea: FlippedView {
             let caret = pane.codeView.selectedRange().location
             current = matches.firstIndex { $0.location >= caret } ?? (matches.isEmpty ? nil : 0)
         }
-        pane.codeView.currentMatch = current.map { matches[$0] }
+        pane.markCurrentMatch(current.map { matches[$0] })
         findBar.showCount(current: current, total: matches.count, broken: query.isBroken)
         if let current {
             pane.scrollToCenter(matches[current])
@@ -310,9 +310,10 @@ final class FilesWorkArea: FlippedView {
     private func closeFindBar() {
         findBar.isOpen = false
         if let pane = activePane {
-            pane.codeView.matches = []
-            pane.codeView.currentMatch = nil
+            // The match in focus stays selected.
             if let current = pane.codeView.currentMatch { pane.codeView.setSelectedRange(current) }
+            pane.codeView.matches = []
+            pane.markCurrentMatch(nil)
             window?.makeFirstResponder(pane.codeView)
         }
         render()
@@ -348,7 +349,7 @@ final class FilesWorkArea: FlippedView {
         pane.codeView.setSelectedRange(
             NSRange(location: current.location + (replacement as NSString).length, length: 0)
         )
-        pane.codeView.currentMatch = nil
+        pane.markCurrentMatch(nil)
         updateMatches(moveToNearest: true)
     }
 }
@@ -375,7 +376,7 @@ extension FilesWorkArea: EditorPaneOwner {
         guard !matches.isEmpty else { return }
         let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1
         let next = (index + (backwards ? -1 : 1) + matches.count) % matches.count
-        pane.codeView.currentMatch = matches[next]
+        pane.markCurrentMatch(matches[next])
         pane.codeView.setSelectedRange(matches[next])
         findBar.showCount(current: next, total: matches.count, broken: false)
         pane.scrollToCenter(matches[next])
@@ -443,7 +444,12 @@ private final class NoFileView: FlippedView {
         y += Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap
         let x = (bounds.width - rowWidth) / 2
         for (link, key) in [(openLink, openKey), (findLink, findKey)] {
-            link.frame = NSRect(x: x, y: y, width: Dims.emptyLinkWidth, height: row)
+            link.frame = NSRect(
+                x: x,
+                y: y,
+                width: min(Dims.emptyLinkWidth, link.intrinsicContentSize.width),
+                height: row
+            )
             place(key, x: x + Dims.emptyLinkWidth + Dims.emptyColumnGap, top: y, height: row, width: Dims.emptyKeyWidth)
             y += row + gap
         }

@@ -146,7 +146,8 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let visible = scroll.contentView.bounds
         if visible.insetBy(dx: 0, dy: visible.height / 3).contains(NSPoint(x: visible.midX, y: rect.midY)) { return }
         let y = max(0, rect.midY - visible.height / 2)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        // The clip view starts left of zero under the gutter; the horizontal position stays.
+        scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
@@ -250,6 +251,19 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         )
         editedRange = editedRange.map { NSUnionRange($0, inserted) } ?? inserted
         return true
+    }
+
+    /// Lights the find bar's match in focus: dark text on the bright fill, as the board draws it.
+    func markCurrentMatch(_ range: NSRange?) {
+        let old = codeView.currentMatch
+        codeView.currentMatch = range
+        guard old != range, let storage = codeView.textStorage else { return }
+        if let old, NSMaxRange(old) <= storage.length {
+            coloring.apply(to: storage, language: document.language, edited: old)
+        }
+        if let range, NSMaxRange(range) <= storage.length {
+            storage.addAttribute(.foregroundColor, value: Theme.Color.backdrop.nsColor, range: range)
+        }
     }
 
     /// Position of the caret: line and column, both zero-based.

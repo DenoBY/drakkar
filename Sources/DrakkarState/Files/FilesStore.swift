@@ -206,9 +206,11 @@ package final class FilesStore {
     /// Rows of the tree for the shown copy.
     package var rows: [FileTreeRow] {
         guard let listing = listings[copyPath] else { return [] }
+        // The workspaces' folder holds the other copies; the copy picker shows them, not the tree.
+        let worktrees = (project?.app?.settings.worktreesFolder ?? ".worktrees") + "/"
         let tree = FileTree(
-            files: listing.files,
-            ignored: listing.ignored,
+            files: listing.files.filter { !$0.hasPrefix(worktrees) },
+            ignored: listing.ignored.filter { $0 != worktrees && !$0.hasPrefix(worktrees) },
             ignoredContents: listing.ignoredContents,
             marks: listing.marks
         )
