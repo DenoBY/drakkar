@@ -142,11 +142,10 @@ extension ProjectStore {
         restartSessionCount()
     }
 
-    /// Counts the sessions of the root and every workspace, again after each change on disk.
+    /// Counts the sessions of the root and every workspace, removed ones too, again after each change on disk.
     func restartSessionCount() {
         sessionsTask?.cancel()
-        let folders = [main.path] + workspaces.map(\.path)
-        let updates = services.sessions.sessionUpdates(in: folders)
+        let updates = services.sessions.sessionUpdates(in: sessionScope)
         sessionsTask = Task { [weak self] in
             for await sessions in updates {
                 guard let self else { return }

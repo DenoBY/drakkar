@@ -16,10 +16,10 @@ final class ListedSessions: SessionStore, Sendable {
     /// Runs inside the next rename, before it returns, as other work would while the file is written.
     let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
-    func sessions(in directories: [URL]) async -> [SessionSummary] { summaries.withLock { $0 } }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
 
-    func sessionUpdates(in directories: [URL]) -> AsyncStream<[SessionSummary]> {
-        requestedFolders.withLock { $0.append(directories) }
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        requestedFolders.withLock { $0.append(scope.directories) }
         let current = summaries.withLock { $0 }
         return AsyncStream { $0.yield(current) }
     }
