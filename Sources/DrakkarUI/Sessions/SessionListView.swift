@@ -16,8 +16,6 @@ struct SessionRowActions {
     var open: (SessionRow) -> Void
     /// ★ / ☆, the row menu's Add to / Remove from favourites.
     var toggleFavourite: (SessionRow) -> Void
-    /// The shortcut the row menu shows for the favourite item, as `⌥⇧F`.
-    var favouriteKeys: () -> String
 }
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
@@ -739,10 +737,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
         guard let window, let (row, _) = row(at: convert(event.locationInWindow, from: nil)) else { return }
         actions.select(row)
-        let favourite = MenuItem(
-            FavouriteStar.menuTitle(isFavourite: row.isFavourite),
-            key: actions.favouriteKeys()
-        ) { [actions] in actions.toggleFavourite(row) }
+        let favourite = MenuItem(FavouriteStar.menuTitle(isFavourite: row.isFavourite)) { [actions] in
+            actions.toggleFavourite(row)
+        }
         let items = buttonSpecs(for: row).map { spec in
             var item = MenuItem(spec.title, key: spec.key, hint: spec.hint, action: spec.run)
             item.isEnabled = spec.isEnabled

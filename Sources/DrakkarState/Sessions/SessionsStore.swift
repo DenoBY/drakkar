@@ -203,7 +203,7 @@ package final class SessionsStore {
 
     // MARK: - Favourites
 
-    /// Stars a session, or takes its star off (★, Add to / Remove from favourites, ⌥⇧F).
+    /// Stars a session, or takes its star off (★, Add to / Remove from favourites).
     ///
     /// The star follows the session id: a rename keeps it, Continue and Fork start a new id.
     package func toggleFavourite(_ id: String) {
@@ -211,7 +211,7 @@ package final class SessionsStore {
         saveFavourites()
     }
 
-    /// The session ⌥⇧F stars: the one open on the Session screen, or the selected row of the list.
+    /// The session the menu item stars: the one open on the Session screen, or the selected row of the list.
     package var favouriteTarget: String? {
         if let viewer { return viewer.summary.id }
         guard let rows = listed?.rows else { return nil }

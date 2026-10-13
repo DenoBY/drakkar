@@ -129,10 +129,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             // The star follows the end of the title.
             needsLayout = true
         }
-        favourite.show(
-            isFavourite: row.isFavourite,
-            keys: FavouriteStar.keys(in: store.project.app?.settings.keymap ?? [:])
-        )
+        favourite.show(isFavourite: row.isFavourite)
         let promptCount = viewer.outline.count
         let branch = row.branch
         info.attributedStringValue = StatusText.make(

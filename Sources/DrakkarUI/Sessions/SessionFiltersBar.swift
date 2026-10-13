@@ -76,8 +76,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.listing = listing
         currentBranch = mainName
         showBranch()
-        let keys = FavouriteStar.keys(in: store.project.app?.settings.keymap ?? [:])
-        favourites.toolTip = "Only favourite sessions (\(keys) stars the selected one)"
+        favourites.toolTip = "Only favourite sessions"
         favourites.show(isOn: filter.favouritesOnly, count: listing.favourites)
         liveOnly.show(isOn: filter.liveOnly, count: listing.live)
         sdk.show(isOn: filter.showsSDK, count: listing.sdk)

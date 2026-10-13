@@ -28,7 +28,6 @@ final class SessionListScreen: Panel {
             select: { [weak store] row in store?.select(row.id) },
             open: { [weak store] row in store?.open(row) },
             toggleFavourite: { [weak store] row in store?.toggleFavourite(row.id) },
-            favouriteKeys: { [weak store] in FavouriteStar.keys(in: store?.project.app?.settings.keymap ?? [:]) }
         )
         list = SessionListView(actions: actions)
         empty = EmptyResult()
@@ -67,7 +66,6 @@ final class SessionListScreen: Panel {
         let isEmpty = store.isLoaded && rows.isEmpty
         empty.isHidden = !isEmpty
         list.isHidden = isEmpty
-        empty.keymap = project.app?.settings.keymap ?? [:]
         if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
         if selected?.id != revealedID {
             revealedID = selected?.id
@@ -132,8 +130,6 @@ enum SessionKey {
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
-    /// The keymap the ⌥⇧F of the hint follows.
-    var keymap: [String: String] = [:]
     private let icon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
     private let title = TextLabel("", style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -167,8 +163,7 @@ private final class EmptyResult: NSView {
             icon.lineWidth = Icon.star.strokeWidth
             title.stringValue = "No favourite sessions yet"
             hint.attributedStringValue = Self.wrapped(
-                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu, "
-                    + "or \(FavouriteStar.keys(in: keymap)).",
+                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu.",
                 lineHeight: SessionListMetrics.emptyHintLine
             )
             clear.title = "Show all sessions"
