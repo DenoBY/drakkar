@@ -75,7 +75,7 @@ package final class GitLogStore {
             if filters.gitSide != oldValue.gitSide {
                 Task { await reload() }
             } else {
-                applyText()
+                applyText(readFilesAfter: Self.typingPause)
             }
         }
     }
@@ -108,9 +108,13 @@ package final class GitLogStore {
     @ObservationIgnored private var loaded: [Commit] = []
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var filesGeneration = 0
+    @ObservationIgnored private var filesTask: Task<Void, Never>?
 
     /// Commits read per query; the log says when there are more.
     package static let limit = 1000
+
+    /// How long typing in the search pauses before the files of the commit it selected are read.
+    static let typingPause = Duration.milliseconds(150)
 
     /// Creates the panel's model; ``reload()`` fills it.
     package init(project: ProjectStore, services: GitScreenServices) {
@@ -195,23 +199,37 @@ package final class GitLogStore {
         }
     }
 
-    private func applyText() {
+    /// Shows the loaded commits that match the text.
+    ///
+    /// - Parameter delay: How long to wait before reading the files of a commit the text selected:
+    ///   while the text is typed, a key that comes sooner selects another and nothing is read.
+    private func applyText(readFilesAfter delay: Duration = .zero) {
         commits = Self.matching(loaded, text: filters.text)
         graph = filters.cutsHistory ? [] : CommitGraph.layout(commits)
         if selected == nil {
-            select(commits.first?.hash)
+            select(commits.first?.hash, readFilesAfter: delay)
         }
     }
 
     /// Selects a commit and reads its files.
     package func select(_ hash: String?) {
+        select(hash, readFilesAfter: .zero)
+    }
+
+    private func select(_ hash: String?, readFilesAfter delay: Duration) {
         guard hash != selectedHash || (hash != nil && selectedFiles.isEmpty) else { return }
         selectedHash = hash
         selectedFiles = []
         filesGeneration += 1
+        // Stops git reading the files of the commit selected before.
+        filesTask?.cancel()
         guard let hash else { return }
         let current = filesGeneration
-        Task {
+        filesTask = Task {
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+            }
             let files = await loadFiles(of: hash)
             // Re-check after await: another commit may have been selected meanwhile.
             guard current == filesGeneration else { return }
@@ -229,6 +247,8 @@ package final class GitLogStore {
                 in: project.project.root
             )
             .map(GitFileEntry.init(diff:))
+        } catch is CancellationError {
+            return []
         } catch {
             gitLog.error("Files of a commit unreadable: \(String(describing: error), privacy: .private)")
             return []

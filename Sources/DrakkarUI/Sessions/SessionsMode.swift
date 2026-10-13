@@ -152,10 +152,10 @@ private final class SessionsStatusBar: SessionsBarView {
             mark: project.repository.isGit ? "⎇" : nil
         )
         guard let viewer = store.viewer else {
-            let listing = store.listing()
-            let sessions = listing.total == 1 ? "1 session" : "\(listing.total) sessions"
+            let total = store.listed?.total ?? 0
+            let sessions = total == 1 ? "1 session" : "\(total) sessions"
             show(
-                left: [branch, StatusText.make("\(sessions) · \(listing.live) live")],
+                left: [branch, StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
                 right: [StatusText.make("↑↓ select · ↵ view, or go to a live tab · Esc clear filters")]
             )
             return

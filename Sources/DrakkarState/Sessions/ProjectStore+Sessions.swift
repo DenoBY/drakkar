@@ -23,22 +23,8 @@ extension ProjectStore {
 
     /// Where a session ran, from its working directory.
     package func place(of session: SessionSummary) -> SessionPlace {
-        let cwd = PathKey.normalized(session.cwd)
-        for workspace in workspaces {
-            let path = PathKey.normalized(workspace.path)
-            if cwd == path || cwd.hasPrefix(path + "/") {
-                return .workspace(name: workspace.name, path: workspace.path)
-            }
-        }
-        let root = PathKey.normalized(project.root)
-        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
-        let workspacesRoot = PathKey.normalized(project.root.appending(path: folder, directoryHint: .isDirectory))
-        if cwd.hasPrefix(workspacesRoot + "/") {
-            let name = cwd.dropFirst(workspacesRoot.count + 1).split(separator: "/").first.map(String.init) ?? ""
-            return .removedWorkspace(name: name)
-        }
-        if cwd == root || cwd.hasPrefix(root + "/") { return .main }
-        return .elsewhere
+        var places = SessionPlaces(project: self)
+        return places.place(of: session.cwd)
     }
 
     /// Tells whether a session runs now: in one of the project's panes, or in a `claude` elsewhere.
@@ -115,5 +101,44 @@ extension ProjectStore {
         tabs.append(tab)
         launch(pane, start: start)
         activate(tab)
+    }
+}
+
+/// Where sessions ran, for many sessions at once.
+///
+/// Resolving a path reads the disk for its symlinks. The project's folders are resolved once and
+/// each working directory once, however many sessions ran in it: the Sessions list did it for
+/// every session and every workspace on each key typed in its filter.
+struct SessionPlaces {
+    private let workspaces: [(path: String, workspace: WorkspaceModel)]
+    private let root: String
+    private let workspacesRoot: String
+    private var known: [URL: SessionPlace] = [:]
+
+    init(project: ProjectStore) {
+        workspaces = project.workspaces.map { (PathKey.normalized($0.path), $0) }
+        root = PathKey.normalized(project.project.root)
+        let folder = project.app?.settings.worktreesFolder ?? WorktreeLayout().folder
+        workspacesRoot = PathKey.normalized(project.project.root.appending(path: folder, directoryHint: .isDirectory))
+    }
+
+    /// The place of a session that ran in `folder`.
+    mutating func place(of folder: URL) -> SessionPlace {
+        if let place = known[folder] { return place }
+        let place = resolve(PathKey.normalized(folder))
+        known[folder] = place
+        return place
+    }
+
+    private func resolve(_ cwd: String) -> SessionPlace {
+        for (path, workspace) in workspaces where cwd == path || cwd.hasPrefix(path + "/") {
+            return .workspace(name: workspace.name, path: workspace.path)
+        }
+        if cwd.hasPrefix(workspacesRoot + "/") {
+            let name = cwd.dropFirst(workspacesRoot.count + 1).split(separator: "/").first.map(String.init) ?? ""
+            return .removedWorkspace(name: name)
+        }
+        if cwd == root || cwd.hasPrefix(root + "/") { return .main }
+        return .elsewhere
     }
 }

@@ -333,7 +333,7 @@ extension FilesStore {
     }
 
     /// Lines of a text; the last line keeps no terminator, so joining with `\n` gives it back.
-    static func lines(_ text: String) -> [String] {
+    nonisolated static func lines(_ text: String) -> [String] {
         text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
 

@@ -97,7 +97,7 @@ package final class PaneModel: Identifiable {
     }
 }
 
-extension AgentStatus {
+nonisolated extension AgentStatus {
     /// The word next to the dot.
     package var word: String {
         switch self {

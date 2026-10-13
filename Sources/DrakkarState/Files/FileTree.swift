@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// How git sees a file in the tree; sets its colour.
-package enum GitMark: Sendable, Hashable {
+package nonisolated enum GitMark: Sendable, Hashable {
     case modified
     case added
     /// New and not in git yet.

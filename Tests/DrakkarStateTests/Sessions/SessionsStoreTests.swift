@@ -268,6 +268,33 @@ struct SessionsStoreTests {
         store.pause()
     }
 
+    @Test("The shown list follows the filter off the main actor; after quick keys it matches the last one")
+    func listedFollowsFilter() async {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        harness.sessions.summaries.withLock {
+            $0 =
+                (0..<500).map { summary("\($0)", title: "Fix order \($0)", in: harness.folder("")) }
+                + [summary("ws", title: "Docs", in: harness.folder(".worktrees/ws-1"))]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        #expect(await eventually { store.listed?.rows.count == 501 })
+        #expect(store.listed?.rows.allSatisfy { !$0.when.isEmpty } == true)
+        for text in ["o", "or", "ord", "orde", "order 49"] {
+            store.filter.text = text
+        }
+        #expect(store.listed?.rows.count == 501)
+        #expect(await eventually { store.listed?.rows.count == 11 })
+        store.filter.text = "docs"
+        #expect(
+            await eventually {
+                store.listed?.rows.map(\.place) == [.workspace(name: "ws-1", path: harness.folder(".worktrees/ws-1"))]
+            }
+        )
+        store.pause()
+    }
+
     @Test("The Sessions mode count leaves out sdk sessions")
     func countWithoutSDK() async {
         let harness = SessionsHarness()

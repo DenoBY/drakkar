@@ -19,6 +19,8 @@ package final class ProjectView: FlippedView {
     /// Width of the sidebar when the current drag of its edge began.
     private var dragStartWidth: CGFloat = 0
     /// Width the user dragged the sidebar to, `nil` for the default; the layout keeps it in limits.
+    ///
+    /// Comes from the app state, and from the edge itself while it is dragged.
     private var wantedSidebarWidth: Double?
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
@@ -47,11 +49,17 @@ package final class ProjectView: FlippedView {
         sidebarEdge.onDrag = { [weak self] offset in
             guard let self else { return }
             let width = PanelLimits.sidebarWidth(Double(dragStartWidth + offset), totalWidth: bounds.width)
-            project.app?.resizeSidebar(to: Double(width))
+            wantedSidebarWidth = Double(width)
+            needsLayout = true
+        }
+        // Other windows and the saved state follow once, when the drag ends.
+        sidebarEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            project.app?.resizeSidebar(to: wantedSidebarWidth)
         }
         sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`, which also moves focus: a drag changes the width many times a second.
+        // Apart from `render`, which also moves focus: the width changes alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedSidebarWidth = project.app?.sidebarWidth

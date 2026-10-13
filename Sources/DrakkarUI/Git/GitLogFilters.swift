@@ -144,6 +144,10 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
     private let searchField = NSTextField()
     private weak var host: OverlayHost?
     private var onClose: (() -> Void)?
+    private var pendingRebuild: Task<Void, Never>?
+    /// How long typing in the search pauses before the rows are built: the Paths popover makes
+    /// up to hundreds of rows, too many to make again on every key.
+    private static let typingPause = Duration.milliseconds(100)
 
     init(width: CGFloat, rows: @escaping (String) -> [PopoverRow]) {
         rowsFor = rows
@@ -197,6 +201,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
 
     /// Closes the popover.
     func close() {
+        pendingRebuild?.cancel()
         guard let host else { return }
         self.host = nil
         host.dismiss(self)
@@ -206,6 +211,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
 
     /// Builds the rows again, keeping the typed search.
     func rebuild() {
+        pendingRebuild?.cancel()
         // The search row stays in place: taking it out of the window would end the typing in it.
         views.forEach { if $0.0 !== searchRow { $0.0.removeFromSuperview() } }
         views = rowsFor(query).map(makeView)
@@ -311,7 +317,12 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
 
     package func controlTextDidChange(_ notification: Notification) {
         query = searchField.stringValue
-        rebuild()
+        pendingRebuild?.cancel()
+        pendingRebuild = Task { [weak self] in
+            try? await Task.sleep(for: Self.typingPause)
+            guard !Task.isCancelled else { return }
+            self?.rebuild()
+        }
     }
 
     package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

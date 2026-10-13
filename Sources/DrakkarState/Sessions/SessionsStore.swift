@@ -26,11 +26,15 @@ package final class SessionsStore {
     package private(set) var renamingID: String?
     /// The session open on the Session screen; `nil` shows the list.
     package private(set) var viewer: SessionViewer?
+    /// The list as the filters leave it, worked out off the main actor while the mode is on
+    /// screen; `nil` until the first one is ready.
+    package private(set) var listed: SessionListing?
 
     @ObservationIgnored package let project: ProjectStore
     @ObservationIgnored private var services: StoreServices { project.services }
     @ObservationIgnored private var summariesTask: Task<Void, Never>?
     @ObservationIgnored private var liveTask: Task<Void, Never>?
+    @ObservationIgnored private var listingTask: Task<Void, Never>?
     @ObservationIgnored private var followedScope: SessionScope?
     @ObservationIgnored private var isFollowing = false
     /// Changes on every resume and pause, so observations of an earlier round stop.
@@ -46,6 +50,7 @@ package final class SessionsStore {
     isolated deinit {
         summariesTask?.cancel()
         liveTask?.cancel()
+        listingTask?.cancel()
     }
 
     // MARK: - Following the files
@@ -56,6 +61,7 @@ package final class SessionsStore {
         isFollowing = true
         followGeneration += 1
         followSummaries(generation: followGeneration)
+        followListing(generation: followGeneration)
         let updates = services.sessions.liveSessionUpdates()
         liveTask = Task { [weak self] in
             for await live in updates {
@@ -72,8 +78,10 @@ package final class SessionsStore {
         followGeneration += 1
         summariesTask?.cancel()
         liveTask?.cancel()
+        listingTask?.cancel()
         summariesTask = nil
         liveTask = nil
+        listingTask = nil
         followedScope = nil
         viewer?.pause()
     }
@@ -113,10 +121,46 @@ package final class SessionsStore {
 
     // MARK: - The list
 
-    /// Rows of the list as the filters leave them, by day.
+    /// Rows of the list as the filters leave them, by day, worked out now on the main actor.
+    ///
+    /// The screens show ``listed`` instead, which is worked out off the main actor.
     package func listing(now: Date = Date(), calendar: Calendar = .current) -> SessionListing {
-        let rows = summaries.map { row(of: $0, now: now, calendar: calendar) }
-        return SessionListing(rows: rows, filter: filter, now: now, calendar: calendar)
+        let listing = SessionListing(rows: untimedRows(), filter: filter, now: now, calendar: calendar)
+        return listing.timed(now: now, calendar: calendar)
+    }
+
+    /// Works ``listed`` out again whenever the sessions, the filters or the panes running them change.
+    ///
+    /// Where each session ran and whether it runs are read here, on the main actor. Sorting,
+    /// filtering, the day headings and the times run off it: with thousands of sessions they held
+    /// up typing in the filter. A newer change cancels the work for an older one.
+    private func followListing(generation: Int) {
+        guard isFollowing, generation == followGeneration else { return }
+        let (rows, filter) = withObservationTracking {
+            (untimedRows(), self.filter)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followListing(generation: generation) }
+        }
+        listingTask?.cancel()
+        listingTask = Task { [weak self] in
+            let listing = await SessionListing.make(rows, filter: filter, now: Date(), calendar: .current)
+            // Re-check after await: a newer change or a pause may have come meanwhile.
+            guard !Task.isCancelled, let self, generation == self.followGeneration else { return }
+            self.listed = listing
+        }
+    }
+
+    /// Every session with where it ran and whether it runs, without the time column.
+    func untimedRows() -> [SessionRow] {
+        var places = SessionPlaces(project: project)
+        return summaries.map { summary in
+            SessionRow(
+                summary: summary,
+                place: places.place(of: summary.cwd),
+                liveness: project.liveness(of: summary.id, live: liveSessions),
+                when: ""
+            )
+        }
     }
 
     /// The selected row among `rows`, or the first one when the selection is filtered away.

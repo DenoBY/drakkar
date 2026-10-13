@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a text file is stored, so it is written back the way it was read.
-package struct TextFormat: Sendable, Hashable {
+package nonisolated struct TextFormat: Sendable, Hashable {
     /// Line terminator of the file.
     package enum LineEnding: String, Sendable, Hashable {
         case lf = "LF"

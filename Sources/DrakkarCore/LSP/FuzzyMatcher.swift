@@ -44,6 +44,7 @@ package enum FuzzyMatcher {
         if query.isEmpty {
             return FuzzyMatch(tier: .fuzzy, score: 0, positions: [])
         }
+        guard containsSubsequence(query, in: candidate) else { return nil }
         let typed = Array(query.unicodeScalars)
         let text = Array(candidate.unicodeScalars)
         let typedLower = typed.map(lowercase)
@@ -68,6 +69,23 @@ package enum FuzzyMatcher {
         guard let best else { return nil }
         let tier: FuzzyMatch.Tier = isCamelHump(best.positions, in: text) ? .camelHump : .fuzzy
         return FuzzyMatch(tier: tier, score: best.score, positions: utf16Offsets(best.positions, in: text))
+    }
+
+    /// Whether the letters of `query` appear in `candidate` in order, ignoring case.
+    ///
+    /// Every match needs it; it allocates nothing, so a long list rejects most candidates
+    /// before ``match(_:_:)`` builds its arrays.
+    package static func containsSubsequence(_ query: String, in candidate: String) -> Bool {
+        var text = candidate.unicodeScalars.makeIterator()
+        for scalar in query.unicodeScalars {
+            let wanted = lowercase(scalar)
+            var found = false
+            while !found, let next = text.next() {
+                found = lowercase(next) == wanted
+            }
+            if !found { return false }
+        }
+        return true
     }
 
     // MARK: - Scoring
