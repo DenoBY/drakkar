@@ -88,6 +88,7 @@ package final class SidebarView: Surface {
         let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
+        divider.isHidden = content == nil
         needsLayout = true
     }
 
