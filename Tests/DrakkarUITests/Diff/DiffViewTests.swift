@@ -39,7 +39,7 @@ private final class ModeRecorder: DiffViewDelegate {
 @Test("Opening a fold reveals lines and the fold shrinks")
 func expandFold() {
     let view = makeView()
-    #expect(view.rows.count == 7)
+    #expect(view.rows.count == 6)
     view.expandFold(gap: 0)
     #expect(view.rows.prefix(40).allSatisfy { $0.line != nil })
     guard case .fold(let fold) = view.rows[40] else {
@@ -55,7 +55,7 @@ func newDocumentResetsFolds() {
     view.expandFold(gap: 0)
     let document = view.document
     view.document = document
-    #expect(view.rows.count == 7)
+    #expect(view.rows.count == 6)
 }
 
 @Test("Find returns every hit of the rows on screen with UTF-16 ranges")

@@ -134,10 +134,6 @@ package enum DiffRowBuilder {
             }
             guard gapIndex < hunks.count else { break }
             let hunk = hunks[gapIndex]
-            let gapIsOpen = gap.length > 0 && shown == gap.length
-            if mode == .changes, !gapIsOpen || gapIndex == 0 && gap.length == 0 {
-                rows.append(.hunkHeader(headerText(hunk)))
-            }
             rows.append(contentsOf: lines(of: hunk, final: isFinal))
         }
         return isFinal ? resolveCutMarkers(rows) : rows

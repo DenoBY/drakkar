@@ -50,13 +50,13 @@ private func sketch(_ rows: [DiffRow]) -> [String] {
     }
 }
 
-@Test("Changes folds the gaps around hunks and heads each hunk with its @@ line")
+@Test("Changes folds the gaps around hunks, without @@ lines")
 func changesMode() {
     let rows = DiffRowBuilder.rows(for: document(), mode: .changes)
     #expect(
         sketch(rows) == [
-            "fold 8", "@@ -9,3 +9,3 @@", "  9", "- 10", "+ 10", "  11",
-            "fold 5", "@@ -17,3 +17,2 @@ section", "  17", "- 18", "  18",
+            "fold 8", "  9", "- 10", "+ 10", "  11",
+            "fold 5", "  17", "- 18", "  18",
             "fold 1",
         ]
     )
@@ -76,7 +76,7 @@ func openedGapDropsHeader() {
     let rows = DiffRowBuilder.rows(for: document(), mode: .changes, revealed: [1: 40])
     #expect(
         sketch(rows) == [
-            "fold 8", "@@ -9,3 +9,3 @@", "  9", "- 10", "+ 10", "  11",
+            "fold 8", "  9", "- 10", "+ 10", "  11",
             "  12", "  13", "  14", "  15", "  16", "  17", "- 18", "  18",
             "fold 1",
         ]
@@ -159,7 +159,7 @@ func withoutText() {
     #expect(folds[0].label == "8 lines hidden")
 }
 
-@Test("A new file starts with its @@ line and every line marked added")
+@Test("A new file shows every line marked added")
 func addedFile() {
     let text = [
         "diff --git a/new.txt b/new.txt",
@@ -171,7 +171,7 @@ func addedFile() {
         "+second",
     ].joined(separator: "\n")
     let document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: ["first", "second"])
-    #expect(sketch(DiffRowBuilder.rows(for: document, mode: .changes)) == ["@@ -0,0 +1,2 @@", "+ 1", "+ 2"])
+    #expect(sketch(DiffRowBuilder.rows(for: document, mode: .changes)) == ["+ 1", "+ 2"])
     let final = DiffRowBuilder.rows(for: document, mode: .final).compactMap(\.line)
     #expect(final.map(\.finalMarker) == [.added, .added])
 }
@@ -189,7 +189,7 @@ func deletedFile() {
     ].joined(separator: "\n")
     let document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: [])
     #expect(DiffRowBuilder.rows(for: document, mode: .final).isEmpty)
-    #expect(sketch(DiffRowBuilder.rows(for: document, mode: .changes)) == ["@@ -1,2 +0,0 @@", "- 1", "- 2"])
+    #expect(sketch(DiffRowBuilder.rows(for: document, mode: .changes)) == ["- 1", "- 2"])
 }
 
 @Test("Changes are coloured added, modified or removed by their block")
@@ -202,7 +202,7 @@ func changeKinds() {
 @Test("Block starts point at the first changed row of each block")
 func blockStarts() {
     let rows = DiffRowBuilder.rows(for: document(), mode: .changes)
-    #expect(DiffRowBuilder.blockStarts(rows) == [3, 9])
+    #expect(DiffRowBuilder.blockStarts(rows) == [2, 7])
 }
 
 @Test("Hunk header leaves out counts of one, like git")

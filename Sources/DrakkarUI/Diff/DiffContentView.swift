@@ -175,10 +175,13 @@ final class DiffContentView: NSView {
             string: fold.label,
             attributes: [.font: metrics.foldFont, .foregroundColor: color]
         )
-        let dashesSize = dashes.size()
-        dashes.draw(at: NSPoint(x: metrics.bannerInset, y: rect.midY - dashesSize.height / 2))
-        let labelX = metrics.bannerInset + dashesSize.width + Theme.Space.s10
-        label.draw(at: NSPoint(x: labelX, y: rect.midY - label.size().height / 2))
+        // Centre by the glyphs, not by the line box: the dashes sit mid-way between ascender and
+        // descender, the label's capitals around half the cap height above the baseline.
+        let code = metrics.codeFont
+        let fold = metrics.foldFont
+        dashes.draw(at: NSPoint(x: metrics.bannerInset, y: rect.midY - (code.ascender - code.descender) / 2))
+        let labelX = metrics.bannerInset + dashes.size().width + Theme.Space.s10
+        label.draw(at: NSPoint(x: labelX, y: rect.midY - (fold.ascender - fold.capHeight / 2)))
     }
 
     private func drawPlaceholder() {
