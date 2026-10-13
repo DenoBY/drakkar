@@ -1,0 +1,27 @@
+import Foundation
+
+/// Arguments whose output the parsers in `DrakkarCore/Git` read.
+enum GitOutput {
+    /// Arguments that `GitParser.status(_:)` reads.
+    static let statusArguments = ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]
+
+    /// Arguments that `GitParser.worktrees(_:)` reads.
+    static let worktreeArguments = ["worktree", "list", "--porcelain", "-z"]
+
+    /// Arguments that `GitParser.mergeTree(_:)` reads; messages are kept to name every conflicted path.
+    static let mergeTreeArguments = ["merge-tree", "--write-tree", "--name-only", "-z"]
+
+    /// Options after the diff command that `GitParser.unifiedDiff(_:wordDiff:)` reads.
+    ///
+    /// External diff tools, text conversion and `diff.noprefix` in the user's config
+    /// would change the output, so each is switched off explicitly.
+    static func unifiedDiffArguments(contextLines: Int) -> [String] {
+        [
+            "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
+            "--src-prefix=a/", "--dst-prefix=b/", "-U\(contextLines)",
+        ]
+    }
+
+    /// Options after the diff command that `GitParser.numstat(_:)` reads.
+    static let numstatArguments = ["--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames"]
+}

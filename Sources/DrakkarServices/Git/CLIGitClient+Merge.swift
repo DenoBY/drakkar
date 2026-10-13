@@ -1,0 +1,159 @@
+import DrakkarCore
+import Foundation
+
+extension CLIGitClient {
+    package func checkMerge(
+        _ branch: String,
+        into target: String,
+        in repository: URL
+    ) async throws -> MergeTreeResult {
+        let result = try await git(GitOutput.mergeTreeArguments + [target, branch], in: repository, accepting: [0, 1])
+        var check = GitParser.mergeTree(result.stdoutText)
+        // Exit status 1 is git's verdict. A conflict without a file entry of its own
+        // (such as rename/delete) is still named in the messages.
+        if result.status == 1, check.conflictedPaths.isEmpty {
+            var paths: [String] = []
+            for path in check.messages.flatMap(\.paths) where !paths.contains(path) {
+                paths.append(path)
+            }
+            guard !paths.isEmpty else {
+                throw GitError.commandFailed(command: "merge-tree", status: 1, message: "conflict without file names")
+            }
+            check.conflictedPaths = paths
+        } else if result.status == 0 {
+            check.conflictedPaths = []
+        }
+        return check
+    }
+
+    package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        let status = try await status(in: repository)
+        guard status.head != nil else { throw GitError.noCommits }
+        guard let target = status.branch else { throw GitError.detachedHead }
+
+        let check = try await checkMerge(branch, into: "HEAD", in: repository)
+        guard check.isClean else {
+            return .conflicted(paths: check.conflictedPaths, withUncommittedChanges: false)
+        }
+        guard let tree = check.tree else {
+            throw GitError.commandFailed(command: "merge-tree", status: 0, message: "git printed no merged tree")
+        }
+        if let clash = try await uncommittedClash(with: branch, mergedTree: tree, status: status, in: repository) {
+            return .conflicted(paths: clash, withUncommittedChanges: true)
+        }
+
+        let stash = status.changes.isEmpty ? nil : try await stashUncommitted(before: branch, in: repository)
+        do {
+            try await apply(branch, strategy: strategy, onto: target, in: repository)
+        } catch {
+            if let stash {
+                do {
+                    _ = try await restore(stash, in: repository)
+                } catch let restoreError {
+                    // The merge error is the one to report; the changes are still in the stash.
+                    Self.log.error("Restoring stash after a failed merge: \(String(describing: restoreError))")
+                }
+            }
+            throw error
+        }
+        let head = Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
+        guard let stash else { return .merged(head: head, uncommitted: .nothingToRestore) }
+        return .merged(head: head, uncommitted: try await restore(stash, in: repository))
+    }
+
+    /// Returns the paths where the target's uncommitted changes meet the merge, `nil` when none.
+    ///
+    /// Run after the committed history merged cleanly, so that putting the changes back
+    /// after the merge cannot stop halfway.
+    private func uncommittedClash(
+        with branch: String,
+        mergedTree: String,
+        status: StatusSnapshot,
+        in repository: URL
+    ) async throws -> [String]? {
+        guard !status.changes.isEmpty else { return nil }
+        // `stash create` records tracked changes as a commit without touching any file.
+        let snapshot = Self.trimmed(try await git(["stash", "create"], in: repository))
+        if !snapshot.isEmpty {
+            let check = try await checkMerge(branch, into: snapshot, in: repository)
+            if !check.isClean { return check.conflictedPaths }
+        }
+        // An untracked file where the branch brings a file of that name blocks the restore.
+        let untracked = Set(status.changes.filter { $0.kind == .untracked }.map(\.path))
+        guard !untracked.isEmpty else { return nil }
+        let incoming = try await git(["diff"] + GitOutput.numstatArguments + ["HEAD", mergedTree], in: repository)
+        let clash = GitParser.numstat(incoming.stdoutText).map(\.path).filter(untracked.contains)
+        return clash.isEmpty ? nil : clash
+    }
+
+    /// Moves every uncommitted change, untracked files included, into a stash entry.
+    /// - Returns: The new stash commit, `nil` when git stashed nothing.
+    private func stashUncommitted(before branch: String, in repository: URL) async throws -> String? {
+        let previous = try await stashTop(in: repository)
+        try await git(
+            ["stash", "push", "--include-untracked", "--quiet", "--message", "Drakkar: before merging \(branch)"],
+            in: repository
+        )
+        // `stash push` exits 0 without a new entry when every change is one it skips
+        // (a dirty submodule, a nested repository); refs/stash is then the user's own stash.
+        let current = try await stashTop(in: repository)
+        return current != previous ? current : nil
+    }
+
+    /// Returns the commit of `stash@{0}`, `nil` when the stash is empty.
+    private func stashTop(in repository: URL) async throws -> String? {
+        let top = try await git(["rev-parse", "--verify", "--quiet", "refs/stash"], in: repository, accepting: [0, 1])
+        return top.succeeded ? Self.trimmed(top) : nil
+    }
+
+    private func restore(_ stash: String, in repository: URL) async throws -> UncommittedRestore {
+        // Something else may have stashed meanwhile; then ours is not stash@{0} and pop would take theirs.
+        guard try await stashTop(in: repository) == stash else { return .keptInStash(commit: stash) }
+        let pop = try await git(["stash", "pop", "--index", "--quiet"], in: repository, accepting: [0, 1])
+        return pop.succeeded ? .restored : .keptInStash(commit: stash)
+    }
+
+    private func apply(_ branch: String, strategy: MergeStrategy, onto target: String, in repository: URL) async throws
+    {
+        switch strategy {
+        case .mergeCommit(let message):
+            let messageArguments = message.map { ["-m", $0] } ?? []
+            try await undoing(["merge", "--abort"], in: repository) {
+                try await git(
+                    ["merge", "--no-ff", "--no-edit", "--quiet"] + messageArguments + [branch],
+                    in: repository
+                )
+            }
+        case .squash(let message):
+            // A failed squash leaves only staged changes and no MERGE_HEAD, so `merge --abort` cannot undo it.
+            try await undoing(["reset", "--merge"], in: repository) {
+                try await git(["merge", "--squash", "--quiet", branch], in: repository)
+                try await git(["commit", "--quiet", "--file=-"], in: repository, input: Data(message.utf8))
+            }
+        case .rebase(let worktree):
+            try await undoing(["rebase", "--abort"], in: worktree) {
+                try await git(["rebase", "--autostash", "--quiet", target], in: worktree)
+            }
+            try await git(["merge", "--ff-only", "--quiet", branch], in: repository)
+        }
+    }
+
+    /// Runs `body`; when it throws, runs `cleanup` in `folder` and rethrows the original error.
+    private func undoing(
+        _ cleanup: [String],
+        in folder: URL,
+        _ body: () async throws -> Void
+    ) async throws {
+        do {
+            try await body()
+        } catch {
+            let undo = try? await git(cleanup, in: folder, accepting: [0, 1, 128])
+            if undo?.succeeded != true {
+                Self.log.error(
+                    "git \(cleanup.joined(separator: " "), privacy: .public) after a failed merge did not succeed"
+                )
+            }
+            throw error
+        }
+    }
+}
