@@ -1,0 +1,50 @@
+import DrakkarCore
+
+/// How ``DiffView`` lays out a file diff; the review header switches it with `a` and `v`.
+package nonisolated enum DiffMode: Sendable, Hashable, CaseIterable {
+    /// Every line of the file with the changes inline.
+    case wholeFile
+    /// Only the hunks; unchanged code between them is folded.
+    case changes
+    /// The new file as it will be: no removed lines, markers in the margin.
+    case final
+}
+
+/// A line of a diff that stays the same across modes and expansions.
+///
+/// Context and added lines are named by their number in the new file, removed lines by
+/// their number in the old one, so notes keep their place when the mode changes.
+package nonisolated enum DiffLineID: Sendable, Hashable {
+    case old(Int)
+    case new(Int)
+}
+
+/// What ``DiffView`` shows: a file diff and, when known, the full text of the new file.
+///
+/// The full text is what folded context, Whole file and Final are made of; without it
+/// gaps between hunks stay folded and Final shows only the lines the hunks carry.
+package nonisolated struct DiffDocument: Sendable, Hashable {
+    package var diff: FileDiff
+    /// Lines of the new file without line terminators; empty for a deleted file.
+    package var newFileLines: [String]?
+
+    package init(diff: FileDiff, newFileLines: [String]? = nil) {
+        self.diff = diff
+        self.newFileLines = newFileLines
+    }
+
+    /// Splits file contents into lines the way git counts them.
+    ///
+    /// A trailing newline does not start an extra line, and `\r` of CRLF files is dropped
+    /// so the lines match the hunk text from `GitParser.unifiedDiff`.
+    package static func lines(of text: String) -> [String] {
+        // Split on bytes: `\r\n` is one `Character`, so a character split would miss it.
+        var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
+            String(Substring(line.last == UInt8(ascii: "\r") ? line.dropLast() : line))
+        }
+        if lines.last == "" {
+            lines.removeLast()
+        }
+        return lines
+    }
+}

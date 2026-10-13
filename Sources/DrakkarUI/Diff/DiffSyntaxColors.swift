@@ -1,0 +1,92 @@
+import DrakkarCore
+
+/// Syntax colours of every line a diff can show, from Core's highlighter in the language of
+/// the file's path.
+///
+/// Core's lexer reads whole texts so block comments and multi-line strings colour right: the
+/// new file is lexed as one text, removed lines (and new ones when the full text is unknown)
+/// with the rest of their hunk's side. Building it is linear in the file and runs off the
+/// main actor; drawing only looks tokens up.
+package nonisolated struct DiffSyntaxColors: Sendable {
+    /// Tokens of each line, ranges relative to the line.
+    private let tokensByLine: [DiffLineID: [SyntaxToken]]
+
+    /// Colours for no lines, used until the real ones are ready.
+    package static let none = DiffSyntaxColors(tokensByLine: [:])
+
+    private init(tokensByLine: [DiffLineID: [SyntaxToken]]) {
+        self.tokensByLine = tokensByLine
+    }
+
+    /// Lexes a document off the caller's actor.
+    ///
+    /// - Parameter document: The diff and, when known, the full new text.
+    /// - Returns: Colours of its lines; empty when the path has no known language.
+    @concurrent
+    package static func make(for document: DiffDocument) async -> DiffSyntaxColors {
+        DiffSyntaxColors(document: document)
+    }
+
+    /// Lexes a document on the current thread.
+    package init(document: DiffDocument) {
+        guard let language = SyntaxLanguage.forPath(document.diff.change.path) else {
+            self.init(tokensByLine: [:])
+            return
+        }
+        var tokens: [DiffLineID: [SyntaxToken]] = [:]
+        if let lines = document.newFileLines {
+            let perLine = Self.lex(lines, language: language)
+            for (offset, lineTokens) in perLine.enumerated() where !lineTokens.isEmpty {
+                tokens[.new(offset + 1)] = lineTokens
+            }
+        }
+        let sides: [DiffLine.Kind] = document.newFileLines == nil ? [.removed, .added] : [.removed]
+        for hunk in document.diff.hunks {
+            for side in sides {
+                let sideLines = hunk.lines.filter { $0.kind == .context || $0.kind == side }
+                let perLine = Self.lex(sideLines.map(\.text), language: language)
+                // Context lines are new-file lines too: without the full text the new side colours them.
+                for (line, lineTokens) in zip(sideLines, perLine) where line.kind == side || side == .added {
+                    let id: DiffLineID = side == .removed ? .old(line.oldNumber ?? 0) : .new(line.newNumber ?? 0)
+                    tokens[id] = lineTokens
+                }
+            }
+        }
+        self.init(tokensByLine: tokens)
+    }
+
+    /// Returns the tokens of a line; empty for plain text or a line not in the document.
+    package func tokens(for line: DiffLineID) -> [SyntaxToken] {
+        tokensByLine[line] ?? []
+    }
+
+    private static func lex(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
+        perLine(SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language), lines)
+    }
+
+    /// Splits tokens of lines joined with `\n` into tokens of each line, relative to its start.
+    static func perLine(_ tokens: [SyntaxToken], _ lines: [String]) -> [[SyntaxToken]] {
+        var result: [[SyntaxToken]] = []
+        result.reserveCapacity(lines.count)
+        var tokenIndex = 0
+        var lineStart = 0
+        for line in lines {
+            let lineEnd = lineStart + line.utf16.count
+            var lineTokens: [SyntaxToken] = []
+            while tokenIndex < tokens.count, tokens[tokenIndex].range.lowerBound < lineEnd {
+                let token = tokens[tokenIndex]
+                let lower = max(token.range.lowerBound, lineStart)
+                let upper = min(token.range.upperBound, lineEnd)
+                if upper > lower {
+                    lineTokens.append(SyntaxToken(range: (lower - lineStart)..<(upper - lineStart), role: token.role))
+                }
+                // A token running past this line (a multi-line string) continues on the next one.
+                guard token.range.upperBound <= lineEnd + 1 else { break }
+                tokenIndex += 1
+            }
+            result.append(lineTokens)
+            lineStart = lineEnd + 1
+        }
+        return result
+    }
+}

@@ -1,0 +1,118 @@
+import DrakkarCore
+import DrakkarUI
+import Foundation
+import Testing
+
+private func line(_ number: Int, kind: DiffLine.Kind = .context, change: DiffChange? = nil) -> DiffRow {
+    .line(
+        DiffRowLine(
+            kind: kind,
+            text: "line \(number)",
+            oldNumber: kind == .added ? nil : number,
+            newNumber: kind == .removed ? nil : number,
+            changedRanges: [],
+            change: change
+        )
+    )
+}
+
+private let rows: [DiffRow] = [
+    .fold(DiffFold(gap: 0, hiddenCount: 10, canExpand: true)),
+    .hunkHeader("@@ -11,3 +11,3 @@"),
+    line(11),
+    line(12, kind: .added, change: .added),
+    line(13),
+]
+
+@Test("Rows stack from the top padding with fold, header and line heights")
+func rowTops() {
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    #expect((0..<5).map(layout.top(of:)) == [8, 32, 54, 76, 98])
+    #expect(layout.totalHeight == 128)
+}
+
+@Test("An accessory adds its height below its line")
+func accessoryHeight() {
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8) { id in
+        id == .new(12) ? 40 : 0
+    }
+    #expect(layout.height(of: 3) == 62)
+    #expect(layout.top(of: 4) == 138)
+}
+
+@Test("Hit testing finds the row under a point and nothing in the padding")
+func rowAtPoint() {
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    #expect(layout.row(at: 4) == nil)
+    #expect(layout.row(at: 8) == 0)
+    #expect(layout.row(at: 31.9) == 0)
+    #expect(layout.row(at: 32) == 1)
+    #expect(layout.row(at: 119.9) == 4)
+    #expect(layout.row(at: 120) == nil)
+}
+
+@Test("A visible band covers the rows it touches, partly shown ones included")
+func rowsInBand() {
+    let layout = DiffLayout(rows: rows, rowHeight: 22, foldHeight: 24, padding: 8)
+    #expect(layout.rows(from: 0, to: 1000) == 0..<5)
+    #expect(layout.rows(from: 40, to: 60) == 1..<3)
+    #expect(layout.rows(from: 54, to: 76) == 2..<3)
+    #expect(layout.rows(from: 500, to: 600).isEmpty)
+}
+
+@Test("Change spans merge neighbouring rows of the same change")
+func changeSpans() {
+    let marked: [DiffRow] = [
+        line(1, kind: .removed, change: .modified),
+        line(1, kind: .added, change: .modified),
+        line(2),
+        line(3, kind: .added, change: .added),
+    ]
+    let layout = DiffLayout(rows: marked, rowHeight: 22, foldHeight: 24, padding: 0)
+    let spans = DiffChangeSpan.spans(rows: marked, layout: layout)
+    #expect(
+        spans == [
+            DiffChangeSpan(change: .modified, top: 0, bottom: 44),
+            DiffChangeSpan(change: .added, top: 66, bottom: 88),
+        ]
+    )
+}
+
+@Test("The change map sits beside short files and scales long ones down")
+func changeMapScale() {
+    let span = DiffChangeSpan(change: .added, top: 100, bottom: 101)
+    #expect(span.mapRect(documentHeight: 300, mapHeight: 600, minimumHeight: 2) == 100...102)
+    #expect(span.mapRect(documentHeight: 1000, mapHeight: 500, minimumHeight: 2) == 50...52)
+}
+
+@Test("Columns match the review board: code at 140, Final code at 88")
+func boardColumns() {
+    let metrics = DiffMetrics()
+    let diff = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 120)
+    #expect(diff.oldNumberRight == 60)
+    #expect(diff.newNumberRight == 112)
+    #expect(diff.signX == 120)
+    #expect(diff.codeX == 140)
+    let final = DiffColumns(metrics: metrics, mode: .final, maxNumber: 120)
+    #expect(final.oldNumberRight == nil)
+    #expect(final.newNumberRight == 60)
+    #expect(final.signX == 70)
+    #expect(final.codeX == 88)
+}
+
+@Test("Number columns widen for line numbers the board's width cannot fit")
+func wideNumbers() {
+    let metrics = DiffMetrics()
+    let narrow = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 99_999)
+    let wide = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 1_000_000_000)
+    #expect(narrow.codeX == 140)
+    #expect(wide.codeX > narrow.codeX)
+}
+
+@Test("One number column for the Commit dialog")
+func newOnlyColumns() {
+    let columns = DiffColumns(metrics: DiffMetrics(numberColumns: .newOnly), mode: .changes, maxNumber: 9)
+    #expect(columns.oldNumberRight == nil)
+    #expect(columns.newNumberRight == 60)
+    #expect(columns.codeX == 88)
+}

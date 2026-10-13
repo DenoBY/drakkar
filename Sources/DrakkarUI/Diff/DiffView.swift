@@ -1,0 +1,570 @@
+import AppKit
+
+/// Receives what the user does in a ``DiffView``.
+package protocol DiffViewDelegate: AnyObject {
+    /// Called when the user clicks a line number, the place to start a note.
+    func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine)
+    /// Called when `a` or `v` switched the mode, so a header control can follow.
+    func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode)
+}
+
+extension DiffViewDelegate {
+    package func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {}
+    package func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {}
+}
+
+/// A search hit in a diff line.
+package struct DiffTextMatch: Sendable, Hashable {
+    package var line: DiffLineID
+    /// UTF-16 offsets in the line.
+    package var range: Range<Int>
+
+    package init(line: DiffLineID, range: Range<Int>) {
+        self.line = line
+        self.range = range
+    }
+}
+
+/// A read-only view of one file diff: Whole file, Changes and Final, as on the Git board.
+///
+/// Keys while focused: `a` switches Whole file and Changes, `v` Final and back, `[` and `]`
+/// go to the previous and next change, Return opens the first fold on screen. Clicking a
+/// line number calls the delegate; views placed below lines (notes) scroll with the rows.
+package final class DiffView: NSView {
+    /// What the view shows around the rows.
+    package struct Options: Sendable {
+        package var numberColumns: DiffMetrics.NumberColumns
+        package var showsChangeMap: Bool
+        package var showsStickyHeader: Bool
+
+        package init(
+            numberColumns: DiffMetrics.NumberColumns = .oldAndNew,
+            showsChangeMap: Bool = true,
+            showsStickyHeader: Bool = true
+        ) {
+            self.numberColumns = numberColumns
+            self.showsChangeMap = showsChangeMap
+            self.showsStickyHeader = showsStickyHeader
+        }
+    }
+
+    package weak var delegate: (any DiffViewDelegate)?
+
+    /// The diff shown.
+    ///
+    /// Setting it closes the folds, drops search hits and views below lines, and scrolls to
+    /// the top; ``noteLines`` stay as the caller set them.
+    package var document: DiffDocument? {
+        didSet {
+            revealed = [:]
+            findMatches = []
+            currentFindMatch = nil
+            content.findHighlights = [:]
+            accessories.values.forEach { $0.removeFromSuperview() }
+            accessories = [:]
+            scopes = Self.scopes(of: document)
+            startColouring()
+            reloadRows()
+            scrollToY(0)
+        }
+    }
+
+    /// The layout; keeps the line at the top in place when it changes.
+    package var mode = DiffMode.changes {
+        didSet {
+            guard mode != oldValue else { return }
+            let top = topLine()
+            reloadRows()
+            restoreTopLine(top)
+        }
+    }
+
+    /// Lines with a note, marked with a dot in the gutter.
+    package var noteLines: Set<DiffLineID> = [] {
+        didSet {
+            content.noteLines = noteLines
+            content.needsDisplay = true
+        }
+    }
+
+    /// Counts documents shown, so colours lexed for an earlier one are dropped.
+    package private(set) var documentGeneration = 0
+
+    /// Syntax colours of the current document; empty until lexing off the main actor finishes.
+    package private(set) var syntaxColors = DiffSyntaxColors.none
+
+    /// The rows on screen in the current mode, top to bottom.
+    package private(set) var rows: [DiffRow] = []
+
+    private let options: Options
+    private let metrics: DiffMetrics
+    private let scrollView = NSScrollView()
+    private let content: DiffContentView
+    private let changeMap: DiffChangeMapView
+    private let sticky: DiffStickyHeaderView
+
+    private var revealed: [Int: Int] = [:]
+    private var scopes = DiffScopes(lines: [])
+    /// For each row, the new-file line whose scope the sticky header shows.
+    private var anchors: [(number: Int, text: String)?] = []
+    private var rowIndexByID: [DiffLineID: Int] = [:]
+    private var blockStarts: [Int] = []
+    private var accessories: [DiffLineID: NSView] = [:]
+    private var findMatches: [DiffTextMatch] = []
+    private var currentFindMatch: Int?
+    private var maxColumns = 0
+    private var colouring: Task<Void, Never>?
+
+    /// Creates an empty diff view.
+    package init(options: Options = Options()) {
+        self.options = options
+        metrics = DiffMetrics(numberColumns: options.numberColumns)
+        content = DiffContentView(metrics: metrics)
+        changeMap = DiffChangeMapView(metrics: metrics)
+        sticky = DiffStickyHeaderView(metrics: metrics, renderer: content.renderer, columns: content.columns)
+        super.init(frame: .zero)
+        setUpViews()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override package var isFlipped: Bool { true }
+    override package var acceptsFirstResponder: Bool { true }
+
+    private func setUpViews() {
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = Theme.Color.surfaceTerminal.nsColor
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.borderType = .noBorder
+        scrollView.documentView = content
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        // Selector-based observers are dropped automatically when the view goes away.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(clipViewDidScroll),
+            name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
+        addSubview(scrollView)
+        if options.showsChangeMap {
+            addSubview(changeMap)
+        }
+        if options.showsStickyHeader {
+            addSubview(sticky)
+        }
+        content.onClick = { [weak self] hit in self?.handleClick(hit) }
+        changeMap.onClick = { [weak self] y in self?.centre(onY: y) }
+        sticky.onClick = { [weak self] definition in self?.scroll(to: .new(definition.line)) }
+    }
+
+    override package func layout() {
+        super.layout()
+        let mapWidth = options.showsChangeMap ? metrics.changeMapWidth : 0
+        scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
+        changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        sticky.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: metrics.rowHeight)
+        updateContentSize()
+        updateStickyHeader()
+    }
+
+    // MARK: - Folds, changes, scrolling
+
+    /// Reveals the next lines of a fold.
+    ///
+    /// - Parameter gap: ``DiffFold/gap`` of the fold.
+    package func expandFold(gap: Int) {
+        revealed[gap, default: 0] += DiffRowBuilder.expansionStep
+        reloadRows()
+    }
+
+    /// Scrolls to the next change below the top of the view, or the previous one above it.
+    ///
+    /// - Parameter forward: True for the next change (`]`), false for the previous one (`[`).
+    package func goToChange(forward: Bool) {
+        let lead = metrics.rowHeight * 3
+        let current = scrollView.contentView.bounds.minY + lead
+        let target =
+            forward
+            ? blockStarts.first { content.layout.top(of: $0) > current + 1 }
+            : blockStarts.last { content.layout.top(of: $0) < current - 1 }
+        guard let target else { return }
+        scrollToY(content.layout.top(of: target) - lead)
+    }
+
+    /// Scrolls a line into view near the top.
+    ///
+    /// - Parameter line: The line to show.
+    /// - Returns: False when the line is not among the rows, for example folded away.
+    @discardableResult
+    package func scroll(to line: DiffLineID) -> Bool {
+        guard let index = rowIndexByID[line] else { return false }
+        scrollToY(content.layout.top(of: index) - (options.showsStickyHeader ? metrics.rowHeight : 0))
+        return true
+    }
+
+    // MARK: - Syntax colours
+
+    /// Waits until the colours of the current document are ready.
+    package func syntaxColorsReady() async {
+        await colouring?.value
+    }
+
+    /// Shows colours lexed for document `generation`; colours of an earlier document are ignored.
+    ///
+    /// - Parameters:
+    ///   - colors: Colours from ``DiffSyntaxColors/make(for:)``.
+    ///   - generation: ``documentGeneration`` when lexing started.
+    package func applySyntaxColors(_ colors: DiffSyntaxColors, generation: Int) {
+        guard generation == documentGeneration else { return }
+        syntaxColors = colors
+        content.syntaxColors = colors
+        sticky.syntaxColors = colors
+        content.invalidateLines()
+        sticky.invalidate()
+    }
+
+    /// Lexes the new document off the main actor; rows draw plain until the colours arrive.
+    private func startColouring() {
+        documentGeneration += 1
+        colouring?.cancel()
+        colouring = nil
+        applySyntaxColors(.none, generation: documentGeneration)
+        guard let document else { return }
+        let generation = documentGeneration
+        colouring = Task { [weak self] in
+            let colors = await DiffSyntaxColors.make(for: document)
+            // Re-checked inside: another document may have been set while lexing.
+            self?.applySyntaxColors(colors, generation: generation)
+        }
+    }
+
+    // MARK: - Accessories
+
+    /// Shows `view` below a line, full width, scrolling with the rows; `nil` removes it.
+    ///
+    /// The view keeps its frame height; call ``accessoryLayoutDidChange()`` after changing it.
+    /// A view whose line is not on screen in the current mode is hidden.
+    ///
+    /// - Parameters:
+    ///   - view: A note, a note editor or any other view; `nil` removes the current one.
+    ///   - line: The line the view belongs to.
+    package func setAccessory(_ view: NSView?, below line: DiffLineID) {
+        accessories[line]?.removeFromSuperview()
+        accessories[line] = view
+        if let view {
+            content.addSubview(view)
+        }
+        relayout()
+    }
+
+    /// Re-measures the views below lines after their heights changed.
+    package func accessoryLayoutDidChange() {
+        relayout()
+    }
+
+    // MARK: - Find
+
+    /// Returns the hits of `query` in the rows on screen, top to bottom.
+    ///
+    /// Folded lines are not searched; Whole file and Final show every line.
+    ///
+    /// - Parameters:
+    ///   - query: Text to find.
+    ///   - options: Comparison options; case-insensitive by default.
+    /// - Returns: Hits with UTF-16 ranges in their lines.
+    package func matches(of query: String, options: String.CompareOptions = [.caseInsensitive]) -> [DiffTextMatch] {
+        guard !query.isEmpty else { return [] }
+        var result: [DiffTextMatch] = []
+        for row in rows {
+            guard let line = row.line else { continue }
+            let text = line.text as NSString
+            var searchRange = NSRange(location: 0, length: text.length)
+            while searchRange.length > 0 {
+                let found = text.range(of: query, options: options, range: searchRange)
+                guard found.location != NSNotFound, found.length > 0 else { break }
+                result.append(DiffTextMatch(line: line.id, range: found.location..<(found.location + found.length)))
+                searchRange = NSRange(location: found.upperBound, length: text.length - found.upperBound)
+            }
+        }
+        return result
+    }
+
+    /// Highlights search hits and scrolls to the current one.
+    ///
+    /// - Parameters:
+    ///   - matches: Hits, usually from ``matches(of:options:)``.
+    ///   - current: Index of the hit shown as current, `nil` for none.
+    package func showFindMatches(_ matches: [DiffTextMatch], current: Int?) {
+        findMatches = matches
+        currentFindMatch = current
+        applyFindHighlights()
+        guard let current, matches.indices.contains(current),
+            let index = rowIndexByID[matches[current].line]
+        else { return }
+        let top = content.layout.top(of: index)
+        let visible = scrollView.contentView.bounds
+        if top < visible.minY + metrics.rowHeight || top + metrics.rowHeight > visible.maxY {
+            centre(onY: top)
+        }
+    }
+
+    private func applyFindHighlights() {
+        var highlights: [DiffLineID: [LineHighlight]] = [:]
+        for (index, match) in findMatches.enumerated() {
+            let style: LineHighlight.Style = index == currentFindMatch ? .currentSearchMatch : .searchMatch
+            highlights[match.line, default: []].append(LineHighlight(range: match.range, style: style))
+        }
+        content.findHighlights = highlights
+        content.invalidateLines()
+    }
+
+    // MARK: - Keyboard and mouse
+
+    override package func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        guard modifiers.isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        if !handleMovementKey(event), !handleCommandKey(event) {
+            super.keyDown(with: event)
+        }
+    }
+
+    private func handleMovementKey(_ event: NSEvent) -> Bool {
+        let clip = scrollView.contentView.bounds
+        let page = clip.height - metrics.rowHeight
+        let target: CGFloat? =
+            switch event.specialKey {
+            case .upArrow: clip.minY - metrics.rowHeight
+            case .downArrow: clip.minY + metrics.rowHeight
+            case .pageUp: clip.minY - page
+            case .pageDown: clip.minY + page
+            case .home: 0
+            case .end: content.frame.height
+            default: event.charactersIgnoringModifiers == " " ? clip.minY + page : nil
+            }
+        guard let target else { return false }
+        scrollToY(target)
+        return true
+    }
+
+    private func handleCommandKey(_ event: NSEvent) -> Bool {
+        if event.specialKey == .carriageReturn || event.specialKey == .enter {
+            expandFirstVisibleFold()
+            return true
+        }
+        switch event.charactersIgnoringModifiers {
+        case "a": switchMode(to: mode == .changes ? .wholeFile : .changes)
+        case "v": switchMode(to: mode == .final ? .changes : .final)
+        case "]": goToChange(forward: true)
+        case "[": goToChange(forward: false)
+        default: return false
+        }
+        return true
+    }
+
+    private func switchMode(to newMode: DiffMode) {
+        mode = newMode
+        delegate?.diffView(self, didChangeModeTo: newMode)
+    }
+
+    private func expandFirstVisibleFold() {
+        let visible = scrollView.contentView.bounds
+        for index in content.layout.rows(from: visible.minY, to: visible.maxY) {
+            if case .fold(let fold) = rows[index], fold.canExpand {
+                expandFold(gap: fold.gap)
+                return
+            }
+        }
+    }
+
+    private func handleClick(_ hit: DiffContentView.Hit?) {
+        window?.makeFirstResponder(self)
+        switch hit {
+        case .fold(let fold): expandFold(gap: fold.gap)
+        case .lineNumber(let line): delegate?.diffView(self, didClickLineNumberOf: line)
+        case nil: break
+        }
+    }
+
+    // MARK: - Rows and layout
+
+    private static func scopes(of document: DiffDocument?) -> DiffScopes {
+        guard let document else { return DiffScopes(lines: []) }
+        if let lines = document.newFileLines {
+            return DiffScopes(lines: lines.enumerated().map { (number: $0.offset + 1, text: $0.element) })
+        }
+        let known = document.diff.hunks.flatMap(\.lines).compactMap { line in
+            line.newNumber.map { (number: $0, text: line.text) }
+        }
+        return DiffScopes(lines: known)
+    }
+
+    private func reloadRows() {
+        rows = document.map { DiffRowBuilder.rows(for: $0, mode: mode, revealed: revealed) } ?? []
+        rowIndexByID = [:]
+        anchors = []
+        anchors.reserveCapacity(rows.count)
+        maxColumns = 0
+        var maxNumber = 1
+        var lastNew = 0
+        for (index, row) in rows.enumerated() {
+            switch row {
+            case .line(let line):
+                rowIndexByID[line.id] = index
+                maxNumber = max(maxNumber, line.oldNumber ?? 0, line.newNumber ?? 0)
+                maxColumns = max(maxColumns, Self.columns(of: line.text))
+                if let number = line.newNumber {
+                    lastNew = number
+                    anchors.append((number, line.text))
+                } else {
+                    anchors.append((lastNew + 1, line.text))
+                }
+            case .fold, .hunkHeader:
+                anchors.append(lastNew > 0 ? (lastNew + 1, "") : nil)
+            }
+        }
+        blockStarts = DiffRowBuilder.blockStarts(rows)
+        let columns = DiffColumns(metrics: metrics, mode: mode, maxNumber: maxNumber)
+        content.rows = rows
+        content.mode = mode
+        content.columns = columns
+        content.placeholder = placeholder()
+        sticky.columns = columns
+        sticky.invalidate()
+        content.invalidateLines()
+        relayout()
+    }
+
+    private func placeholder() -> String {
+        guard let document, rows.isEmpty else { return "" }
+        if document.diff.isBinary {
+            return "Binary file"
+        }
+        if mode == .final, document.diff.change.kind == .deleted {
+            return "The file is deleted"
+        }
+        return "No changes in the text"
+    }
+
+    /// Columns a line takes, a tab counted as four.
+    private static func columns(of text: String) -> Int {
+        var count = 0
+        for unit in text.utf16 {
+            count += unit == 0x09 ? 4 : 1
+        }
+        return count
+    }
+
+    private func relayout() {
+        let rowHeight = metrics.rowHeight
+        let heights = accessories.mapValues { $0.frame.height }
+        let layout = DiffLayout(
+            rows: rows,
+            rowHeight: rowHeight,
+            foldHeight: metrics.foldHeight,
+            padding: metrics.verticalPadding
+        ) { heights[$0] ?? 0 }
+        content.layout = layout
+        changeMap.spans = DiffChangeSpan.spans(rows: rows, layout: layout)
+        updateContentSize()
+        content.needsDisplay = true
+        window?.invalidateCursorRects(for: content)
+        updateStickyHeader()
+    }
+
+    private func updateContentSize() {
+        let clip = scrollView.contentView.bounds.size
+        let codeWidth = CGFloat(maxColumns) * metrics.advance
+        let width = max(clip.width, content.columns.codeX + codeWidth + metrics.trailingPadding)
+        let height = max(clip.height, content.layout.totalHeight)
+        if content.frame.size != NSSize(width: width, height: height) {
+            content.setFrameSize(NSSize(width: width, height: height))
+        }
+        changeMap.documentHeight = content.layout.totalHeight
+        for (id, view) in accessories {
+            guard let index = rowIndexByID[id] else {
+                view.isHidden = true
+                continue
+            }
+            view.isHidden = false
+            view.frame = NSRect(
+                x: 0,
+                y: content.layout.top(of: index) + metrics.rowHeight,
+                width: clip.width,
+                height: view.frame.height
+            )
+        }
+    }
+
+    @objc private func clipViewDidScroll(_ notification: Notification) {
+        updateStickyHeader()
+        window?.invalidateCursorRects(for: content)
+    }
+
+    private func updateStickyHeader() {
+        guard options.showsStickyHeader else { return }
+        let visible = scrollView.contentView.bounds
+        sticky.scrollX = visible.minX
+        guard visible.minY > metrics.verticalPadding,
+            let index = content.layout.row(at: visible.minY + metrics.rowHeight),
+            let anchor = anchors[index],
+            let definition = scopes.enclosing(line: anchor.number, text: anchor.text)
+        else {
+            sticky.definition = nil
+            return
+        }
+        // A definition still on screen needs no copy above it.
+        if let row = rowIndexByID[.new(definition.line)], content.layout.top(of: row) >= visible.minY {
+            sticky.definition = nil
+            return
+        }
+        sticky.definition = definition
+    }
+
+    private func scrollToY(_ y: CGFloat) {
+        let clip = scrollView.contentView
+        let maxY = max(0, content.frame.height - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), maxY)))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func centre(onY y: CGFloat) {
+        scrollToY(y - scrollView.contentView.bounds.height / 2)
+    }
+
+    // MARK: - Keeping the place across modes
+
+    private struct TopLine {
+        var id: DiffLineID
+        var newNumber: Int?
+        var offset: CGFloat
+    }
+
+    private func topLine() -> TopLine? {
+        let top = scrollView.contentView.bounds.minY
+        let range = content.layout.rows(from: top, to: top + scrollView.contentView.bounds.height)
+        guard let index = range.first(where: { rows[$0].line != nil }), let line = rows[index].line else { return nil }
+        return TopLine(
+            id: line.id,
+            newNumber: line.newNumber ?? anchors[index]?.number,
+            offset: content.layout.top(of: index) - top
+        )
+    }
+
+    private func restoreTopLine(_ top: TopLine?) {
+        guard let top else { return scrollToY(0) }
+        let index =
+            rowIndexByID[top.id]
+            ?? top.newNumber.flatMap { number in rows.firstIndex { ($0.line?.newNumber ?? 0) >= number } }
+        guard let index else { return }
+        scrollToY(content.layout.top(of: index) - top.offset)
+    }
+}

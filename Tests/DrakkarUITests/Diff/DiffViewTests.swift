@@ -1,0 +1,111 @@
+import AppKit
+import DrakkarCore
+import DrakkarUI
+import Testing
+
+private let text = [
+    "diff --git a/app.py b/app.py",
+    "--- a/app.py",
+    "+++ b/app.py",
+    "@@ -50,3 +50,3 @@ def run():",
+    "     start()",
+    "-    stop(now=True)",
+    "+    stop(now=False)",
+    "     done()",
+].joined(separator: "\n")
+
+private func makeView(mode: DiffMode = .changes) -> DiffView {
+    var lines = (1...100).map { "    step(\($0))" }
+    lines[48] = "def run():"
+    lines[49] = "    start()"
+    lines[50] = "    stop(now=False)"
+    lines[51] = "    done()"
+    let view = DiffView()
+    view.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
+    view.mode = mode
+    view.document = DiffDocument(diff: GitParser.unifiedDiff(text)[0], newFileLines: lines)
+    view.layoutSubtreeIfNeeded()
+    return view
+}
+
+private final class ModeRecorder: DiffViewDelegate {
+    var modes: [DiffMode] = []
+
+    func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
+        modes.append(mode)
+    }
+}
+
+@Test("Opening a fold reveals lines and the fold shrinks")
+func expandFold() {
+    let view = makeView()
+    #expect(view.rows.count == 7)
+    view.expandFold(gap: 0)
+    #expect(view.rows.prefix(40).allSatisfy { $0.line != nil })
+    guard case .fold(let fold) = view.rows[40] else {
+        Issue.record("expected the rest of the gap folded")
+        return
+    }
+    #expect(fold.hiddenCount == 9)
+}
+
+@Test("A new document closes the folds opened in the previous one")
+func newDocumentResetsFolds() {
+    let view = makeView()
+    view.expandFold(gap: 0)
+    let document = view.document
+    view.document = document
+    #expect(view.rows.count == 7)
+}
+
+@Test("Find returns every hit of the rows on screen with UTF-16 ranges")
+func find() {
+    let view = makeView()
+    let matches = view.matches(of: "STOP")
+    #expect(matches == [DiffTextMatch(line: .old(51), range: 4..<8), DiffTextMatch(line: .new(51), range: 4..<8)])
+    #expect(view.matches(of: "step").isEmpty)
+    #expect(makeView(mode: .wholeFile).matches(of: "step").count == 96)
+}
+
+@Test("Scrolling to a folded line reports that it is not on screen")
+func scrollToFolded() {
+    let view = makeView()
+    #expect(!view.scroll(to: .new(10)))
+    #expect(view.scroll(to: .new(51)))
+}
+
+@Test("Keys a and v switch modes and tell the delegate")
+func modeKeys() throws {
+    let view = makeView()
+    let recorder = ModeRecorder()
+    view.delegate = recorder
+    for key in ["a", "a", "v", "v"] {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: key,
+                charactersIgnoringModifiers: key,
+                isARepeat: false,
+                keyCode: 0
+            )
+        )
+        view.keyDown(with: event)
+    }
+    #expect(recorder.modes == [.wholeFile, .changes, .final, .changes])
+    #expect(view.mode == .changes)
+}
+
+@Test("An accessory below a line takes its place in the layout and hides when its line is gone")
+func accessory() {
+    let view = makeView()
+    let note = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 30))
+    view.setAccessory(note, below: .old(51))
+    #expect(!note.isHidden)
+    view.mode = .final
+    #expect(note.isHidden)
+}

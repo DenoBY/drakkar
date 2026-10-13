@@ -18,6 +18,7 @@ enum Harnesses {
             let spike = TerminalSpike(app: terminalApp)
             spike.show()
             harness = spike
+        case "diff": harness = DiffHarness.open()
         default:
             harness = nil
         }
