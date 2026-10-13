@@ -563,7 +563,7 @@ final class GitLogPanel: FlippedView {
         Task {
             await feature?.showCommit(
                 project,
-                request: CommitRequest(allFiles: true, message: "Initial commit") { _ in }
+                request: CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
             )
         }
     }

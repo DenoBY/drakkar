@@ -118,6 +118,12 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     // MARK: - WorkAreaProvider
 
+    /// The copy of the active editor tab, else the tree's, as Find in files picks it.
+    package func shownCopy(of project: ProjectStore) -> WorkspaceModel? {
+        let store = store(for: project)
+        return project.workspace(at: store.active?.copy ?? store.copyPath)
+    }
+
     package func makeSidebar(for project: ProjectStore) -> NSView? {
         FilesSidebarView(store: store(for: project), actions: self)
     }

@@ -358,7 +358,10 @@ package final class WorkspacesSidebar: FlippedView {
                 .item(
                     MenuItem("Commit…", icon: .commit, key: "⌘K") { [weak self, weak project] in
                         guard let self, let project else { return }
-                        self.hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
+                        self.hooks.commit?(
+                            project,
+                            CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                        )
                     }
                 )
             )

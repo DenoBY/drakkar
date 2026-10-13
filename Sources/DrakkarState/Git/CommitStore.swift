@@ -14,7 +14,7 @@ package enum GroupCheck: Sendable, Hashable {
     case none
 }
 
-/// The Commit window: the main checkout's changes, the diff of one file, the message and Amend.
+/// The Commit window: one copy's changes, the diff of one file, the message and Amend.
 @Observable
 package final class CommitStore {
     /// Where the window is in its work.
@@ -25,6 +25,8 @@ package final class CommitStore {
     }
 
     package let project: ProjectStore
+    /// The copy committed in: the main checkout or a workspace.
+    package private(set) var copy: WorkspaceModel
     package private(set) var phase = Phase.loading
     /// Tracked files with changes: CHANGES.
     package private(set) var changes: [GitFileEntry] = []
@@ -44,6 +46,8 @@ package final class CommitStore {
     package private(set) var lastCommit: Commit?
     /// True when the last commit is already on the upstream, so amending it needs a forced push.
     package private(set) var lastCommitIsPushed = false
+    /// Commits the branch has that its upstream lacks.
+    package private(set) var ahead = 0
     /// The branch's upstream, such as `origin/main`.
     package private(set) var upstream: String?
     /// True before the repository has any commit.
@@ -67,12 +71,20 @@ package final class CommitStore {
     /// Creates the window's model; ``load()`` fills it.
     ///
     /// - Parameters:
-    ///   - project: The project whose main checkout is committed.
+    ///   - project: The project committed in.
+    ///   - copy: The copy whose changes are committed; the main checkout when `nil`.
     ///   - services: Message and file reads.
     ///   - allFiles: Checks every file, untracked ones included, as for a first commit.
     ///   - message: Message to start with.
-    package init(project: ProjectStore, services: GitScreenServices, allFiles: Bool, message: String?) {
+    package init(
+        project: ProjectStore,
+        copy: WorkspaceModel? = nil,
+        services: GitScreenServices,
+        allFiles: Bool,
+        message: String?
+    ) {
         self.project = project
+        self.copy = copy ?? project.main
         self.services = services
         checkEverything = allFiles
         self.message = message ?? ""
@@ -81,7 +93,7 @@ package final class CommitStore {
     // MARK: - Derived
 
     /// The branch the commit goes to.
-    package var branch: String { project.mainName }
+    package var branch: String { copy.isMain ? project.mainName : copy.branch ?? "HEAD" }
 
     /// Files in the commit, in list order.
     package var included: [GitFileEntry] {
@@ -114,44 +126,99 @@ package final class CommitStore {
 
     // MARK: - Loading
 
+    /// The copies the window can commit in: the main checkout, then the workspaces.
+    package var copies: [WorkspaceModel] {
+        [project.main] + project.workspaces
+    }
+
+    /// Commits in another copy: reads its changes and keeps the typed message.
+    package func pick(_ copy: WorkspaceModel) async {
+        guard copy !== self.copy, phase != .committing else { return }
+        // Amend means the last commit of the copy left behind.
+        if isAmending {
+            isAmending = false
+            message = messageBeforeAmend
+        }
+        self.copy = copy
+        phase = .loading
+        await load()
+    }
+
     /// Reads the changes, the last commit and the first file's diff.
     package func load() async {
-        let root = project.project.root
-        let git = project.services.git
+        let copy = copy
+        var read = Snapshot()
         do {
-            let status = try await git.status(in: root)
-            let stats = try await git.numstat(.workingTree, paths: [], in: root)
-            let split = Self.entries(from: status.changes, stats: stats)
-            changes = split.tracked
-            unversioned = await counted(split.untracked, in: root)
-            isFirstCommit = status.head == nil
-            upstream = status.upstream
-            lastCommitIsPushed = status.upstream != nil && status.ahead == 0
-            if let head = status.head {
-                lastCommit = try await git.log(LogQuery(scope: .head, limit: 1), in: root).first
-                do {
-                    lastCommitMessage = try await services.details.commitMessage(of: head, in: root)
-                } catch {
-                    // Amending with the subject alone would drop the body, so Amend is not offered.
-                    gitLog.error("Last commit message unreadable: \(String(describing: error), privacy: .private)")
-                    lastCommit = nil
-                }
-            }
-            let refs = try await git.refs(in: root)
-            canPush = status.upstream != nil || refs.contains { $0.kind == .remote }
+            read = try await snapshot(of: copy.path)
         } catch {
-            self.error = ProjectStore.message(of: error)
+            read.error = ProjectStore.message(of: error)
         }
-        unchecked = checkEverything ? [] : Set(unversioned.map(\.path))
-        if case .firstCommit(_, let request) = project.dialog {
+        var pending: String?
+        if copy.isMain, case .firstCommit(_, let request) = project.dialog {
             if let name = request.name {
-                pendingWorkspace = name
+                pending = name
             } else {
-                pendingWorkspace = await project.suggestedWorkspaceName()
+                pending = await project.suggestedWorkspaceName()
             }
         }
+        // Re-check after await: another copy may have been picked meanwhile.
+        guard copy === self.copy else { return }
+        changes = read.changes
+        unversioned = read.unversioned
+        isFirstCommit = read.isFirstCommit
+        upstream = read.upstream
+        ahead = read.ahead
+        lastCommitIsPushed = read.upstream != nil && read.ahead == 0
+        lastCommit = read.lastCommit
+        lastCommitMessage = read.lastCommitMessage
+        canPush = read.canPush
+        error = read.error
+        pendingWorkspace = pending
+        unchecked = checkEverything ? [] : Set(unversioned.map(\.path))
+        selectedPath = nil
+        selectedDiff = nil
+        selectedLines = nil
         phase = .ready
         if let first = (changes + unversioned).first { select(first.path) }
+    }
+
+    /// What ``load()`` reads of one copy.
+    private struct Snapshot {
+        var changes: [GitFileEntry] = []
+        var unversioned: [GitFileEntry] = []
+        var isFirstCommit = false
+        var upstream: String?
+        var ahead = 0
+        var lastCommit: Commit?
+        var lastCommitMessage = ""
+        var canPush = false
+        var error: String?
+    }
+
+    private func snapshot(of root: URL) async throws -> Snapshot {
+        let git = project.services.git
+        var read = Snapshot()
+        let status = try await git.status(in: root)
+        let stats = try await git.numstat(.workingTree, paths: [], in: root)
+        let split = Self.entries(from: status.changes, stats: stats)
+        read.changes = split.tracked
+        read.unversioned = await counted(split.untracked, in: root)
+        read.isFirstCommit = status.head == nil
+        read.upstream = status.upstream
+        read.ahead = status.ahead
+        if let head = status.head {
+            read.lastCommit = try await git.log(LogQuery(scope: .head, limit: 1), in: root).first
+            do {
+                read.lastCommitMessage = try await services.details.commitMessage(of: head, in: root)
+            } catch {
+                // Amending with the subject alone would drop the body, so Amend is not offered.
+                gitLog.error("Last commit message unreadable: \(String(describing: error), privacy: .private)")
+                read.lastCommit = nil
+            }
+        }
+        let refs = try await git.refs(in: root)
+        read.canPush = status.upstream != nil || refs.contains { $0.kind == .remote }
+        return read
     }
 
     /// Splits status entries into tracked and untracked files with their line counts.
@@ -220,7 +287,7 @@ package final class CommitStore {
 
     private func loadDiff(of path: String) async {
         guard let entry = (changes + unversioned).first(where: { $0.path == path }) else { return }
-        let root = project.project.root
+        let root = copy.path
         let text = GitFileText(
             data: entry.kind == .deleted
                 ? nil : await services.files.read(root.appending(path: path), limit: GitFileText.byteLimit + 1)
@@ -243,8 +310,8 @@ package final class CommitStore {
                 diff = nil
             }
         }
-        // Re-check after await: another file may have been picked meanwhile.
-        guard selectedPath == path else { return }
+        // Re-check after await: another file or copy may have been picked meanwhile.
+        guard selectedPath == path, root == copy.path else { return }
         selectedDiff = diff ?? FileDiff(change: FileChange(path: path, kind: entry.kind), hunks: [])
         selectedLines = entry.kind == .deleted ? [] : text.lines
     }
@@ -289,7 +356,7 @@ package final class CommitStore {
                 message: message,
                 paths: paths,
                 amend: isAmending,
-                in: project.project.root
+                in: copy.path
             )
         } catch {
             self.error = ProjectStore.message(of: error)

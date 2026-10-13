@@ -106,7 +106,7 @@ enum ProjectDialogs {
             guard let project, let commitHook = hooks.commit else { return }
             commitHook(
                 project,
-                CommitRequest(allFiles: true, message: "Initial commit") { committed in
+                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
                     Task { @MainActor in
                         if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
                     }

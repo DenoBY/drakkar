@@ -13,15 +13,21 @@ package protocol WorkAreaProvider: AnyObject {
     ///
     /// The view fills the whole bar, background included.
     func makeStatusBar(for project: ProjectStore) -> NSView?
+    /// The working copy this mode shows, which Commit ⌘K works on; `nil` when it shows none.
+    func shownCopy(of project: ProjectStore) -> WorkspaceModel?
 }
 
 extension WorkAreaProvider {
     /// Keeps the project's status bar.
     package func makeStatusBar(for project: ProjectStore) -> NSView? { nil }
+    /// Shows no particular copy.
+    package func shownCopy(of project: ProjectStore) -> WorkspaceModel? { nil }
 }
 
 /// What the Commit window is asked to do.
 package struct CommitRequest {
+    /// The copy whose changes are committed: the main checkout or a workspace.
+    package var copy: WorkspaceModel
     /// Every changed file checked, as for the first commit of a new repository.
     package var allFiles: Bool
     /// Message to prefill, such as `Initial commit`.
@@ -29,7 +35,8 @@ package struct CommitRequest {
     /// Runs after the commit was made (`true`) or the window was closed (`false`).
     package var completion: (Bool) -> Void
 
-    package init(allFiles: Bool, message: String?, completion: @escaping (Bool) -> Void) {
+    package init(copy: WorkspaceModel, allFiles: Bool, message: String?, completion: @escaping (Bool) -> Void) {
+        self.copy = copy
         self.allFiles = allFiles
         self.message = message
         self.completion = completion
@@ -61,8 +68,10 @@ package final class WindowHooks {
 
     // MARK: - Git (U5)
 
-    /// Commit… ⌘K in the main checkout; also the first commit of a new repository.
+    /// Commit… ⌘K in the request's copy; also the first commit of a new repository.
     package var commit: ((ProjectStore, CommitRequest) -> Void)?
+    /// After a commit in a copy, so what shows that copy reads it again.
+    package var committed: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push… ⇧⌘K.
     package var push: ((ProjectStore) -> Void)?
     /// Update project ⌥⌘T.
@@ -113,6 +122,16 @@ package final class WindowHooks {
         case .sessions: sessions
         case .files: files
         case .review: reviewMode
+        }
+    }
+
+    /// The copy of the current context, for Commit ⌘K: the active tab's in Workspaces, the shown one
+    /// in Files and Review, else the main checkout.
+    package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
+        switch project.mode {
+        case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
+        case .sessions: project.main
+        case .files, .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
         }
     }
 }

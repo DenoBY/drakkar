@@ -616,7 +616,10 @@ enum BranchMenu {
         }
         action("Update project", .update, "⌥⌘T") { $0.updateProject?($1) }
         action("Commit…", .commit, "⌘K") { hooks, project in
-            hooks.commit?(project, CommitRequest(allFiles: false, message: nil) { _ in })
+            hooks.commit?(
+                project,
+                CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
+            )
         }
         action(project.ahead > 0 ? "Push… ↑\(project.ahead)" : "Push…", .push, "⇧⌘K") { $0.push?($1) }
         entries.append(.divider)

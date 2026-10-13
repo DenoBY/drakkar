@@ -387,7 +387,7 @@ private final class RejectedBody: FlippedView, DialogBody {
             store.updateMode == .rebase
             ? "Update and push puts your \(mine) on top of \(target), then pushes them."
             : "Update and push merges \(target) into \(branch), then pushes your \(mine) with the merge commit."
-        let uncommitted = store.project.uncommittedCount
+        let uncommitted = store.uncommittedCount
         hint.stringValue =
             how
             + (uncommitted > 0
