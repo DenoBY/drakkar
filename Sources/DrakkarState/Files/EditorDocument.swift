@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Observation
 
@@ -56,9 +57,13 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored package internal(set) var buffer = ""
     /// The text last read from or written to disk: the common base of both sides of a conflict.
     @ObservationIgnored var savedText = ""
-    /// Text being written now: the watcher's event for it is the app's own write.
-    @ObservationIgnored var writingText: String?
+    /// The bytes on disk when the file was last read or written; a write goes through only
+    /// while the disk still holds them.
+    @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing
+    /// The pending automatic save.
     @ObservationIgnored var saveTask: Task<Void, Never>?
+    /// The save or disk check running now; the next one waits for it, so they never overlap.
+    @ObservationIgnored var operation: Task<Void, Never>?
     @ObservationIgnored var replacementCount = 0
     @ObservationIgnored var revealCount = 0
     /// The language server serving the file, once it started.
@@ -129,13 +134,30 @@ package struct TextReveal: Sendable, Hashable {
     package var place: Place
 }
 
-/// The disk version that arrived while the editor had unsaved edits.
+/// What happened on disk to a file the editor shows, when it cannot simply reload.
 package struct ExternalChange: Sendable, Hashable {
-    /// The text now on disk.
-    package var text: String
+    /// What is on disk now.
+    package enum Kind: Sendable, Hashable {
+        /// Other text; the editor's edits wait for a choice.
+        case changed(String)
+        /// The file was deleted or moved away.
+        case deleted
+        /// The file is there but no longer text the editor can show (binary, too large, unreadable).
+        case unreadable(String)
+    }
+
+    package var kind: Kind
+    /// The bytes on disk, for a write that must not overwrite anything newer.
+    package var snapshot: DiskSnapshot
     package var date: Date
     /// The agent working in the copy (`claude`), `nil` when nothing runs there.
     package var agent: String?
+
+    /// The text on disk, when there is text.
+    package var text: String? {
+        if case .changed(let text) = kind { return text }
+        return nil
+    }
 }
 
 /// The open comparison of your buffer with the version on disk (EditorDiff).
@@ -203,4 +225,12 @@ package enum LanguageStatus: Sendable, Hashable {
     /// The server is missing; the message names the install command.
     case notInstalled(String, message: String)
     case failed(String, reason: String)
+}
+
+extension ExternalChange.Kind {
+    /// True when there is no text on disk to compare with.
+    package var isGone: Bool {
+        if case .changed = self { return false }
+        return true
+    }
 }

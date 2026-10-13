@@ -301,11 +301,13 @@ package final class ConflictBanner: Surface {
     var onShowDifference: (() -> Void)?
     var onTakeTheirs: (() -> Void)?
     var onKeepMine: (() -> Void)?
+    var onClose: (() -> Void)?
     private let star = TextLabel("✻", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let show = ChromeButton("Show difference", style: .secondary)
     private let take = ChromeButton("Take claude's", style: .secondary)
     private let keep = ChromeButton("Keep mine", style: .secondary)
+    private let close = ChromeButton("Close tab", style: .secondary)
     private var conflict: ExternalChange?
     private var clock: Task<Void, Never>?
 
@@ -314,15 +316,16 @@ package final class ConflictBanner: Surface {
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
         show.toolTip = "Compare your version with the one on disk and choose per difference"
-        keep.toolTip = "Save your version over the one on disk"
-        for button in [show, take, keep] {
+        close.toolTip = "Close the tab without writing your edits"
+        for button in [show, take, keep, close] {
             button.textFont = DesignTokens.Text.small.nsFont
             button.textColor = Theme.Color.textPrimary
         }
         show.onPress = { [weak self] in self?.onShowDifference?() }
         take.onPress = { [weak self] in self?.onTakeTheirs?() }
         keep.onPress = { [weak self] in self?.onKeepMine?() }
-        [star, message, show, take, keep].forEach(addSubview)
+        close.onPress = { [weak self] in self?.onClose?() }
+        [star, message, show, take, keep, close].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -334,12 +337,22 @@ package final class ConflictBanner: Surface {
         didSet { if isHidden { stopClock() } }
     }
 
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopClock() }
+    }
+
     func show(_ conflict: ExternalChange) {
         self.conflict = conflict
-        let agent = conflict.agent ?? "disk"
+        let gone = conflict.kind.isGone
+        show.isHidden = gone
+        take.isHidden = gone
+        close.isHidden = !gone
         take.title = conflict.agent.map { "Take \($0)'s" } ?? "Take the disk version"
         take.toolTip = "Drop your unsaved edits and load \(conflict.agent.map { "\($0)'s" } ?? "the") version"
-        _ = agent
+        keep.toolTip =
+            conflict.kind == .deleted
+            ? "Write your version back to disk" : "Save your version over the one on disk"
         star.isHidden = conflict.agent == nil
         updateMessage()
         startClock()
@@ -350,8 +363,18 @@ package final class ConflictBanner: Surface {
     static func sentence(conflict: ExternalChange?, now: Date = .now) -> String {
         guard let conflict else { return "" }
         let ago = age(of: conflict.date, now: now)
-        if let agent = conflict.agent { return "\(agent) changed this file \(ago), while you were editing it." }
-        return "This file changed on disk \(ago), while you were editing it."
+        switch conflict.kind {
+        case .changed:
+            if let agent = conflict.agent { return "\(agent) changed this file \(ago), while you were editing it." }
+            return "This file changed on disk \(ago), while you were editing it."
+        case .deleted:
+            if let agent = conflict.agent {
+                return "\(agent) deleted or moved this file \(ago). Your text is only in this tab."
+            }
+            return "This file was deleted or moved \(ago). Your text is only in this tab."
+        case .unreadable(let reason):
+            return "\(reason) now (\(ago)). Your text is only in this tab."
+        }
     }
 
     static func age(of date: Date, now: Date) -> String {
@@ -362,7 +385,8 @@ package final class ConflictBanner: Surface {
     }
 
     private func updateMessage() {
-        message.stringValue = Self.sentence(conflict: conflict) + " Choose which version to keep."
+        let ending = conflict?.kind.isGone == true ? "" : " Choose which version to keep."
+        message.stringValue = Self.sentence(conflict: conflict) + ending
     }
 
     private func startClock() {
@@ -370,7 +394,8 @@ package final class ConflictBanner: Surface {
         clock = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                self?.updateMessage()
+                guard let self else { return }
+                self.updateMessage()
             }
         }
     }
@@ -385,7 +410,7 @@ package final class ConflictBanner: Surface {
         typealias Dims = FilesMetrics
         let height = bounds.height
         var right = bounds.width - Dims.barPadding
-        for button in [keep, take, show] {
+        for button in [close, keep, take, show] where !button.isHidden {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(
                 x: right - width,

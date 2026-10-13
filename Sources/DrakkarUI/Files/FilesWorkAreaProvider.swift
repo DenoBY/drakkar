@@ -44,6 +44,43 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
             guard let self else { return }
             self.store(for: project).open(url: url)
         }
+        hooks?.beforeClose = { [weak self] project in
+            guard let self, let store = self.stores[project.id] else { return true }
+            return await self.finish([store])
+        }
+    }
+
+    /// Saves every project's tabs before the app quits, asking about the ones that cannot be
+    /// saved; false cancels the quit.
+    package func prepareToQuit() async -> Bool {
+        await finish(Array(stores.values))
+    }
+
+    /// Saves the tabs of closing projects; asks what to do with edits still not on disk, then
+    /// stops their language servers and file watching.
+    private func finish(_ closing: [FilesStore]) async -> Bool {
+        for store in closing { await store.saveAll() }
+        let unsaved = closing.flatMap(\.unsavedTabs)
+        if !unsaved.isEmpty,
+            let window = closing.compactMap({ workAreas[$0.project?.id ?? $0.copyPath]?.view?.window }).first
+                ?? NSApp.keyWindow
+        {
+            switch await UnsavedDialog.ask(about: unsaved, in: window) {
+            case .cancel:
+                return false
+            case .discard:
+                break
+            case .save:
+                for store in closing {
+                    for document in store.unsavedTabs { await store.keepMyVersion(document) }
+                    await store.saveAll()
+                }
+                // Something still refused (a failed write): ask again rather than lose it.
+                if closing.contains(where: { !$0.unsavedTabs.isEmpty }) { return await finish(closing) }
+            }
+        }
+        for store in closing { await store.shutdown() }
+        return true
     }
 
     /// The Files state of a project, created on first use.

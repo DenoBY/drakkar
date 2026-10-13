@@ -148,12 +148,15 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         field.currentEditor()?.selectAll(nil)
     }
 
-    func showCount(current: Int?, total: Int, broken: Bool) {
+    /// Why the query found nothing, such as `Regex too slow`; `nil` when it ran.
+    var problem: String?
+
+    func showCount(current: Int?, total: Int) {
         if field.stringValue.isEmpty {
             count.stringValue = ""
             fieldBox.border = Theme.Color.borderControl
-        } else if broken || total == 0 {
-            count.stringValue = broken ? "Bad regex" : "No matches"
+        } else if problem != nil || total == 0 {
+            count.stringValue = problem ?? "No matches"
             count.color = Theme.Color.statusError
             fieldBox.border = Theme.Color.statusError
         } else {

@@ -107,11 +107,8 @@ extension FilesStore {
         where document.copy == request.copy
             && (document.path == request.path || document.path.hasPrefix(request.path + "/"))
         {
-            document.saveTask?.cancel()
-            document.isDirty = false
-            document.conflict = nil
-            document.merge = nil
-            closeTab(document)
+            // The user moved the file to the Trash: its tab goes with it, unsaved edits included.
+            removeTab(document)
         }
         await refresh(request.copy)
     }

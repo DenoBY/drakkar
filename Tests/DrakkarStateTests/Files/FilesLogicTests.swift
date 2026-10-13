@@ -118,7 +118,20 @@ struct TextFormatTests {
         #expect(decoded.text == "one\ntwo\n")
         #expect(decoded.format.lineEnding == .crlf)
         #expect(decoded.format.hasByteOrderMark)
-        #expect(decoded.format.encode(decoded.text) == data)
+        #expect(decoded.format.encode(decoded.text, previous: decoded.text).data == data)
+    }
+
+    @Test("A file mixing LF and CRLF keeps each kept line's ending; new lines take the majority")
+    func mixedEndings() throws {
+        let data = Data("a\r\nb\nc\r\nd\r\n".utf8)
+        let decoded = try TextFormat.decode(data)
+        #expect(decoded.text == "a\nb\nc\nd\n")
+        #expect(decoded.format.lineEnding == .crlf)
+        #expect(decoded.format.mixedEndings == [.crlf, .lf, .crlf, .crlf])
+        #expect(decoded.format.encode(decoded.text, previous: decoded.text).data == data)
+        let edited = decoded.format.encode("a\nb\nnew\nc\nd\n", previous: decoded.text)
+        #expect(edited.data == Data("a\r\nb\nnew\r\nc\r\nd\r\n".utf8))
+        #expect(edited.format.mixedEndings == [.crlf, .lf, .crlf, .crlf, .crlf])
     }
 
     @Test("Binary and non-UTF-8 files are refused")
@@ -149,6 +162,15 @@ struct TextQueryTests {
         #expect(TextQuery("(", isRegex: true).isBroken)
     }
 
+    @Test("A catastrophic regular expression stops at the deadline instead of hanging")
+    func tooSlow() async {
+        let text = String(repeating: "a", count: 40) + "!"
+        let query = TextQuery("(a+)+$", isRegex: true)
+        #expect(query.search(in: text, until: .now + .milliseconds(50)) == .tooSlow)
+        #expect(await TextQuery("(", isRegex: true).search(in: text) == .broken)
+        #expect(await TextQuery("a!").search(in: text) == .found([NSRange(location: 39, length: 2)]))
+    }
+
     @Test("A regular expression replacement fills in groups")
     func replacement() {
         let query = TextQuery("(\\w+)\\.open", isRegex: true)
@@ -159,9 +181,9 @@ struct TextQueryTests {
     }
 
     @Test("Every match of a git grep line is its own hit")
-    func hits() {
+    func hits() async {
         let lines = [GrepLine(path: "a.py", line: 3, text: "x = conn.reconnect() or reconnect()")]
-        let hits = FileSearch.hits(in: lines, query: TextQuery("reconnect"))
+        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect")) ?? []
         #expect(hits.map(\.range.location) == [9, 24])
         #expect(Set(hits.map(\.id)).count == 2)
     }

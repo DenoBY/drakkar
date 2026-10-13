@@ -71,7 +71,12 @@ struct ProjectFilesTests {
             [.posixPermissions: 0o755],
             ofItemAtPath: script.path(percentEncoded: false)
         )
-        try await files.write(Data("echo hi\n".utf8), to: script)
+        let written = try await files.write(
+            Data("echo hi\n".utf8),
+            to: script,
+            ifUnchangedFrom: .bytes(Data("echo\n".utf8))
+        )
+        #expect(written == .written)
         let mode = try FileManager.default.attributesOfItem(atPath: script.path(percentEncoded: false))[
             .posixPermissions
         ]
@@ -90,5 +95,61 @@ struct ProjectFilesTests {
         #expect(SystemProjectFiles.pathspecs(folder: "daemon/", mask: nil) == [":(top,literal)daemon"])
         #expect(SystemProjectFiles.pathspecs(folder: nil, mask: "*.py") == [":(top,glob)**/*.py"])
         #expect(SystemProjectFiles.pathspecs(folder: "a b", mask: "*.md") == [":(top,glob)a b/**/*.md"])
+        #expect(SystemProjectFiles.pathspecs(folder: "a[1]*", mask: "*.md") == [#":(top,glob)a\[1\]\*/**/*.md"#])
+    }
+
+    @Test("A write refuses when the disk changed or the file is gone, and says what is there")
+    func conditionalWrite() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("a.txt", "agent\n")
+        let file = folder.url.appending(path: "a.txt")
+        let refused = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("base\n".utf8)))
+        #expect(refused == .changed(.bytes(Data("agent\n".utf8))))
+        #expect(folder.read("a.txt") == "agent\n")
+        try FileManager.default.removeItem(at: file)
+        #expect(try await files.snapshot(file) == .missing)
+        let gone = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("agent\n".utf8)))
+        #expect(gone == .changed(.missing))
+        #expect(!folder.exists("a.txt"))
+    }
+
+    @Test("Writing through a symlink replaces the target and keeps the link and the target's mode")
+    func symlink() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("real/tool.sh", "echo\n")
+        let target = folder.url.appending(path: "real/tool.sh")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: target.path(percentEncoded: false)
+        )
+        let link = folder.url.appending(path: "tool.sh")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let outcome = try await files.write(
+            Data("echo hi\n".utf8),
+            to: link,
+            ifUnchangedFrom: .bytes(Data("echo\n".utf8))
+        )
+        #expect(outcome == .written)
+        let linkType = try FileManager.default.attributesOfItem(atPath: link.path(percentEncoded: false))[.type]
+        #expect(linkType as? FileAttributeType == .typeSymbolicLink)
+        #expect(folder.read("real/tool.sh") == "echo hi\n")
+        let mode = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))[
+            .posixPermissions
+        ]
+        #expect(mode as? Int == 0o755)
+    }
+
+    @Test("Find in files stops reading at the line limit")
+    func searchLimit() async throws {
+        let repository = try await TempRepository()
+        try repository.write("many.txt", String(repeating: "hit\n", count: 500))
+        let lines = try await files.search(
+            TextSearchRequest(pattern: "hit"),
+            in: repository.url,
+            isRepository: true,
+            limit: 20
+        )
+        #expect(lines.count == 20)
+        #expect(lines.allSatisfy { $0.text == "hit" })
     }
 }

@@ -18,6 +18,9 @@ final class FilesWorkArea: FlippedView {
     private var mergeViews: [UUID: MergeView] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
+    private var matchTask: Task<Void, Never>?
+    /// The text the find bar's matches were found in.
+    private var matchedText: String?
     private var loop: ObservationLoop?
 
     init(store: FilesStore, actions: any FilesActions) {
@@ -65,9 +68,13 @@ final class FilesWorkArea: FlippedView {
             guard let self, let active = self.store.active else { return }
             self.store.takeDiskVersion(active)
         }
+        banner.onClose = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.closeWithoutSaving(active)
+        }
         banner.onKeepMine = { [weak self] in
             guard let self, let active = self.store.active else { return }
-            self.store.keepMyVersion(active)
+            Task { await self.store.keepMyVersion(active) }
         }
         mergeBar.onFocus = { [weak self] index in
             guard let self, let active = self.store.active else { return }
@@ -83,7 +90,7 @@ final class FilesWorkArea: FlippedView {
         }
         mergeBar.onApply = { [weak self] in
             guard let self, let active = self.store.active else { return }
-            self.store.applyComparison(active)
+            Task { await self.store.applyComparison(active) }
         }
         findBar.onChange = { [weak self] in self?.updateMatches(moveToNearest: true) }
         findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
@@ -246,7 +253,7 @@ final class FilesWorkArea: FlippedView {
         if let active = store.active, active.merge != nil {
             switch (key.lowercased(), flags) {
             case ("s", .command):
-                store.applyComparison(active)
+                Task { await store.applyComparison(active) }
                 return true
             default:
                 break
@@ -293,7 +300,33 @@ final class FilesWorkArea: FlippedView {
             return
         }
         let query = findBar.query
-        let matches = query.matches(in: pane.codeView.string)
+        let text = pane.codeView.string
+        matchTask?.cancel()
+        // A user's regular expression runs off the main actor and gives up after a second.
+        matchTask = Task { [weak self, weak pane] in
+            let outcome = await query.search(in: text)
+            // Re-check after await: the query, the tab or the text may have changed meanwhile.
+            guard !Task.isCancelled, let self, let pane, pane === self.activePane, self.findBar.query == query,
+                pane.codeView.string == text
+            else { return }
+            self.show(outcome, in: pane, text: text, moveToNearest: moveToNearest)
+        }
+    }
+
+    private func show(_ outcome: TextQuery.Outcome, in pane: EditorPane, text: String, moveToNearest: Bool) {
+        let matches: [NSRange]
+        switch outcome {
+        case .found(let found):
+            matches = found
+            findBar.problem = nil
+        case .broken:
+            matches = []
+            findBar.problem = "Bad regex"
+        case .tooSlow:
+            matches = []
+            findBar.problem = "Regex too slow"
+        }
+        matchedText = text
         pane.codeView.matches = matches
         var current = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
         if moveToNearest || current == nil {
@@ -301,7 +334,7 @@ final class FilesWorkArea: FlippedView {
             current = matches.firstIndex { $0.location >= caret } ?? (matches.isEmpty ? nil : 0)
         }
         pane.markCurrentMatch(current.map { matches[$0] })
-        findBar.showCount(current: current, total: matches.count, broken: query.isBroken)
+        findBar.showCount(current: current, total: matches.count)
         if let current {
             pane.scrollToCenter(matches[current])
         }
@@ -325,7 +358,9 @@ final class FilesWorkArea: FlippedView {
         let template = findBar.replacement
         let text = pane.codeView.string
         if all {
-            let matches = query.matches(in: text)
+            // The matches on screen are for this very text; while a newer search runs, nothing is replaced.
+            guard matchedText == text else { return }
+            let matches = pane.codeView.matches
             guard !matches.isEmpty else { return }
             let whole = NSRange(location: 0, length: storage.length)
             let result = NSMutableString(string: text)
@@ -378,7 +413,7 @@ extension FilesWorkArea: EditorPaneOwner {
         let next = (index + (backwards ? -1 : 1) + matches.count) % matches.count
         pane.markCurrentMatch(matches[next])
         pane.codeView.setSelectedRange(matches[next])
-        findBar.showCount(current: next, total: matches.count, broken: false)
+        findBar.showCount(current: next, total: matches.count)
         pane.scrollToCenter(matches[next])
     }
 

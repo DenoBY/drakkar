@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the find bar and Find in files look for: text and how it matches.
-package struct TextQuery: Sendable, Hashable {
+package nonisolated struct TextQuery: Sendable, Hashable {
     package var text: String
     /// `Aa`: upper and lower case differ.
     package var matchCase: Bool
@@ -30,11 +30,49 @@ package struct TextQuery: Sendable, Hashable {
         !text.isEmpty && expression == nil
     }
 
-    /// UTF-16 ranges of every non-empty match in `string`.
+    /// What a search with a time limit found.
+    package enum Outcome: Sendable, Hashable {
+        case found([NSRange])
+        /// The text is a regular expression that does not compile.
+        case broken
+        /// The expression ran past the limit, as `(a+)+$` does on a long line.
+        case tooSlow
+    }
+
+    /// Time a find in one text may take before it gives up.
+    package static let timeLimit = Duration.seconds(1)
+
+    /// UTF-16 ranges of every non-empty match in `string`; empty when it takes too long.
     package func matches(in string: String) -> [NSRange] {
-        guard let expression else { return [] }
+        if case .found(let ranges) = search(in: string, until: .now + Self.timeLimit) { return ranges }
+        return []
+    }
+
+    /// Finds every non-empty match in `string`, giving up at `deadline`.
+    ///
+    /// The expression reports progress inside a long match too, so a catastrophic pattern
+    /// stops on time instead of hanging the caller.
+    package func search(in string: String, until deadline: ContinuousClock.Instant) -> Outcome {
+        guard !text.isEmpty else { return .found([]) }
+        guard let expression else { return .broken }
+        var ranges: [NSRange] = []
+        var timedOut = false
         let whole = NSRange(location: 0, length: (string as NSString).length)
-        return expression.matches(in: string, options: [], range: whole).map(\.range).filter { $0.length > 0 }
+        expression.enumerateMatches(in: string, options: [.reportProgress], range: whole) { match, _, stop in
+            if ContinuousClock.now > deadline {
+                timedOut = true
+                stop.pointee = true
+                return
+            }
+            if let match, match.range.length > 0 { ranges.append(match.range) }
+        }
+        return timedOut ? .tooSlow : .found(ranges)
+    }
+
+    /// Finds the matches off the main actor, within ``timeLimit``.
+    @concurrent
+    package func search(in string: String) async -> Outcome {
+        search(in: string, until: .now + Self.timeLimit)
     }
 
     /// The text that replaces `match` in `string`: the template with `$1` groups for a regular

@@ -25,11 +25,20 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewNextPlaceholder() -> Bool
 }
 
+/// The editor's menu commands, for the app menu's Save and Find items.
+@MainActor
+@objc package protocol EditorMenuCommands {
+    /// File › Save (⌘S).
+    func saveFile(_ sender: Any?)
+    /// Edit › Find… (⌘F).
+    func findInFile(_ sender: Any?)
+}
+
 /// The editor's text view: TextKit 2, mono code on 22-point lines, the Darcula colours.
 ///
 /// It draws the caret line band, search matches and diagnostic squiggles itself; syntax
 /// colours are attributes of the text storage.
-final class CodeTextView: NSTextView {
+final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Keys the completion list handles while it is open.
     enum CompletionKey {
         case up
@@ -225,6 +234,16 @@ final class CodeTextView: NSTextView {
     }
 
     // MARK: - Keys
+
+    /// File › Save (⌘S).
+    package func saveFile(_ sender: Any?) {
+        commands?.codeViewSave()
+    }
+
+    /// Edit › Find… (⌘F).
+    package func findInFile(_ sender: Any?) {
+        commands?.codeViewFind(replace: false)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }

@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, ctx, changes, quick, find, findbar, conflict, diff.
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, lsp, quick, find, findbar, conflict, diff.
 @MainActor
 final class FilesHarness {
     private let store: AppStore
@@ -94,8 +94,6 @@ final class FilesHarness {
         switch state {
         case "changes":
             files.filter = .changes
-        case "ctx":
-            rightClick(window, at: NSPoint(x: 150, y: 307))
         case "quick":
             hooks.openFile?(project)
             await settle(0.3)
@@ -115,12 +113,22 @@ final class FilesHarness {
             files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
             await settle(0.3)
             type("\n            self.reco", in: window)
+        case "deleted":
+            await deleteUnderEdits(files: files)
         case "conflict", "diff":
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }
         default:
             break
         }
+    }
+
+    /// Types into the buffer, then deletes the file on disk, as an agent's `rm` would.
+    private func deleteUnderEdits(files: FilesStore) async {
+        guard let document = files.active else { return }
+        files.edited(document, text: document.buffer + "# mine\n")
+        try? FileManager.default.removeItem(at: document.url)
+        await settle(1.5)
     }
 
     /// Types into the buffer, then lets "the agent" change the same file on disk.
@@ -161,23 +169,5 @@ final class FilesHarness {
             if let found = button(titled: title, in: child) { return found }
         }
         return nil
-    }
-
-    private func rightClick(_ window: NSWindow, at point: NSPoint) {
-        let location = NSPoint(x: point.x, y: (window.contentView?.bounds.height ?? 0) - point.y)
-        guard
-            let event = NSEvent.mouseEvent(
-                with: .rightMouseDown,
-                location: location,
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                clickCount: 1,
-                pressure: 1
-            )
-        else { return }
-        window.contentView?.hitTest(location)?.rightMouseDown(with: event)
     }
 }

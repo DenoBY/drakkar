@@ -92,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         Task {
+            // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
+            if let files = filesProvider, !(await files.prepareToQuit()) {
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
             await store.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }

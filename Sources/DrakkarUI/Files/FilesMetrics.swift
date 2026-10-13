@@ -68,6 +68,10 @@ enum FilesMetrics {
     /// Change map right of the code.
     static let changeMapWidth: CGFloat = 10
     static let changeMapInset: CGFloat = 2
+    /// Corners of a change mark: `border-radius: 1px`.
+    static let markRadius: CGFloat = 1
+    /// The red tick where lines were removed: 2 high.
+    static let removedTick: CGFloat = 2
     /// Wavy underline of a diagnostic.
     static let squiggleHeight: CGFloat = 3
     static let squiggleStep: CGFloat = 4

@@ -102,14 +102,39 @@ package final class FileSearch {
             self.error = FilesStore.describe(error)
             return
         }
+        let found = await Self.hits(in: lines, query: query)
         // Re-check after await: a newer query may have started.
         guard !Task.isCancelled, query == self.query else { return }
-        let found = Self.hits(in: lines, query: query)
         self.copy = copy
+        guard let found else {
+            clear(copy)
+            error = "The regular expression is too slow on these files"
+            return
+        }
         error = nil
         hits = found
         isTruncated = lines.count >= Self.lineLimit
         fileCount = Set(found.map(\.path)).count
+    }
+
+    /// One hit per match: git finds the lines, the query finds the matches in each.
+    ///
+    /// Runs off the main actor; `nil` when the expression ran past ``TextQuery/timeLimit``.
+    @concurrent
+    static func hits(in lines: [GrepLine], query: TextQuery) async -> [SearchHit]? {
+        let deadline = ContinuousClock.now + TextQuery.timeLimit
+        var hits: [SearchHit] = []
+        for line in lines {
+            switch query.search(in: line.text, until: deadline) {
+            case .found(let ranges):
+                hits += ranges.map { SearchHit(path: line.path, line: line.line, text: line.text, range: $0) }
+            case .broken:
+                return []
+            case .tooSlow:
+                return nil
+            }
+        }
+        return hits
     }
 
     private func clear(_ copy: URL) {
@@ -121,17 +146,6 @@ package final class FileSearch {
     }
 
     /// One hit per match: git finds the lines, the query finds the matches in each.
-    static func hits(in lines: [GrepLine], query: TextQuery) -> [SearchHit] {
-        guard let expression = query.expression else { return [] }
-        var hits: [SearchHit] = []
-        for line in lines {
-            let whole = NSRange(location: 0, length: (line.text as NSString).length)
-            for match in expression.matches(in: line.text, options: [], range: whole) where match.range.length > 0 {
-                hits.append(SearchHit(path: line.path, line: line.line, text: line.text, range: match.range))
-            }
-        }
-        return hits
-    }
 
     /// Lines around a hit for the preview: the open tab's text if the file is open, else the disk.
     ///

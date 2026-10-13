@@ -61,8 +61,13 @@ final class CodeGutter: NSRulerView {
     var lines = LineIndex() {
         didSet { needsDisplay = true }
     }
+    /// Change kind by one-based line, kept with `changes` so drawing only looks it up.
+    private var changedByLine: [Int: LineChange.Kind] = [:]
     var changes: [LineChange] = [] {
-        didSet { needsDisplay = true }
+        didSet {
+            changedByLine = Self.byLine(changes)
+            needsDisplay = true
+        }
     }
 
     init(scrollView: NSScrollView, codeView: CodeTextView) {
@@ -93,7 +98,7 @@ final class CodeGutter: NSRulerView {
         let visible = codeView.visibleRect
         let caret = codeView.selectedRange()
         let caretLine = lines.line(of: caret.location)
-        let changed = changedLines()
+        let changed = changedByLine
         let origin = codeView.textContainerOrigin
         let start =
             layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, visible.minY - origin.y)))?.rangeInElement
@@ -157,12 +162,13 @@ final class CodeGutter: NSRulerView {
             NSRect(x: barX, y: y, width: FilesMetrics.changeBarWidth, height: height).fill()
         case .removed:
             Theme.Color.statusError.nsColor.setFill()
-            NSRect(x: barX, y: y - 1, width: FilesMetrics.changeBarWidth * 2, height: 2).fill()
+            let tick = FilesMetrics.removedTick
+            NSRect(x: barX, y: y - tick / 2, width: FilesMetrics.changeBarWidth * 2, height: tick).fill()
         }
     }
 
     /// Change kind by one-based line.
-    private func changedLines() -> [Int: LineChange.Kind] {
+    private static func byLine(_ changes: [LineChange]) -> [Int: LineChange.Kind] {
         var result: [Int: LineChange.Kind] = [:]
         for change in changes {
             for line in change.lines { result[line] = change.kind }
@@ -184,13 +190,18 @@ final class CodeGutter: NSRulerView {
 
 /// The strip right of the code: one mark per changed run, placed by line.
 package final class ChangeMapView: Surface {
+    /// Change kind by one-based line, kept with `changes` so drawing only looks it up.
+    private var changedByLine: [Int: LineChange.Kind] = [:]
     var changes: [LineChange] = [] {
-        didSet { needsLayout = true }
+        didSet {
+            guard changes != oldValue else { return }
+            rebuildMarks()
+        }
     }
     var lineCount = 1 {
         didSet { needsLayout = true }
     }
-    private var marks: [Surface] = []
+    private var marks: [(change: LineChange, view: Surface)] = []
 
     init() {
         super.init(background: Theme.Color.surfaceTerminal)
@@ -202,9 +213,8 @@ package final class ChangeMapView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    override package func layout() {
-        super.layout()
-        marks.forEach { $0.removeFromSuperview() }
+    private func rebuildMarks() {
+        marks.forEach { $0.view.removeFromSuperview() }
         marks = changes.map { change in
             let color: RGBA =
                 switch change.kind {
@@ -212,14 +222,21 @@ package final class ChangeMapView: Surface {
                 case .changed: Theme.Color.statusWorking
                 case .removed: Theme.Color.statusError
                 }
-            let mark = Surface(background: color, cornerRadius: 1)
-            let total = CGFloat(max(lineCount, 1))
+            let mark = Surface(background: color, cornerRadius: FilesMetrics.markRadius)
+            addSubview(mark)
+            return (change, mark)
+        }
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let total = CGFloat(max(lineCount, 1))
+        let inset = FilesMetrics.changeMapInset
+        for (change, mark) in marks {
             let top = CGFloat(change.lines.lowerBound - 1) / total * bounds.height
             let height = max(CGFloat(change.lines.count) / total * bounds.height, DesignTokens.Space.s2)
-            let inset = FilesMetrics.changeMapInset
             mark.frame = NSRect(x: inset, y: top, width: bounds.width - inset * 2, height: height)
-            addSubview(mark)
-            return mark
         }
     }
 }

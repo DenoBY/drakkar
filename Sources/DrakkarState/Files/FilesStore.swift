@@ -131,21 +131,43 @@ package final class FilesStore {
     }
 
     private func handle(_ events: [FileEvent]) {
-        let paths = events.map { Self.normalized($0.path) }
-        for document in tabs {
-            let path = Self.normalized(document.url.path(percentEncoded: false))
-            if paths.contains(path) || events.contains(where: { $0.flags.contains(.mustRescan) }) {
-                Task { await checkDisk(document) }
+        let documents = tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
+        let copies = Array(listings.keys)
+        // Resolving symlinks touches the disk: it runs off the main actor, once per batch.
+        Task { [weak self] in
+            let affected = await Self.affected(by: events, documents: documents, copies: copies)
+            guard let self else { return }
+            // Re-check after await: tabs may have closed; only the ones still open are read.
+            for document in self.tabs where affected.documents.contains(document.id) {
+                Task { await self.checkDisk(document) }
             }
-        }
-        for copy in listings.keys {
-            let root = Self.normalized(copy.path(percentEncoded: false))
-            if paths.contains(where: { $0.hasPrefix(root) }) { scheduleRefresh(copy) }
+            for copy in affected.copies { self.scheduleRefresh(copy) }
         }
     }
 
+    /// The open files and listed copies a batch of events touches.
+    @concurrent
+    nonisolated static func affected(
+        by events: [FileEvent],
+        documents: [(id: UUID, path: String)],
+        copies: [URL]
+    ) async -> (documents: Set<UUID>, copies: Set<URL>) {
+        let rescan = events.contains { $0.flags.contains(.mustRescan) }
+        let paths = Set(events.map { normalized($0.path) })
+        var touched = Set<UUID>()
+        for document in documents where rescan || paths.contains(normalized(document.path)) {
+            touched.insert(document.id)
+        }
+        var refreshed = Set<URL>()
+        for copy in copies {
+            let root = normalized(copy.path(percentEncoded: false)) + "/"
+            if rescan || paths.contains(where: { $0.hasPrefix(root) }) { refreshed.insert(copy) }
+        }
+        return (touched, refreshed)
+    }
+
     /// Paths as FSEvents reports them: symlinks resolved, `/private` kept, no trailing `/`.
-    static func normalized(_ path: String) -> String {
+    nonisolated static func normalized(_ path: String) -> String {
         let resolved = URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
         return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
@@ -321,16 +343,39 @@ package final class FilesStore {
         if copyPath != document.copy { showCopy(document.copy) }
     }
 
-    /// Closes a tab (⌘W); unsaved edits are saved first.
+    /// Closes a tab (⌘W) once its edits are on disk.
     ///
-    /// A tab whose file the agent changed under unsaved edits stays open: the banner asks first.
+    /// Unsaved edits are saved first; the tab closes only when that worked. A tab at the banner,
+    /// in the comparison or whose save failed stays open and shows why.
     package func closeTab(_ document: EditorDocument) {
-        if document.conflict != nil || document.merge != nil {
+        guard document.conflict == nil, document.merge == nil else {
             activate(document)
             return
         }
+        guard document.isDirty || document.saveState != .saved else {
+            removeTab(document)
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.save(document)
+            // Re-check after await: the save may have met a change on disk or failed.
+            guard !document.isDirty, document.conflict == nil, document.saveState == .saved else {
+                if self.tabs.contains(where: { $0 === document }) { self.activate(document) }
+                return
+            }
+            self.removeTab(document)
+        }
+    }
+
+    /// Closes the active tab.
+    package func closeActiveTab() {
+        if let active { closeTab(active) }
+    }
+
+    /// Takes a tab away without saving it.
+    func removeTab(_ document: EditorDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
-        if document.isDirty { Task { await save(document) } }
         tabs.remove(at: index)
         if activeID == document.id {
             let next = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]
@@ -340,9 +385,13 @@ package final class FilesStore {
         close(document)
     }
 
-    /// Closes the active tab.
-    package func closeActiveTab() {
-        if let active { closeTab(active) }
+    /// Stops following the disk and the language servers, as the project closes or the app
+    /// quits; saving is the caller's, so a "Don't save" answer is kept.
+    package func shutdown() async {
+        watchTask?.cancel()
+        watchTask = nil
+        refreshTasks.values.forEach { $0.cancel() }
+        await stopLanguageServers()
     }
 
     /// Shows the tab `offset` places from the active one.

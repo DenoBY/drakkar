@@ -426,11 +426,56 @@ private final class HitList: FlippedView {
     var contentHeight: CGFloat { CGFloat(hits.count) * FilesMetrics.panelRow }
 
     func show(_ hits: [SearchHit], selected: Int, query: TextQuery) {
-        self.hits = hits
+        if hits != self.hits {
+            self.hits = hits
+            // Colour every row once per result list; drawing only paints them.
+            lines = hits.map { Self.line($0, current: false) }
+            files = hits.map { Self.file($0, isSelected: false) }
+            selectedRow = nil
+        }
+        if selectedRow?.index != selected, hits.indices.contains(selected) {
+            let hit = hits[selected]
+            selectedRow = SelectedRow(
+                index: selected,
+                line: Self.line(hit, current: true),
+                file: Self.file(hit, isSelected: true)
+            )
+        }
         self.selected = selected
         self.query = query
         frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
         needsDisplay = true
+    }
+
+    private var lines: [NSAttributedString] = []
+    private var files: [NSAttributedString] = []
+    private var selectedRow: SelectedRow?
+
+    /// The selected hit drawn with its match lit as the current one.
+    private struct SelectedRow {
+        var index: Int
+        var line: NSAttributedString
+        var file: NSAttributedString
+    }
+
+    private static func line(_ hit: SearchHit, current: Bool) -> NSAttributedString {
+        HitText.attributed(
+            hit.text,
+            match: hit.range,
+            current: current,
+            language: SyntaxLanguage.forPath(hit.path),
+            trimLeading: true
+        )
+    }
+
+    private static func file(_ hit: SearchHit, isSelected: Bool) -> NSAttributedString {
+        NSAttributedString(
+            string: "\((hit.path as NSString).lastPathComponent) \(hit.line)",
+            attributes: [
+                .font: FilesFonts.monoSmall,
+                .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
+            ]
+        )
     }
 
     func rowRect(_ index: Int) -> NSRect {
@@ -439,7 +484,7 @@ private final class HitList: FlippedView {
 
     override package func draw(_ dirtyRect: NSRect) {
         let row = FilesMetrics.panelRow
-        for (index, hit) in hits.enumerated() {
+        for index in hits.indices {
             let rect = rowRect(index)
             guard rect.intersects(dirtyRect) else { continue }
             let isSelected = index == selected
@@ -447,23 +492,12 @@ private final class HitList: FlippedView {
                 Theme.Color.surfaceSelected.nsColor.setFill()
                 NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
             }
-            let file = NSAttributedString(
-                string: "\((hit.path as NSString).lastPathComponent) \(hit.line)",
-                attributes: [
-                    .font: FilesFonts.monoSmall,
-                    .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
-                ]
-            )
+            let chosen = isSelected && selectedRow?.index == index ? selectedRow : nil
+            let file = chosen?.file ?? files[index]
             let fileSize = file.size()
             let fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
             file.draw(at: NSPoint(x: fileX, y: rect.minY + (row - fileSize.height) / 2))
-            let line = HitText.attributed(
-                hit.text,
-                match: hit.range,
-                current: isSelected,
-                language: SyntaxLanguage.forPath(hit.path),
-                trimLeading: true
-            )
+            let line = chosen?.line ?? lines[index]
             let size = line.size()
             line.draw(
                 with: NSRect(
@@ -541,6 +575,7 @@ private final class HitPreview: FlippedView {
     private var first = 1
     private var lines: [String] = []
     private var query = TextQuery()
+    private var rendered: [NSAttributedString] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -561,6 +596,18 @@ private final class HitPreview: FlippedView {
         self.first = first
         self.lines = lines
         self.query = query
+        // Colours and matches are worked out here, once per hit; drawing only paints.
+        let language = SyntaxLanguage.forPath(hit.path)
+        rendered = lines.enumerated().map { offset, line in
+            HitText.attributed(
+                line,
+                match: first + offset == hit.line ? hit.range : nil,
+                current: true,
+                language: language,
+                trimLeading: false,
+                others: query.matches(in: line)
+            )
+        }
         let folder = (hit.path as NSString).deletingLastPathComponent
         let font = title.font ?? FilesFonts.monoSmall
         let text = NSMutableAttributedString(
@@ -604,9 +651,8 @@ private final class HitPreview: FlippedView {
         guard let hit else { return }
         let font = FilesFonts.codeSmall
         let lineHeight = DesignTokens.Text.code.lineHeight
-        let language = SyntaxLanguage.forPath(hit.path)
         var y = FilesMetrics.findPreviewHeader + DesignTokens.Space.s4
-        for (offset, line) in lines.enumerated() {
+        for offset in lines.indices {
             let number = first + offset
             let here = number == hit.line
             if here {
@@ -626,15 +672,8 @@ private final class HitPreview: FlippedView {
                     y: y + (lineHeight - numberSize.height) / 2
                 )
             )
-            let others = query.matches(in: line)
-            let text = HitText.attributed(
-                line,
-                match: here ? hit.range : nil,
-                current: true,
-                language: language,
-                trimLeading: false,
-                others: others
-            )
+            guard rendered.indices.contains(offset) else { break }
+            let text = rendered[offset]
             let size = text.size()
             text.draw(
                 with: NSRect(

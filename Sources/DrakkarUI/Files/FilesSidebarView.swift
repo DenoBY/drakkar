@@ -208,7 +208,7 @@ package final class FilesSidebarView: FlippedView {
         let atHint = "Copies @\(row.path) to paste into a claude prompt"
         entries += [
             .item(MenuItem("Copy path", icon: .copy, hint: absolute) { Self.copy(absolute) }),
-            .item(MenuItem("Copy @path for claude", glyph: "@", hint: atHint) { Self.copy("@" + row.path) }),
+            .item(MenuItem("Copy @path for claude", icon: .at, hint: atHint) { Self.copy("@" + row.path) }),
             .item(MenuItem("Reveal in Finder", icon: .reveal) { Self.reveal(absolute) }),
             .divider,
             .item(MenuItem("Rename…", icon: .pencil, hint: "The name turns into a field in the tree", action: rename)),
@@ -232,7 +232,7 @@ package final class FilesSidebarView: FlippedView {
             self.actions.findInFiles(project, folder: row.path)
         }
         return [
-            .item(MenuItem("New file…", icon: .file, hint: "A name field appears in \(row.path)/", action: newFile)),
+            .item(MenuItem("New file…", icon: .newFile, hint: "A name field appears in \(row.path)/", action: newFile)),
             .item(
                 MenuItem(
                     "Find in folder",

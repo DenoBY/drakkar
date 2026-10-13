@@ -54,6 +54,19 @@ package struct TextSearchRequest: Sendable, Hashable {
     }
 }
 
+/// What is on disk at a path.
+package enum DiskSnapshot: Sendable, Hashable {
+    case missing
+    case bytes(Data)
+}
+
+/// How a conditional write ended.
+package enum WriteOutcome: Sendable, Hashable {
+    case written
+    /// Nothing was written: the disk no longer holds what the caller expected.
+    case changed(DiskSnapshot)
+}
+
 /// Why a file operation failed.
 package enum ProjectFilesError: Error, Sendable, Hashable {
     /// Something is already at the path a new file or a rename wants.
@@ -72,8 +85,22 @@ package protocol ProjectFiles: Sendable {
     func entries(of folder: URL) async throws -> [FolderEntry]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
-    /// Replaces a file's bytes atomically, keeping its permissions.
-    func write(_ data: Data, to file: URL) async throws
+    /// Reads what is on disk now: the bytes, or that the file is missing.
+    ///
+    /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but cannot be read.
+    func snapshot(_ file: URL) async throws -> DiskSnapshot
+    /// Replaces a file's bytes atomically if the disk still holds what the caller last saw.
+    ///
+    /// Reading, comparing and replacing run together, so another program's write between the
+    /// caller's read and this call is reported instead of overwritten. A symlink is followed:
+    /// its target is replaced and keeps its permissions.
+    /// - Parameters:
+    ///   - data: The new bytes.
+    ///   - file: The file.
+    ///   - expected: What the caller last read or wrote there.
+    /// - Returns: `.written`, or what is on disk instead of `expected`.
+    /// - Throws: ``ProjectFilesError/failed(_:)`` when reading or writing fails.
+    func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome
     /// Creates an empty file, and its folders when needed.
     ///
     /// - Throws: ``ProjectFilesError/alreadyExists(_:)`` when something is there.
@@ -150,15 +177,37 @@ package struct SystemProjectFiles: ProjectFiles {
     }
 
     @concurrent
-    package func write(_ data: Data, to file: URL) async throws {
-        let path = file.path(percentEncoded: false)
+    package func snapshot(_ file: URL) async throws -> DiskSnapshot {
+        try Self.snapshot(file.resolvingSymlinksInPath())
+    }
+
+    @concurrent
+    package func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws
+        -> WriteOutcome
+    {
+        // Writing to the link's own path would replace the link with a regular file.
+        let target = file.resolvingSymlinksInPath()
+        let current = try Self.snapshot(target)
+        guard current == expected else { return .changed(current) }
+        let path = target.path(percentEncoded: false)
         let permissions = try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
         do {
-            try data.write(to: file, options: .atomic)
+            try data.write(to: target, options: .atomic)
             // An atomic write replaces the file, so an executable script would lose its mode.
             if let permissions {
                 try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
             }
+        } catch {
+            throw ProjectFilesError.failed(error.localizedDescription)
+        }
+        return .written
+    }
+
+    private static func snapshot(_ file: URL) throws -> DiskSnapshot {
+        do {
+            return .bytes(try Data(contentsOf: file))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return .missing
         } catch {
             throw ProjectFilesError.failed(error.localizedDescription)
         }
@@ -223,11 +272,11 @@ package struct SystemProjectFiles: ProjectFiles {
         }
         arguments += ["-e", request.pattern, "--"]
         arguments += Self.pathspecs(folder: request.folder, mask: request.mask)
-        var result = try await runGrep(arguments, in: root)
+        var result = try await runGrep(arguments, in: root, limit: limit)
         if result.status > 1, request.isRegex, result.stderrText.contains("PCRE") {
             // A git built without PCRE: extended regular expressions cover the common cases.
             arguments[arguments.firstIndex(of: "-P") ?? 0] = "-E"
-            result = try await runGrep(arguments, in: root)
+            result = try await runGrep(arguments, in: root, limit: limit)
         }
         // Status 1 means nothing matched; above it git failed.
         guard result.status <= 1 else {
@@ -245,20 +294,53 @@ package struct SystemProjectFiles: ProjectFiles {
         case (nil, nil): return []
         case (let folder?, nil): return [":(top,literal)\(folder)"]
         case (nil, let mask?): return [":(top,glob)**/\(mask)"]
-        case (let folder?, let mask?): return [":(top,glob)\(folder)/**/\(mask)"]
+        case (let folder?, let mask?): return [":(top,glob)\(escapingGlob(folder))/**/\(mask)"]
         }
     }
 
-    private func runGrep(_ arguments: [String], in root: URL) async throws -> ProcessResult {
-        return try await runner.run(
-            ProcessRequest(
-                executable: "git",
-                arguments: ["-c", "core.quotepath=off"] + arguments,
-                currentDirectory: root,
-                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
-                timeout: .seconds(20)
-            )
+    /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.
+    static func escapingGlob(_ text: String) -> String {
+        var escaped = ""
+        for character in text {
+            if "*?[]\\".contains(character) { escaped.append("\\") }
+            escaped.append(character)
+        }
+        return escaped
+    }
+
+    /// Runs `git grep` and stops reading once `limit` lines arrived: ending the stream
+    /// terminates git, so a search for `e` in a large repository does not read it all.
+    private func runGrep(_ arguments: [String], in root: URL, limit: Int) async throws -> ProcessResult {
+        let request = ProcessRequest(
+            executable: "git",
+            arguments: ["-c", "core.quotepath=off"] + arguments,
+            currentDirectory: root,
+            environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+            timeout: .seconds(20)
         )
+        var result = ProcessResult(status: -1)
+        var lines = 0
+        for try await event in runner.stream(request) {
+            switch event {
+            case .stdout(let data):
+                result.stdout.append(data)
+                lines += data.count { $0 == UInt8(ascii: "\n") }
+                if lines >= limit {
+                    // Enough: the whole lines so far stand, as if git had finished.
+                    if let last = result.stdout.lastIndex(of: UInt8(ascii: "\n")) {
+                        result.stdout = Data(result.stdout[...last])
+                    }
+                    result.status = 0
+                    return result
+                }
+            case .stderr(let data):
+                result.stderr.append(data)
+            case .exited(let status):
+                result.status = status
+            }
+        }
+        try Task.checkCancellation()
+        return result
     }
 
     private func git(_ arguments: [String], in root: URL) async throws -> String {

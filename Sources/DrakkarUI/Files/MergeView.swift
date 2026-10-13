@@ -172,6 +172,9 @@ private final class MergeCanvas: FlippedView {
     private var session: MergeSession?
     private var strips: [StripControls] = []
     private var colors = (mine: [Int: [SyntaxToken]](), theirs: [Int: [SyntaxToken]]())
+    /// Changed words of paired lines, by row index; worked out once per comparison.
+    private var words: [Int: (mine: [Range<Int>], theirs: [Range<Int>])] = [:]
+    private var prepared: [Int: Prepared] = [:]
     private var contexts: [Int: String] = [:]
     private let renderer: DiffLineRenderer
     private let font = FilesFonts.codeSmall
@@ -204,6 +207,7 @@ private final class MergeCanvas: FlippedView {
             build(session)
         }
         updateStrips(session)
+        prepare(session)
         needsDisplay = true
     }
 
@@ -246,6 +250,12 @@ private final class MergeCanvas: FlippedView {
             }
         }
         contentHeight = y + DesignTokens.Space.s4
+        words = [:]
+        for (index, entry) in rows.enumerated() {
+            guard case .line(let mine?, let theirs?, .some) = entry.row else { continue }
+            let ranges = WordDiff.changedRanges(old: mine.text, new: theirs.text)
+            words[index] = (ranges.old, ranges.new)
+        }
         if let language {
             colors.mine = Self.colors(mineLines, language: language)
             colors.theirs = Self.colors(theirLines, language: language)
@@ -309,46 +319,58 @@ private final class MergeCanvas: FlippedView {
 
     // MARK: - Drawing
 
-    override func draw(_ dirtyRect: NSRect) {
-        Theme.Color.surfaceTerminal.nsColor.setFill()
-        bounds.intersection(dirtyRect).fill()
-        guard let session, let context = NSGraphicsContext.current?.cgContext else { return }
-        let half = (bounds.width / 2).rounded()
-        let lineHeight = DesignTokens.Text.code.lineHeight
-        let baseline = ((lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()
-        for (row, top) in rows {
-            guard case .line(let mine, let theirs, let block) = row else { continue }
-            guard top + lineHeight >= dirtyRect.minY, top <= dirtyRect.maxY else { continue }
+    /// One drawn row: each side's line laid out with its colours, and the result colour.
+    private struct Prepared {
+        var mine: (number: Int, line: DiffLineRenderer.Line)?
+        var theirs: (number: Int, line: DiffLineRenderer.Line)?
+        var mineMode: Mode?
+        var theirsMode: Mode?
+    }
+
+    /// Lays out every line once per change of the choices, so drawing only paints.
+    private func prepare(_ session: MergeSession) {
+        prepared = [:]
+        for (index, entry) in rows.enumerated() {
+            guard case .line(let mine, let theirs, let block) = entry.row else { continue }
             let choice = block.flatMap { session.choices.indices.contains($0) ? session.choices[$0] : nil }
             let mineMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .mine ? .keep : .drop))
             let theirsMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .theirs ? .keep : .drop))
-            var words: (mine: [Range<Int>], theirs: [Range<Int>]) = ([], [])
-            if block != nil, let mine, let theirs {
-                let ranges = WordDiff.changedRanges(old: mine.text, new: theirs.text)
-                words = (ranges.old, ranges.new)
+            let ranges = words[index]
+            prepared[index] = Prepared(
+                mine: mine.map { ($0.number, layOut($0, mode: mineMode, words: ranges?.mine ?? [], mine: true)) },
+                theirs: theirs.map {
+                    ($0.number, layOut($0, mode: theirsMode, words: ranges?.theirs ?? [], mine: false))
+                },
+                mineMode: mineMode,
+                theirsMode: theirsMode
+            )
+        }
+    }
+
+    private func layOut(_ line: (number: Int, text: String), mode: Mode?, words: [Range<Int>], mine: Bool)
+        -> DiffLineRenderer.Line
+    {
+        let tokens = (mine ? colors.mine : colors.theirs)[line.number] ?? []
+        let highlights = mode?.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
+        return renderer.line(line.text, color: Theme.Color.textTerminal.nsColor, tokens: tokens, highlights: highlights)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Color.surfaceTerminal.nsColor.setFill()
+        bounds.intersection(dirtyRect).fill()
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let half = (bounds.width / 2).rounded()
+        let lineHeight = DesignTokens.Text.code.lineHeight
+        let baseline = ((lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()
+        for (index, entry) in rows.enumerated() {
+            guard entry.top + lineHeight >= dirtyRect.minY, entry.top <= dirtyRect.maxY,
+                let row = prepared[index]
+            else { continue }
+            let mine = Side(x: 0, width: half, mode: row.mineMode, line: row.mine)
+            let theirs = Side(x: half, width: bounds.width - half, mode: row.theirsMode, line: row.theirs)
+            for side in [mine, theirs] {
+                draw(side, top: entry.top, baseline: baseline, context: context)
             }
-            drawSide(
-                mine,
-                mode: mineMode,
-                words: words.mine,
-                x: 0,
-                width: half,
-                top: top,
-                baseline: baseline,
-                mine: true,
-                context: context
-            )
-            drawSide(
-                theirs,
-                mode: theirsMode,
-                words: words.theirs,
-                x: half,
-                width: bounds.width - half,
-                top: top,
-                baseline: baseline,
-                mine: false,
-                context: context
-            )
         }
         Theme.Color.borderDivider.nsColor.setFill()
         NSRect(x: half, y: dirtyRect.minY, width: 1, height: dirtyRect.height).fill()
@@ -384,27 +406,24 @@ private final class MergeCanvas: FlippedView {
         }
     }
 
-    // swiftlint:disable:next function_parameter_count
-    private func drawSide(
-        _ line: (number: Int, text: String)?,
-        mode: Mode?,
-        words: [Range<Int>],
-        x: CGFloat,
-        width: CGFloat,
-        top: CGFloat,
-        baseline: CGFloat,
-        mine: Bool,
-        context: CGContext
-    ) {
+    /// One half of a row as it is drawn.
+    private struct Side {
+        var x: CGFloat
+        var width: CGFloat
+        var mode: Mode?
+        var line: (number: Int, line: DiffLineRenderer.Line)?
+    }
+
+    private func draw(_ side: Side, top: CGFloat, baseline: CGFloat, context: CGContext) {
         typealias Dims = FilesMetrics
         let lineHeight = DesignTokens.Text.code.lineHeight
-        if let mode {
+        if let mode = side.mode {
             mode.fill.nsColor.setFill()
-            NSRect(x: x, y: top, width: width, height: lineHeight).fill()
+            NSRect(x: side.x, y: top, width: side.width, height: lineHeight).fill()
             mode.bar.nsColor.setFill()
-            NSRect(x: x + Dims.mergeNumberColumn, y: top, width: Dims.changeBarWidth, height: lineHeight).fill()
+            NSRect(x: side.x + Dims.mergeNumberColumn, y: top, width: Dims.changeBarWidth, height: lineHeight).fill()
         }
-        guard let line else { return }
+        guard let line = side.line else { return }
         let number = NSAttributedString(
             string: "\(line.number)",
             attributes: [.font: font, .foregroundColor: Theme.Color.textFaint.nsColor]
@@ -412,22 +431,14 @@ private final class MergeCanvas: FlippedView {
         let numberWidth = number.size().width
         number.draw(
             at: NSPoint(
-                x: x + Dims.mergeNumberColumn - Dims.mergeNumberPadding - numberWidth,
+                x: side.x + Dims.mergeNumberColumn - Dims.mergeNumberPadding - numberWidth,
                 y: top + baseline - font.ascender
             )
         )
-        let tokens = (mine ? colors.mine : colors.theirs)[line.number] ?? []
-        let highlights = mode?.word.map { style in words.map { LineHighlight(range: $0, style: style) } } ?? []
-        let prepared = renderer.line(
-            line.text,
-            color: Theme.Color.textTerminal.nsColor,
-            tokens: tokens,
-            highlights: highlights
-        )
-        let textX = x + Dims.mergeNumberColumn + Dims.changeBarWidth + Dims.mergeBarGap
+        let textX = side.x + Dims.mergeNumberColumn + Dims.changeBarWidth + Dims.mergeBarGap
         context.saveGState()
-        context.clip(to: CGRect(x: textX, y: top, width: x + width - textX, height: lineHeight))
-        renderer.draw(prepared, x: textX, rowTop: top, baseline: baseline, in: context)
+        context.clip(to: CGRect(x: textX, y: top, width: side.x + side.width - textX, height: lineHeight))
+        renderer.draw(line.line, x: textX, rowTop: top, baseline: baseline, in: context)
         context.restoreGState()
     }
 
@@ -624,27 +635,32 @@ private final class MergeMap: Surface {
     private var total: CGFloat = 1
 
     func show(_ marks: [MapMark], total: CGFloat) {
-        self.marks = marks
         self.total = max(total, 1)
+        if marks.count != views.count {
+            views.forEach { $0.removeFromSuperview() }
+            views = marks.map { _ in
+                let view = Surface(cornerRadius: FilesMetrics.markRadius)
+                addSubview(view)
+                return view
+            }
+        }
+        for (view, mark) in zip(views, marks) { view.background = mark.color }
+        self.marks = marks
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        views.forEach { $0.removeFromSuperview() }
         let inset = FilesMetrics.changeMapInset
         let top = FilesMetrics.mergeHeader
         let height = bounds.height - top
-        views = marks.map { mark in
-            let view = Surface(background: mark.color, cornerRadius: 1)
+        for (view, mark) in zip(views, marks) {
             view.frame = NSRect(
                 x: inset,
                 y: top + mark.top / total * height,
                 width: bounds.width - inset * 2,
                 height: max(DesignTokens.Space.s2, mark.height / total * height)
             )
-            addSubview(view)
-            return view
         }
     }
 }

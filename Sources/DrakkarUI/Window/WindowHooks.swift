@@ -84,6 +84,8 @@ package final class WindowHooks {
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in an editor tab of the Files mode.
     package var openFileInEditor: ((ProjectStore, URL) -> Void)?
+    /// Runs before a project's window closes, such as to save editor tabs; `false` keeps it open.
+    package var beforeClose: ((ProjectStore) async -> Bool)?
     /// Find in files ⇧⌘F.
     package var findInFiles: ((ProjectStore) -> Void)?
 
