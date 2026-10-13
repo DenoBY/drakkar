@@ -151,8 +151,8 @@ private final class EmptyResult: NSView {
         if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
         switch filter.branch {
         case .all: break
-        case .main: parts.append("main")
         case .workspaces: parts.append("workspaces")
+        case .branch(let name): parts.append(name)
         }
         if filter.liveOnly { parts.append("live only") }
         title.stringValue = parts.isEmpty ? "No sessions yet" : "No sessions match " + parts.joined(separator: ", ")

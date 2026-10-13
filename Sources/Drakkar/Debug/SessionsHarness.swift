@@ -11,8 +11,9 @@ import Foundation
 ///
 /// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
 /// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
-/// `live` (the waiting session selected), `query` (`ghostty`), `empty`, `session` (the Session
-/// screen at prompt 2), `find` (with `attach` found), `unfold`, `continue` (Continue pressed).
+/// `live` (the waiting session selected), `query` (`ghostty`), `branches` (the Branch menu open),
+/// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
+/// (with `attach` found), `unfold`, `continue` (Continue pressed).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -63,9 +64,26 @@ final class SessionsHarness {
         )
         try? FileManager.default.removeItem(at: support.url)
         let isDemo = realRoot == nil
-        if isDemo { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+        // The workspaces folder exists as in a real project: the temporary folder is under
+        // `/private/var`, which path keys resolve to `/var` only for folders that exist.
+        if isDemo {
+            try? FileManager.default.createDirectory(
+                at: root.appending(path: ".worktrees", directoryHint: .isDirectory),
+                withIntermediateDirectories: true
+            )
+        }
         Task {
-            if isDemo { try? await git.initRepository(at: root) }
+            if isDemo {
+                try? await git.initRepository(at: root)
+                // The board's checkout is on main, whatever init.defaultBranch says.
+                _ = try? await runner.run(
+                    ProcessRequest(
+                        executable: "git",
+                        arguments: ["symbolic-ref", "HEAD", "refs/heads/main"],
+                        currentDirectory: root
+                    )
+                )
+            }
             await self.build()
         }
     }
@@ -90,13 +108,21 @@ final class SessionsHarness {
         }
         // The row's buttons appear on the next turn of the run loop.
         try? await Task.sleep(for: .milliseconds(200))
+        await applyState(in: window)
+    }
+
+    private func applyState(in window: NSWindow) async {
         switch state {
         case "rename": press("Rename", in: window)
         case "continue": press("Continue", in: window)
         case "query": type("ghostty", in: window)
+        case "branches": openBranchMenu(in: window)
+        case "branch":
+            openBranchMenu(in: window)
+            type("main", inMenuOf: window)
         case "empty":
             type("zzz", in: window)
-            pressToggle("Live only", in: window)
+            click(.checkBox, "Live only", in: window)
         case "session", "find", "unfold":
             await openSession(in: window)
         default: break
@@ -129,14 +155,27 @@ final class SessionsHarness {
             .accessibilityPerformPress()
     }
 
-    private func pressToggle(_ title: String, in window: NSWindow) {
+    private func click(_ role: NSAccessibility.Role, _ title: String, in window: NSWindow) {
         guard
             let toggle = views(of: NSView.self, in: window.contentView).first(where: {
-                $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == title
+                $0.accessibilityRole() == role && $0.accessibilityLabel() == title
             }),
             let event = mouseEvent(at: NSPoint(x: toggle.bounds.midX, y: toggle.bounds.midY), in: toggle)
         else { return }
         toggle.mouseDown(with: event)
+    }
+
+    private func openBranchMenu(in window: NSWindow) {
+        _ = views(of: FilterChip.self, in: window.contentView)
+            .first { !$0.isHiddenOrHasHiddenAncestor }?
+            .accessibilityPerformPress()
+    }
+
+    /// Types in the search of the open menu and picks the first match.
+    private func type(_ text: String, inMenuOf window: NSWindow) {
+        guard let editor = window.firstResponder as? NSTextView else { return }
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        send(key: "\r", modifiers: [], in: window)
     }
 
     private static let downArrow: UInt16 = 125

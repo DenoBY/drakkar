@@ -25,7 +25,11 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private let query = BareField(font: Typography.row, placeholder: "Filter by title or branch")
     private let clear = SessionButton(look: .icon, glyph: SessionGlyph.close, glyphSize: SessionListMetrics.clearIcon)
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let branch = FilterSegments()
+    private let branch = FilterChip(name: "Branch", hint: "Sessions of one branch, or of agent workspaces")
+    private var branchMenu: PopupMenu?
+    /// The last listing shown, whose branches and counts the Branch menu lists.
+    private var listing: SessionListing?
+    private var currentBranch = ""
     private let liveOnly = FilterToggle("Live only", hint: "Only sessions running now")
     private let sdk = FilterToggle(
         "sdk sessions",
@@ -43,9 +47,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         clear.toolTip = "Clear text (Esc)"
         clear.onPress = { [weak self] in self?.setText("") }
         [queryIcon, query, clear, queryKey].forEach(queryBox.addSubview)
-        branch.onPick = { [weak store] index in
-            store?.filter.branch = SessionBranchFilter.allCases[index]
-        }
+        branch.emptyValue = "All"
+        branch.onClick = { [weak self] in self?.toggleBranchMenu() }
+        branch.onClear = { [weak store] in store?.filter.branch = .all }
         liveOnly.onFlip = { [weak store] in store?.filter.liveOnly.toggle() }
         sdk.onFlip = { [weak store] in store?.filter.showsSDK.toggle() }
         shown.alignment = .right
@@ -66,14 +70,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         clear.isHidden = !hasText
         queryBox.border = hasText ? Theme.Color.accent : Theme.Color.borderControl
         branch.isHidden = !hasBranches
-        branch.show(
-            ["All branches", mainName, "Workspaces"],
-            hints: [
-                "Sessions on any branch", "Sessions in your tab on \(mainName)",
-                "Sessions in agent workspaces, removed ones included",
-            ],
-            selected: SessionBranchFilter.allCases.firstIndex(of: filter.branch) ?? 0
-        )
+        self.listing = listing
+        currentBranch = mainName
+        showBranch()
         liveOnly.show(isOn: filter.liveOnly, count: listing.live)
         sdk.show(isOn: filter.showsSDK, count: listing.sdk)
         shown.stringValue = "\(listing.rows.count) of \(listing.searched)"
@@ -83,6 +82,94 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private func setText(_ text: String) {
         query.stringValue = text
         store.filter.text = text
+    }
+
+    // MARK: - Branch
+
+    private func showBranch() {
+        let value: String? =
+            switch store.filter.branch {
+            case .all: nil
+            case .workspaces: Self.inWorkspaces
+            case .branch(let name): name
+            }
+        branch.show(value: value, isOpen: branchMenu != nil)
+        needsLayout = true
+    }
+
+    private static let inWorkspaces = "In workspaces"
+
+    private func toggleBranchMenu() {
+        if let branchMenu {
+            branchMenu.close()
+            return
+        }
+        guard let window else { return }
+        let menu = PopupMenu(
+            branchEntries(),
+            width: SessionListMetrics.branchMenuWidth,
+            searchPlaceholder: "Search branches"
+        )
+        branchMenu = menu
+        let anchor = branch.convert(branch.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self, weak menu] in
+            guard let self, self.branchMenu === menu else { return }
+            self.branchMenu = nil
+            self.showBranch()
+        }
+        showBranch()
+    }
+
+    /// All branches and In workspaces, the checkout's branch with a star, then the other branches
+    /// of the sessions, newest first, each with its number of sessions.
+    private func branchEntries() -> [MenuEntry] {
+        let selected = store.filter.branch
+        func choice(_ title: String, icon: Icon, count: Int, filter: SessionBranchFilter, hint: String) -> MenuEntry {
+            var item = MenuItem(title, icon: icon, hint: hint) { [weak store] in store?.filter.branch = filter }
+            item.note = "\(count)"
+            item.isSelected = selected == filter
+            return .item(item)
+        }
+        let branches = listing?.branches ?? []
+        var counts = Dictionary(branches.map { ($0.name, $0.sessions) }, uniquingKeysWith: { first, _ in first })
+        var names = branches.map(\.name).filter { $0 != currentBranch }
+        // A branch picked before its sessions were hidden, by the sdk toggle, stays to be picked off.
+        if case .branch(let name) = selected, counts[name] == nil, name != currentBranch {
+            names.insert(name, at: 0)
+            counts[name] = 0
+        }
+        var entries = [
+            choice(
+                "All branches",
+                icon: .branch,
+                count: listing?.searched ?? 0,
+                filter: .all,
+                hint: "Sessions on any branch"
+            ),
+            choice(
+                Self.inWorkspaces,
+                icon: .workspaces,
+                count: listing?.inWorkspaces ?? 0,
+                filter: .workspaces,
+                hint: "Sessions in agent workspaces, removed ones included"
+            ),
+            .divider,
+        ]
+        func branchEntry(_ name: String, isCurrent: Bool) -> MenuEntry {
+            var item = MenuItem(name, icon: isCurrent ? .star : .branch) { [weak store] in
+                store?.filter.branch = .branch(name)
+            }
+            item.monoTitle = true
+            item.iconColor = isCurrent ? Theme.Color.statusWaiting : Theme.Color.statusRemote
+            item.iconFill = isCurrent ? Theme.Color.statusWaiting : nil
+            item.note = "\(counts[name] ?? 0)"
+            item.hint = isCurrent ? "The branch of your checkout" : nil
+            item.isSelected = selected == .branch(name)
+            return .item(item)
+        }
+        entries.append(branchEntry(currentBranch, isCurrent: true))
+        entries += names.map { branchEntry($0, isCurrent: false) }
+        return entries
     }
 
     // MARK: - Text field
@@ -193,101 +280,6 @@ final class GlyphView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         SessionGlyph.draw(data, in: bounds, color: color.nsColor)
-    }
-}
-
-/// The Branch filter: segments in a sunken track, the chosen one raised.
-private final class FilterSegments: Panel {
-    var onPick: ((Int) -> Void)?
-    private var buttons: [Segment] = []
-
-    init() {
-        super.init(fill: Theme.Color.surfaceTerminal, border: Theme.Color.borderDivider, radius: DesignTokens.Radius.sm)
-    }
-
-    func show(_ titles: [String], hints: [String], selected: Int) {
-        while buttons.count < titles.count {
-            let index = buttons.count
-            let segment = Segment()
-            segment.onPress = { [weak self] in self?.onPick?(index) }
-            buttons.append(segment)
-            addSubview(segment)
-        }
-        for (index, button) in buttons.enumerated() {
-            button.title = titles[index]
-            button.toolTip = hints[index]
-            button.isSelected = index == selected
-        }
-        needsLayout = true
-    }
-
-    override var fittingSize: NSSize {
-        typealias Dims = SessionListMetrics
-        let inner = buttons.map(\.fittingWidth).reduce(0, +) + CGFloat(max(0, buttons.count - 1)) * Dims.trackInset
-        let edge = Dims.trackInset + SessionLine.width
-        return NSSize(width: inner + edge * 2, height: Dims.segmentHeight + edge * 2)
-    }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = SessionListMetrics
-        var x = Dims.trackInset + SessionLine.width
-        for button in buttons {
-            let width = button.fittingWidth
-            button.frame = NSRect(
-                x: x,
-                y: Dims.trackInset + SessionLine.width,
-                width: width,
-                height: Dims.segmentHeight
-            )
-            x += width + Dims.trackInset
-        }
-    }
-
-    private final class Segment: Panel {
-        var onPress: (() -> Void)?
-        var title = "" {
-            didSet { needsDisplay = true }
-        }
-        var isSelected = false {
-            didSet { fill = isSelected ? Theme.Color.surfacePressed : nil }
-        }
-
-        init() {
-            super.init(radius: SessionListMetrics.segmentRadius)
-        }
-
-        private var attributes: [NSAttributedString.Key: Any] {
-            [
-                .font: DesignTokens.Text.small.nsFont,
-                .foregroundColor: (isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).nsColor,
-            ]
-        }
-
-        var fittingWidth: CGFloat {
-            ceil((title as NSString).size(withAttributes: attributes).width) + SessionListMetrics.segmentPadding * 2
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            super.draw(dirtyRect)
-            let size = (title as NSString).size(withAttributes: attributes)
-            (title as NSString).draw(
-                at: NSPoint(x: SessionListMetrics.segmentPadding, y: (bounds.height - size.height) / 2),
-                withAttributes: attributes
-            )
-        }
-
-        override func resetCursorRects() {
-            addPointingHand()
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onPress?()
-        }
-
-        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
-
-        override func accessibilityLabel() -> String? { title }
     }
 }
 
