@@ -9,15 +9,16 @@ import os
 /// Menu: Edit (Copy, Paste, Select All), View (font size), Pane (Split Right ⌘D,
 /// Split Down ⇧⌘D, Close Pane ⌘W, Next Pane ⌘], Previous Pane ⌘[).
 final class TerminalSpike: NSObject {
-    /// The app started by the transitional ``TerminalApp/start(configFile:resourcesDirectory:)``.
-    fileprivate static var app: TerminalApp?
-
+    private let app: TerminalApp
     private let log = Logger(subsystem: "dev.drakkar", category: "terminal")
     private var window: NSWindow?
     private var splitView: SplitView?
 
+    init(app: TerminalApp) {
+        self.app = app
+    }
+
     func show() {
-        guard let app = Self.app else { return }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
@@ -97,7 +98,7 @@ final class TerminalSpike: NSObject {
     }
 
     private func split(_ direction: SplitDirection) {
-        guard let app = Self.app, let splitView, let pane = splitView.focusedPane ?? splitView.panes.last else {
+        guard let splitView, let pane = splitView.focusedPane ?? splitView.panes.last else {
             return
         }
         splitView.split(pane, direction: direction, adding: makeTerminal(app))
@@ -155,40 +156,5 @@ final class TerminalSpike: NSObject {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = target
         return item
-    }
-}
-
-// Transitional shims: AppDelegate (not owned by the terminal task) still calls the
-// spike's old API. Remove both once the composition root creates `TerminalApp`
-// with `TerminalApp(configuration:resourcesDirectory:)`.
-
-extension TerminalApp {
-    /// Starts the terminal app for the spike; the config file argument is ignored.
-    @discardableResult
-    static func start(configFile: URL, resourcesDirectory: URL) -> TerminalApp? {
-        if let app = TerminalSpike.app { return app }
-        do {
-            let app = try TerminalApp(
-                configuration: TerminalConfiguration(settings: Settings()),
-                resourcesDirectory: resourcesDirectory
-            )
-            TerminalSpike.app = app
-            return app
-        } catch {
-            Logger(subsystem: "dev.drakkar", category: "terminal").fault(
-                "Terminal failed to start: \(String(describing: error), privacy: .public)"
-            )
-            return nil
-        }
-    }
-}
-
-/// The spike's former config builder, kept so AppDelegate compiles.
-enum TerminalConfig {
-    static func contents(fontFamily: String, fontSize: Double) -> String {
-        var settings = Settings()
-        settings.terminalFont = fontFamily
-        settings.terminalFontSize = fontSize
-        return TerminalConfiguration(settings: settings).ghosttyConfig
     }
 }
