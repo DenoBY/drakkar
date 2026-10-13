@@ -76,7 +76,7 @@ package struct ClaudeLauncher: Sendable {
     package init(
         endpoint: HookEndpoint,
         settingsFile: URL,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = SessionEnvironment.current
     ) {
         self.endpoint = endpoint
         self.settingsFile = settingsFile

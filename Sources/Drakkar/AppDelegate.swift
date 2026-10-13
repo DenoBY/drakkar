@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before libghostty spawns anything: terminals inherit this process environment.
+        SessionEnvironment.scrubProcess()
         BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
