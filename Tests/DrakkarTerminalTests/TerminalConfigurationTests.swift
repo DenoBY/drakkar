@@ -89,3 +89,16 @@ func appOwnedBehavior() {
     #expect(config.contains("clipboard-paste-protection = false"))
     #expect(!config.contains { $0.hasPrefix("config-file") })
 }
+
+@Test("Bar at the prompt: block cursor with shell-integration cursor; Block and Underline switch it off")
+func cursorAtPrompt() {
+    var settings = Settings()
+    #expect(lines(settings).contains("cursor-style = block"))
+    #expect(lines(settings).contains("shell-integration-features = cursor"))
+    settings.cursor = .block
+    #expect(lines(settings).contains("cursor-style = block"))
+    #expect(lines(settings).contains("shell-integration-features = no-cursor"))
+    settings.cursor = .underline
+    #expect(lines(settings).contains("cursor-style = underline"))
+    #expect(lines(settings).contains("shell-integration-features = no-cursor"))
+}

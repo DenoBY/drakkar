@@ -347,10 +347,14 @@ struct SettingsPageView: View {
                     Text("lines per pane").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
-            SettingsRow(label: "Cursor", highlighted: lit("cursor")) {
+            SettingsRow(
+                label: "Cursor at prompt",
+                hint: "Programs such as claude or vim get a block. Block and Underline apply everywhere.",
+                highlighted: lit("cursor")
+            ) {
                 SettingsSegmented(
                     options: [
-                        SettingsSegment(id: "block", label: "Block"), SettingsSegment(id: "bar", label: "Bar"),
+                        SettingsSegment(id: "bar", label: "Bar"), SettingsSegment(id: "block", label: "Block"),
                         SettingsSegment(id: "underline", label: "Underline"),
                     ],
                     selected: settings.cursor.rawValue

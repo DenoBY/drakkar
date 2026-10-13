@@ -10,7 +10,7 @@ package struct TerminalConfiguration: Sendable, Hashable {
     package var fontFamily: String
     /// Font size in points.
     package var fontSize: Double
-    /// Shape of the text cursor.
+    /// Shape of the cursor at the shell prompt; programs that run (claude, vim) get a block.
     package var cursor: Settings.CursorStyle
     /// Lines kept above the visible screen.
     package var scrollbackLines: Int
@@ -37,13 +37,17 @@ package struct TerminalConfiguration: Sendable, Hashable {
         var lines = [
             "font-family = \(fontFamily)",
             "font-size = \(fontSize)",
-            "cursor-style = \(cursor.rawValue)",
+            "cursor-style = \(cursor == .underline ? "underline" : "block")",
             "scrollback-limit-lines = \(max(0, scrollbackLines))",
             "macos-option-as-alt = \(optionKey.ghosttyValue)",
             "copy-on-select = \(copyOnSelect ? "clipboard" : "false")",
         ]
         lines += Self.colorLines
         lines += Self.behaviorLines
+        // As in Ghostty: shell integration draws a bar at the prompt and gives the configured
+        // shape back to the program that runs. Its bar is the only prompt shape it can set, so
+        // Block and Underline switch it off and apply everywhere.
+        lines.append("shell-integration-features = \(cursor == .bar ? "cursor" : "no-cursor")")
         lines += keybindLines
         return lines.joined(separator: "\n") + "\n"
     }
@@ -77,8 +81,6 @@ package struct TerminalConfiguration: Sendable, Hashable {
             // A command that exits fast would get Ghostty's "failed to launch … Press any
             // key to close the window" text; the app reports the exit itself instead.
             "abnormal-command-exit-runtime = 0",
-            // Shell integration would force a bar cursor at the prompt, overriding Settings.
-            "shell-integration-features = no-cursor",
             // No approved dialog exists for clipboard prompts: programs may write the
             // clipboard but never read it, and multi-line pastes are not confirmed.
             "clipboard-read = deny",
