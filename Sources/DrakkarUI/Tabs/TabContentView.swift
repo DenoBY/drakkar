@@ -72,7 +72,12 @@ final class TabContentView: FlippedView {
     private func reconcile() {
         let tree = tab.tree
         guard tree != builtTree, !bounds.isEmpty else { return }
-        defer { builtTree = tree }
+        defer {
+            builtTree = tree
+            // Panes are built after the first layout, so the focus asked for when the tab was
+            // shown found no terminal yet; a visible tab focuses its pane once it exists.
+            if !isHiddenOrHasHiddenAncestor { focus() }
+        }
         guard let tree else {
             splitView?.removeFromSuperview()
             splitView = nil
