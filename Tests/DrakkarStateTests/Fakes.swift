@@ -262,7 +262,8 @@ struct Harness {
                 fileWatcher: FakeWatcher(),
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
-                environment: [:]
+                environment: [:],
+                shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/")))
             )
         )
     }

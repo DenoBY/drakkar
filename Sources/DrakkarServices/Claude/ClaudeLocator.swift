@@ -50,14 +50,19 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
     ) {
         self.runner = runner
         self.shell = shell
+        knownPaths = Self.knownPaths(home: home)
+        self.isExecutable = isExecutable
+    }
+
+    /// Folders the installers put `claude` in, tried when the login shell does not find it.
+    package static func knownPaths(home: URL) -> [String] {
         let homePath = ClaudeHome.plainPath(of: home)
-        knownPaths = [
+        return [
             "\(homePath)/.local/bin/claude",
             "\(homePath)/.claude/local/claude",
             "/opt/homebrew/bin/claude",
             "/usr/local/bin/claude",
         ]
-        self.isExecutable = isExecutable
     }
 
     package func locate(configuredPath: String?) async -> ClaudeLocation {

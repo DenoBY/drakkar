@@ -1,0 +1,237 @@
+import Foundation
+
+/// Makes a `claude` the user types in a Drakkar shell report to its pane, as Drakkar's own panes do.
+///
+/// A shim script `bin/claude` in the Application Support folder runs the user's `claude` with the
+/// hook settings. The shell reaches it through a `claude` function, not `PATH` alone: rc files
+/// rebuild `PATH` (and macOS `path_helper` reorders it), but a function defined before them wins
+/// over any `PATH` entry. zsh gets the function from a `.zshenv` found through `ZDOTDIR`, which then
+/// hands over to Ghostty's own zsh integration; bash imports it from the environment. Other shells
+/// only get the shim first on `PATH`.
+package struct ShellIntegration: Sendable, Hashable {
+    /// Folder of the `claude` shim; also put first on the shell's `PATH`.
+    package var binDirectory: URL
+    /// `ZDOTDIR` of zsh panes, holding Drakkar's `.zshenv`.
+    package var zshDirectory: URL
+
+    /// The integration files inside `folder`.
+    package init(folder: AppSupportFolder) {
+        binDirectory = folder.url.appending(path: "bin", directoryHint: .isDirectory)
+        zshDirectory = folder.url.appending(path: "shell/zsh", directoryHint: .isDirectory)
+    }
+
+    /// Path of the shim.
+    package var shim: URL {
+        binDirectory.appending(path: "claude", directoryHint: .notDirectory)
+    }
+
+    // MARK: - Pane environment
+
+    /// Id of the pane a shell runs in; the shim passes it to `claude` as `DRAKKAR_AGENT_ID`.
+    package static let paneID = "DRAKKAR_PANE_ID"
+    /// Folder of the shim, for the shell functions.
+    package static let binVariable = "DRAKKAR_BIN"
+    /// Shim paths a run already went through, so two Drakkars' shims never call each other forever.
+    static let visitedShims = "DRAKKAR_SHIMS"
+    /// bash imports a function `claude` from this variable in every mode, `--posix` included.
+    static let bashFunction = "BASH_FUNC_claude%%"
+    /// Ghostty's zsh integration restores `ZDOTDIR` from this variable.
+    static let ghosttyZdotdir = "GHOSTTY_ZSH_ZDOTDIR"
+
+    /// The shell function behind `claude`: the shim while it exists, the plain command otherwise.
+    static let functionBody =
+        #"if [ -x "${DRAKKAR_BIN-}/claude" ]; then "$DRAKKAR_BIN/claude" "$@"; else command claude "$@"; fi"#
+
+    /// Variables to set on a shell pane.
+    ///
+    /// - Parameters:
+    ///   - paneID: The pane's `agentID`, which hook requests carry back.
+    ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
+    ///   - inherited: The environment the pane would get otherwise.
+    /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
+    ///   included; `.zshenv` here passes control back to Ghostty's integration.
+    package func environment(paneID: String, shell: String?, inherited: [String: String]) -> [String: String] {
+        let bin = binDirectory.path(percentEncoded: false).trimmingSuffix("/")
+        var variables = [
+            Self.paneID: paneID,
+            Self.binVariable: bin,
+            "PATH": Self.path(prepending: bin, to: inherited["PATH"]),
+            Self.bashFunction: "() { \(Self.functionBody); }",
+            // A Drakkar started from a claude pane inherits that pane's id; the shim would take the
+            // shell for a nested run and skip the hooks. libghostty cannot unset, so it is emptied.
+            ClaudeEnvironment.agentID: "",
+        ]
+        if Self.isZsh(shell ?? inherited["SHELL"]) {
+            variables["ZDOTDIR"] = zshDirectory.path(percentEncoded: false).trimmingSuffix("/")
+            if let original = inherited["ZDOTDIR"] { variables[Self.ghosttyZdotdir] = original }
+        }
+        return variables
+    }
+
+    /// `PATH` with `directory` first and nowhere else.
+    static func path(prepending directory: String, to path: String?) -> String {
+        let rest = (path ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":", omittingEmptySubsequences: false)
+            .filter { $0 != directory && $0 != directory + "/" }
+        return ([directory] + rest.map(String.init)).joined(separator: ":")
+    }
+
+    /// True when the first word of `shell` names zsh.
+    static func isZsh(_ shell: String?) -> Bool {
+        guard let command = shell?.split(separator: " ").first else { return false }
+        return command.split(separator: "/").last.map { $0.hasPrefix("zsh") } ?? false
+    }
+
+    // MARK: - Files
+
+    /// Writes the zsh startup file; before any shell starts, as zsh reads its rc files from `ZDOTDIR`.
+    ///
+    /// A shim of an earlier launch is removed: it carries that launch's token, which the new hook
+    /// server refuses, until ``writeShim(endpoint:settingsFile:home:)`` replaces it.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func installShellFiles() throws(PersistenceError) {
+        try? FileManager.default.removeItem(at: shim)
+        try Self.write(Self.zshenv, to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
+    }
+
+    /// Writes the shim for the running hook server.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The hook server; its token goes into the script, never into the shell's environment.
+    ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote.
+    ///   - home: Home folder, for the install folders tried when `claude` is not on `PATH`.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func writeShim(
+        endpoint: HookEndpoint,
+        settingsFile: URL,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws(PersistenceError) {
+        let script = shimScript(
+            endpoint: endpoint,
+            settingsFile: settingsFile,
+            fallbacks: LoginShellClaudeLocator.knownPaths(home: home)
+        )
+        // Owner-only from the start: the script holds the token.
+        try Self.write(script, to: shim, permissions: 0o700)
+    }
+
+    /// The shim: finds the user's `claude` and runs it with the hook settings and the pane's id.
+    ///
+    /// The real `claude` is the first one on `PATH` that is not a Drakkar shim, as the shell would
+    /// have found it, then the install folders `LoginShellClaudeLocator` knows. Hooks are added only
+    /// to runs that can be a session in this pane: not to `-p`/`--print`, not when the user passes
+    /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
+    /// that already reports. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
+    func shimScript(endpoint: HookEndpoint, settingsFile: URL, fallbacks: [String]) -> String {
+        let quote = ShellQuote.word
+        let loopback = ClaudeLauncher.loopbackHosts.joined(separator: ",")
+        return """
+            #!/bin/sh
+            # Written by Drakkar on every launch; do not edit. Runs your claude with Drakkar's hooks
+            # so a claude typed in a Drakkar shell shows its status in the pane.
+            shim=\(quote(shim.path(percentEncoded: false)))
+            shims=$shim${\(Self.visitedShims):+:$\(Self.visitedShims)}
+            real=
+            set -f
+            old_ifs=$IFS
+            IFS=:
+            for candidate in $PATH; do
+              candidate=${candidate:-.}/claude
+              [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+              for seen in $shims; do
+                if [ "$candidate" -ef "$seen" ]; then continue 2; fi
+              done
+              real=$candidate
+              break
+            done
+            IFS=$old_ifs
+            set +f
+            if [ -z "$real" ]; then
+              for candidate in \(fallbacks.map(quote).joined(separator: " ")); do
+                if [ -f "$candidate" ] && [ -x "$candidate" ]; then real=$candidate; break; fi
+              done
+            fi
+            if [ -z "$real" ]; then
+              echo "claude: command not found" >&2
+              exit 127
+            fi
+            export \(Self.visitedShims)="$shims"
+            if [ -z "${\(Self.paneID)-}" ] || [ -n "${\(ClaudeEnvironment.agentID)-}" ]; then
+              exec "$real" "$@"
+            fi
+            for arg in "$@"; do
+              case $arg in
+                --) break ;;
+                --settings | --settings=* | -p | --print) exec "$real" "$@" ;;
+              esac
+            done
+            export \(ClaudeEnvironment.agentID)="$\(Self.paneID)"
+            export \(ClaudeEnvironment.token)=\(quote(endpoint.token))
+            export \(ClaudeEnvironment.hookURL)=\(quote(endpoint.url.absoluteString))
+            # Claude Code sends http hooks through HTTPS_PROXY unless loopback is excepted.
+            no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
+            no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
+            export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
+            exec "$real" --settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
+
+            """
+    }
+
+    /// zsh startup file in `ZDOTDIR`: defines `claude`, then goes on as zsh would have.
+    ///
+    /// libghostty applies the pane's variables after its shell integration, so this `ZDOTDIR`
+    /// replaces Ghostty's. The file points `ZDOTDIR` back at Ghostty's folder and sources its
+    /// `.zshenv`, which restores the user's `ZDOTDIR` from `GHOSTTY_ZSH_ZDOTDIR` and reads the user's
+    /// `.zshenv`. Without Ghostty's folder it does the same itself.
+    static let zshenv = """
+        # Written by Drakkar; do not edit. Defines claude for Drakkar's hooks, then hands over to
+        # Ghostty's shell integration or to your own .zshenv.
+        if [[ -o interactive ]]; then
+          claude() { \(functionBody) }
+        fi
+        'builtin' 'typeset' _drakkar_ghostty="${GHOSTTY_RESOURCES_DIR-}/shell-integration/zsh"
+        if [[ -n "${GHOSTTY_RESOURCES_DIR-}" && -r "$_drakkar_ghostty/.zshenv" ]]; then
+          'builtin' 'export' ZDOTDIR="$_drakkar_ghostty"
+          'builtin' 'unset' '_drakkar_ghostty'
+          'builtin' 'source' '--' "$ZDOTDIR/.zshenv"
+        else
+          'builtin' 'unset' '_drakkar_ghostty'
+          if [[ -n "${\(ghosttyZdotdir)+X}" ]]; then
+            'builtin' 'export' ZDOTDIR="$\(ghosttyZdotdir)"
+            'builtin' 'unset' '\(ghosttyZdotdir)'
+          else
+            'builtin' 'unset' 'ZDOTDIR'
+          fi
+          [[ ! -r "${ZDOTDIR-$HOME}/.zshenv" ]] || 'builtin' 'source' '--' "${ZDOTDIR-$HOME}/.zshenv"
+        fi
+
+        """
+
+    private static func write(_ text: String, to file: URL, permissions: Int) throws(PersistenceError) {
+        let path = file.path(percentEncoded: false)
+        let temporary = path + ".tmp"
+        do {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? FileManager.default.removeItem(atPath: temporary)
+            guard
+                FileManager.default.createFile(
+                    atPath: temporary,
+                    contents: Data(text.utf8),
+                    attributes: [.posixPermissions: permissions]
+                )
+            else { throw CocoaError(.fileWriteUnknown) }
+            guard rename(temporary, path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        } catch {
+            throw .writeFailed(path: path, reason: error.localizedDescription)
+        }
+    }
+}
+
+extension String {
+    fileprivate func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) && count > suffix.count ? String(dropLast(suffix.count)) : self
+    }
+}

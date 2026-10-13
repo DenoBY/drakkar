@@ -21,6 +21,8 @@ package struct StoreServices: Sendable {
     package var environment: [String: String]
     /// Plays the alert sound of an agent notice shown inside the app.
     package var playAlert: @Sendable () -> Void
+    /// Lets a `claude` typed in a shell pane report to it; `nil` leaves shells as they are.
+    package var shellIntegration: ShellIntegration?
 
     package init(
         git: any GitClient,
@@ -35,7 +37,8 @@ package struct StoreServices: Sendable {
         files: any FileProbe,
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        playAlert: @escaping @Sendable () -> Void = {}
+        playAlert: @escaping @Sendable () -> Void = {},
+        shellIntegration: ShellIntegration? = nil
     ) {
         self.git = git
         self.worktrees = worktrees
@@ -50,6 +53,7 @@ package struct StoreServices: Sendable {
         self.writeHookSettings = writeHookSettings
         self.environment = environment
         self.playAlert = playAlert
+        self.shellIntegration = shellIntegration
     }
 }
 

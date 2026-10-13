@@ -69,6 +69,8 @@ package final class TerminalPool {
             pane.terminalTitle = title
         case .gridSizeChanged(let size):
             pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
+        case .commandFinished:
+            project.commandFinished(in: pane)
         case .childExited(let code, _):
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:
