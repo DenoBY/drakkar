@@ -1,0 +1,109 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+private func event(_ name: String, _ fields: String = "") throws -> HookEvent {
+    let extra = fields.isEmpty ? "" : ",\(fields)"
+    let json = #"{"session_id":"abc","transcript_path":"/t.jsonl","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#
+    return try HookEvent(json: Data(json.utf8))
+}
+
+@Suite("Hook events")
+struct HookEventTests {
+    @Test("Decodes the common fields and the tool of a PreToolUse")
+    func preToolUse() throws {
+        let json = #"""
+            {"session_id":"5f0c2a8e","prompt_id":"550e8400","transcript_path":"/Users/dev/.claude/projects/-p/5f0c2a8e.jsonl",
+             "cwd":"/Users/dev/Projects/sundial","scratchpad_dir":"/tmp/claude/scratchpad","permission_mode":"default",
+             "effort":{"level":"high"},"hook_event_name":"PreToolUse","tool_name":"Bash",
+             "tool_input":{"command":"npm test","timeout":120000},"tool_use_id":"toolu_01"}
+            """#
+        let event = try HookEvent(json: Data(json.utf8), agentID: "pane-7")
+        #expect(event.name == .preToolUse)
+        #expect(event.sessionID == "5f0c2a8e")
+        #expect(event.agentID == "pane-7")
+        #expect(event.subagentID == nil)
+        #expect(event.cwd?.path == "/Users/dev/Projects/sundial")
+        #expect(event.transcript?.lastPathComponent == "5f0c2a8e.jsonl")
+        #expect(event.toolName == "Bash")
+        #expect(event.agentStatus == .working)
+    }
+
+    @Test("Decodes the fields of notifications, failures, session starts and elicitations")
+    func eventFields() throws {
+        let notification = try event(
+            "Notification",
+            #""message":"Claude needs your permission","notification_type":"permission_prompt""#
+        )
+        #expect(notification.notificationType == "permission_prompt")
+        #expect(notification.message == "Claude needs your permission")
+
+        let failure = try event("StopFailure", #""error":"rate_limit","error_details":"429 Too Many Requests""#)
+        #expect(failure.error == "rate_limit")
+        #expect(failure.errorDetails == "429 Too Many Requests")
+
+        let start = try event("SessionStart", #""source":"resume","session_title":"Login, take two","model":"x""#)
+        #expect(start.source == "resume")
+        #expect(start.sessionTitle == "Login, take two")
+
+        let elicitation = try event("Elicitation", #""mcp_server_name":"jira","message":"Project key?","mode":"form""#)
+        #expect(elicitation.mcpServerName == "jira")
+
+        let end = try event("SessionEnd", #""reason":"prompt_input_exit""#)
+        #expect(end.reason == "prompt_input_exit")
+
+        let subagent = try event("PreToolUse", #""agent_id":"def456","agent_type":"Explore","tool_name":"Read""#)
+        #expect(subagent.subagentID == "def456")
+    }
+
+    @Test(
+        "Maps events to the agent status",
+        arguments: [
+            ("UserPromptSubmit", "", AgentStatus?.some(.working)),
+            ("PreToolUse", #""tool_name":"Bash""#, .working),
+            ("PreToolUse", #""tool_name":"AskUserQuestion""#, .needsYou),
+            ("PostToolUse", #""tool_name":"AskUserQuestion""#, .working),
+            ("PostToolUseFailure", #""tool_name":"Bash""#, .working),
+            ("PermissionRequest", #""tool_name":"Bash""#, .needsYou),
+            ("Elicitation", #""mcp_server_name":"jira""#, .needsYou),
+            ("ElicitationResult", #""mcp_server_name":"jira""#, .working),
+            ("Stop", #""stop_hook_active":false"#, .done),
+            ("StopFailure", #""error":"overloaded""#, .error),
+            ("Notification", #""notification_type":"idle_prompt""#, nil),
+            ("Notification", #""notification_type":"permission_prompt""#, nil),
+            ("SessionStart", #""source":"startup""#, nil),
+            ("SubagentStop", "", nil),
+            ("CwdChanged", "", nil),
+        ]
+    )
+    func statusMapping(name: String, fields: String, expected: AgentStatus?) throws {
+        #expect(try event(name, fields).agentStatus == expected)
+    }
+
+    @Test("Unknown events keep their name")
+    func unknownEvent() throws {
+        #expect(try event("TeammateIdle").name == .other("TeammateIdle"))
+    }
+
+    @Test("A field of an unexpected type is dropped, not the event")
+    func lenientFields() throws {
+        let decoded = try event("PreToolUse", #""tool_name":42,"source":null,"error":{"code":1}"#)
+        #expect(decoded.toolName == nil)
+        #expect(decoded.source == nil)
+        #expect(decoded.error == nil)
+        #expect(decoded.cwd?.path == "/p")
+        #expect(decoded.agentStatus == .working)
+    }
+
+    @Test("Input that is not JSON or lacks the event name or session id is rejected")
+    func invalidInput() {
+        #expect(throws: HookEventError.invalidJSON) { try HookEvent(json: Data("not json".utf8)) }
+        #expect(throws: HookEventError.invalidJSON) { try HookEvent(json: Data("[1]".utf8)) }
+        #expect(throws: HookEventError.missingField("hook_event_name")) {
+            try HookEvent(json: Data(#"{"session_id":"abc"}"#.utf8))
+        }
+        #expect(throws: HookEventError.missingField("session_id")) {
+            try HookEvent(json: Data(#"{"hook_event_name":"Stop","session_id":""}"#.utf8))
+        }
+    }
+}
