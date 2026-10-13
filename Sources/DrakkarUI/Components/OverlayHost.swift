@@ -16,6 +16,15 @@ package protocol OverlayMenu: NSView {
 package final class OverlayHost: FlippedView {
     private var stack: [Presented] = []
 
+    /// Distance from the bottom edge to the lowest notice: above the status bar.
+    package var noticeBase = Metrics.statusBarHeight + Metrics.noticeInset {
+        didSet { layoutNotices(animated: false) }
+    }
+    /// Extra room under the notices for a footer of the work area, such as Review's actions.
+    package var noticeLift: CGFloat = 0 {
+        didSet { if noticeLift != oldValue { layoutNotices(animated: true) } }
+    }
+
     /// The host of `window`, created on first use.
     package static func of(_ window: NSWindow) -> OverlayHost? {
         guard let content = window.contentView else { return nil }
@@ -90,6 +99,29 @@ package final class OverlayHost: FlippedView {
     package func presentNotice(_ view: NSView) {
         addSubview(view)
         stack.append(Presented(view: view, catcher: nil, previousResponder: nil, kind: .notice, isPanel: false))
+        layoutNotices(animated: false)
+    }
+
+    /// Stacks the notices up the window's right edge: the newest in the corner, older ones above it.
+    private func layoutNotices(animated: Bool) {
+        var bottom = noticeBase + noticeLift
+        for presented in stack.reversed() where presented.kind == .notice {
+            let view = presented.view
+            let origin = NSPoint(
+                x: bounds.width - view.frame.width - Metrics.noticeInset,
+                y: bounds.height - bottom - view.frame.height
+            )
+            bottom += view.frame.height + Metrics.noticeGap
+            guard view.frame.origin != origin else { continue }
+            if animated, view.superview != nil {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.2
+                    view.animator().setFrameOrigin(origin)
+                }
+            } else {
+                view.setFrameOrigin(origin)
+            }
+        }
     }
 
     /// Removes an overlay and gives focus back to what had it before.
@@ -99,6 +131,7 @@ package final class OverlayHost: FlippedView {
         presented.view.removeFromSuperview()
         presented.catcher?.removeFromSuperview()
         updateScrims()
+        if presented.kind == .notice { layoutNotices(animated: true) }
         if let previous = presented.previousResponder as? NSView, previous.window === window {
             window?.makeFirstResponder(previous)
         } else if presented.kind != .notice {

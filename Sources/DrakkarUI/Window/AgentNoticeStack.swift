@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The agent notices of a window, stacked in its top right under the title bar, newest on top.
+/// The agent notices of a window, shown in the window's bottom-right notice stack, like every other notice.
 ///
 /// Shown instead of the macOS banner while Drakkar is in front; the store decides which notices
 /// exist, this only draws them and reports the ones the user closed or that faded.
@@ -17,27 +17,18 @@ final class AgentNoticeStack {
         self.store = store
     }
 
-    /// Shows `notices` (newest first): new ones appear, gone ones close, the rest move into place.
+    /// Shows `notices` (newest first): new ones appear, gone ones close; the window's notice stack places them.
     func update(_ notices: [AgentNotice]) {
         let wanted = Set(notices.map(\.id))
         let gone = shown.filter { !wanted.contains($0.id) }
         shown.removeAll { !wanted.contains($0.id) }
         gone.forEach { $0.view.close() }
         guard let window else { return }
-        var top = CGFloat(DesignTokens.Size.titlebar) + Metrics.noticeInset
-        var ordered: [(id: UUID, view: NoticeView)] = []
-        for notice in notices {
-            if let entry = shown.first(where: { $0.id == notice.id }) {
-                entry.view.move(top: top)
-                ordered.append(entry)
-            } else {
-                let view = makeView(notice)
-                view.show(in: window, top: top)
-                ordered.append((notice.id, view))
-            }
-            top += ordered[ordered.count - 1].view.frame.height + Metrics.noticeGap
+        for notice in notices.reversed() where !shown.contains(where: { $0.id == notice.id }) {
+            let view = makeView(notice)
+            view.show(in: window)
+            shown.append((notice.id, view))
         }
-        shown = ordered
     }
 
     private func makeView(_ notice: AgentNotice) -> NoticeView {

@@ -26,7 +26,6 @@ private enum NoticeMetrics {
     /// A text field draws its text this far in, so a link on its own line starts here to line up.
     static let labelInset: CGFloat = 2
     static let fadeDuration: TimeInterval = 0.4
-    static let moveDuration: TimeInterval = 0.2
 }
 
 /// A notice at the bottom right of the window that fades by itself: `● Initialized git in notes`.
@@ -93,58 +92,25 @@ package final class NoticeView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the notice in `window`, above the status bar, and fades it after a while.
+    /// Shows the notice in `window`, in the bottom-right stack above the status bar, and fades it
+    /// after a while.
     ///
     /// - Parameters:
     ///   - window: The window to show it in.
-    ///   - bottomInset: Distance from the window's bottom edge.
     ///   - width: Width of the notice; Review's push and pull request notices are wider.
     ///   - lifetime: How long it stays before it fades; a copy confirmation goes sooner.
     package func show(
         in window: NSWindow,
-        bottomInset: CGFloat = Metrics.statusBarHeight + Metrics.noticeInset,
         width: CGFloat = Metrics.noticeWidth,
         lifetime: Duration = Metrics.noticeLifetime
     ) {
         guard let host = OverlayHost.of(window) else { return }
-        let height = fittingHeight(width: width)
-        present(in: host, top: host.bounds.height - bottomInset - height, width: width, lifetime: lifetime)
-        autoresizingMask = [.minXMargin, .minYMargin]
-    }
-
-    /// Shows the notice in the top right of `window`, `top` points from its top edge, and fades it
-    /// after a while.
-    package func show(
-        in window: NSWindow,
-        top: CGFloat,
-        width: CGFloat = Metrics.noticeWidth,
-        lifetime: Duration = Metrics.noticeLifetime
-    ) {
-        guard let host = OverlayHost.of(window) else { return }
-        present(in: host, top: top, width: width, lifetime: lifetime)
-        autoresizingMask = [.minXMargin, .maxYMargin]
-    }
-
-    private func present(in host: OverlayHost, top: CGFloat, width: CGFloat, lifetime: Duration) {
         self.host = host
-        frame = NSRect(
-            x: host.bounds.width - width - Metrics.noticeInset,
-            y: top,
-            width: width,
-            height: fittingHeight(width: width)
-        )
+        frame = NSRect(x: 0, y: 0, width: width, height: fittingHeight(width: width))
+        autoresizingMask = [.minXMargin, .minYMargin]
         host.presentNotice(self)
         remaining = lifetime
         startCountdown()
-    }
-
-    /// Moves a notice shown with ``show(in:top:width:lifetime:)``, as the stack above it changes.
-    package func move(top: CGFloat) {
-        guard frame.minY != top else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NoticeMetrics.moveDuration
-            animator().setFrameOrigin(NSPoint(x: frame.minX, y: top))
-        }
     }
 
     /// Removes the notice now.
