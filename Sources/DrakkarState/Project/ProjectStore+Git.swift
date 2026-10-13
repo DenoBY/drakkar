@@ -44,9 +44,16 @@ extension ProjectStore {
             adopt(found.filter(isWorkspaceFolder))
             let base = main.branch ?? "HEAD"
             for workspace in workspaces {
-                let stats = try? await git.numstat(.sinceMergeBase(base: base), paths: [], in: workspace.path)
+                let stats: [DiffStat]
+                do {
+                    stats = try await git.numstat(.sinceMergeBase(base: base), paths: [], in: workspace.path)
+                } catch {
+                    // One broken worktree must not hide the counts of the others.
+                    Self.log.error("Workspace counts failed: \(String(describing: error), privacy: .private)")
+                    continue
+                }
                 // Re-check after await: the workspace may have been removed meanwhile.
-                guard workspaces.contains(where: { $0 === workspace }), let stats else { continue }
+                guard workspaces.contains(where: { $0 === workspace }) else { continue }
                 workspace.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal)
             }
         } catch {
