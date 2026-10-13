@@ -42,8 +42,10 @@ package struct DiffLayout: Sendable {
         self.tops = tops
     }
 
+    /// Number of rows laid out.
     package var rowCount: Int { tops.count - 1 }
 
+    /// Height of the whole document, paddings included.
     package var totalHeight: CGFloat { tops[tops.count - 1] + bottomPadding }
 
     /// Top of row `index`.

@@ -15,7 +15,7 @@ final class DiffContentView: NSView {
     var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, padding: 0)
     var columns: DiffColumns
     var mode = DiffMode.changes
-    var highlighter: DiffHighlighter?
+    var syntaxColors = DiffSyntaxColors.none
     var noteLines: Set<DiffLineID> = []
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
     /// Shown centred when there are no rows: a binary file, a deleted file in Final.
@@ -23,7 +23,7 @@ final class DiffContentView: NSView {
     /// Called on every click, with what it landed on.
     var onClick: ((Hit?) -> Void)?
 
-    /// Prepared code lines by row index; rows off screen are dropped when it grows.
+    /// Prepared code lines by row index; rows off screen are dropped when it grows past the limit.
     private var lineCache: [Int: DiffLineRenderer.Line] = [:]
     private static let lineCacheLimit = 2_000
 
@@ -59,7 +59,9 @@ final class DiffContentView: NSView {
             return
         }
         if lineCache.count > Self.lineCacheLimit {
-            lineCache.removeAll(keepingCapacity: true)
+            let visible = visibleRect
+            let onScreen = layout.rows(from: visible.minY, to: visible.maxY)
+            lineCache = lineCache.filter { onScreen.contains($0.key) }
         }
         for index in layout.rows(from: dirtyRect.minY, to: dirtyRect.maxY) {
             let top = layout.top(of: index)
@@ -107,7 +109,7 @@ final class DiffContentView: NSView {
         return renderer.line(
             line.text,
             color: Theme.Color.textTerminal.nsColor,
-            tokens: highlighter?.tokens(for: line.id, text: line.text) ?? [],
+            tokens: syntaxColors.tokens(for: line.id),
             highlights: highlights
         )
     }

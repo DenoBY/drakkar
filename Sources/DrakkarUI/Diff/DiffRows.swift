@@ -59,6 +59,7 @@ package struct DiffRowLine: Sendable, Hashable {
         self.change = change
     }
 
+    /// The line's identity across modes: old number for removed lines, new number otherwise.
     package var id: DiffLineID {
         if kind == .removed, let oldNumber {
             return .old(oldNumber)
@@ -97,6 +98,7 @@ package enum DiffRow: Sendable, Hashable {
     case hunkHeader(String)
     case fold(DiffFold)
 
+    /// The code line of a `.line` row, `nil` for headers and folds.
     package var line: DiffRowLine? {
         if case .line(let line) = self { line } else { nil }
     }

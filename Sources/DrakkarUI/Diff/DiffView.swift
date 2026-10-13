@@ -63,9 +63,7 @@ package final class DiffView: NSView {
             accessories.values.forEach { $0.removeFromSuperview() }
             accessories = [:]
             scopes = Self.scopes(of: document)
-            let highlighter = document.map(DiffHighlighter.init(document:))
-            content.highlighter = highlighter
-            sticky.highlighter = highlighter
+            startColouring()
             reloadRows()
             scrollToY(0)
         }
@@ -89,6 +87,12 @@ package final class DiffView: NSView {
         }
     }
 
+    /// Counts documents shown, so colours lexed for an earlier one are dropped.
+    package private(set) var documentGeneration = 0
+
+    /// Syntax colours of the current document; empty until lexing off the main actor finishes.
+    package private(set) var syntaxColors = DiffSyntaxColors.none
+
     /// The rows on screen in the current mode, top to bottom.
     package private(set) var rows: [DiffRow] = []
 
@@ -109,6 +113,7 @@ package final class DiffView: NSView {
     private var findMatches: [DiffTextMatch] = []
     private var currentFindMatch: Int?
     private var maxColumns = 0
+    private var colouring: Task<Void, Never>?
 
     /// Creates an empty diff view.
     package init(options: Options = Options()) {
@@ -201,6 +206,42 @@ package final class DiffView: NSView {
         guard let index = rowIndexByID[line] else { return false }
         scrollToY(content.layout.top(of: index) - (options.showsStickyHeader ? metrics.rowHeight : 0))
         return true
+    }
+
+    // MARK: - Syntax colours
+
+    /// Waits until the colours of the current document are ready.
+    package func syntaxColorsReady() async {
+        await colouring?.value
+    }
+
+    /// Shows colours lexed for document `generation`; colours of an earlier document are ignored.
+    ///
+    /// - Parameters:
+    ///   - colors: Colours from ``DiffSyntaxColors/make(for:)``.
+    ///   - generation: ``documentGeneration`` when lexing started.
+    package func applySyntaxColors(_ colors: DiffSyntaxColors, generation: Int) {
+        guard generation == documentGeneration else { return }
+        syntaxColors = colors
+        content.syntaxColors = colors
+        sticky.syntaxColors = colors
+        content.invalidateLines()
+        sticky.invalidate()
+    }
+
+    /// Lexes the new document off the main actor; rows draw plain until the colours arrive.
+    private func startColouring() {
+        documentGeneration += 1
+        colouring?.cancel()
+        colouring = nil
+        applySyntaxColors(.none, generation: documentGeneration)
+        guard let document else { return }
+        let generation = documentGeneration
+        colouring = Task { [weak self] in
+            let colors = await DiffSyntaxColors.make(for: document)
+            // Re-checked inside: another document may have been set while lexing.
+            self?.applySyntaxColors(colors, generation: generation)
+        }
     }
 
     // MARK: - Accessories

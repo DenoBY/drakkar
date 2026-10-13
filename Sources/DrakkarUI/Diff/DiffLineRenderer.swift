@@ -4,6 +4,7 @@ import DrakkarCore
 
 /// A background behind part of a line: a changed word or a search hit.
 package struct LineHighlight: Sendable, Hashable {
+    /// What the highlight marks, which sets its colours.
     package enum Style: Sendable, Hashable {
         case addedWord
         case removedWord

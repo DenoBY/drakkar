@@ -5,7 +5,7 @@ final class DiffStickyHeaderView: NSView {
     private let metrics: DiffMetrics
     private let renderer: DiffLineRenderer
     var columns: DiffColumns
-    var highlighter: DiffHighlighter?
+    var syntaxColors = DiffSyntaxColors.none
     /// The definition shown; the view hides itself when it is `nil`.
     var definition: DiffScopes.Definition? {
         didSet {
@@ -39,7 +39,7 @@ final class DiffStickyHeaderView: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// Drops the prepared line after the highlighter or columns change.
+    /// Drops the prepared line after the colours or columns change.
     func invalidate() {
         prepared = nil
         needsDisplay = true
@@ -54,7 +54,7 @@ final class DiffStickyHeaderView: NSView {
             ?? renderer.line(
                 definition.text,
                 color: Theme.Color.textTerminal.nsColor,
-                tokens: highlighter?.tokens(for: .new(definition.line), text: definition.text) ?? [],
+                tokens: syntaxColors.tokens(for: .new(definition.line)),
                 highlights: []
             )
         prepared = code

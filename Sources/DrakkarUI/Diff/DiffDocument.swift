@@ -1,7 +1,7 @@
 import DrakkarCore
 
 /// How ``DiffView`` lays out a file diff; the review header switches it with `a` and `v`.
-package enum DiffMode: Sendable, Hashable, CaseIterable {
+package nonisolated enum DiffMode: Sendable, Hashable, CaseIterable {
     /// Every line of the file with the changes inline.
     case wholeFile
     /// Only the hunks; unchanged code between them is folded.
@@ -14,7 +14,7 @@ package enum DiffMode: Sendable, Hashable, CaseIterable {
 ///
 /// Context and added lines are named by their number in the new file, removed lines by
 /// their number in the old one, so notes keep their place when the mode changes.
-package enum DiffLineID: Sendable, Hashable {
+package nonisolated enum DiffLineID: Sendable, Hashable {
     case old(Int)
     case new(Int)
 }
@@ -23,7 +23,7 @@ package enum DiffLineID: Sendable, Hashable {
 ///
 /// The full text is what folded context, Whole file and Final are made of; without it
 /// gaps between hunks stay folded and Final shows only the lines the hunks carry.
-package struct DiffDocument: Sendable, Hashable {
+package nonisolated struct DiffDocument: Sendable, Hashable {
     package var diff: FileDiff
     /// Lines of the new file without line terminators; empty for a deleted file.
     package var newFileLines: [String]?

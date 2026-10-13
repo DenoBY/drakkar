@@ -6,6 +6,7 @@ import Foundation
 /// a keyword such as `def`, `func` or `class`, and it encloses the lines below it that
 /// are indented deeper.
 package struct DiffScopes: Sendable {
+    /// A line that starts a function, class or similar block.
     package struct Definition: Sendable, Hashable {
         /// Line number in the new file.
         package var line: Int

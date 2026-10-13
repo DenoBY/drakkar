@@ -1,6 +1,7 @@
 import AppKit
 
-/// Geometry and fonts of diff rows, taken from the review diff on the Git board.
+/// Geometry and fonts of diff rows, taken from the review diff on the approved board
+/// `.claude/boards/Git.dc.html` (the same rows appear on CommitDiff.dc.html).
 package struct DiffMetrics {
     /// Which line numbers the gutter shows.
     package enum NumberColumns: Sendable {
