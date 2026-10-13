@@ -24,6 +24,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let fileList: ReviewFileList
     private let diffView = DiffView(options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset))
     private let footer = ReviewFooter()
+    private var liftsNotices = false
     private var empty: EmptyStateView?
     /// Title and message of `empty`.
     private var emptyWords: [String]?
@@ -164,8 +165,31 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private static let whereToGo = "Pick a workspace in the list on the left, or see commits in the Git log (⌘9)."
 
+    /// Keeps the notices above the footer while it is shown.
+    private func liftNotices() {
+        guard let window, let host = OverlayHost.of(window) else { return }
+        if !footer.isHidden && !isHiddenOrHasHiddenAncestor {
+            host.noticeLift = ReviewMetrics.footerHeight
+            liftsNotices = true
+        } else if liftsNotices {
+            host.noticeLift = 0
+            liftsNotices = false
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        liftNotices()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        liftNotices()
+    }
+
     override func layout() {
         super.layout()
+        liftNotices()
         let headerHeight = ReviewMetrics.headerHeight
         let footerHeight = footer.isHidden ? 0 : ReviewMetrics.footerHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)

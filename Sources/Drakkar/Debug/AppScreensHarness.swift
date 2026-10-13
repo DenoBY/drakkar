@@ -174,11 +174,7 @@ final class AppScreensHarness {
                 actionTitle: "Commit…"
             ),
         ]
-        var bottom = Metrics.statusBarHeight + DesignTokens.Space.s16
-        for notice in notices {
-            notice.show(in: window, bottomInset: bottom, lifetime: .seconds(3600))
-            bottom += notice.frame.height + DesignTokens.Space.s8
-        }
+        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
     }
 
     private func showSettings() {

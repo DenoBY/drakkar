@@ -82,9 +82,9 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         }
         if let notice = welcome.notice, let window {
             welcome.noticeShown()
+            OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset
             NoticeView(dot: .error, title: notice, detail: "Remove it from the list or open its new place").show(
-                in: window,
-                bottomInset: AppChromeMetrics.statusBarHeight + Metrics.noticeInset
+                in: window
             )
         }
         root.needsLayout = true
