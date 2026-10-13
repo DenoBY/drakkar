@@ -12,7 +12,7 @@ import Foundation
 /// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
 /// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
 /// `live` (the waiting session selected), `query` (`ghostty`), `empty`, `session` (the Session
-/// screen at prompt 2), `find` (with `attach` found), `unfold`.
+/// screen at prompt 2), `find` (with `attach` found), `unfold`, `continue` (Continue pressed).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -92,6 +92,7 @@ final class SessionsHarness {
         try? await Task.sleep(for: .milliseconds(200))
         switch state {
         case "rename": press("Rename", in: window)
+        case "continue": press("Continue", in: window)
         case "query": type("ghostty", in: window)
         case "empty":
             type("zzz", in: window)
