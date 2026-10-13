@@ -351,14 +351,11 @@ class Panel: NSView {
 /// A status bar of the Sessions mode: the Git log toggle, labels on the left, labels on the right,
 /// as the project's bar.
 class SessionsBarView: Panel {
-    private let gitLog: GitLogToggle
     private var left: [TextLabel] = []
     private var right: [TextLabel] = []
 
     init(project: ProjectStore) {
-        gitLog = GitLogToggle(project: project)
         super.init(fill: Theme.Color.surfaceTitlebar, edges: [.top])
-        addSubview(gitLog)
     }
 
     /// Shows `left` from the left edge and `right` ending at the right edge.
@@ -384,7 +381,7 @@ class SessionsBarView: Panel {
     override func layout() {
         super.layout()
         typealias Dims = SessionStatusMetrics
-        var x = gitLog.layoutLeading(padding: Dims.padding)
+        var x = Dims.padding
         for label in left {
             let width = label.fittingWidth
             place(label, x: x, height: bounds.height, width: width)

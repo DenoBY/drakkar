@@ -197,7 +197,6 @@ private final class ModeItem: Surface {
 /// panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
-    private let gitLog: GitLogToggle
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -207,11 +206,10 @@ package final class StatusBarView: Surface {
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
-        gitLog = GitLogToggle(project: project)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         right.alignment = .right
-        [gitLog, location, branch, counts, right].forEach(addSubview)
+        [location, branch, counts, right].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -293,7 +291,7 @@ package final class StatusBarView: Surface {
         super.layout()
         let height = bounds.height
         typealias Dims = SidebarMetrics
-        var x = gitLog.layoutLeading(padding: Dims.statusPadding)
+        var x = Dims.statusPadding
         for label in [location, branch, counts] {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
