@@ -9,7 +9,7 @@ import Foundation
 /// Welcome, the first run and Settings in the states the boards draw, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
-/// welcome, rename, newgroup, renamegroup, search, settings-<page> (general, appearance, terminal,
+/// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
 /// agents, git, keymap), settings-select, settings-recording, settings-search. Projects come from
 /// `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
@@ -142,8 +142,42 @@ final class AppScreensHarness {
             welcome.beginRenameGroup("Clients")
         case "search":
             welcome.query = "p"
+        case "notices":
+            showNotices(in: controller.window)
         default:
             break
+        }
+    }
+
+    /// Notices with links, stacked up the window, that stay until closed: short and long details.
+    private func showNotices(in window: NSWindow?) {
+        guard let window else { return }
+        let notices = [
+            NoticeView.serverNotInstalled(
+                "intelephense",
+                message: "intelephense not installed — run: npm install -g intelephense"
+            ),
+            NoticeView.serverNotInstalled(
+                "sourcekit-lsp",
+                message: "sourcekit-lsp not installed — it ships with Xcode: xcode-select --install"
+            ),
+            NoticeView(
+                dot: .done,
+                title: "Updated main: 3 commits, 5 files",
+                detail: "Rebased onto origin/main · your 2 commits moved on top, stash kept",
+                actionTitle: "View commits"
+            ),
+            NoticeView(
+                dot: .done,
+                title: "Initialized git in drakkar",
+                detail: "Branch main · nothing committed yet",
+                actionTitle: "Commit…"
+            ),
+        ]
+        var bottom = Metrics.statusBarHeight + DesignTokens.Space.s16
+        for notice in notices {
+            notice.show(in: window, bottomInset: bottom, lifetime: .seconds(3600))
+            bottom += notice.frame.height + DesignTokens.Space.s8
         }
     }
 

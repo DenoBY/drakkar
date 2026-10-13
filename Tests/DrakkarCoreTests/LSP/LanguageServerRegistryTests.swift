@@ -75,6 +75,16 @@ struct LanguageServerRegistryTests {
         #expect(swift.notInstalledMessage.contains("Xcode"))
     }
 
+    @Test("The install command reads back from every built-in server's not-installed message")
+    func installFromMessage() throws {
+        let registry = LanguageServerRegistry.builtIn
+        for language in registry.entries.map(\.language) {
+            let spec = try #require(registry.spec(for: language, placeholders: placeholders))
+            #expect(LanguageServerInstall(notInstalledMessage: spec.notInstalledMessage) == spec.install, "\(language)")
+        }
+        #expect(LanguageServerInstall(notInstalledMessage: "custom-ls not installed") == nil)
+    }
+
     @Test("An unknown install recipe makes the file invalid")
     func badRecipe() {
         let data = Data(#"{"servers": {"x": {"install": "pip x"}}}"#.utf8)

@@ -2,10 +2,10 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the notice, from the "Initialized git" notice of `NoGit.dc.html`
-/// (`padding: 10px 8px 10px 14px`, dot 8, × 22).
+/// (`padding: 10px 8px 10px 14px`, dot 8, × 22) and the wrapping second line of `AppDialogs.dc.html`
+/// (`flex-wrap: wrap; gap: 0 12px`, 18-point lines).
 private enum NoticeMetrics {
     static let oneLineHeight: CGFloat = 42
-    static let twoLineHeight: CGFloat = 64
     static let paddingTop: CGFloat = 10
     static let paddingLeft: CGFloat = 14
     static let paddingRight: CGFloat = 8
@@ -18,9 +18,13 @@ private enum NoticeMetrics {
     static let titleHeight: CGFloat = 22
     static let titleRight: CGFloat = 20
     static let secondLineTop: CGFloat = 32
-    static let secondLineHeight: CGFloat = 18
-    /// Room kept for the action link after the detail.
-    static let actionRoom: CGFloat = 80
+    static let lineHeight: CGFloat = 18
+    /// Below the last line: a two-line notice is 64 tall.
+    static let paddingBottom: CGFloat = 14
+    /// A longer detail is cut on its third line.
+    static let maxDetailLines = 3
+    /// A text field draws its text this far in, so a link on its own line starts here to line up.
+    static let labelInset: CGFloat = 2
     static let fadeDuration: TimeInterval = 0.4
 }
 
@@ -39,8 +43,9 @@ package final class NoticeView: Surface {
     /// - Parameters:
     ///   - dot: Colour of the dot before the title.
     ///   - title: First line.
-    ///   - detail: Second line in muted text.
-    ///   - actionTitle: A link after the detail, such as `Commit…`.
+    ///   - detail: Muted text under the title; wraps onto up to three lines.
+    ///   - actionTitle: A link after the detail, such as `Commit…`; on a line of its own when the
+    ///     detail leaves no room for it.
     ///   - onAction: Runs when the link is clicked; the notice closes.
     package init(
         dot: DotStyle,
@@ -51,7 +56,7 @@ package final class NoticeView: Surface {
     ) {
         self.dot = StatusDotView(dot, diameter: Metrics.dotLarge)
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        self.detail = detail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
+        self.detail = detail.map(Self.detailLabel)
         if let actionTitle {
             let button = ChromeButton(actionTitle, style: .link)
             button.textFont = DesignTokens.Text.small.nsFont
@@ -94,7 +99,7 @@ package final class NoticeView: Surface {
     ) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
-        let height = detail == nil && action == nil ? NoticeMetrics.oneLineHeight : NoticeMetrics.twoLineHeight
+        let height = fittingHeight(width: width)
         frame = NSRect(
             x: host.bounds.width - width - DesignTokens.Space.s16,
             y: host.bounds.height - bottomInset - height,
@@ -126,6 +131,11 @@ package final class NoticeView: Surface {
         }
     }
 
+    /// The height the notice needs at `width`, with the detail wrapped and the link placed.
+    package func fittingHeight(width: CGFloat) -> CGFloat {
+        arrangement(width: width).height
+    }
+
     override package func layout() {
         super.layout()
         typealias Dims = NoticeMetrics
@@ -140,19 +150,70 @@ package final class NoticeView: Surface {
         dot.frame = NSRect(x: left, y: Dims.firstLineCentre - dotSize / 2, width: dotSize, height: dotSize)
         let titleWidth = closeButton.frame.minX - left - Dims.titleRight
         place(title, x: left + Dims.textX, top: Dims.paddingTop, height: Dims.titleHeight, width: titleWidth)
-        var x = left + Dims.textX
+        let arranged = arrangement(width: bounds.width)
+        if let detail, let frame = arranged.detail { detail.frame = frame }
+        if let action, let frame = arranged.action { action.frame = frame }
+    }
+
+    /// Frames under the title and the height they make.
+    private struct Arrangement {
+        var detail: NSRect?
+        var action: NSRect?
+        var height: CGFloat
+    }
+
+    /// The board's `flex-wrap` row: the link follows the detail when both fit on one line; otherwise
+    /// the detail wraps across the whole width and the link starts the next line, inside the card.
+    private func arrangement(width: CGFloat) -> Arrangement {
+        typealias Dims = NoticeMetrics
+        var result = Arrangement(height: Dims.oneLineHeight)
+        guard detail != nil || action != nil else { return result }
+        let x = Dims.paddingLeft + Dims.textX
+        let room = max(0, width - x - Dims.paddingRight)
+        let actionWidth = action.map { min($0.intrinsicContentSize.width, max(0, room - Dims.labelInset)) } ?? 0
+        var actionX = x
+        var actionTop = Dims.secondLineTop
+        var bottom = Dims.secondLineTop + Dims.lineHeight
         if let detail {
-            let width = min(detail.fittingWidth, bounds.width - x - Dims.actionRoom)
-            place(detail, x: x, top: Dims.secondLineTop, height: Dims.secondLineHeight, width: width)
-            x += width + DesignTokens.Space.s12
+            let oneLine = detail.fittingHeight(width: .greatestFiniteMagnitude)
+            let slack = (Dims.lineHeight - oneLine) / 2
+            let detailWidth = detail.fittingWidth
+            let gap = DesignTokens.Space.s12
+            if detailWidth + (action == nil ? 0 : gap + actionWidth) <= room {
+                result.detail = NSRect(x: x, y: Dims.secondLineTop + slack, width: detailWidth, height: oneLine)
+                actionX = x + detailWidth + gap
+            } else {
+                let height = detail.fittingHeight(width: room)
+                result.detail = NSRect(x: x, y: Dims.secondLineTop + slack, width: room, height: height)
+                bottom = Dims.secondLineTop + height + slack * 2
+                actionTop = bottom
+                actionX = x + Dims.labelInset
+                if action != nil { bottom += Dims.lineHeight }
+            }
         }
-        if let action {
-            action.frame = NSRect(
-                x: x,
-                y: Dims.secondLineTop,
-                width: action.intrinsicContentSize.width,
-                height: Dims.secondLineHeight
-            )
+        if action != nil {
+            result.action = NSRect(x: actionX, y: actionTop, width: actionWidth, height: Dims.lineHeight)
         }
+        result.height = bottom + Dims.paddingBottom
+        return result
+    }
+
+    /// Muted text that wraps with the board's 18-point lines.
+    private static func detailLabel(_ text: String) -> TextLabel {
+        let style = DesignTokens.Text.small
+        let label = TextLabel("", style: style, color: Theme.Color.textMuted).wraps(lines: NoticeMetrics.maxDetailLines)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = max(
+            0,
+            NoticeMetrics.lineHeight - NSLayoutManager().defaultLineHeight(for: style.nsFont)
+        )
+        label.attributedStringValue = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: style.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor, .paragraphStyle: paragraph,
+            ]
+        )
+        return label
     }
 }
