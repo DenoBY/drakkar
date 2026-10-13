@@ -112,8 +112,7 @@ final class CommitDiffTab: FlippedView, DiffViewDelegate {
 
     private func copyHash() {
         guard let hash = store.commit?.hash else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(hash, forType: .string)
+        CopyNotice.copy(hash, as: .hash, in: window)
         copy.title = "Copied"
         needsLayout = true
         copiedTask?.cancel()

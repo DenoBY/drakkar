@@ -3,11 +3,6 @@ import AppKit
 /// What the Files and CHANGED FILES trees share in their row menus and shortcuts.
 @MainActor
 enum TreeActions {
-    static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
     static func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
     }

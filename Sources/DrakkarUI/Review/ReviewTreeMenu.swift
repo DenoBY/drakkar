@@ -10,6 +10,8 @@ enum ReviewTreeMenu {
     struct Links {
         /// Opens a file in the Files mode.
         var openFile: (URL) -> Void
+        /// The window the "Copied …" notice goes to.
+        var window: () -> NSWindow?
     }
 
     static func entries(
@@ -46,7 +48,7 @@ enum ReviewTreeMenu {
             hint: "Moves it to the Trash after a confirmation"
         ) { [weak store] in
             guard let store else { return }
-            perform(.delete, scope, store: store)
+            perform(.delete, scope, store: store, window: nil)
         }
         delete.isDestructive = true
         delete.isEnabled = trashable
@@ -57,7 +59,7 @@ enum ReviewTreeMenu {
             .item(
                 MenuItem(title, icon: icon, key: Keymap.keys(of: command, in: keymap), hint: hint) { [weak store] in
                     guard let store else { return }
-                    perform(command, scope, store: store)
+                    perform(command, scope, store: store, window: links.window())
                 }
             )
         }
@@ -76,13 +78,14 @@ enum ReviewTreeMenu {
     }
 
     /// A tree command on the row of `scope`, from its menu or its shortcut; Rename… has no place here.
-    static func perform(_ command: TreeCommand, _ scope: ReviewScope, store: ReviewStore) {
+    static func perform(_ command: TreeCommand, _ scope: ReviewScope, store: ReviewStore, window: NSWindow?) {
         let path = path(of: scope)
         guard !path.isEmpty, let url = store.url(of: path) else { return }
         let absolute = url.path(percentEncoded: false)
         switch command {
-        case .copyPath: TreeActions.copy(absolute)
-        case .copyReference: TreeActions.copy(TreeActions.reference(path, isFolder: isFolder(scope)))
+        case .copyPath: CopyNotice.copy(absolute, as: isFolder(scope) ? .folderPath : .path, in: window)
+        case .copyReference:
+            CopyNotice.copy(TreeActions.reference(path, isFolder: isFolder(scope)), as: .reference, in: window)
         case .reveal: TreeActions.reveal(absolute)
         case .delete:
             if store.files(in: scope).contains(where: { $0.kind != .deleted }) { store.beginTrash(scope) }
