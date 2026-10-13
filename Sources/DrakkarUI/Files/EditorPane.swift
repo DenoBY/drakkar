@@ -15,7 +15,7 @@ protocol EditorPaneOwner: AnyObject {
     func paneTextChanged()
 }
 
-/// One editor tab's view: the scope row, the code with its gutter, and the change map.
+/// One editor tab's view: the code with its gutter, and the change map.
 final class EditorPane: FlippedView, NSTextViewDelegate {
     let document: EditorDocument
     let store: FilesStore
@@ -23,7 +23,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     let codeView = CodeTextView.make()
     private let scroll = NSScrollView()
     private let gutter: CodeGutter
-    private let crumb = ScopeRow()
     private let changeMap = ChangeMapView()
     private var coloring = SyntaxColoring()
     private var lines = LineIndex()
@@ -53,7 +52,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.delegate = self
         codeView.commands = self
         codeView.indentUnit = document.format.indentUnit
-        [crumb, scroll, changeMap].forEach(addSubview)
+        [scroll, changeMap].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
         NotificationCenter.default.addObserver(
             self,
@@ -118,7 +117,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         loaded = true
         document.replacementLoaded(replacement)
-        updateCrumb()
     }
 
     private func show(_ reveal: TextReveal) {
@@ -170,32 +168,14 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.toolTip = nil
     }
 
-    // MARK: - Scope row
-
-    private func updateCrumb() {
-        let caret = codeView.selectedRange().location
-        let text = codeView.string as NSString
-        let line = lines.line(of: caret)
-        let lineRange = text.lineRange(for: NSRange(location: min(caret, text.length), length: 0))
-        let current = text.substring(with: lineRange).trimmingCharacters(in: .newlines)
-        let chain = ScopeRow.chain(in: text, lines: lines, line: line, text: current)
-        crumb.show(chain, language: document.language)
-        if crumb.isHidden != chain.isEmpty {
-            crumb.isHidden = chain.isEmpty
-            needsLayout = true
-        }
-    }
-
     @objc private func scrolled() {
         language?.closePopups()
     }
 
     override func layout() {
         super.layout()
-        let crumbHeight = crumb.isHidden ? 0 : FilesMetrics.crumbHeight
         let mapWidth = FilesMetrics.changeMapWidth
-        crumb.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: crumbHeight)
-        scroll.frame = NSRect(x: 0, y: crumbHeight, width: bounds.width - mapWidth, height: bounds.height - crumbHeight)
+        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
         changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
     }
@@ -234,11 +214,9 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         owner?.paneTextChanged()
         language?.textChanged()
-        updateCrumb()
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        updateCrumb()
         gutter.needsDisplay = true
         language?.selectionChanged()
         let selection = codeView.selectedRange()
@@ -319,102 +297,5 @@ extension EditorPane: CodeTextViewCommands {
 
     func codeViewNextPlaceholder() -> Bool {
         language?.nextPlaceholder() ?? false
-    }
-}
-
-/// The row above the code that names the definitions around the caret: `class Connection › def attach(self)`.
-private final class ScopeRow: Surface {
-    private let label = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-
-    init() {
-        super.init(background: Theme.Color.surfaceSidebar)
-        dividers = [.bottom]
-        label.font = FilesFonts.codeCaption
-        addSubview(label)
-        isHidden = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Definition lines that enclose `line`, outermost first.
-    static func chain(in text: NSString, lines: LineIndex, line: Int, text current: String) -> [String] {
-        // Only the lines above the caret matter, and only a window of them keeps long files fast.
-        let first = max(0, line - 400)
-        var numbered: [(number: Int, text: String)] = []
-        for index in first..<line {
-            let start = lines.offset(line: index, column: 0)
-            let end = lines.offset(line: index, column: .max)
-            numbered.append((index + 1, text.substring(with: NSRange(location: start, length: end - start))))
-        }
-        let scopes = DiffScopes(lines: numbered)
-        var chain: [String] = []
-        var probe = (line: line + 1, text: current)
-        while let definition = scopes.enclosing(line: probe.line, text: probe.text) {
-            chain.insert(definition.text.trimmingCharacters(in: .whitespaces), at: 0)
-            probe = (definition.line, definition.text)
-        }
-        return chain
-    }
-
-    func show(_ chain: [String], language: SyntaxLanguage?) {
-        let font = label.font ?? FilesFonts.monoSmall
-        let text = NSMutableAttributedString()
-        for (index, definition) in chain.enumerated() {
-            if index > 0 {
-                text.append(
-                    NSAttributedString(
-                        string: " › ",
-                        attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-                    )
-                )
-            }
-            text.append(Self.colored(Self.signature(definition), language: language, font: font))
-        }
-        label.attributedStringValue = text
-        needsLayout = true
-    }
-
-    /// The definition without its body opener: `def attach(self, session_id)`.
-    private static func signature(_ line: String) -> String {
-        var text = line
-        for opener in [" {", ":", "{"] where text.hasSuffix(opener) {
-            text = String(text.dropLast(opener.count))
-        }
-        if let arrow = text.range(of: " ->") { text = String(text[..<arrow.lowerBound]) }
-        return text.trimmingCharacters(in: .whitespaces)
-    }
-
-    private static func colored(_ line: String, language: SyntaxLanguage?, font: NSFont) -> NSAttributedString {
-        let result = NSMutableAttributedString(
-            string: line,
-            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        guard let language else { return result }
-        var named = false
-        for token in SyntaxHighlighter.tokens(in: line, language: language) {
-            let range = NSRange(location: token.range.lowerBound, length: token.range.count)
-            result.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
-            if token.role == .function || token.role == .magic { named = true }
-        }
-        // A class name has no role of its own; the word after the keyword is the name.
-        if !named, let keyword = line.range(of: #"^\S+\s+"#, options: .regularExpression) {
-            let rest = line[keyword.upperBound...]
-            let name = rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
-            let start = line.utf16.distance(from: line.startIndex, to: keyword.upperBound)
-            result.addAttribute(
-                .foregroundColor,
-                value: Theme.Color.textPrimary.nsColor,
-                range: NSRange(location: start, length: name.utf16.count)
-            )
-        }
-        return result
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: FilesMetrics.crumbInset, height: bounds.height, width: bounds.width - FilesMetrics.crumbInset)
     }
 }

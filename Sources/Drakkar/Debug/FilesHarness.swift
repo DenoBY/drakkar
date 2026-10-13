@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, lsp, quick, find, findbar, conflict, diff.
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findbar, conflict, diff.
 @MainActor
 final class FilesHarness {
     private let store: AppStore
@@ -107,6 +107,9 @@ final class FilesHarness {
             type("reconnect", in: window)
             await settle(0.2)
             button(titled: "Find", in: window.contentView)?.onPress?()
+        case "scrolled":
+            guard let document = files.active else { return }
+            files.open(document.path, in: document.copy, at: .line(60, column: 8, length: 0))
         case "lsp":
             guard let document = files.active else { return }
             await settle(4)

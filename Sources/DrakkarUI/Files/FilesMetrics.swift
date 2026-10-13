@@ -62,9 +62,6 @@ enum FilesMetrics {
     static let numberPadding: CGFloat = 10
     static let changeBarWidth: CGFloat = 3
     static let changeBarGap: CGFloat = 15
-    /// The scope row above the code: 26 high, text from 78.
-    static let crumbHeight: CGFloat = 26
-    static let crumbInset: CGFloat = 78
     /// Change map right of the code.
     static let changeMapWidth: CGFloat = 10
     static let changeMapInset: CGFloat = 2
