@@ -74,8 +74,6 @@ enum ReviewMetrics {
 
     // MARK: - Diff
 
-    /// The file header over the diff: `min-height: 38px`.
-    static let fileHeaderHeight: CGFloat = 38
     /// Space left of the diff's note column, room for the background of ↶ (ReviewHunkRollback).
     static let diffNoteInset: CGFloat = Theme.Space.s4
 
@@ -191,10 +189,6 @@ enum ReviewType {
     static var strong12: NSFont { DesignTokens.Text.heading.resized(to: 12) }
     /// Mono 12 of chips and counts.
     static var mono12: NSFont { DesignTokens.Text.monoSmall.resized(to: 12) }
-    /// Bold mono 11 of the change letters.
-    static var letter: NSFont {
-        NSFontManager.shared.convert(DesignTokens.Text.monoSmall.nsFont, toHaveTrait: .boldFontMask)
-    }
     /// Semibold 12.5 of folder names.
     static var folder: NSFont { DesignTokens.Text.heading.resized(to: 12.5) }
     /// Semibold mono 13 of a folder name in a dialog title: `Delete 3 files in daemon?`.
