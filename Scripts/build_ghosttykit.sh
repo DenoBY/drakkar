@@ -4,8 +4,9 @@
 # (xcodebuild -downloadComponent MetalToolchain); Zig is fetched here because
 # Ghostty requires an exact version that Homebrew does not ship.
 #
-# Builds are cached in $DRAKKAR_CACHE/artifacts per commit and target, so other
-# worktrees of this repository only copy the result.
+# Small patches from Patches/ghostty are applied on top of the pinned commit (no
+# fork). Builds are cached in $DRAKKAR_CACHE/artifacts per commit, patches and
+# target, so other worktrees of this repository only copy the result.
 set -eu
 
 GHOSTTY_COMMIT=05dcf887ef51ea27821f20979493306ec3a19149
@@ -17,8 +18,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CACHE=${DRAKKAR_CACHE:-$HOME/.cache/drakkar}
 VENDOR=$ROOT/Vendor
 STAMP=$VENDOR/GhosttyKit.commit
-WANT="$GHOSTTY_COMMIT $XCFRAMEWORK_TARGET"
-ARTIFACT=$CACHE/artifacts/$GHOSTTY_COMMIT-$XCFRAMEWORK_TARGET
+PATCHES=$(ls "$ROOT"/Patches/ghostty/*.patch 2>/dev/null || true)
+PATCHES_ID=$( (cat $PATCHES 2>/dev/null || true) | shasum | cut -c1-12)
+WANT="$GHOSTTY_COMMIT $PATCHES_ID $XCFRAMEWORK_TARGET"
+ARTIFACT=$CACHE/artifacts/$GHOSTTY_COMMIT-$PATCHES_ID-$XCFRAMEWORK_TARGET
 
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -d "$VENDOR/GhosttyKit.xcframework" ]; then
   echo "GhosttyKit is up to date ($WANT)"
@@ -37,7 +40,11 @@ if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
     git clone --quiet --filter=blob:none https://github.com/ghostty-org/ghostty.git "$SRC"
   fi
   git -C "$SRC" fetch --quiet origin "$GHOSTTY_COMMIT"
-  git -C "$SRC" checkout --quiet --detach "$GHOSTTY_COMMIT"
+  git -C "$SRC" checkout --quiet --force --detach "$GHOSTTY_COMMIT"
+  git -C "$SRC" clean --quiet -fd src
+  for patch in $PATCHES; do
+    git -C "$SRC" apply "$patch"
+  done
 
   # Zig's HTTP client cannot authenticate to a proxy (it gets 407), so its
   # dependency downloads go direct.

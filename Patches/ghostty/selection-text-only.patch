@@ -1,0 +1,32 @@
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index 2e01d9b66..536dee47b 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -2958,6 +2958,17 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             var shaper_cells: ?[]const font.shape.Cell = null;
+             var shaper_cells_i: usize = 0;
+ 
++            // Selection is drawn only up to the row's last character, not over the blank
++            // cells after it (Drakkar patch: drakkar-selection-text-only).
++            const text_end: usize = text_end: {
++                var i: usize = cells_len;
++                while (i > 0) {
++                    i -= 1;
++                    if (cells_raw[i].hasText()) break :text_end i + 1;
++                }
++                break :text_end 0;
++            };
++
+             for (
+                 0..,
+                 cells_raw[0..cells_len],
+@@ -3047,7 +3058,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                         x;
+                     if (selection) |sel| {
+                         if (x_compare >= sel[0] and
+-                            x_compare <= sel[1]) break :selected .selection;
++                            x_compare <= sel[1] and
++                            x_compare < text_end) break :selected .selection;
+                     }
+ 
+                     // If we're highlighted, then we're selected. In the
