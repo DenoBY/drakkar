@@ -236,6 +236,7 @@ private final class QuickList: FlippedView {
         self.activeCopy = activeCopy
         frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
     }
 
     func rowRect(_ index: Int) -> NSRect {
@@ -326,6 +327,10 @@ private final class QuickList: FlippedView {
         return text
     }
 
+    override package func resetCursorRects() {
+        addPointingHand(over: NSRect(x: 0, y: 0, width: bounds.width, height: contentHeight))
+    }
+
     override package func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let index = Int(point.y / FilesMetrics.panelRow)
@@ -374,6 +379,7 @@ package final class PanelFooter: Surface {
         hints.attributedStringValue = text
         count.stringValue = trailing
         needsLayout = true
+        window?.invalidateCursorRects(for: self)
     }
 
     override package func layout() {
@@ -384,15 +390,23 @@ package final class PanelFooter: Surface {
         place(hints, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2 - countWidth))
     }
 
+    /// The hints from `Esc` on: Esc close is the only hint that is also a button.
+    private var closeHintRect: NSRect? {
+        let escStart = (hints.attributedStringValue.string as NSString).range(of: "Esc")
+        guard escStart.location != NSNotFound else { return nil }
+        let before = hints.attributedStringValue.attributedSubstring(
+            from: NSRange(location: 0, length: escStart.location)
+        ).size().width
+        let minX = hints.frame.minX + before
+        return NSRect(x: minX, y: 0, width: max(0, hints.frame.maxX - minX), height: bounds.height)
+    }
+
+    override package func resetCursorRects() {
+        if let closeHintRect { addPointingHand(over: closeHintRect) }
+    }
+
     override package func mouseDown(with event: NSEvent) {
-        // Esc close is the only hint that is also a button.
         let point = convert(event.locationInWindow, from: nil)
-        if point.x < hints.frame.maxX, (hints.stringValue as NSString).range(of: "Esc").location != NSNotFound {
-            let escStart = (hints.attributedStringValue.string as NSString).range(of: "Esc")
-            let before = hints.attributedStringValue.attributedSubstring(
-                from: NSRange(location: 0, length: escStart.location)
-            ).size().width
-            if point.x >= hints.frame.minX + before { onClose?() }
-        }
+        if let closeHintRect, closeHintRect.contains(point) { onClose?() }
     }
 }

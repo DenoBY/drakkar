@@ -458,6 +458,7 @@ private final class HitList: FlippedView {
         self.query = query
         frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
     }
 
     private var lines: [NSAttributedString] = []
@@ -522,6 +523,10 @@ private final class HitList: FlippedView {
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
             )
         }
+    }
+
+    override package func resetCursorRects() {
+        addPointingHand(over: NSRect(x: 0, y: 0, width: bounds.width, height: contentHeight))
     }
 
     override package func mouseDown(with event: NSEvent) {

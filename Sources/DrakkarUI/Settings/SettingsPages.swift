@@ -82,7 +82,7 @@ private struct NavItem: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 

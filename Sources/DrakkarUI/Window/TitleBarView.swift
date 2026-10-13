@@ -320,6 +320,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
             color: Theme.Color.textMuted
         )
         super.init(background: isSelected ? Theme.Color.surfaceChrome : nil)
+        showsPointingHand = true
         dividers = [.right]
         dot.style = project.tabs.isEmpty ? .idle : project.status.dotStyle
         if project.status == .idle || project.status == .stopped { dot.style = .idle }

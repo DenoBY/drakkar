@@ -108,6 +108,13 @@ extension SettingsIcon {
     }
 }
 
+extension View {
+    /// The plain look of the Settings buttons, with the pointing hand while the button can be clicked.
+    func settingsButtonStyle(enabled: Bool = true) -> some View {
+        buttonStyle(.plain).pointerStyle(enabled ? .link : nil)
+    }
+}
+
 /// The box look of fields: terminal surface, control border, 6-point corners.
 struct SettingsFieldBackground: ViewModifier {
     var highlighted = false
@@ -179,7 +186,7 @@ struct SettingsSwitch: View {
             .frame(minHeight: DesignTokens.Size.control)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")
     }
@@ -224,7 +231,7 @@ struct SettingsSegmented: View {
                     )
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .settingsButtonStyle()
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -279,7 +286,7 @@ struct SettingsSelect: View {
             .modifier(SettingsFieldBackground(highlighted: isOpen))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
         .overlay(alignment: .topLeading) {
             if isOpen {
                 list.offset(y: DesignTokens.Size.control + DesignTokens.Space.s4)
@@ -321,7 +328,7 @@ struct SettingsSelect: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .settingsButtonStyle()
                     }
                 }
             }
@@ -366,7 +373,7 @@ struct SettingsButton: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
     }
 }
 
@@ -380,7 +387,7 @@ struct SettingsLink: View {
         Button(action: action) {
             Text(title).font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle()
     }
 }
 
@@ -446,7 +453,7 @@ struct SettingsStepper: View {
                 .frame(width: SettingsMetrics.stepperButton, height: DesignTokens.Size.control)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
     }
 }

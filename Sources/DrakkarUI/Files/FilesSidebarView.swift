@@ -363,6 +363,7 @@ private final class TreeCell: Surface {
         more.isHidden = !menuOpen
         more.isOn = menuOpen
         toolTip = row.mark.map { "\(row.path) · \($0.word)" }
+        showsPointingHand = true
     }
 
     func showRename(_ row: FileTreeRow, commit: @escaping (String) -> Void, cancel: @escaping () -> Void) {
@@ -467,6 +468,7 @@ private final class CopyPickerButton: Surface {
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = "Which branch to show. Follows the active tab."
+        showsPointingHand = true
         [icon, label, chevron].forEach(addSubview)
     }
 

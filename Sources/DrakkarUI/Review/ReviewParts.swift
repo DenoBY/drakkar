@@ -107,6 +107,7 @@ package final class ReviewModeSwitch: Surface {
             key = TextLabel(choice.key, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
             super.init(cornerRadius: DesignTokens.Radius.sm)
             toolTip = choice.hint
+            showsPointingHand = true
             addSubview(title)
             addSubview(key)
         }
@@ -222,7 +223,7 @@ final class DottedLink: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
+        addPointingHand()
     }
 
     override func mouseUp(with event: NSEvent) {

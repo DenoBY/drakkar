@@ -463,6 +463,10 @@ private final class CheckRow: ClickableSurface {
         place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
     }
 
+    override func resetCursorRects() {
+        addPointingHand()
+    }
+
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return }

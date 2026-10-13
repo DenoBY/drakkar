@@ -89,6 +89,10 @@ final class DiffChangeMapView: NSView {
         }
     }
 
+    override func resetCursorRects() {
+        addPointingHand()
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let scale = documentHeight > bounds.height && bounds.height > 0 ? documentHeight / bounds.height : 1

@@ -130,6 +130,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         self.query = query
         updateOverlay()
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
     }
 
     private var selectedRow: (row: SessionRow, top: CGFloat)? {
@@ -619,6 +620,10 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             return row
         }
         return nil
+    }
+
+    override func resetCursorRects() {
+        for case .row(_, let top) in entries { addPointingHand(over: rowRect(top: top)) }
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -574,6 +574,7 @@ private final class StripButton: Surface {
     init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
         tick.color = Theme.Color.statusDone
+        showsPointingHand = true
         tick.onPress = { [weak self] in self?.onPress?() }
         [tick, label].forEach(addSubview)
     }

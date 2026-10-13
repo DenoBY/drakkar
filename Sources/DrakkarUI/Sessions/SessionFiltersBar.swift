@@ -277,6 +277,10 @@ private final class FilterSegments: Panel {
             )
         }
 
+        override func resetCursorRects() {
+            addPointingHand()
+        }
+
         override func mouseDown(with event: NSEvent) {
             onPress?()
         }
@@ -366,6 +370,10 @@ private final class FilterToggle: Panel {
         let countText = "\(count)" as NSString
         let countSize = countText.size(withAttributes: countAttributes)
         countText.draw(at: NSPoint(x: x, y: (bounds.height - countSize.height) / 2), withAttributes: countAttributes)
+    }
+
+    override func resetCursorRects() {
+        addPointingHand()
     }
 
     override func mouseDown(with event: NSEvent) {

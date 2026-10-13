@@ -367,6 +367,7 @@ private final class CompletionPopup: Surface {
         server.stringValue = name
         rows.needsDisplay = true
         needsLayout = true
+        window?.invalidateCursorRects(for: self)
     }
 
     private var rowCount: Int { min(ranked.count, FilesMetrics.completionVisibleRows) }
@@ -475,6 +476,11 @@ private final class CompletionPopup: Surface {
         case .constant, .enumMember, .value: ("c", Theme.Color.syntaxNumber)
         default: ("◇", Theme.Color.statusWorking)
         }
+    }
+
+    override func resetCursorRects() {
+        let height = CGFloat(rowCount) * FilesMetrics.completionRow
+        addPointingHand(over: NSRect(x: 0, y: DesignTokens.Space.s4, width: bounds.width, height: height))
     }
 
     override func mouseDown(with event: NSEvent) {

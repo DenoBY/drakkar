@@ -124,6 +124,7 @@ private final class FolderRow: Surface {
         self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         [chevron, icon, name, self.count].forEach(addSubview)
+        showsPointingHand = true
         if let notes = self.notes { addSubview(notes) }
         setAccessibilityRole(.button)
         setAccessibilityLabel(path)
@@ -182,6 +183,7 @@ private final class FileRow: Surface {
             stat = TextLabel(parts.joined(separator: " "), style: DesignTokens.Text.monoSmall, color: color)
         }
         super.init(background: selected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        showsPointingHand = true
         [letter, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
         toolTip = file.path

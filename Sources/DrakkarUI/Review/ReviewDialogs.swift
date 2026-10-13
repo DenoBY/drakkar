@@ -695,6 +695,7 @@ private final class ClickRow: FlippedView {
         super.init(frame: .zero)
         addSubview(content)
         setAccessibilityRole(.checkBox)
+        showsPointingHand = true
     }
 
     @available(*, unavailable)

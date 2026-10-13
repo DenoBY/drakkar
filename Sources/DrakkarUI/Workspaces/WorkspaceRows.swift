@@ -81,6 +81,7 @@ package final class WorkspaceRowView: Surface {
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         more.iconSize = RowMetrics.moreIcon
+        showsPointingHand = true
         more.toolTip = "Actions · or right-click the row"
         more.textColor = Theme.Color.textBody
         more.onPress = { [weak self] in
@@ -195,6 +196,7 @@ package final class TabRowView: Surface {
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         glyph.alignment = .center
+        showsPointingHand = true
         [glyph, name, trailing, count].forEach(addSubview)
     }
 
