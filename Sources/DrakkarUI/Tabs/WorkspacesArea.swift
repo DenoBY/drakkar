@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
+import DrakkarTerminal
 
 /// The Workspaces work area: the tab strip and the active tab's panes.
 ///
@@ -49,6 +50,18 @@ package final class WorkspacesArea: FlippedView {
     package func moveFocus(by offset: Int) {
         guard let id = project?.activeTabID else { return }
         tabViews[id]?.moveFocus(by: offset)
+    }
+
+    /// Moves keyboard focus to the pane next to the focused one on `side`, when a terminal pane has focus.
+    package func focusNeighbour(on side: PaneSide) {
+        guard hasTerminalFocus, let id = project?.activeTabID else { return }
+        tabViews[id]?.focusNeighbour(on: side)
+    }
+
+    /// Whether a terminal of this area has keyboard focus, not a text field or the editor.
+    package var hasTerminalFocus: Bool {
+        guard let responder = window?.firstResponder as? NSView else { return false }
+        return responder is TerminalView && responder.isDescendant(of: self)
     }
 
     private func render() {

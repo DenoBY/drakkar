@@ -52,6 +52,11 @@ final class TabContentView: FlippedView {
         if offset > 0 { splitView?.focusNext() } else { splitView?.focusPrevious() }
     }
 
+    /// Focuses the pane adjacent on `side`.
+    func focusNeighbour(on side: PaneSide) {
+        splitView?.focusNeighbour(on: side)
+    }
+
     override func layout() {
         super.layout()
         // Splits are built at a real size: dividers placed in a zero-sized view stay collapsed.

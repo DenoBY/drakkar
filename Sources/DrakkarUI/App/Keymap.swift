@@ -234,6 +234,34 @@ package enum Keymap {
             defaultKeys: "⌘[",
             selector: "previousPane:"
         ),
+        KeyCommand(
+            id: "focusPaneLeft",
+            name: "Focus pane left",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌘←",
+            selector: "focusPaneLeft:"
+        ),
+        KeyCommand(
+            id: "focusPaneRight",
+            name: "Focus pane right",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌘→",
+            selector: "focusPaneRight:"
+        ),
+        KeyCommand(
+            id: "focusPaneUp",
+            name: "Focus pane up",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌘↑",
+            selector: "focusPaneUp:"
+        ),
+        KeyCommand(
+            id: "focusPaneDown",
+            name: "Focus pane down",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌘↓",
+            selector: "focusPaneDown:"
+        ),
         KeyCommand(id: "nextTab", name: "Next tab", group: "TABS & PANES", defaultKeys: "⌘}", selector: "nextTab:"),
         KeyCommand(
             id: "previousTab",

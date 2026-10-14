@@ -330,6 +330,26 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.moveFocus(by: -1)
     }
 
+    /// Focuses the pane to the left (⇧⌘←).
+    @objc package func focusPaneLeft(_ sender: Any?) {
+        projectView?.workspacesArea.focusNeighbour(on: .left)
+    }
+
+    /// Focuses the pane to the right (⇧⌘→).
+    @objc package func focusPaneRight(_ sender: Any?) {
+        projectView?.workspacesArea.focusNeighbour(on: .right)
+    }
+
+    /// Focuses the pane above (⇧⌘↑).
+    @objc package func focusPaneUp(_ sender: Any?) {
+        projectView?.workspacesArea.focusNeighbour(on: .up)
+    }
+
+    /// Focuses the pane below (⇧⌘↓).
+    @objc package func focusPaneDown(_ sender: Any?) {
+        projectView?.workspacesArea.focusNeighbour(on: .down)
+    }
+
     /// Shows the next tab (⇧⌘]).
     @objc package func nextTab(_ sender: Any?) {
         selectTab(by: 1)
@@ -396,6 +416,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
             return project.mode == .workspaces
+        case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
+            #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)):
+            // Disabled elsewhere, so ⇧⌘←/→ stay text selection in the editor and fields.
+            return project.mode == .workspaces && projectView?.workspacesArea.hasTerminalFocus == true
         case #selector(toggleProjectSidebar(_:)):
             menuItem.title = project.isSidebarHidden ? "Show Sidebar" : "Hide Sidebar"
             return true
