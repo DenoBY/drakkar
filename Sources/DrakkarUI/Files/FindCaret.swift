@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The selection never covers a match there: the current match is the view's own pill, the same with
 /// either focus, and a selection drawn over it would hide it (in grey when the find field has focus).
-/// Only Esc, which closes the bar, selects the current match.
+/// Closing the bar (Esc or the close button) selects nothing either: the caret stays at the end of the current match.
 enum FindCaret {
     /// The index of the match to make current: the first one at or after the caret.
     ///
