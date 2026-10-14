@@ -9,8 +9,8 @@ protocol EditorPaneOwner: AnyObject {
     func paneWantsFind(replace: Bool)
     /// Moves to the next or previous match of the find bar.
     func paneWantsFindNext(backwards: Bool)
-    /// Esc in the code: closes the find bar.
-    func paneCancelled()
+    /// Esc in the code: closes the find bar; false when it was not open.
+    func paneCancelled() -> Bool
     /// The text changed: matches of the find bar move.
     func paneTextChanged()
     /// Open in Review from the editor's menu: Review on the copy the file belongs to.
@@ -332,9 +332,9 @@ extension EditorPane: CodeTextViewCommands {
         owner?.paneWantsFindNext(backwards: backwards)
     }
 
-    func codeViewCancel() {
-        if language?.closePopups() == true { return }
-        owner?.paneCancelled()
+    func codeViewCancel() -> Bool {
+        if language?.closePopups() == true { return true }
+        return owner?.paneCancelled() ?? false
     }
 
     func codeViewGoToDefinition(at offset: Int) {

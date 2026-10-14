@@ -11,8 +11,8 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewFind(replace: Bool)
     /// ⌘G and ⇧⌘G.
     func codeViewFindNext(backwards: Bool)
-    /// Esc when no popup of the view is open.
-    func codeViewCancel()
+    /// Esc when no popup of the view is open; true when it closed something (the find bar).
+    func codeViewCancel() -> Bool
     /// The context menu's "Go to definition" at a text offset.
     func codeViewGoToDefinition(at offset: Int)
     /// The mouse moved over the text or ⌘ changed: the character under the mouse, `nil` off the text.
@@ -493,7 +493,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     override func cancelOperation(_ sender: Any?) {
         if commands?.codeViewCompletionKey(.cancel) == true { return }
-        commands?.codeViewCancel()
+        if commands?.codeViewCancel() == true { return }
+        // Not `super`: NSTextView's Esc starts autocompletion.
+        if let caret = SelectionCaret.collapsed(selectedRange(), caret: selectionCaretOffset) {
+            setSelectedRange(NSRange(location: caret, length: 0))
+        }
     }
 
     override func insertNewline(_ sender: Any?) {

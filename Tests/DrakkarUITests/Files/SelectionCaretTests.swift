@@ -76,3 +76,18 @@ struct CodeSelectionCaretTests {
         #expect(view.selectionCaretOffset == 7)
     }
 }
+
+@Suite("Esc with a selection")
+struct SelectionEscapeTests {
+    @Test("The caret stays at the active end")
+    func activeEnd() {
+        #expect(SelectionCaret.collapsed(range(4, 3), caret: 7) == 7)
+        #expect(SelectionCaret.collapsed(range(4, 3), caret: 4) == 4)
+    }
+
+    @Test("A stale caret is clamped into the selection; no selection means nothing to do")
+    func clampedAndEmpty() {
+        #expect(SelectionCaret.collapsed(range(4, 3), caret: 99) == 7)
+        #expect(SelectionCaret.collapsed(range(4, 0), caret: 4) == nil)
+    }
+}

@@ -474,8 +474,10 @@ extension FilesWorkArea: EditorPaneOwner {
         pane.scrollToCenter(matches[next])
     }
 
-    func paneCancelled() {
-        if findBar.isOpen { closeFindBar() }
+    func paneCancelled() -> Bool {
+        guard findBar.isOpen else { return false }
+        closeFindBar()
+        return true
     }
 
     func paneTextChanged() {
