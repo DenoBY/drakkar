@@ -57,6 +57,17 @@ final class ChromeScroller: NSScroller {
 
 /// The scroll view of the app: its scrollers show the pointing hand, not the cursor of the content below.
 package class ChromeScrollView: NSScrollView {
+    /// Keeps the document as wide as the clip view, so a legacy scroller takes its width from the content
+    /// and rows keep equal left and right insets.
+    package var tracksContentWidth = false
+
+    override package func tile() {
+        super.tile()
+        guard tracksContentWidth, contentSize.width > 0, let document = documentView else { return }
+        let width = contentSize.width
+        if document.frame.width != width { document.setFrameSize(NSSize(width: width, height: document.frame.height)) }
+    }
+
     override package init(frame: NSRect) {
         super.init(frame: frame)
         verticalScroller = ChromeScroller()

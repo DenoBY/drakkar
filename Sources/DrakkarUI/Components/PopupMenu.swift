@@ -176,6 +176,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.documentView = list
+        scrollView.tracksContentWidth = true
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
@@ -334,18 +335,21 @@ package final class PopupMenu: Surface, OverlayMenu {
                 if !query.isEmpty { item.isCollapsed = false }
                 let row = rowView(item, entryIndex: index, width: width)
                 row.frame.origin = NSPoint(x: 0, y: y)
+                row.autoresizingMask = .width
                 rows.append(row)
                 y += Metrics.menuRowHeight
             case .divider:
                 let inset = MenuMetrics.dividerInset
                 let line = view(at: index) { Surface(background: Theme.Color.borderDivider) }
                 line.frame = NSRect(x: inset, y: y + MenuMetrics.dividerMargin, width: width - inset * 2, height: 1)
+                line.autoresizingMask = .width
                 y += MenuMetrics.dividerMargin * 2 + 1
             case .header(let title, let glyph, let glyphColor, let icon, let trailing):
                 let header = view(at: index) {
                     MenuHeaderView(title: title, glyph: glyph, glyphColor: glyphColor, icon: icon, trailing: trailing)
                 }
                 header.frame = NSRect(x: 0, y: y, width: width, height: Metrics.menuHeaderHeight)
+                header.autoresizingMask = .width
                 y += Metrics.menuHeaderHeight
             }
         }
@@ -355,6 +359,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             if view.isHidden != isHidden { view.isHidden = isHidden }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
+        scrollView.tile()
         updateCursor()
     }
 

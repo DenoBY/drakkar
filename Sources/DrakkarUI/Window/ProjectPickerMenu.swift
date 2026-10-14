@@ -109,6 +109,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.documentView = content
+        scrollView.tracksContentWidth = true
         scrollView.onScroll = { [weak self] in self?.updateSticky() }
         listArea.clipsToBounds = true
         [scrollView, sticky].forEach(listArea.addSubview)
@@ -182,6 +183,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             y = addRecent(shown.recent, width: width, top: y, divided: !shown.open.isEmpty)
         }
         content.frame = NSRect(x: 0, y: 0, width: width, height: y)
+        scrollView.tile()
         clearHint.isHidden = query.isEmpty
         if host != nil { fitHeight() }
         scrollView.contentView.scroll(to: .zero)
@@ -214,6 +216,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             let line = Surface(background: Theme.Color.borderDivider)
             let inset = PickerMetrics.dividerInset
             line.frame = NSRect(x: inset, y: y + PickerMetrics.dividerMargin, width: width - inset * 2, height: 1)
+            line.autoresizingMask = .width
             content.addSubview(line)
             y += PickerMetrics.dividerMargin * 2 + 1
         }
@@ -223,6 +226,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             if let name = entry.group, name != group {
                 let row = PickerGroupView(name: name)
                 row.frame = NSRect(x: 0, y: y, width: width, height: PickerMetrics.groupHeight)
+                row.autoresizingMask = .width
                 content.addSubview(row)
                 y += PickerMetrics.groupHeight
             }
@@ -243,6 +247,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             trailing: nil
         )
         header.frame = NSRect(x: 0, y: top, width: width, height: PickerMetrics.headerHeight)
+        header.autoresizingMask = .width
         content.addSubview(header)
         headers.append((title, top))
         return top + PickerMetrics.headerHeight
@@ -255,6 +260,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         action: @escaping (ProjectPickerMenu) -> Void
     ) -> CGFloat {
         row.frame = NSRect(x: 0, y: top, width: width, height: PickerMetrics.rowHeight)
+        row.autoresizingMask = .width
         content.addSubview(row)
         let index = targets.count
         targets.append((row, { [weak self] in self?.pick(action) }))
@@ -346,7 +352,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             top = min(0, next.top - offset - PickerMetrics.headerHeight)
         }
         sticky.show(current.title)
-        sticky.frame = NSRect(x: 0, y: top, width: listArea.bounds.width, height: PickerMetrics.headerHeight)
+        sticky.frame = NSRect(x: 0, y: top, width: scrollView.contentSize.width, height: PickerMetrics.headerHeight)
         sticky.isHidden = false
     }
 

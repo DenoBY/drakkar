@@ -20,7 +20,7 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Files ⌘3, Review ⌘4) and the mode's content.
+/// The sidebar: mode items (Workspaces ⌘1, Sessions ⌘2, Review ⌘3, Files ⌘4) and the mode's content.
 ///
 /// A folder without git has no Review item.
 package final class SidebarView: Surface {
@@ -40,8 +40,8 @@ package final class SidebarView: Surface {
         modeItems = [
             ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, key: "⌘1"),
             ModeItem(.sessions, title: "Sessions", icon: .sessions, key: "⌘2"),
-            ModeItem(.files, title: "Files", icon: .folder, key: "⌘3"),
-            ModeItem(.review, title: "Review", icon: .review, key: "⌘4"),
+            ModeItem(.review, title: "Review", icon: .review, key: "⌘3"),
+            ModeItem(.files, title: "Files", icon: .folder, key: "⌘4"),
         ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)

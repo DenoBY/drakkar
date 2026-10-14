@@ -21,7 +21,7 @@ extension FilesActions {
     }
 }
 
-/// The Files mode (⌘3) of every project window: tree, editor tabs, Open file and Find in files.
+/// The Files mode (⌘4) of every project window: tree, editor tabs, Open file and Find in files.
 ///
 /// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
 /// ``WindowHooks/findInFiles`` and ``WindowHooks/openFileInEditor``.
