@@ -66,6 +66,14 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var node: TreeNode {
         TreeNode(depth: depth, isFolder: isFolder, isExpanded: isExpanded)
     }
+
+    /// True for a folder Expand all opens in All.
+    ///
+    /// Ignored and tool folders (`.venv`, `node_modules`) can hold thousands of files: they stay closed
+    /// until opened by hand.
+    package var opensWithExpandAll: Bool {
+        isFolder && mark != .ignored && !NoisePaths.isNoise(id)
+    }
 }
 
 /// Builds the rows of the Files tree from a copy's file list and git status.
@@ -95,10 +103,16 @@ package struct FileTree: Sendable {
     ///
     /// - Parameters:
     ///   - filter: All files, or changes only.
-    ///   - expanded: Folder paths (no trailing `/`) that are open; ignored in Changes.
+    ///   - expanded: Folder paths (no trailing `/`) that are open in All; every other folder is closed.
+    ///   - collapsed: Folder paths closed in Changes; every other folder is open.
     ///   - hideNoise: Leaves out tool folders such as `.venv` and `node_modules`.
     /// - Returns: The rows top to bottom.
-    package func rows(filter: TreeFilter, expanded: Set<String>, hideNoise: Bool) -> [FileTreeRow] {
+    package func rows(
+        filter: TreeFilter,
+        expanded: Set<String>,
+        collapsed: Set<String> = [],
+        hideNoise: Bool
+    ) -> [FileTreeRow] {
         let root = Node(name: "", path: "")
         for file in files where filter == .all || marks[file]?.isChange == true {
             if hideNoise, NoisePaths.isNoise(file) { continue }
@@ -118,8 +132,27 @@ package struct FileTree: Sendable {
             }
         }
         var rows: [FileTreeRow] = []
-        root.flatten(into: &rows, depth: 0, expanded: filter == .changes ? nil : expanded)
+        let isOpen: (String) -> Bool =
+            filter == .changes ? { !collapsed.contains($0) } : { expanded.contains($0) }
+        root.flatten(into: &rows, depth: 0, isOpen: isOpen)
         return rows
+    }
+
+    /// Every folder above the files `filter` shows, paths without the trailing `/`.
+    ///
+    /// Ignored entries are not in ``files``, so their folders are left out. One pass over the listed
+    /// paths, nothing read from disk: Expand all and Collapse all stay fast on a large repository.
+    package func folders(filter: TreeFilter) -> Set<String> {
+        var folders = Set<String>()
+        for file in files where filter == .all || marks[file]?.isChange == true {
+            var end = file.endIndex
+            // From the file's own folder up; a folder met before had its parents added then.
+            while let slash = file[..<end].lastIndex(of: "/") {
+                guard folders.insert(String(file[..<slash])).inserted else { break }
+                end = slash
+            }
+        }
+        return folders
     }
 }
 
@@ -162,7 +195,7 @@ private final class Node {
         return node
     }
 
-    func flatten(into rows: inout [FileTreeRow], depth: Int, expanded: Set<String>?) {
+    func flatten(into rows: inout [FileTreeRow], depth: Int, isOpen: (String) -> Bool) {
         let sorted = children.values.sorted { lhs, rhs in
             if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -190,7 +223,7 @@ private final class Node {
                 shown = only
                 name += "/" + only.name
             }
-            let open = expanded?.contains(shown.path) ?? true
+            let open = isOpen(shown.path)
             rows.append(
                 FileTreeRow(
                     id: shown.path + "/",
@@ -201,7 +234,7 @@ private final class Node {
                     mark: shown.isIgnored ? .ignored : nil
                 )
             )
-            if open { shown.flatten(into: &rows, depth: depth + 1, expanded: expanded) }
+            if open { shown.flatten(into: &rows, depth: depth + 1, isOpen: isOpen) }
         }
     }
 }

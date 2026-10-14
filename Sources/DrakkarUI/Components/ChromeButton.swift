@@ -99,6 +99,7 @@ package class ChromeButton: NSControl {
 
     override package var isEnabled: Bool {
         didSet {
+            if !isEnabled { hovering = false }
             needsDisplay = true
             window?.invalidateCursorRects(for: self)
         }
@@ -303,7 +304,8 @@ package class ChromeButton: NSControl {
     }
 
     override package func mouseEntered(with event: NSEvent) {
-        hovering = true
+        // A dim button does not light up: there is nothing to press.
+        hovering = isEnabled
         needsDisplay = true
     }
 

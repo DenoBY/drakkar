@@ -30,6 +30,8 @@ package final class FilesStore {
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in All per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
+    /// Folders closed in Changes per copy; there everything starts open.
+    package internal(set) var collapsedChanges: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
     package internal(set) var activeID: UUID?
@@ -217,17 +219,27 @@ package final class FilesStore {
 
     /// Rows of the tree for the shown copy.
     package var rows: [FileTreeRow] {
-        guard let listing = listings[copyPath] else { return [] }
+        guard let tree else { return [] }
+        let hideNoise = project?.app?.settings.hideNoiseInFileTree ?? true
+        return tree.rows(
+            filter: filter,
+            expanded: expanded[copyPath] ?? [],
+            collapsed: collapsedChanges[copyPath] ?? [],
+            hideNoise: hideNoise
+        )
+    }
+
+    /// The listing of the shown copy as a tree; `nil` before it is listed.
+    private var tree: FileTree? {
+        guard let listing = listings[copyPath] else { return nil }
         // The workspaces' folder holds the other copies; the copy picker shows them, not the tree.
         let worktrees = (project?.app?.settings.worktreesFolder ?? ".worktrees") + "/"
-        let tree = FileTree(
+        return FileTree(
             files: listing.files.filter { !$0.hasPrefix(worktrees) },
             ignored: listing.ignored.filter { $0 != worktrees && !$0.hasPrefix(worktrees) },
             ignoredContents: listing.ignoredContents,
             marks: listing.marks
         )
-        let hideNoise = project?.app?.settings.hideNoiseInFileTree ?? true
-        return tree.rows(filter: filter, expanded: expanded[copyPath] ?? [], hideNoise: hideNoise)
     }
 
     /// Number of changed files in the shown copy, for the Changes hint.
@@ -238,6 +250,12 @@ package final class FilesStore {
     /// Opens or closes a folder row.
     package func toggle(_ row: FileTreeRow) {
         guard row.isFolder else { return }
+        guard filter == .all else {
+            var closed = collapsedChanges[copyPath] ?? []
+            if closed.remove(row.path) == nil { closed.insert(row.path) }
+            collapsedChanges[copyPath] = closed
+            return
+        }
         var open = expanded[copyPath] ?? []
         if open.contains(row.path) {
             open.remove(row.path)
@@ -248,16 +266,69 @@ package final class FilesStore {
         expanded[copyPath] = open
     }
 
-    /// Opens the folders above `path` so its row shows; Changes keeps its own folders.
+    /// Opens the folders above `path` so its row shows, in the shown view (All or Changes).
     package func expandParents(of path: String) {
-        guard filter == .all else { return }
-        var open = expanded[copyPath] ?? []
+        var parents: [String] = []
         var folder = ""
         for part in path.split(separator: "/").dropLast() {
             folder += (folder.isEmpty ? "" : "/") + part
-            open.insert(folder)
+            parents.append(folder)
         }
-        if open != (expanded[copyPath] ?? []) { expanded[copyPath] = open }
+        if filter == .changes {
+            let closed = collapsedChanges[copyPath] ?? []
+            let left = closed.subtracting(parents)
+            if left != closed { collapsedChanges[copyPath] = left }
+            return
+        }
+        let open = expanded[copyPath] ?? []
+        let opened = open.union(parents)
+        if opened != open { expanded[copyPath] = opened }
+    }
+
+    /// Expand all of the tree's header: opens every listed folder of the shown view.
+    ///
+    /// In All it works on the listing already in memory: ignored and tool folders stay closed (folders
+    /// opened by hand stay open), nothing is read from disk.
+    package func expandAll() {
+        guard filter == .all else {
+            collapsedChanges[copyPath] = nil
+            return
+        }
+        guard let tree else { return }
+        let folders = tree.folders(filter: .all).filter { !NoisePaths.isNoise($0 + "/") }
+        expanded[copyPath] = (expanded[copyPath] ?? []).union(folders)
+    }
+
+    /// Collapse all of the tree's header: closes every folder of the shown view.
+    package func collapseAll() {
+        guard filter == .all else {
+            collapsedChanges[copyPath] = tree?.folders(filter: .changes)
+            return
+        }
+        expanded[copyPath] = nil
+    }
+
+    /// What Expand all and Collapse all can do on `rows`, the rows the tree shows.
+    package func folds(of rows: [FileTreeRow]) -> TreeFolds {
+        // In Changes Expand all opens every folder; in All it leaves ignored and tool folders closed.
+        let opens: (FileTreeRow) -> Bool = filter == .changes ? \.isFolder : \.opensWithExpandAll
+        return TreeFolds(
+            canExpand: rows.contains { opens($0) && !$0.isExpanded },
+            canCollapse: rows.contains { $0.isFolder && $0.isExpanded }
+        )
+    }
+
+    /// Select opened file: shows the active tab's file in the tree.
+    ///
+    /// Switches to the tab's copy, and to All when Changes leaves the file out, then opens the folders
+    /// above it.
+    /// - Returns: The file's path in its copy; `nil` without an active tab.
+    package func revealActive() -> String? {
+        guard let document = active else { return nil }
+        if document.copy != copyPath { showCopy(document.copy) }
+        if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .all }
+        expandParents(of: document.path)
+        return document.path
     }
 
     private func loadIgnored(_ folder: String, in copy: URL) async {

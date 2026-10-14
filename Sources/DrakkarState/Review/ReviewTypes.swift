@@ -127,6 +127,16 @@ package nonisolated enum ReviewTree {
         return rows
     }
 
+    /// The paths of every folder row, the keys Collapse all puts in `collapsed`.
+    package static func folders(_ files: [ReviewFile]) -> Set<String> {
+        Set(
+            rows(files).compactMap {
+                if case .folder(let path, _, _, _) = $0 { return path }
+                return nil
+            }
+        )
+    }
+
     /// Files in the order the tree shows them, for picking the first one.
     package static func ordered(_ files: [ReviewFile]) -> [ReviewFile] {
         rows(files).compactMap {

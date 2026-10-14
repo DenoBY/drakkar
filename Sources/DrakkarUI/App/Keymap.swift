@@ -39,6 +39,38 @@ package enum TreeCommand: String, CaseIterable, Sendable {
     }
 }
 
+/// Expand all or Collapse all of a tree (Files, CHANGED FILES, a commit's FILES), by key while the tree
+/// has the keyboard.
+///
+/// They act on the whole tree, not on a row, so they are not in ``TreeCommand``. ⌘+ and ⌘− of the
+/// terminal's font size only reach a terminal with the keyboard, so the keys do not clash.
+package enum TreeFoldCommand: String, CaseIterable, Sendable {
+    case expandAll = "treeExpandAll"
+    case collapseAll = "treeCollapseAll"
+
+    /// The Settings › Keymap row of the command.
+    package var command: KeyCommand {
+        switch self {
+        case .expandAll:
+            KeyCommand(
+                id: rawValue,
+                name: "Expand all",
+                group: "TREES",
+                defaultKeys: "⌘+",
+                selector: "expandAllFolders:"
+            )
+        case .collapseAll:
+            KeyCommand(
+                id: rawValue,
+                name: "Collapse all",
+                group: "TREES",
+                defaultKeys: "⌘-",
+                selector: "collapseAllFolders:"
+            )
+        }
+    }
+}
+
 /// A shortcut as Drakkar writes it: modifier glyphs in the order ⌃⌥⇧⌘, then the key.
 package struct Shortcut: Sendable, Hashable {
     package static func == (lhs: Shortcut, rhs: Shortcut) -> Bool {
@@ -100,6 +132,13 @@ package struct Shortcut: Sendable, Hashable {
         return glyphs + (key.count == 1 ? key.uppercased() : key)
     }
 
+    /// This press as other layouts or keys report it: `+` shares the `=` key and needs Shift on many
+    /// layouts, so ⌘= and ⇧⌘= also press ⌘+, as they do for a menu's ⌘+.
+    var equivalents: [Shortcut] {
+        guard key == "=" || key == "+" else { return [self] }
+        return [self, Shortcut(modifiers: modifiers.subtracting(.shift), key: "+")]
+    }
+
     /// The menu item's key equivalent for this shortcut.
     var keyEquivalent: String {
         if let code = Self.namedKeys.first(where: { $0.value == key })?.key, let scalar = UnicodeScalar(code) {
@@ -111,7 +150,8 @@ package struct Shortcut: Sendable, Hashable {
 
 /// The commands that Settings › Keymap lists: the app menu's, then the trees'.
 package enum Keymap {
-    package static let commands: [KeyCommand] = menuCommands + TreeCommand.allCases.map(\.command)
+    package static let commands: [KeyCommand] =
+        menuCommands + TreeCommand.allCases.map(\.command) + TreeFoldCommand.allCases.map(\.command)
 
     private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
@@ -222,6 +262,14 @@ package enum Keymap {
     package static func treeCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeCommand? {
         guard let pressed = Shortcut(event: event) else { return nil }
         return TreeCommand.allCases.first { Shortcut(keys(of: $0.command, in: keymap)) == pressed }
+    }
+
+    /// The fold command whose shortcut `event` presses.
+    package static func foldCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeFoldCommand? {
+        guard let pressed = Shortcut(event: event)?.equivalents else { return nil }
+        return TreeFoldCommand.allCases.first { command in
+            Shortcut(keys(of: command.command, in: keymap)).map(pressed.contains) ?? false
+        }
     }
 
     /// Sets the shortcuts of the app menu's items from `keymap`; commands it does not name get their default.

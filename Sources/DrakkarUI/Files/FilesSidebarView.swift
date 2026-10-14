@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files sidebar: the copy picker, `All | Changes`, Open file, and the tree of the copy.
+/// The Files sidebar: the copy picker (only with workspaces, on its own row), `All | Changes` with the tree
+/// buttons, and the tree of the copy.
 package final class FilesSidebarView: FlippedView {
     private let store: FilesStore
     private let actions: FilesActions
@@ -12,12 +13,15 @@ package final class FilesSidebarView: FlippedView {
         selectedIndex: 0,
         compact: true
     )
+    private let controls = TreeControls(locates: true)
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
     private var menuRow: String?
     /// The row the keyboard is on, by id; `nil` puts it on the file of the active tab.
     private var cursor: String?
+    /// The file Select opened file scrolls to once its row is in the table: another copy lists first.
+    private var pendingReveal: String?
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
@@ -27,6 +31,9 @@ package final class FilesSidebarView: FlippedView {
         super.init(frame: .zero)
         copyButton.onPress = { [weak self] in self?.showCopyMenu() }
         filter.onChange = { [weak store] index in store?.filter = index == 0 ? .all : .changes }
+        controls.onLocate = { [weak self] in self?.revealActiveFile() }
+        controls.onExpandAll = { [weak store] in store?.expandAll() }
+        controls.onCollapseAll = { [weak store] in store?.collapseAll() }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
         table.addTableColumn(column)
         table.headerView = nil
@@ -47,7 +54,7 @@ package final class FilesSidebarView: FlippedView {
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = table
-        [copyButton, filter, scroll].forEach(addSubview)
+        [copyButton, filter, controls, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -68,10 +75,12 @@ package final class FilesSidebarView: FlippedView {
         let revealing = shownPath != nil && shownPath != renderState.active
         if revealing, let shownPath { store.expandParents(of: shownPath) }
         copyButton.title = store.name(of: store.copyPath)
+        copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.filter == .all ? 0 : 1
         let count = store.changeCount
         filter.toolTip = count == 1 ? "1 changed file" : "\(count) changed files"
         let rows = store.rows
+        controls.update(store.folds(of: rows), canLocate: store.active != nil)
         var next: [TreeItem] = rows.map { .row($0) }
         if let folder = store.newFileFolder {
             let parentIndex = next.firstIndex { item in
@@ -107,7 +116,17 @@ package final class FilesSidebarView: FlippedView {
             focusEditingRow()
             if revealing, let shownPath { revealRow(shownPath) }
         }
+        if let pendingReveal, revealRow(pendingReveal) { self.pendingReveal = nil }
         needsLayout = true
+    }
+
+    /// Select opened file: opens the active file's folders and scrolls to its row; the editor keeps the keyboard.
+    private func revealActiveFile() {
+        guard let path = store.revealActive() else { return }
+        // The cursor follows the active file again, so its row is the one lit.
+        cursor = nil
+        pendingReveal = path
+        render()
     }
 
     private struct RenderState: Equatable {
@@ -139,19 +158,23 @@ package final class FilesSidebarView: FlippedView {
     }
 
     /// Scrolls the file's row to the middle unless it is already fully visible.
-    private func revealRow(_ path: String) {
+    ///
+    /// - Returns: False when the table has no row for the file yet.
+    @discardableResult
+    private func revealRow(_ path: String) -> Bool {
         let index = items.firstIndex { item in
             if case .row(let row) = item { return row.id == path }
             return false
         }
-        guard let index else { return }
+        guard let index else { return false }
         let rect = table.rect(ofRow: index)
-        if scroll.contentView.documentVisibleRect.contains(rect) { return }
+        if scroll.contentView.documentVisibleRect.contains(rect) { return true }
         let visible = scroll.contentView.bounds.height
         let maxY = max(0, table.bounds.height - visible)
         let y = min(max(0, rect.midY - visible / 2), maxY)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
+        return true
     }
 
     private func focusEditingRow() {
@@ -169,16 +192,26 @@ package final class FilesSidebarView: FlippedView {
     override package func layout() {
         super.layout()
         typealias Dims = FilesMetrics
+        var top: CGFloat = 0
+        if !copyButton.isHidden {
+            copyButton.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Dims.treeHeaderHeight)
+            top += Dims.treeHeaderHeight + Dims.pickerRowGap
+        }
         let filterSize = filter.fittingSize
-        let gap = DesignTokens.Space.s4
         filter.frame = NSRect(
-            x: bounds.width - filterSize.width,
-            y: (Dims.treeHeaderHeight - filterSize.height) / 2,
+            x: 0,
+            y: top + (Dims.treeHeaderHeight - filterSize.height) / 2,
             width: filterSize.width,
             height: filterSize.height
         )
-        copyButton.frame = NSRect(x: 0, y: 0, width: filter.frame.minX - gap, height: Dims.treeHeaderHeight)
-        let top = Dims.treeHeaderHeight + Dims.treeHeaderGap
+        let controlsWidth = controls.width
+        controls.frame = NSRect(
+            x: bounds.width - controlsWidth,
+            y: top,
+            width: controlsWidth,
+            height: Dims.treeHeaderHeight
+        )
+        top += Dims.treeHeaderHeight + Dims.treeHeaderGap
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         table.tableColumns.first?.width = scroll.contentSize.width
     }
@@ -222,6 +255,10 @@ package final class FilesSidebarView: FlippedView {
     /// Arrows move through the tree, Return opens; the row menu's shortcuts act on the current row.
     private func handleKey(_ event: NSEvent) -> Bool {
         let keymap = store.project?.app?.settings.keymap ?? [:]
+        if let fold = Keymap.foldCommand(pressedBy: event, in: keymap) {
+            perform(fold)
+            return true
+        }
         if let command = Keymap.treeCommand(pressedBy: event, in: keymap) {
             if let row = currentRow { perform(command, on: row) }
             return true
@@ -267,6 +304,13 @@ package final class FilesSidebarView: FlippedView {
     private func isFindInFiles(_ event: NSEvent, keymap: [String: String]) -> Bool {
         guard let command = Keymap.commands.first(where: { $0.id == "findInFiles" }) else { return false }
         return Shortcut(event: event).map { $0 == Shortcut(Keymap.keys(of: command, in: keymap)) } ?? false
+    }
+
+    private func perform(_ fold: TreeFoldCommand) {
+        switch fold {
+        case .expandAll: store.expandAll()
+        case .collapseAll: store.collapseAll()
+        }
     }
 
     private func perform(_ command: TreeCommand, on row: FileTreeRow) {

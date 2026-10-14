@@ -51,8 +51,17 @@ struct AppScreensTests {
         #expect(Keymap.treeCommand(pressedBy: delete, in: [:]) == .delete)
         #expect(Keymap.treeCommand(pressedBy: delete, in: ["treeDelete": "⌥⌘⌫"]) == nil)
         #expect(Keymap.keys(of: .copyReference, in: [:]) == "⇧⌘C")
-        #expect(Keymap.commands.filter { $0.group == "TREES" }.count == TreeCommand.allCases.count)
+        let trees = TreeCommand.allCases.count + TreeFoldCommand.allCases.count
+        #expect(Keymap.commands.filter { $0.group == "TREES" }.count == trees)
         #expect(TreeCommand.copyReference.command.name == "Copy @path for agent")
+        // ⌘+ is on the = key: ⌘= and ⇧⌘= press it too.
+        #expect(Keymap.foldCommand(pressedBy: try press("=", .command, keyCode: 24), in: [:]) == .expandAll)
+        #expect(Keymap.foldCommand(pressedBy: try press("+", [.shift, .command], keyCode: 24), in: [:]) == .expandAll)
+        #expect(Keymap.foldCommand(pressedBy: try press("-", .command, keyCode: 27), in: [:]) == .collapseAll)
+        #expect(Keymap.foldCommand(pressedBy: try press("C", .command, keyCode: 8), in: [:]) == nil)
+        #expect(
+            Keymap.foldCommand(pressedBy: try press("-", .command, keyCode: 27), in: ["treeCollapseAll": "⌥⌘-"]) == nil
+        )
     }
 
     @Test("The keymap sets the menu items it knows and leaves the others alone")

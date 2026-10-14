@@ -70,3 +70,24 @@ package nonisolated enum TreeNavigation {
         return nodes.indices.contains(child) && nodes[child].depth > node.depth ? .move(to: child) : nil
     }
 }
+
+/// What Expand all and Collapse all of a tree's header can do, from the rows it shows.
+///
+/// A folder hidden inside a closed one does not count: the shown rows decide whether the button is dim.
+package nonisolated struct TreeFolds: Sendable, Hashable {
+    /// A shown folder is closed: Expand all has something to open.
+    package var canExpand: Bool
+    /// A shown folder is open: Collapse all has something to close.
+    package var canCollapse: Bool
+
+    package init(canExpand: Bool, canCollapse: Bool) {
+        self.canExpand = canExpand
+        self.canCollapse = canCollapse
+    }
+
+    /// The folds of the rows `nodes`, top to bottom.
+    package init(_ nodes: [TreeNode]) {
+        canExpand = nodes.contains { $0.isFolder && !$0.isExpanded }
+        canCollapse = nodes.contains { $0.isFolder && $0.isExpanded }
+    }
+}
