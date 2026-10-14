@@ -203,10 +203,8 @@ package final class PopupMenu: Surface, OverlayMenu {
             cornerRadius: DesignTokens.Radius.lg
         )
         scrollView.drawsBackground = false
-        // No scroller, as in native menus: with "Show scroll bars: Automatic" and a mouse a legacy
-        // scroller stays drawn along the edge. The wheel and the arrow keys still scroll.
-        scrollView.hasVerticalScroller = false
-        scrollView.hasHorizontalScroller = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.documentView = list
         scrollView.tracksContentWidth = true
         scrollView.contentView.postsBoundsChangedNotifications = true
