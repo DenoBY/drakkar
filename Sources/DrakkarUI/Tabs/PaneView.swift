@@ -109,6 +109,7 @@ package final class PaneView: Surface {
         didSet {
             header.background = isLifted ? Theme.Color.surfaceSelected : Theme.Color.surfaceSidebar
             alphaValue = isLifted ? PaneMetrics.liftedAlpha : 1
+            updateFrameMark()
         }
     }
 
@@ -149,11 +150,16 @@ package final class PaneView: Surface {
             self.status.isHidden = true
         }
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
-        border = isFocused && (tab?.orderedPanes.count ?? 0) > 1 ? Theme.Color.accent : nil
+        updateFrameMark()
         exitStrip.isHidden = pane.exit == nil
         if let exit = pane.exit { exitStrip.show(exit) }
         updateContent(project)
         needsLayout = true
+    }
+
+    /// While the pane is dragged the drop overlay's dashed frame stands in for this one.
+    private func updateFrameMark() {
+        border = isFocused && !isLifted && (tab?.orderedPanes.count ?? 0) > 1 ? Theme.Color.accent : nil
     }
 
     private func updateContent(_ project: ProjectStore) {

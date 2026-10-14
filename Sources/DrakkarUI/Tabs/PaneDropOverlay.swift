@@ -28,7 +28,7 @@ final class PaneDropOverlay: FlippedView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Lights `zone` (this view's coordinates), with the Swap chip in its middle when `swap`, and a
-    /// dashed frame at `own`.
+    /// dashed frame at `own`, the pane's full bounds where its focus frame sits.
     func show(zone: NSRect?, swap: Bool, own: NSRect?) {
         lit.isHidden = zone == nil
         if let zone { lit.frame = zone }

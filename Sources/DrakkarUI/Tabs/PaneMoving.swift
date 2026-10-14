@@ -476,7 +476,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
     private func showZone(of drop: PaneDrop, moving pane: PaneModel) {
         let own = paneView(of: pane).flatMap { view -> NSRect? in
             guard !view.isHiddenOrHasHiddenAncestor else { return nil }
-            return PaneDropZone.middle.highlight(in: dropOverlay.convert(view.bounds, from: view))
+            return dropOverlay.convert(view.bounds, from: view)
         }
         switch drop {
         case .own:
