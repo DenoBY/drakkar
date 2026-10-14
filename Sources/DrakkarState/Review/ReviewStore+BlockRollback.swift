@@ -6,16 +6,21 @@ import Foundation
 extension ReviewStore {
     /// True when blocks of the shown file roll back one at a time.
     ///
-    /// A new file has no earlier version to go back to and a deleted one no lines left; both roll back
-    /// whole from CHANGED FILES.
+    /// Only your branch's uncommitted changes roll back by blocks, to HEAD: "vs" mixes in what is
+    /// committed. A new file has no earlier version to go back to and a deleted one no lines left; both
+    /// roll back whole from CHANGED FILES.
     package var rollsBackBlocks: Bool {
-        guard let selection, selection.newFileLines != nil, !selection.file.isBinary else { return false }
+        guard target?.isMain == true, comparison == .uncommitted, let selection, selection.newFileLines != nil,
+            !selection.file.isBinary
+        else { return false }
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }
 
-    /// Rolls blocks of changes of the shown file back to the left side of the review, without asking.
+    /// What a block goes back to.
+    private static let head = "HEAD"
+
+    /// Rolls blocks of changes of the shown file back to HEAD, the left side of the review, without asking.
     ///
-    /// Your branch goes back to HEAD, a workspace to where it left main, as Rollback… of the file does.
     /// A file written since its diff was shown is left alone and the diff reloads.
     /// - Parameter blocks: Blocks of the shown file's diff.
     package func rollBack(_ blocks: [ChangeBlock]) async {
@@ -32,24 +37,17 @@ extension ReviewStore {
             return
         }
         do {
-            guard let revision = try await rollbackRevision(of: workspace) else {
-                notice = .failure(
-                    title: "Rollback failed",
-                    detail: "\(workspace.name) has no commit in common with \(mainBranch)."
-                )
-                return
-            }
             let request = BlockRollbackRequest(
                 repository: workspace.path,
                 path: file.path,
                 basePath: file.oldPath ?? file.path,
-                revision: revision,
+                revision: Self.head,
                 blocks: blocks,
                 expectedLines: lines
             )
             switch try await rollBackBlocks(request) {
             case .rolledBack:
-                notice = Self.rolledBackNotice(blocks, path: file.path, base: workspace.isMain ? "HEAD" : mainBranch)
+                notice = Self.rolledBackNotice(blocks, path: file.path, base: Self.head)
             case .changedOnDisk:
                 notice = .changedOnDisk(path: file.path)
             }

@@ -482,16 +482,14 @@ package struct RollbackFacts {
     package var workspace: WorkspaceModel
     /// The copy's name in the title: your branch, or the workspace.
     package var name: String
-    /// The files that can go back, untracked ones left out, in tree order.
+    /// The files with uncommitted changes, untracked ones left out, in tree order.
     package var files: [ReviewFile]
     /// Paths checked when the dialog opens.
     package var checked: Set<String>
-    /// What the files go back to: `HEAD` for your branch, where the workspace left main for a workspace.
+    /// What the files go back to: `HEAD`, as Rollback only discards uncommitted changes.
     package var revision: String
-    /// Short hash of the last commit of your branch, `nil` for a workspace.
+    /// Short hash of the last commit, `nil` before the first one.
     package var head: String?
-    /// The main branch: a workspace's files go back to how they are there.
-    package var base: String
     /// Status of the workspace's agent while it works or waits: it may write the files again.
     package var busyAgent: AgentStatus?
 }

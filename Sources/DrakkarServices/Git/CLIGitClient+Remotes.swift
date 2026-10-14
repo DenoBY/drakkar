@@ -3,6 +3,9 @@ import Foundation
 extension GitClient {
     /// Returns no remote: clients that know nothing about remotes, such as test fakes, have none.
     package func remoteURL(name: String, in repository: URL) async throws -> String? { nil }
+
+    /// Returns no default branch, as there is no remote to have one.
+    package func defaultBranch(remote: String, in repository: URL) async throws -> String? { nil }
 }
 
 extension CLIGitClient {
@@ -12,5 +15,19 @@ extension CLIGitClient {
         guard result.succeeded else { return nil }
         let url = Self.trimmed(result)
         return url.isEmpty ? nil : url
+    }
+
+    package func defaultBranch(remote: String, in repository: URL) async throws -> String? {
+        // A remote added by hand, not cloned, has no HEAD until `git remote set-head`: exit 1 or 128.
+        let result = try await git(
+            ["symbolic-ref", "--quiet", "--short", "refs/remotes/\(remote)/HEAD"],
+            in: repository,
+            accepting: [0, 1, 128]
+        )
+        guard result.succeeded else { return nil }
+        let prefix = remote + "/"
+        let head = Self.trimmed(result)
+        guard head.hasPrefix(prefix), head.count > prefix.count else { return nil }
+        return String(head.dropFirst(prefix.count))
     }
 }

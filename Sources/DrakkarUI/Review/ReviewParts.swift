@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Text made of runs in different fonts and colours: `+56 −8 · 3 files`.
 struct RichText {
@@ -131,6 +132,132 @@ package final class ReviewModeSwitch: Surface {
                 height: bounds.height,
                 width: key.fittingWidth
             )
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            onPress?()
+        }
+    }
+}
+
+/// `[ Uncommitted | vs main ▾ ]` in the review header: what the changes are compared with.
+package final class ReviewCompareSwitch: Surface {
+    /// Uncommitted was pressed.
+    var onUncommitted: (() -> Void)?
+    /// The "vs" side was pressed; it opens the base list when already on, from the segment given.
+    var onBase: ((NSView) -> Void)?
+    private let uncommitted = Segment(
+        title: "Uncommitted",
+        base: nil,
+        hint: "Only what is not committed yet, against HEAD"
+    )
+    private let base = Segment(title: "vs ", base: "", hint: "")
+
+    init() {
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderDivider,
+            cornerRadius: DesignTokens.Radius.md
+        )
+        uncommitted.onPress = { [weak self] in self?.onUncommitted?() }
+        base.onPress = { [weak self] in
+            guard let self else { return }
+            self.onBase?(self.base)
+        }
+        addSubview(uncommitted)
+        addSubview(base)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Presses the "vs" side, as a click does: the harness opens the base list with it.
+    package func pressBase() {
+        onBase?(base)
+    }
+
+    /// Shows which side is on and the base of the "vs" side.
+    func show(_ comparison: ReviewComparison, base name: String) {
+        uncommitted.isSelected = comparison == .uncommitted
+        base.isSelected = comparison == .sinceBase
+        base.setBase(name)
+        base.toolTip =
+            comparison == .sinceBase
+            ? "Everything since the branch left \(name) · click to pick another base"
+            : "Everything since the branch left \(name): committed, pushed and uncommitted"
+        needsLayout = true
+    }
+
+    override package var fittingSize: NSSize {
+        let inset = ReviewMetrics.modePadding + 1
+        let width = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth + inset * 2
+        return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
+    }
+
+    override package func layout() {
+        super.layout()
+        let inset = ReviewMetrics.modePadding + 1
+        let height = ReviewMetrics.compareHeight
+        uncommitted.frame = NSRect(x: inset, y: inset, width: uncommitted.fittingWidth, height: height)
+        let baseX = uncommitted.frame.maxX + DesignTokens.Space.s2
+        base.frame = NSRect(x: baseX, y: inset, width: base.fittingWidth, height: height)
+    }
+
+    /// A side of the switch: its words, and for "vs" the base in mono and a chevron.
+    private final class Segment: Surface {
+        var onPress: (() -> Void)?
+        var isSelected = false {
+            didSet {
+                background = isSelected ? Theme.Color.surfacePressed : nil
+                let color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+                [title, base].compactMap(\.self).forEach { $0.color = color }
+                chevron?.color = color
+            }
+        }
+        private let title: TextLabel
+        private let base: TextLabel?
+        private let chevron: IconView?
+
+        init(title text: String, base name: String?, hint: String) {
+            title = TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textBody)
+            base = name.map { TextLabel($0, font: ReviewType.mono12, color: Theme.Color.textBody) }
+            chevron =
+                name == nil
+                ? nil
+                : IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody)
+            super.init(cornerRadius: DesignTokens.Radius.sm)
+            toolTip = hint
+            showsPointingHand = true
+            [title, base, chevron].compactMap(\.self).forEach(addSubview)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is not supported")
+        }
+
+        func setBase(_ name: String) {
+            base?.stringValue = name
+        }
+
+        var fittingWidth: CGFloat {
+            let left = ReviewMetrics.modeSegmentPadding
+            guard let base else { return left * 2 + title.fittingWidth }
+            return left + title.fittingWidth + base.fittingWidth + DesignTokens.Space.s6
+                + ReviewMetrics.compareChevron + ReviewMetrics.compareBaseRight
+        }
+
+        override func layout() {
+            super.layout()
+            var x = ReviewMetrics.modeSegmentPadding
+            place(title, x: x, height: bounds.height, width: title.fittingWidth)
+            x += title.fittingWidth
+            guard let base, let chevron else { return }
+            place(base, x: x, height: bounds.height, width: base.fittingWidth)
+            x += base.fittingWidth + DesignTokens.Space.s6
+            place(chevron, x: x, height: bounds.height)
         }
 
         override func mouseDown(with event: NSEvent) {

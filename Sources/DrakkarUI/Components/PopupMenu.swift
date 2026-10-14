@@ -32,6 +32,11 @@ private enum MenuMetrics {
     static let hintsGap: CGFloat = 5
     static let hintsPadding: CGFloat = 14
     static let hintsSpacing: CGFloat = 14
+    /// The footnote of the compare base list (`Git.dc.html`): `margin: 6px 0 2px; padding: 6px 8px 0`
+    /// under a divider.
+    static let footnoteGap: CGFloat = 6
+    static let footnoteInset: CGFloat = 8
+    static let footnoteBottom: CGFloat = 2
 }
 
 private enum KeyCode {
@@ -57,6 +62,8 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
+    /// A ✓ column after the note: `true` shows the check, `false` keeps its room so notes line up.
+    package var tick: Bool?
     /// `›` at the far right: the row leads to more choices.
     package var showsMore = false
     /// Tooltip.
@@ -165,6 +172,8 @@ package final class PopupMenu: Surface, OverlayMenu {
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
     private let hintLine: MenuHintLine?
+    private let footnote: TextLabel?
+    private let footnoteDivider = Surface(background: Theme.Color.borderDivider)
 
     /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
     ///
@@ -173,15 +182,20 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - width: Width of the panel.
     ///   - searchPlaceholder: Adds a search field that filters the items.
     ///   - keyHints: Adds a hint line about the keys at the bottom.
+    ///   - footnote: Adds a muted note under a divider at the bottom, wrapped to the width.
     package init(
         _ entries: [MenuEntry],
         width: CGFloat,
         searchPlaceholder: String? = nil,
-        keyHints: MenuKeyHints? = nil
+        keyHints: MenuKeyHints? = nil,
+        footnote: String? = nil
     ) {
         self.entries = entries
         menuWidth = width
         hintLine = keyHints.map(MenuHintLine.init)
+        self.footnote = footnote.map {
+            TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
+        }
         if let searchPlaceholder {
             let field = NSTextField()
             field.placeholderAttributedString = NSAttributedString(
@@ -216,6 +230,10 @@ package final class PopupMenu: Surface, OverlayMenu {
         )
         addSubview(scrollView)
         if let hintLine { addSubview(hintLine) }
+        if let note = self.footnote {
+            addSubview(footnoteDivider)
+            addSubview(note)
+        }
         if let searchField {
             let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
             icon.identifier = NSUserInterfaceItemIdentifier("searchIcon")
@@ -337,7 +355,19 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// The height that shows every row: the list, the search row and the padding.
     private var contentHeight: CGFloat {
         let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
-        return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight + hintsHeight
+        return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight + hintsHeight + footnoteHeight
+    }
+
+    /// The footnote's text wrapped to the panel, inside its side insets.
+    private var footnoteTextWidth: CGFloat {
+        max(0, menuWidth - DesignTokens.Space.s6 * 2 - MenuMetrics.footnoteInset * 2)
+    }
+
+    /// Room the footnote takes below the list: its margins, the divider and the text.
+    private var footnoteHeight: CGFloat {
+        guard let footnote else { return 0 }
+        return MenuMetrics.footnoteGap * 2 + 1 + footnote.fittingHeight(width: footnoteTextWidth)
+            + MenuMetrics.footnoteBottom
     }
 
     /// Room the hint line takes below the list: its gap and height, less the bottom padding it covers.
@@ -514,8 +544,18 @@ package final class PopupMenu: Surface, OverlayMenu {
             x: padding,
             y: top,
             width: bounds.width - padding * 2,
-            height: max(0, bounds.height - top - padding - hintsHeight)
+            height: max(0, bounds.height - top - padding - hintsHeight - footnoteHeight)
         )
+        if let footnote {
+            let dividerY = scrollView.frame.maxY + MenuMetrics.footnoteGap
+            footnoteDivider.frame = NSRect(x: padding, y: dividerY, width: bounds.width - padding * 2, height: 1)
+            footnote.frame = NSRect(
+                x: padding + MenuMetrics.footnoteInset,
+                y: dividerY + 1 + MenuMetrics.footnoteGap,
+                width: footnoteTextWidth,
+                height: footnote.fittingHeight(width: footnoteTextWidth)
+            )
+        }
         hintLine?.frame = NSRect(
             x: 0,
             y: bounds.height - MenuMetrics.hintsHeight,
@@ -637,6 +677,7 @@ final class MenuRowView: Surface {
     private let title: TextLabel
     private let note: TextLabel?
     private let more: TextLabel?
+    private let tick: TextLabel?
 
     init(item: MenuItem, entryIndex: Int) {
         self.item = item
@@ -677,9 +718,10 @@ final class MenuRowView: Surface {
             )
         }
         more = item.showsMore ? TextLabel("›", style: DesignTokens.Text.body, color: Theme.Color.textMuted) : nil
+        tick = item.tick.map { TextLabel($0 ? "✓" : "", style: DesignTokens.Text.caption, color: Theme.Color.textBody) }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, note, more].compactMap(\.self).forEach(addSubview)
+        [disclosure, iconView, title, note, more, tick].compactMap(\.self).forEach(addSubview)
         background = item.isSelected ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
     }
@@ -711,6 +753,10 @@ final class MenuRowView: Surface {
         var right = bounds.width - DesignTokens.Space.s8
         if let more {
             place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
+            right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
+        }
+        if let tick {
+            place(tick, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {

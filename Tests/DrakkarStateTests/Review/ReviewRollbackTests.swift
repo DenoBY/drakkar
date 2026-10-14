@@ -62,10 +62,12 @@ struct ReviewRollbackTests {
         let review: ReviewStore
     }
 
-    private func reviewed(_ copy: String) async -> Reviewed? {
+    /// `uncommitted` are the tracked files git status lists; "vs" rolls back only those.
+    private func reviewed(_ copy: String, uncommitted: [FileChange] = []) async -> Reviewed? {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("daemon/conn.py"), addedDiff("daemon/session.py"), modifiedDiff("README.md")]
         repository.untracked = ["daemon/scratch.py"]
+        repository.uncommitted = uncommitted
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         let found = copy == "main" ? project.main : project.workspaces.first { $0.folderName == copy }
@@ -115,17 +117,34 @@ struct ReviewRollbackTests {
         #expect(setup.review.deletesAddedCopies)
     }
 
-    @Test("A workspace rolls back to where it left main")
+    @Test("Against the base, Rollback lists and discards only uncommitted changes, back to HEAD")
     func workspace() async throws {
+        let session = FileChange(path: "daemon/session.py", kind: .modified)
+        let setup = try #require(await reviewed("fix", uncommitted: [session]))
+        #expect(setup.review.comparison == .sinceBase)
+        await setup.review.beginRollback(.file("README.md"))
+        #expect(rollbackFacts(setup.review) == nil)
+        await setup.review.beginRollback(.all)
+        let facts = try #require(rollbackFacts(setup.review))
+        #expect(facts.revision == "HEAD")
+        // Added in a commit, only modified since: it goes back to HEAD as a modified file.
+        #expect(facts.files.map(\.path) == ["daemon/session.py"])
+        #expect(facts.files.first?.kind == .modified)
+        await setup.review.runRollback(["daemon/session.py"], deletingAdded: false)
+        let rollbacks = setup.harness.git.state.withLock { $0.rollbacks }
+        #expect(rollbacks.first?.revision == "HEAD")
+        #expect(rollbacks.first?.folder == setup.project.workspaces.first?.path)
+    }
+
+    @Test("A workspace in Uncommitted rolls its files back to HEAD")
+    func workspaceUncommitted() async throws {
         let setup = try #require(await reviewed("fix"))
+        setup.review.compare(.uncommitted)
+        _ = await eventually { !setup.review.isLoading && setup.review.selection != nil }
         await setup.review.beginRollback(.file("README.md"))
         let facts = try #require(rollbackFacts(setup.review))
-        #expect(facts.revision == "base-main")
-        #expect(facts.head == nil)
-        await setup.review.runRollback(["README.md"], deletingAdded: false)
-        let rollbacks = setup.harness.git.state.withLock { $0.rollbacks }
-        #expect(rollbacks.first?.revision == "base-main")
-        #expect(rollbacks.first?.folder == setup.project.workspaces.first?.path)
+        #expect(facts.revision == "HEAD")
+        #expect(facts.checked == ["README.md"])
     }
 
     @Test("Add to git adds only the untracked files of the scope: a tracked folder has none")

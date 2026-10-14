@@ -9,9 +9,6 @@ enum ReviewMetrics {
     /// `min-height: 48px; padding: 8px 16px`, items 10 apart.
     static let headerHeight: CGFloat = 48
     static let headerGap: CGFloat = 10
-    /// The base chip: `padding: 2px 8px`, 4-point corners.
-    static let baseChipPadding: CGFloat = 8
-    static let baseChipHeight: CGFloat = 20
     /// The PR chip: 22 points tall, 12-point icon.
     static let prChipHeight: CGFloat = 22
     static let prChipIcon: CGFloat = 12
@@ -19,6 +16,12 @@ enum ReviewMetrics {
     static let modeHeight: CGFloat = 26
     static let modePadding: CGFloat = 2
     static let modeSegmentPadding: CGFloat = 10
+    /// The compare switch: 24-point segments in the same track, `padding: 0 8px 0 10px` and a 10-point
+    /// chevron 6 after the base; its base list is 320 wide.
+    static let compareHeight: CGFloat = 24
+    static let compareBaseRight: CGFloat = 8
+    static let compareChevron: CGFloat = 10
+    static let compareMenuWidth: CGFloat = 320
     /// The dotted underline of the status link.
     static let linkDash: [CGFloat] = [1, 2]
 

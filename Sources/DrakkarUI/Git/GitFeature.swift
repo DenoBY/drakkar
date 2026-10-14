@@ -44,6 +44,9 @@ package final class GitFeature {
             let state = self.state(of: project)
             return GitLogPanel(store: state.log, diff: state.diff, project: project, feature: self)
         }
+        hooks.showGitLog = { [weak self] project, branch in
+            self?.showLog(project, branch: branch)
+        }
         hooks.tabIcons[CommitDiffStore.tabKind] = .commit
         hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
             guard let self else { return NSView() }
@@ -134,10 +137,19 @@ package final class GitFeature {
         state(of: project).log
     }
 
-    /// Opens the Git log panel and reads it again.
-    func showLog(_ project: ProjectStore) {
+    /// Opens the Git log panel and reads it again; a branch replaces the filters with that branch alone.
+    func showLog(_ project: ProjectStore, branch: String? = nil) {
         if !project.isGitLogOpen { project.toggleGitLog() }
         let log = state(of: project).log
+        if let branch {
+            var filters = LogFilters()
+            filters.branch = branch
+            var gitSide = log.filters
+            gitSide.text = ""
+            log.filters = filters
+            // Filters git applies read the log again by themselves; a cleared search text does not.
+            if gitSide != filters { return }
+        }
         Task { await log.reload() }
     }
 

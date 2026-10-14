@@ -23,8 +23,7 @@ enum ReviewTreeMenu {
         let files = store.files(in: scope)
         guard let first = files.first else { return [] }
         let untracked = ReviewFileActions.untracked(files)
-        let canRollBack = !ReviewFileActions.rollbackable(files).isEmpty
-        let rollback = rollbackItem(scope, store: store, isEnabled: canRollBack)
+        let rollback = rollbackItem(scope, store: store, files: files)
         let addToGit = addItem(scope, store: store, count: untracked.count)
         switch scope {
         case .all:
@@ -111,18 +110,22 @@ enum ReviewTreeMenu {
         return delete
     }
 
-    private static func rollbackItem(_ scope: ReviewScope, store: ReviewStore, isEnabled: Bool) -> MenuItem {
+    /// Rollback… of `files`: only uncommitted changes go back, so files changed only in commits have nothing to roll back.
+    private static func rollbackItem(_ scope: ReviewScope, store: ReviewStore, files: [ReviewFile]) -> MenuItem {
         let title: String
         if case .all = scope { title = "Rollback all…" } else { title = "Rollback…" }
         var item = MenuItem(title, icon: .rollback, key: "⌥⌘Z") { [weak store] in
             guard let store else { return }
             Task { await store.beginRollback(scope) }
         }
-        item.isEnabled = isEnabled
-        item.hint =
-            isEnabled
-            ? "Undo the changes: a dialog with the files to check"
-            : "Not in git yet: nothing to go back to. Delete… removes it."
+        item.isEnabled = !store.rollbackable(files).isEmpty
+        if item.isEnabled {
+            item.hint = "Undo the changes: a dialog with the files to check"
+        } else if ReviewFileActions.untracked(files).count == files.count {
+            item.hint = "Not in git yet: nothing to go back to. Delete… removes it."
+        } else {
+            item.hint = "Only committed changes here — nothing to roll back"
+        }
         return item
     }
 

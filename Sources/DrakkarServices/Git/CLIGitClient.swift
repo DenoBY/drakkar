@@ -151,6 +151,11 @@ package struct CLIGitClient: GitClient {
         return result.succeeded ? Self.trimmed(result) : nil
     }
 
+    package func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
+        // `--` keeps a revision that is also a file name from being read as a path.
+        Int(Self.trimmed(try await git(["rev-list", "--count", revisions, "--"], in: repository))) ?? 0
+    }
+
     // MARK: - History
 
     package func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
