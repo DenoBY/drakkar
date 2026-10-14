@@ -10,7 +10,8 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, quickignored (Include
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
+/// `reconnect`: the definition link), quick, quickignored (Include
 /// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, treemenu (the tree
 /// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
@@ -129,7 +130,7 @@ final class FilesHarness {
             await openFindBar(replace: state == "replace", in: window)
         case "savefailed":
             await failSave(files: files)
-        case "scrolled", "lsp", "endline":
+        case "scrolled", "lsp", "endline", "link":
             await moveCaret(files: files, window: window)
         case "deleted":
             await deleteUnderEdits(files: files)
@@ -149,10 +150,15 @@ final class FilesHarness {
         files.setMarkdownMode(mode, for: readme)
     }
 
-    /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`).
+    /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`); for
+    /// `link`, holds ⌘ over a call instead.
     private func moveCaret(files: FilesStore, window: NSWindow) async {
         if state == "endline" {
             await moveCaretToEnd(in: window)
+            return
+        }
+        if state == "link" {
+            await showDefinitionLink(in: window)
             return
         }
         guard let document = files.active else { return }
@@ -164,6 +170,15 @@ final class FilesHarness {
         files.open(document.path, in: document.copy, at: .line(32, column: 28, length: 0))
         await settle(0.3)
         type("\n            self.reco", in: window)
+    }
+
+    /// Holds ⌘ over `reconnect` in `conn.reconnect()` once the language server is up, as the mouse would.
+    private func showDefinitionLink(in window: NSWindow) async {
+        await settle(4)
+        guard let code = codeView(in: window.contentView) as? NSTextView else { return }
+        let call = (code.string as NSString).range(of: "conn.reconnect()")
+        guard call.location != NSNotFound else { return }
+        code.reportCommandHover(at: call.location + 6)
     }
 
     /// Puts the caret on the empty last line after the final newline.

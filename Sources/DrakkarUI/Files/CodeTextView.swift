@@ -98,7 +98,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             colorLink(oldValue, on: false)
             colorLink(definitionLink, on: true)
             needsDisplay = true
-            if isMouseOverText { (definitionLink == nil ? NSCursor.iBeam : NSCursor.pointingHand).set() }
+            if isMouseOverText { setTextCursor() }
         }
     }
     private var isMouseOverText = false
@@ -275,17 +275,37 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return rect.minY + (rect.height - natural) / 2 + font.ascender + 1
     }
 
-    /// Makes the layout manager redraw the link's text through `validateLinkColor`.
+    /// Paints a link's text in the link colour over its syntax colour, or gives the colour back.
+    ///
+    /// A rendering attribute leaves the text storage, undo and the document's saved state alone.
+    /// It is added here rather than left to `validateLinkColor`: on macOS 26 invalidating rendering
+    /// attributes does not run the validator again, so the colour never showed.
     private func colorLink(_ range: NSRange?, on: Bool) {
         guard let range, let layout = textLayoutManager, let textRange = textRange(for: range) else { return }
-        layout.invalidateRenderingAttributes(for: textRange)
+        if on {
+            layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, for: textRange)
+        } else {
+            layout.removeRenderingAttribute(.foregroundColor, for: textRange)
+        }
+        for rect in rects(for: range) {
+            redrawText(in: rect, of: self)
+        }
     }
 
-    /// Paints the link's text in the link colour over the syntax colour.
+    // TextKit 2 draws each line in a subview of its own, which `needsDisplay` on this view leaves stale.
+    private func redrawText(in rect: NSRect, of view: NSView) {
+        for subview in view.subviews {
+            let local = subview.convert(rect, from: view)
+            guard subview.bounds.intersects(local) else { continue }
+            subview.setNeedsDisplay(local)
+            redrawText(in: local, of: subview)
+        }
+    }
+
+    /// Paints the link's text again when the layout manager lays its line out anew.
     ///
-    /// The text storage stays untouched. Set as the layout manager's validator rather than set once: the layout
-    /// manager asks it again whenever it lays the fragment out, so re-highlighting or
-    /// scrolling cannot drop the colour.
+    /// Rendering attributes added by `colorLink` go when a line is laid out again, as after
+    /// scrolling it out of view and back; the layout manager asks its validator then.
     private func validateLinkColor(in fragment: NSTextLayoutFragment, layout: NSTextLayoutManager) {
         guard let definitionLink, let linkRange = textRange(for: definitionLink),
             let shared = fragment.rangeInElement.intersection(linkRange)
@@ -507,16 +527,30 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         super.mouseMoved(with: event)
         isMouseOverText = true
         reportHover(flags: event.modifierFlags)
-        // The text view sets the I-beam as the mouse moves; the link keeps the hand.
-        if definitionLink != nil { NSCursor.pointingHand.set() }
+        setTextCursor()
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if definitionLink != nil {
-            NSCursor.pointingHand.set()
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        if !setTextCursor() { super.cursorUpdate(with: event) }
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        if isMouseOverText { setTextCursor() }
+    }
+
+    /// Sets the cursor for the mouse over the text: the hand on a link, the I-beam elsewhere.
+    ///
+    /// NSTextView turns it into a crosshair while ⌥ is held, offering a column selection; here ⌥
+    /// alone keeps the I-beam. ⌥-drag still selects a column, under the crosshair while it drags.
+    /// - Returns: False when the mouse is off the text, over a scroller or outside the view.
+    @discardableResult
+    private func setTextCursor() -> Bool {
+        guard let window else { return false }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard rectClear(ofScrollersIn: visibleRect).contains(point) else { return false }
+        (definitionLink == nil ? NSCursor.iBeam : NSCursor.pointingHand).set()
+        return true
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -645,5 +679,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         var item = MenuItem(title, key: key, hint: hint) { [weak self] in self.map(action) }
         item.isEnabled = isEnabled
         return .item(item)
+    }
+}
+
+package extension NSTextView {
+    /// Reports ⌘ held over a character as the mouse would, for the Files harness's `link` state.
+    func reportCommandHover(at offset: Int) {
+        (self as? CodeTextView)?.commands?.codeViewHover(at: offset, isCommandDown: true)
     }
 }
