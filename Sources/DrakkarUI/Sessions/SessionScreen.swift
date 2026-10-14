@@ -91,8 +91,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         findField.delegate = self
         findField.textColor = Theme.Color.textPrimary.nsColor
         [findIcon, findField].forEach(findBox.addSubview)
-        previousMatch.toolTip = "Previous match (⇧⌘G)"
-        nextMatch.toolTip = "Next match (⌘G)"
+        previousMatch.toolTip = "Previous match (⇧↩)"
+        nextMatch.toolTip = "Next match (↩)"
         closeFind.toolTip = "Close find (Esc)"
         closeFind.iconColor = Theme.Color.textMuted
         previousMatch.onPress = { [weak self] in self?.step(forward: false) }
@@ -268,15 +268,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private func step(forward: Bool) {
         if forward { transcript.showNextMatch() } else { transcript.showPreviousMatch() }
         updateFindState()
-    }
-
-    /// `⌘G` and `⇧⌘G`: the next or previous match; with find closed, opens it.
-    func findNext(forward: Bool) {
-        if isFindOpen {
-            step(forward: forward)
-        } else {
-            setFind(open: true)
-        }
     }
 
     // MARK: - Find field

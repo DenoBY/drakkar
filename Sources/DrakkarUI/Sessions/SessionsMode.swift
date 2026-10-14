@@ -119,11 +119,6 @@ private final class SessionsArea: NSView {
             if let screen { screen.setFind(open: true) } else { list.focusQuery() }
             return true
         }
-        // Here, not in the screen's keys: the find field would take ⌘G first and beep.
-        if let screen, event.shortcutCharacters?.lowercased() == "g", flags == .command || flags == [.command, .shift] {
-            screen.findNext(forward: !flags.contains(.shift))
-            return true
-        }
         return super.performKeyEquivalent(with: event)
     }
 
