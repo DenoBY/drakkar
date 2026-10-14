@@ -10,6 +10,21 @@ package enum SplitAxis: Sendable, Hashable {
     case stacked
 }
 
+/// A side of a pane where another pane can be put.
+package enum PaneEdge: Sendable, Hashable, CaseIterable {
+    case left, right, top, bottom
+
+    /// The axis of the split a pane put on this side makes.
+    package var axis: SplitAxis {
+        self == .left || self == .right ? .sideBySide : .stacked
+    }
+
+    /// True when the pane put here takes the split's first half: the left or the top.
+    var isFirst: Bool {
+        self == .left || self == .top
+    }
+}
+
 /// The panes of a tab as a tree of two-way splits; leaves are pane ids.
 package indirect enum PaneTree: Sendable, Hashable {
     case pane(UUID)
@@ -70,6 +85,50 @@ package indirect enum PaneTree: Sendable, Hashable {
                 second.inserting(newPane, beside: target, axis: axis)
             )
         }
+    }
+
+    /// Splits pane `target` 50/50, putting `newPane` in the half on `edge`; unchanged when `target` is missing.
+    package func inserting(_ newPane: UUID, at edge: PaneEdge, of target: UUID) -> PaneTree {
+        switch self {
+        case .pane(let id):
+            guard id == target else { return self }
+            return edge.isFirst
+                ? .split(edge.axis, ratio: 0.5, .pane(newPane), .pane(id))
+                : .split(edge.axis, ratio: 0.5, .pane(id), .pane(newPane))
+        case .split(let axis, let ratio, let first, let second):
+            return .split(
+                axis,
+                ratio: ratio,
+                first.inserting(newPane, at: edge, of: target),
+                second.inserting(newPane, at: edge, of: target)
+            )
+        }
+    }
+
+    /// The same tree with panes `one` and `other` in each other's places; the splits and their
+    /// ratios stay, so each pane takes the size of the place it goes to.
+    package func swapping(_ one: UUID, _ other: UUID) -> PaneTree {
+        switch self {
+        case .pane(let id) where id == one: .pane(other)
+        case .pane(let id) where id == other: .pane(one)
+        case .pane: self
+        case .split(let axis, let ratio, let first, let second):
+            .split(axis, ratio: ratio, first.swapping(one, other), second.swapping(one, other))
+        }
+    }
+
+    /// The same tree with pane `old` replaced by `new` in its place.
+    package func replacing(_ old: UUID, with new: UUID) -> PaneTree {
+        switch self {
+        case .pane(let id): id == old ? .pane(new) : self
+        case .split(let axis, let ratio, let first, let second):
+            .split(axis, ratio: ratio, first.replacing(old, with: new), second.replacing(old, with: new))
+        }
+    }
+
+    /// The tree on top and `newPane` in the bottom half, full width.
+    package func addingBelow(_ newPane: UUID) -> PaneTree {
+        .split(.stacked, ratio: 0.5, self, .pane(newPane))
     }
 
     /// The tree on the left and `newPane` in the right half, full height.

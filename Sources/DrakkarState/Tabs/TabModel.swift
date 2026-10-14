@@ -102,6 +102,33 @@ package final class TabModel: Identifiable {
         focusedPaneID = pane.id
     }
 
+    /// Puts a pane in the bottom half of the tab, the panes it had staying on top.
+    func addBelow(_ pane: PaneModel) {
+        panes[pane.id] = pane
+        tree = tree?.addingBelow(pane.id) ?? .pane(pane.id)
+        focusedPaneID = pane.id
+    }
+
+    /// Splits pane `target` 50/50 and puts `pane` in the half on `edge`.
+    func insert(_ pane: PaneModel, at edge: PaneEdge, of target: UUID) {
+        panes[pane.id] = pane
+        tree = tree?.inserting(pane.id, at: edge, of: target) ?? .pane(pane.id)
+        focusedPaneID = pane.id
+    }
+
+    /// Swaps two panes of this tab in place.
+    func swap(_ one: UUID, _ other: UUID) {
+        tree = tree?.swapping(one, other)
+    }
+
+    /// Puts `pane` where pane `old` was; `old` leaves the tab.
+    func replace(_ old: UUID, with pane: PaneModel) {
+        panes[old] = nil
+        panes[pane.id] = pane
+        tree = tree?.replacing(old, with: pane.id)
+        if focusedPaneID == old { focusedPaneID = pane.id }
+    }
+
     /// Removes a pane; returns false when the tab has no panes left.
     func remove(_ paneID: UUID) -> Bool {
         panes[paneID] = nil
