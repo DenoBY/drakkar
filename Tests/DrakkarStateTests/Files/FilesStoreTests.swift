@@ -257,6 +257,18 @@ struct FilesStoreTests {
         #expect(store.rows.count == 5)
     }
 
+    @Test("Showing a tab opens the folders above its file")
+    func activeExpandsParents() async {
+        let (store, project) = await makeStore()
+        var listing = FilesStore.Listing()
+        listing.files = ["src/app/a.py", "src/c.py", "z.py"]
+        listing.isLoaded = true
+        store.listings[project.main.path] = listing
+        #expect(store.rows.map(\.id) == ["src/", "z.py"])
+        store.open("src/app/a.py", in: project.main.path)
+        #expect(store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"])
+    }
+
     @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
     func treeKeys() async {
         let (store, project) = await makeStore()
