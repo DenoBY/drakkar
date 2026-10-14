@@ -167,11 +167,11 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             count.stringValue = ""
             fieldBox.border = Theme.Color.borderControl
         } else if problem != nil || total == 0 {
-            count.stringValue = problem ?? "No matches"
+            count.stringValue = problem ?? "No results"
             count.color = Theme.Color.statusError
             fieldBox.border = Theme.Color.statusError
         } else {
-            count.stringValue = "\((current ?? 0) + 1) of \(total)"
+            count.stringValue = "\((current ?? 0) + 1)/\(total)"
             count.color = Theme.Color.textBody
             fieldBox.border = Theme.Color.accent
         }
@@ -224,12 +224,19 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         fieldBox.frame = NSRect(x: x, y: (row - fieldHeight) / 2, width: fieldWidth, height: fieldHeight)
         layoutField(in: fieldBox, icon: searchIcon, field: field, toggles: [matchCase, words, regex])
         x += fieldWidth + gap
-        let countWidth = max(Dims.findLabelWidth, count.fittingWidth)
+        // The count takes only the room its text needs, so the arrows sit right after the field.
+        let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
         place(count, x: x, height: row, width: countWidth)
-        x += countWidth + gap
+        x += countWidth + (countWidth > 0 ? gap : 0)
+        let groupX = x
         for button in [previous, next] {
-            button.frame = NSRect(x: x, y: (row - control) / 2, width: control, height: control)
-            x += control + gap
+            button.frame = NSRect(
+                x: x,
+                y: (row - Dims.findBarOptionHeight) / 2,
+                width: Dims.findBarOption,
+                height: Dims.findBarOptionHeight
+            )
+            x += Dims.findBarOption
         }
         let right = bounds.width - Dims.barPadding
         close.frame = NSRect(x: right - control, y: (row - control) / 2, width: control, height: control)
@@ -242,7 +249,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         let replaceX = Dims.findReplaceIndent
         replaceBox.frame = NSRect(x: replaceX, y: 0, width: fieldWidth, height: fieldHeight)
         layoutField(in: replaceBox, icon: replaceIcon, field: replaceField, toggles: [])
-        var buttonX = replaceX + fieldWidth + gap
+        var buttonX = groupX
         for button in [replaceOne, replaceAll] {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(x: buttonX, y: (fieldHeight - control) / 2, width: width, height: control)
