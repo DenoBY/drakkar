@@ -326,6 +326,8 @@ package final class PopupMenu: Surface, OverlayMenu {
         rows = []
         highlighted = nil
         let width = menuWidth - DesignTokens.Space.s6 * 2
+        // Rows resize with the list: it must already have their width, or the first resize doubles them.
+        list.setFrameSize(NSSize(width: width, height: list.frame.height))
         var y: CGFloat = 0
         let visible = visibleEntries(query: query)
         for index in visible {
