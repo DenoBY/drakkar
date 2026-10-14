@@ -28,7 +28,7 @@ package final class FilesStore {
     /// `All | Changes`.
     package var filter: TreeFilter = .all
     package internal(set) var listings: [URL: Listing] = [:]
-    /// Open folders per copy, paths without the trailing `/`.
+    /// Folders opened in All per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
@@ -48,7 +48,6 @@ package final class FilesStore {
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
-    @ObservationIgnored private var seededExpansion: Set<URL> = []
     /// Places before each Go to definition; ``navigate(back:)`` walks them.
     @ObservationIgnored var history: [EditorLocation] = []
     @ObservationIgnored var historyIndex = 0
@@ -195,7 +194,6 @@ package final class FilesStore {
             listing.marks = Self.marks(snapshot)
             listing.isLoaded = true
             if listings[copy] != listing { listings[copy] = listing }
-            seedExpansion(copy, listing: listing)
         } catch {
             Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
             if listings[copy] == nil { listings[copy] = Listing(isLoaded: true) }
@@ -213,14 +211,6 @@ package final class FilesStore {
         }
         for path in snapshot.ignored { marks[path] = .ignored }
         return marks
-    }
-
-    /// The first listing opens the folders that hold changes, as the board's tree does.
-    private func seedExpansion(_ copy: URL, listing: Listing) {
-        guard !seededExpansion.contains(copy) else { return }
-        seededExpansion.insert(copy)
-        let tree = FileTree(files: listing.files, marks: listing.marks)
-        expanded[copy, default: []].formUnion(tree.changedFolders())
     }
 
     // MARK: - Tree
