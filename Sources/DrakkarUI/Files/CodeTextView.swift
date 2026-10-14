@@ -113,6 +113,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     private func configure() {
         let font = FilesFonts.code
         isRichText = false
+        textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
+            self?.validateLinkColor(in: fragment, layout: layout)
+        }
         importsGraphics = false
         allowsUndo = true
         usesFindBar = false
@@ -258,7 +261,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             }
         }
         if let definitionLink {
-            Theme.Color.accentText.nsColor.setFill()
+            Theme.Color.codeLink.nsColor.setFill()
             for rect in rects(for: definitionLink) where rect.intersects(dirtyRect) {
                 NSRect(x: rect.minX, y: Self.baseline(in: rect), width: rect.width, height: 1).fill()
             }
@@ -272,15 +275,22 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return rect.minY + (rect.height - natural) / 2 + font.ascender + 1
     }
 
-    /// Paints the link's text in the link colour over the syntax colour, without touching the
-    /// text storage: TextKit 2 rendering attributes are neither text nor undo.
+    /// Makes the layout manager redraw the link's text through `validateLinkColor`.
     private func colorLink(_ range: NSRange?, on: Bool) {
         guard let range, let layout = textLayoutManager, let textRange = textRange(for: range) else { return }
-        if on {
-            layout.setRenderingAttributes([.foregroundColor: Theme.Color.accentText.nsColor], for: textRange)
-        } else {
-            layout.removeRenderingAttribute(.foregroundColor, for: textRange)
-        }
+        layout.invalidateRenderingAttributes(for: textRange)
+    }
+
+    /// Paints the link's text in the link colour over the syntax colour.
+    ///
+    /// The text storage stays untouched. Set as the layout manager's validator rather than set once: the layout
+    /// manager asks it again whenever it lays the fragment out, so re-highlighting or
+    /// scrolling cannot drop the colour.
+    private func validateLinkColor(in fragment: NSTextLayoutFragment, layout: NSTextLayoutManager) {
+        guard let definitionLink, let linkRange = textRange(for: definitionLink),
+            let shared = fragment.rangeInElement.intersection(linkRange)
+        else { return }
+        layout.addRenderingAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, for: shared)
     }
 
     private func drawSquiggle(under rect: NSRect, color: NSColor) {
