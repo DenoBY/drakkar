@@ -82,6 +82,7 @@ struct FilesTreeButtonsTests {
     @Test("Expand all in Project opens every listed folder but ignored and tool ones; Collapse all closes all")
     func expandAndCollapseAll() async {
         let (store, project) = await makeStore(Self.listing)
+        store.toggleIgnoredShown()
         store.expandAll()
         #expect(store.expanded[project.main.path] == ["src", "src/app"])
         #expect(await eventually { store.rows.contains { $0.id == "src/app/a.py" } })
@@ -134,7 +135,6 @@ struct FilesTreeButtonsTests {
     @Test("Select opened file on an ignored file shows the ignored files again")
     func revealIgnored() async {
         let (store, project) = await makeStore(Self.listing)
-        store.toggleIgnoredShown()
         #expect(!store.rows.contains { $0.id == ".venv/" })
         store.open(".venv/pyvenv.cfg", in: project.main.path)
         #expect(store.revealActive() == ".venv/pyvenv.cfg")
