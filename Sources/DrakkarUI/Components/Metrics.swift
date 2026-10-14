@@ -49,6 +49,10 @@ package enum Metrics {
     package static let tabMenuWidth: CGFloat = 230
     /// Width of the "+" new tab menu.
     package static let newTabMenuWidth: CGFloat = 260
+    /// Width of a pane header's menu.
+    package static let paneMenuWidth: CGFloat = 260
+    /// Width of the Move to tab list under a pane header.
+    package static let moveMenuWidth: CGFloat = 280
     /// Width of the branch menu in the title bar.
     package static let branchMenuWidth: CGFloat = 400
 

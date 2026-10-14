@@ -8,7 +8,7 @@ import DrakkarTerminal
 /// Every tab of the project keeps its view in the window, hidden when not shown, so its terminals
 /// keep running and keep their size: tabs in the background, and tabs not opened since launch.
 package final class WorkspacesArea: FlippedView {
-    private weak var project: ProjectStore?
+    private(set) weak var project: ProjectStore?
     private let pool: TerminalPool
     private let hooks: WindowHooks
     private let strip: TabStripView
@@ -58,6 +58,12 @@ package final class WorkspacesArea: FlippedView {
         tabViews[id]?.focusNeighbour(on: side)
     }
 
+    /// The view of a pane in the tab it is in now, once built.
+    func paneView(of pane: PaneModel) -> PaneView? {
+        guard let tab = project?.tab(of: pane) else { return nil }
+        return tabViews[tab.id]?.existingPaneView(pane.id)
+    }
+
     /// Whether a terminal of this area has keyboard focus, not a text field or the editor.
     package var hasTerminalFocus: Bool {
         guard let responder = window?.firstResponder as? NSView else { return false }
@@ -74,6 +80,7 @@ package final class WorkspacesArea: FlippedView {
         }
         for tab in tabs where tabViews[tab.id] == nil {
             let view = TabContentView(tab: tab, project: project, pool: pool, hooks: hooks)
+            view.paneDelegate = self
             view.frame = content.bounds
             view.isHidden = true
             content.addSubview(view)

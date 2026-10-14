@@ -39,6 +39,9 @@ package final class TabStripView: Surface {
     private let newButton = ChromeButton(icon: .plus, style: .toolbar)
     private let splitRightButton = ChromeButton(icon: .splitRight, style: .toolbar)
     private let splitDownButton = ChromeButton(icon: .splitDown, style: .toolbar)
+    private var draggedPane: PaneModel?
+    private var paneDrop: PaneDrop = .none
+    private let dropMarker = PaneDropMarker()
     private var loop: ObservationLoop?
 
     init(project: ProjectStore, hooks: WindowHooks) {
@@ -77,7 +80,100 @@ package final class TabStripView: Surface {
         let hasPanes = project.activeTab?.content == .panes
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
+        applyPaneDrag()
         needsLayout = true
+    }
+
+    // MARK: - Dragging a pane
+
+    /// Starts showing what a dragged pane can drop on: tabs that do not take it fade.
+    func beginPaneDrag(_ pane: PaneModel) {
+        draggedPane = pane
+        paneDrop = .none
+        applyPaneDrag()
+    }
+
+    /// Lights the gap or tab of `drop`.
+    func showPaneDrop(_ drop: PaneDrop) {
+        guard drop != paneDrop else { return }
+        paneDrop = drop
+        applyPaneDrag()
+        needsLayout = true
+    }
+
+    /// Back to the plain strip.
+    func endPaneDrag() {
+        draggedPane = nil
+        paneDrop = .none
+        applyPaneDrag()
+    }
+
+    /// Where the dragged pane would go if dropped at `windowPoint`.
+    ///
+    /// Near the edge between two tabs it is a new tab there, when one of the two is a tab of the
+    /// pane's copy and the pane is not alone in its tab (a lone pane is a tab already). Over a tab
+    /// it is that tab's right half, if the tab is of the same copy; over its own tab nothing.
+    func paneDrop(at windowPoint: NSPoint) -> PaneDrop {
+        guard let project, let pane = draggedPane, let source = project.tab(of: pane) else { return .none }
+        let point = convert(windowPoint, from: nil)
+        guard point.y >= 0, point.y <= bounds.height, point.x <= newButton.frame.maxX else { return .none }
+        if source.orderedPanes.count > 1, let gap = gap(at: point.x, source: source, project: project) {
+            return gap
+        }
+        guard let button = tabButtons.first(where: { $0.frame.minX <= point.x && point.x < $0.frame.maxX }),
+            button.tab !== source
+        else { return .none }
+        return project.canMove(pane, to: .tab(button.tab.id)) ? .tab(button.tab.id) : .refused(button.tab.id)
+    }
+
+    /// The middle of a tab's button, or of the edge after it, in window coordinates.
+    func windowPoint(of tab: TabModel, edgeAfter: Bool) -> NSPoint? {
+        guard let button = tabButtons.first(where: { $0.tab === tab }) else { return nil }
+        let x = edgeAfter ? button.frame.maxX : button.frame.midX
+        return convert(NSPoint(x: x, y: bounds.midY), to: nil)
+    }
+
+    private func gap(at x: CGFloat, source: TabModel, project: ProjectStore) -> PaneDrop? {
+        let edges = [0] + tabButtons.map(\.frame.maxX)
+        let reach = PaneDragMetrics.gapReach
+        for (index, edge) in edges.enumerated() {
+            // After the last tab the gap reaches to the end of "+".
+            let after = index == edges.count - 1 ? max(reach, newButton.frame.maxX - edge) : reach
+            guard x >= edge - reach, x <= edge + after else { continue }
+            let left = index > 0 ? PaneDestination.newTabAfter(tabButtons[index - 1].tab.id) : nil
+            let right = index < tabButtons.count ? PaneDestination.newTabBefore(tabButtons[index].tab.id) : nil
+            let place = [left, right].compactMap(\.self).first { destination in
+                draggedPane.map { project.canMove($0, to: destination) } ?? false
+            }
+            if let place { return .newTab(place, x: edge) }
+        }
+        return nil
+    }
+
+    private func applyPaneDrag() {
+        guard let project, let pane = draggedPane, let source = project.tab(of: pane) else {
+            for button in tabButtons {
+                button.alphaValue = 1
+                button.isDropTarget = false
+            }
+            dropMarker.isHidden = true
+            return
+        }
+        let alone = source.orderedPanes.count == 1
+        for button in tabButtons {
+            let tab = button.tab
+            // A lone pane's tab closes when the pane goes, so it fades with the tabs that take nothing.
+            let fades = tab === source ? alone : !project.canMove(pane, to: .tab(tab.id))
+            button.alphaValue = fades ? PaneDragMetrics.fadedAlpha : 1
+            button.isDropTarget = paneDrop == .tab(tab.id)
+        }
+        if case .newTab = paneDrop {
+            dropMarker.isHidden = false
+            // Above the tab buttons, which are made again on every change.
+            addSubview(dropMarker)
+        } else {
+            dropMarker.isHidden = true
+        }
     }
 
     override package func layout() {
@@ -104,6 +200,9 @@ package final class TabStripView: Surface {
             width: Dims.button,
             height: Dims.newHeight
         )
+        if case .newTab(_, let edge) = paneDrop {
+            dropMarker.frame = PaneDropMarker.frame(at: edge, height: height)
+        }
     }
 
     // MARK: - Menus
@@ -217,7 +316,7 @@ private final class TabButton: Surface {
     var onMenu: ((NSPoint) -> Void)?
     /// The × or a middle click: closes the tab as its menu's Close tab does.
     var onClose: (() -> Void)?
-    private let tab: TabModel
+    let tab: TabModel
     private weak var project: ProjectStore?
     private let icon: NSView
     private let name: TextLabel
@@ -227,6 +326,14 @@ private final class TabButton: Surface {
     private let close = ChromeButton(icon: .close, style: .tabClose)
     private var renameField: FieldBox?
     private let isSelected: Bool
+    /// Lit while a dragged pane would go into this tab: the selected fill with an accent edge.
+    var isDropTarget = false {
+        didSet {
+            guard isDropTarget != oldValue else { return }
+            background = isDropTarget ? Theme.Color.surfaceSelected : (isSelected ? Theme.Color.surfaceTerminal : nil)
+            border = isDropTarget ? Theme.Color.accent : nil
+        }
+    }
     private var hovering = false {
         didSet { updateClose() }
     }

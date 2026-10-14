@@ -9,20 +9,28 @@ import Testing
 @Suite("Moving a pane to a tab")
 struct PaneMoveTests {
     /// A project whose workspace `fix` has one tab split into an agent and two shells.
-    private func splitWorkspace() async -> (Harness, ProjectStore, WorkspaceModel, TabModel)? {
+    private struct Setup {
+        let harness: Harness
+        let project: ProjectStore
+        let workspace: WorkspaceModel
+        let tab: TabModel
+    }
+
+    private func splitWorkspace() async throws -> Setup {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
-        guard let workspace = project.workspaces.first else { return nil }
+        let workspace = try #require(project.workspaces.first)
         project.open(workspace)
-        guard let tab = project.tab(for: workspace) else { return nil }
+        let tab = try #require(project.tab(for: workspace))
         project.split(.sideBySide, kind: .shell, in: tab)
         project.split(.stacked, kind: .shell, in: tab)
-        return (harness, project, workspace, tab)
+        return Setup(harness: harness, project: project, workspace: workspace, tab: tab)
     }
 
     @Test("⌃⌘T puts the pane in a new tab right after its own, with the same process; one pane cannot")
     func moveToNewTab() async throws {
-        let (_, project, workspace, tab) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (project, workspace, tab) = (setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
         let command = pane.command
         let generation = pane.generation
@@ -45,7 +53,8 @@ struct PaneMoveTests {
 
     @Test("A new tab opens next to the main tab it was put by, not after the workspaces' tabs")
     func newTabPlace() async throws {
-        let (_, project, _, fix) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (project, fix) = (setup.project, setup.tab)
         let main = try #require(project.mainTabs.first)
         project.activate(main)
         let shell = try #require(project.split(.sideBySide, kind: .shell, in: main))
@@ -58,7 +67,8 @@ struct PaneMoveTests {
 
     @Test("Move to tab gives the pane the right half of a tab of its copy; an emptied tab closes")
     func moveToTab() async throws {
-        let (_, project, workspace, tab) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (project, workspace, tab) = (setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
         let moved = try #require(project.move(pane, to: .newTabAfter(tab.id)))
         #expect(project.moveTargets(for: pane).map(\.id) == [tab.id])
@@ -75,7 +85,8 @@ struct PaneMoveTests {
 
     @Test("Only open terminal tabs of the same copy take a pane")
     func sameCopyOnly() async throws {
-        let (_, project, _, fix) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (project, fix) = (setup.project, setup.tab)
         let main = try #require(project.mainTabs.first)
         let pane = try #require(fix.orderedPanes.last)
         #expect(project.moveTargets(for: pane).isEmpty)
@@ -90,7 +101,8 @@ struct PaneMoveTests {
 
     @Test("A workspace with two tabs: its row sums them up and opens the one shown last")
     func workspaceWithTwoTabs() async throws {
-        let (harness, project, workspace, tab) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let agent = try #require(tab.agentPane)
         let shell = try #require(tab.orderedPanes.last)
         let moved = try #require(project.move(shell, to: .newTabAfter(tab.id)))
@@ -112,7 +124,8 @@ struct PaneMoveTests {
 
     @Test("The moved layout comes back after a restart, two tabs in the workspace")
     func restoreMovedLayout() async throws {
-        let (harness, project, workspace, tab) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (harness, project, workspace, tab) = (setup.harness, setup.project, setup.workspace, setup.tab)
         let pane = try #require(tab.orderedPanes.last)
         project.move(pane, to: .newTabAfter(tab.id))
         let state = harness.store.snapshot()
@@ -150,7 +163,8 @@ struct PaneMoveTests {
 
     @Test("A notification's click follows its pane to the tab it moved to")
     func notificationFollowsPane() async throws {
-        let (harness, project, _, tab) = try #require(await splitWorkspace())
+        let setup = try await splitWorkspace()
+        let (harness, project, tab) = (setup.harness, setup.project, setup.tab)
         let agent = try #require(tab.agentPane)
         harness.store.isActive = false
         harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: agent.agentID))

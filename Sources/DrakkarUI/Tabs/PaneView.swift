@@ -11,6 +11,25 @@ private enum PaneMetrics {
     /// Labels carry a little slack on the right; the gaps take it back.
     static let headerSlack: CGFloat = 4
     static let stripSlack: CGFloat = 2
+    /// A dragged pane fades to 45 % (`PaneToTab.dc.html`, picture 5).
+    static let liftedAlpha: CGFloat = 0.45
+}
+
+/// What a pane's header shows: glyph, program name and folder.
+struct PaneHeaderParts {
+    var glyph: String
+    var glyphColor: RGBA
+    var name: String
+    var path: String
+}
+
+/// What a pane's header does besides focusing the pane: its menu, and dragging the pane to a tab.
+@MainActor
+protocol PaneHeaderDelegate: AnyObject {
+    /// A right click on the header at `point`, in window coordinates.
+    func showMenu(for pane: PaneModel, at point: NSPoint)
+    /// A press on the header: follows the mouse until it is released, dragging past a few points.
+    func trackHeader(of pane: PaneModel, in view: PaneView, from event: NSEvent)
 }
 
 /// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited.
@@ -18,11 +37,12 @@ private enum PaneMetrics {
 /// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
 package final class PaneView: Surface {
     let pane: PaneModel
+    weak var delegate: PaneHeaderDelegate?
     private weak var project: ProjectStore?
     private weak var tab: TabModel?
     private let pool: TerminalPool
     private let hooks: WindowHooks
-    private let header = Surface(background: Theme.Color.surfaceSidebar)
+    private let header = PaneHeader()
     private let glyph = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -47,6 +67,19 @@ package final class PaneView: Surface {
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
+        header.onPress = { [weak self] event in
+            guard let self else { return }
+            if let delegate = self.delegate {
+                delegate.trackHeader(of: self.pane, in: self, from: event)
+            } else {
+                self.focusTerminal()
+            }
+        }
+        header.onMenu = { [weak self] point in
+            guard let self else { return }
+            self.focusTerminal()
+            self.delegate?.showMenu(for: self.pane, at: point)
+        }
         exitStrip.onRestart = { [weak self] in
             guard let self else { return }
             self.project?.restart(self.pane)
@@ -66,13 +99,42 @@ package final class PaneView: Surface {
     /// The terminal inside, for focus.
     var terminalView: TerminalView? { terminal }
 
+    /// The header in window coordinates, for the list that opens under it.
+    var headerFrameInWindow: NSRect {
+        header.convert(header.bounds, to: nil)
+    }
+
+    /// True while the header is dragged: the header lifts and the pane fades (`PaneToTab.dc.html`, picture 5).
+    var isLifted = false {
+        didSet {
+            header.background = isLifted ? Theme.Color.surfaceSelected : Theme.Color.surfaceSidebar
+            alphaValue = isLifted ? PaneMetrics.liftedAlpha : 1
+        }
+    }
+
+    /// The header's glyph, name and path, for the copy that follows the mouse while dragging.
+    var headerParts: PaneHeaderParts {
+        PaneHeaderParts(
+            glyph: glyph.stringValue,
+            glyphColor: glyph.color,
+            name: name.stringValue,
+            path: path.stringValue
+        )
+    }
+
+    /// Gives keyboard focus to the pane's terminal.
+    func focusTerminal() {
+        if let terminal { window?.makeFirstResponder(terminal) }
+    }
+
     private var isFocused: Bool {
         guard let tab else { return false }
         return tab.focusedPane === pane
     }
 
     private func render() {
-        guard let project else { return }
+        // A pane that moved to another tab has a new view there, which owns the terminal now.
+        guard let project, tab?.panes[pane.id] === pane else { return }
         let isAgent = pane.kind == .claude
         glyph.stringValue = isAgent ? "✻" : "❯"
         glyph.color = isAgent ? Theme.Color.accent : Theme.Color.textMuted
@@ -185,7 +247,7 @@ package final class PaneView: Surface {
             width: bounds.width - inset * 2,
             height: max(0, bounds.height - headerHeight - stripHeight - inset)
         )
-        terminal?.frame = content.bounds
+        if terminal?.superview === content { terminal?.frame = content.bounds }
         notFound?.frame = content.bounds
     }
 
@@ -208,8 +270,43 @@ package final class PaneView: Surface {
     }
 
     override package func mouseDown(with event: NSEvent) {
-        if let terminal { window?.makeFirstResponder(terminal) }
+        focusTerminal()
     }
+}
+
+/// The header of a pane: an open hand over it, since it drags the pane to a tab; a right click opens
+/// the pane's menu.
+private final class PaneHeader: Surface {
+    var onPress: ((NSEvent) -> Void)?
+    var onMenu: ((NSPoint) -> Void)?
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?(event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMenu?(event.locationInWindow)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
 }
 
 /// The strip under an exited agent's last screen: Restart and Open shell here.

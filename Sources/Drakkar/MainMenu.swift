@@ -101,6 +101,19 @@ enum MainMenu {
                     item("Split Right…", #selector(ProjectWindowController.splitRight(_:)), "d"),
                     item("Split Down…", #selector(ProjectWindowController.splitDown(_:)), "D"),
                     .separator(),
+                    item(
+                        "Move Pane to New Tab",
+                        #selector(ProjectWindowController.movePaneToNewTab(_:)),
+                        "t",
+                        [.command, .control]
+                    ),
+                    item(
+                        "Move Pane to Tab…",
+                        #selector(ProjectWindowController.movePaneToTab(_:)),
+                        "t",
+                        [.command, .control, .shift]
+                    ),
+                    .separator(),
                     item("Next Pane", #selector(ProjectWindowController.nextPane(_:)), "]"),
                     item("Previous Pane", #selector(ProjectWindowController.previousPane(_:)), "["),
                     item(

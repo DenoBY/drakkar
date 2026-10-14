@@ -320,6 +320,20 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.tabStrip.showSplitMenu(.stacked)
     }
 
+    /// Moves the focused pane into a new tab right after its own (⌃⌘T).
+    @objc package func movePaneToNewTab(_ sender: Any?) {
+        guard let project, project.mode == .workspaces, let tab = project.activeTab, let pane = tab.focusedPane else {
+            return
+        }
+        project.move(pane, to: .newTabAfter(tab.id))
+    }
+
+    /// Opens the Move to tab list under the focused pane's header (⇧⌃⌘T).
+    @objc package func movePaneToTab(_ sender: Any?) {
+        guard let project, project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return }
+        projectView?.workspacesArea.showMoveList(for: pane)
+    }
+
     /// Focuses the next pane (⌘]).
     @objc package func nextPane(_ sender: Any?) {
         projectView?.workspacesArea.moveFocus(by: 1)
@@ -416,6 +430,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
             return project.mode == .workspaces
+        case #selector(movePaneToNewTab(_:)):
+            guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            return project.canMoveToNewTab(pane)
+        case #selector(movePaneToTab(_:)):
+            guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            return !project.moveTargets(for: pane).isEmpty
         case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
             #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)):
             // Disabled elsewhere, so ⇧⌘←/→ stay text selection in the editor and fields.

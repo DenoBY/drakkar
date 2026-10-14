@@ -13,7 +13,7 @@ import Foundation
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwadvanced,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long, notices.
+/// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -174,9 +174,60 @@ final class WindowHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         // These need no key window: the harness may run behind the apps the user works in.
         if changeTabs(state, project: project) { return }
+        if let controller = NSApp.windows.lazy.compactMap({ $0.windowController as? ProjectWindowController }).first,
+            let window = controller.window,
+            await movePane(state, project: project, controller: controller, window: window)
+        {
+            return
+        }
         guard let controller = coordinator.frontController, let window = controller.window else { return }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
+    }
+
+    /// The states of `PaneToTab.dc.html`: the pane menu, ⌃⌘T, the Move to list and the drag over the
+    /// strip; false when the state is none of them.
+    ///
+    /// fix-reattach's tab holds claude, a shell on the right and one under it; the right one moves.
+    private func movePane(
+        _ state: String,
+        project: ProjectStore,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) async -> Bool {
+        let states = ["ctxpane", "movetab", "moveto", "dragstart", "dragnew", "dragtab", "dragother"]
+        guard states.contains(state),
+            let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
+            let tab = project.tab(for: fix), tab.orderedPanes.count > 2,
+            let area = views(of: WorkspacesArea.self, in: window.contentView).first(where: {
+                !$0.isHiddenOrHasHiddenAncestor
+            })
+        else { return false }
+        let pane = tab.orderedPanes[1]
+        tab.focusedPaneID = pane.id
+        switch state {
+        case "ctxpane":
+            area.showHeaderMenu(of: pane)
+        case "movetab", "moveto", "dragtab":
+            project.move(pane, to: .newTabAfter(tab.id))
+            await settle()
+            if state == "moveto", let last = tab.orderedPanes.last {
+                project.activate(tab)
+                tab.focusedPaneID = last.id
+                await settle()
+                controller.movePaneToTab(nil)
+            } else if state == "dragtab" {
+                area.previewHeaderDrag(of: pane, over: tab)
+            }
+        case "dragstart":
+            area.previewHeaderDrag(of: pane, over: nil)
+        case "dragnew":
+            area.previewHeaderDrag(of: pane, over: tab, edgeAfter: true)
+        default:
+            let ring = project.workspaces.first { $0.folderName == "ring-buffer" }
+            area.previewHeaderDrag(of: pane, over: ring.flatMap(project.tab(for:)))
+        }
+        return true
     }
 
     /// Opens the menu a state shows; false when the state is not a menu.
