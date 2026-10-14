@@ -158,6 +158,13 @@ struct StatusBarFit: Equatable {
         return forms
     }
 
+    /// The longest form of `path` that `measure` puts within `width`.
+    ///
+    /// The bare file name when none does; the one rule for every status bar that shows a file path.
+    static func shown(_ path: String, width: CGFloat, measure: (String) -> CGFloat) -> String {
+        ([path] + shortenings(of: path)).first { measure($0) <= width } ?? shortenings(of: path).last ?? path
+    }
+
     private func needed(_ widths: StatusBarWidths, pathWidth: CGFloat) -> CGFloat {
         let save = widths.saveDot + (showsSaveWord ? widths.saveWord : 0)
         let server = showsServerName ? widths.server : min(widths.server, widths.serverDot)

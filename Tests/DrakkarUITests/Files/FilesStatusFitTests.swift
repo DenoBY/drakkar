@@ -131,3 +131,17 @@ struct FilesStatusFitTests {
         )
     }
 }
+
+@Suite("StatusBarFit.shown")
+struct StatusBarFitShownTests {
+    private func shown(_ path: String, _ width: CGFloat) -> String {
+        StatusBarFit.shown(path, width: width) { CGFloat($0.count) }
+    }
+
+    @Test("the whole path when it fits, then cut in the middle, then the file name")
+    func cuts() {
+        #expect(shown("a/b/c/d.md", 10) == "a/b/c/d.md")
+        #expect(shown("a/b/c/d.md", 8) == "a/…/d.md")
+        #expect(shown("a/b/c/d.md", 1) == "d.md")
+    }
+}

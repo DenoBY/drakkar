@@ -203,7 +203,7 @@ package final class StatusBarView: Surface {
     private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Review: the file shown in the diff, relative to the copy; read-only, so no tooltip or cursor.
+    /// Review: the file shown in the diff, relative to the copy, after the counts as in Files.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
     private var loop: ObservationLoop?
@@ -258,6 +258,7 @@ package final class StatusBarView: Surface {
         var shown = inReview ? (project.reviewPosition?.file ?? "") : ""
         if shown.hasSuffix("/") { shown.removeLast() }
         filePath = shown
+        fileLabel.toolTip = shown.isEmpty ? nil : workspace.path.appending(path: shown).path(percentEncoded: false)
         needsLayout = true
     }
 
@@ -349,11 +350,10 @@ package final class StatusBarView: Surface {
         guard !filePath.isEmpty else { return }
         let font = DesignTokens.Text.monoSmall.nsFont
         let room = max(0, right - x + Dims.statusGap - Dims.labelSlack)
-        let text = StatusPathElision.fit(filePath, width: room) {
+        let text = StatusBarFit.shown(filePath, width: room) {
             ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
         }
         if fileLabel.stringValue != text { fileLabel.stringValue = text }
-        let width = min(fileLabel.fittingWidth, room)
-        place(fileLabel, x: right - width, height: height, width: width)
+        place(fileLabel, x: x, height: height, width: min(fileLabel.fittingWidth, room))
     }
 }
