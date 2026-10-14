@@ -125,6 +125,8 @@ final class GitLogPanel: FlippedView {
         }
         tableScroll.hasHorizontalScroller = true
         treeScroll.documentView = tree
+        // Names that do not fit truncate; the column never scrolls sideways.
+        treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
         detailsScroll.documentView = details
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
@@ -731,7 +733,7 @@ final class GitLogPanel: FlippedView {
             width: treeWidth - 1,
             height: height - Dims.treePadding * 2
         )
-        tree.resize(width: treeWidth - 1)
+        tree.resize(width: treeScroll.contentSize.width)
         bar.frame = NSRect(x: logX, y: 0, width: logWidth, height: Dims.filterBar)
         layoutBar(width: logWidth)
         let tableY = Dims.filterBar + Dims.tableTop
@@ -803,6 +805,8 @@ final class BranchTree: FlippedView {
         views.forEach { $0.removeFromSuperview() }
         views = rows.map { row in
             let view = TreeRowView(row: row, isSelected: row.ref != nil && row.ref == selected)
+            // Follows the width the scroll view gives the tree when its scroller shows or hides.
+            view.autoresizingMask = [.width]
             view.onClick = { [weak self] in
                 if let group = row.group { self?.onToggleGroup?(group) }
                 if let ref = row.ref { self?.onPick?(ref) }

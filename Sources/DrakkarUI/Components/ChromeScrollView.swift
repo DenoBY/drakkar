@@ -28,6 +28,12 @@ final class ChromeScroller: NSScroller {
         needsDisplay = true
     }
 
+    /// A scroll invalidates only the old and new `rect(for: .knob)`, but the knob is drawn up to 2 pt
+    /// off the edge, past that rect: the strip outside it kept the old knob as a thin line.
+    override func setNeedsDisplay(_ invalidRect: NSRect) {
+        super.setNeedsDisplay(bounds)
+    }
+
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
         guard isHovered else { return }
         NSColor.white.withAlphaComponent(0.05).setFill()
