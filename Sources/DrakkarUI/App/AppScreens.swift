@@ -168,7 +168,7 @@ package final class AppScreens {
         let small = DesignTokens.Text.small.nsFont
         let color = NSColor.secondaryLabelColor
         let credits = NSMutableAttributedString(
-            string: "Coding agents in native macOS terminals.\n",
+            string: "Run coding agents side by side. Review what they did.\n",
             attributes: [.font: small, .foregroundColor: color]
         )
         if let repository = Self.repository {
