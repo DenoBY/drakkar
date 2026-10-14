@@ -79,6 +79,8 @@ extension DesignTokens {
         package static let scrim = RGBA(hex: 0x0F1011, alpha: 0.55)
         /// Background of a search hit in text; the text on it is text-primary.
         package static let searchMatch = RGBA(hex: 0xFFC66D, alpha: 0.25)
+        /// ⌘-hover go-to-definition link in the editor: the identifier text and its underline. Darcula hyperlink blue.
+        package static let codeLink = RGBA(hex: 0x589DF6)
         /// Background of the current search hit; the text on it is backdrop.
         package static let searchMatchCurrent = RGBA(hex: 0xFFC66D)
         /// Keywords, None, def.
