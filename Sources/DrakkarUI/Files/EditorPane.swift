@@ -346,6 +346,14 @@ extension EditorPane: CodeTextViewCommands {
         language?.goToDefinition(at: lines.position(of: offset))
     }
 
+    func codeViewHover(at offset: Int?, isCommandDown: Bool) {
+        language?.definitionLink.hover(at: offset, isCommandDown: isCommandDown)
+    }
+
+    func codeViewCommandClick(at offset: Int) -> Bool {
+        language?.definitionLink.click(at: offset) ?? false
+    }
+
     func codeViewNavigate(back: Bool) {
         store.navigate(back: back)
     }
