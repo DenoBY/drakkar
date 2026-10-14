@@ -17,6 +17,8 @@ extension DesignTokens {
         package static let surfaceTitlebar = RGBA(hex: 0x2A2C2E)
         /// Active row, active workspace tab, chosen radio. Muted text drops to 3.8:1 here, so use text-body or brighter on it.
         package static let surfaceSelected = RGBA(hex: 0x3E4245)
+        /// Selected row while the keyboard is elsewhere: halfway between surface-sidebar and surface-selected.
+        package static let surfaceSelectedInactive = RGBA(hex: 0x36393C)
         /// Segment that is on in a segmented control.
         package static let surfacePressed = RGBA(hex: 0x45484B)
         /// Borders of inputs, secondary buttons, swatches. Decorative 1.7:1 on surface-terminal; a control also needs its fill or label to be found.
