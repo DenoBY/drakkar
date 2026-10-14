@@ -38,6 +38,8 @@ package final class ReviewStore {
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
     package internal(set) var deletesAddedCopies = false
+    /// The UNVERSIONED group of CHANGED FILES, open or closed per copy.
+    private var unversionedFolds = UnversionedFolds()
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
@@ -85,6 +87,35 @@ package final class ReviewStore {
     /// Notes on a file of the target.
     package func notes(inFile path: String) -> [LineNote] {
         notes.filter { $0.note.path == path }
+    }
+
+    /// The changed files split into tracked ones and the UNVERSIONED group.
+    package var groups: ReviewFileGroups {
+        ReviewFileGroups(files)
+    }
+
+    /// True when the target's UNVERSIONED group shows its files.
+    package var isUnversionedOpen: Bool {
+        target.map { unversionedFolds.isOpen(in: Self.key($0)) } ?? false
+    }
+
+    /// Opens or closes the target's UNVERSIONED group; the copy keeps it while Drakkar runs.
+    package func setUnversionedOpen(_ isOpen: Bool) {
+        guard let target else { return }
+        unversionedFolds.set(isOpen, in: Self.key(target))
+    }
+
+    /// The files CHANGED FILES shows, in its order: the untracked ones only while their group is open.
+    package var shownFiles: [ReviewFile] {
+        isUnversionedOpen ? files : files.filter { $0.kind != .untracked }
+    }
+
+    /// The file `offset` places from `path` among the shown files (next or previous file), `nil` past an end.
+    package func file(_ offset: Int, from path: String) -> String? {
+        let shown = shownFiles
+        guard let index = shown.firstIndex(where: { $0.path == path }), shown.indices.contains(index + offset)
+        else { return nil }
+        return shown[index + offset].path
     }
 
     /// The target's notes as one markdown message, `nil` without notes.
@@ -235,11 +266,15 @@ package final class ReviewStore {
         targetFacts = facts
         loadError = nil
         isLoading = false
-        let wanted = requestedFile ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
+        let requested = requestedFile
+        let wanted = requested ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
         requestedFile = nil
         let keep = wanted.flatMap { path in files.first { $0.path == path } }
         if let file = keep ?? files.first {
-            select(file.path)
+            // A link opens the group of its file, and so does the first file, untracked only when every
+            // change is; reading again or coming back to the copy keeps a fold the user set.
+            let folded = target.map { unversionedFolds.isSet(in: Self.key($0)) } ?? false
+            show(file.path, opensGroup: file.path == requested || keep == nil || !folded)
         } else {
             selection = nil
         }
@@ -275,9 +310,15 @@ package final class ReviewStore {
 
     // MARK: - Files
 
-    /// Shows the diff of a changed file.
+    /// Shows the diff of a changed file; an untracked one opens the UNVERSIONED group, as a link or a note
+    /// leading to it does.
     package func select(_ path: String) {
+        show(path, opensGroup: true)
+    }
+
+    private func show(_ path: String, opensGroup: Bool) {
         guard let file = files.first(where: { $0.path == path }), let diff = diffs[path], let target else { return }
+        if opensGroup, file.kind == .untracked { setUnversionedOpen(true) }
         selectTask?.cancel()
         rememberPosition(file: path)
         if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {

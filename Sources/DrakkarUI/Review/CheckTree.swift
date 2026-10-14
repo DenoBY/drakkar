@@ -14,10 +14,15 @@ final class CheckTree: FlippedView {
     struct Section: Equatable {
         var title: String
         var files: [ReviewFile]
+        /// Whether the root is open when its owner keeps that, as the Commit window does for UNVERSIONED;
+        /// `nil` lets the tree fold it, open at first.
+        var isOpen: Bool?
     }
 
     /// Runs with the paths of the row whose box was clicked: one file, or every file inside.
     var onToggle: (([String]) -> Void)?
+    /// Runs with the title of a root whose owner keeps its fold (``Section/isOpen``) and whether it opened.
+    var onFoldSection: ((String, Bool) -> Void)?
     /// Runs when the cursor reaches a file; `nil` makes a click anywhere on a row check it.
     var onSelect: ((String) -> Void)?
     /// Runs after folding changed the number of rows.
@@ -110,16 +115,19 @@ final class CheckTree: FlippedView {
         for (index, section) in sections.enumerated() where !section.files.isEmpty {
             let root = Row.root(section: index)
             rows.append(root)
-            guard !collapsed.contains(root.key) else { continue }
+            guard isOpen(root) else { continue }
             let folded = Set(
                 collapsed.compactMap { key in key.hasPrefix(root.key) ? String(key.dropFirst(root.key.count)) : nil }
             )
             for row in ReviewTree.rows(section.files, collapsed: folded) {
                 switch row {
-                case .folder(let path, let name, let depth, let fileCount):
+                case .folder(let path, let name, let depth, let fileCount, _):
                     rows.append(.folder(section: index, path: path, name: name, depth: depth + 1, fileCount: fileCount))
                 case .file(let file, let depth):
                     rows.append(.file(file, depth: depth + 1))
+                case .unversioned:
+                    // `ReviewTree.rows` does not group.
+                    break
                 }
             }
         }
@@ -137,7 +145,7 @@ final class CheckTree: FlippedView {
         case .root(let section):
             view = CheckTreeRow(
                 depth: 0,
-                isOpen: !collapsed.contains(row.key),
+                isOpen: isOpen(row),
                 state: box,
                 icon: nil,
                 name: DialogParts.caps(sections[section].title),
@@ -178,7 +186,7 @@ final class CheckTree: FlippedView {
         }
         view.isCurrent = row.key == cursor
         view.onToggle = { [weak self] in self?.toggle(row) }
-        if row.isFolder { view.onFold = { [weak self] in self?.fold(row.key) } }
+        if row.isFolder { view.onFold = { [weak self] in self?.fold(row) } }
         if onSelect != nil {
             view.onPick = { [weak self] in
                 guard let self else { return }
@@ -201,8 +209,22 @@ final class CheckTree: FlippedView {
         onToggle?(paths(of: row))
     }
 
-    private func fold(_ key: String) {
-        if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
+    /// True when a folder or a root shows what is inside.
+    private func isOpen(_ row: Row) -> Bool {
+        if case .root(let section) = row, let isOpen = sections[section].isOpen { return isOpen }
+        return !collapsed.contains(row.key)
+    }
+
+    private func fold(_ row: Row) {
+        if case .root(let section) = row, let isOpen = sections[section].isOpen {
+            // Shown at once; the owner keeps it and shows the same back.
+            sections[section].isOpen = !isOpen
+            onFoldSection?(sections[section].title, !isOpen)
+        } else if collapsed.contains(row.key) {
+            collapsed.remove(row.key)
+        } else {
+            collapsed.insert(row.key)
+        }
         rebuild()
     }
 
@@ -253,14 +275,12 @@ final class CheckTree: FlippedView {
             super.keyDown(with: event)
             return
         }
-        let nodes = rows.map {
-            TreeNode(depth: $0.depth, isFolder: $0.isFolder, isExpanded: !collapsed.contains($0.key))
-        }
+        let nodes = rows.map { TreeNode(depth: $0.depth, isFolder: $0.isFolder, isExpanded: isOpen($0)) }
         switch TreeNavigation.step(key, from: index, in: nodes) {
         case .move(let target): move(to: rows[target])
         case .expand(let folder), .collapse(let folder):
             cursor = rows[folder].key
-            fold(rows[folder].key)
+            fold(rows[folder])
         case nil: break
         }
     }

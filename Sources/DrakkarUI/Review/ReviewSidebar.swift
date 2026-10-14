@@ -31,12 +31,13 @@ struct ReviewTargetLook: Equatable {
         deletions = workspace.isMerged ? 0 : workspace.deletions
     }
 
-    /// Takes the counts of the changes the review read, new files included, so the chip and the
-    /// header agree; the sidebar's counts stay while they are read.
+    /// Takes the counts of the changes the review read, untracked files left out as CHANGED FILES counts
+    /// them, so the chip and the header agree; the sidebar's counts stay while they are read.
     mutating func useCounts(of store: ReviewStore) {
         guard !store.isTargetMerged, !store.files.isEmpty || !store.isLoading else { return }
-        additions = store.files.reduce(0) { $0 + $1.additions }
-        deletions = store.files.reduce(0) { $0 + $1.deletions }
+        let groups = store.groups
+        additions = groups.additions
+        deletions = groups.deletions
     }
 
     /// `+56 −8`, or `±0` without changes, in the colours of added and removed lines.

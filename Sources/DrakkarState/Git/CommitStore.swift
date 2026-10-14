@@ -103,6 +103,18 @@ package final class CommitStore {
         (changes + unversioned).first { $0.path == selectedPath }
     }
 
+    /// True when the copy's UNVERSIONED group shows its files; it starts closed and the copy keeps it
+    /// while Drakkar runs, apart from Review's.
+    package var isUnversionedOpen: Bool {
+        project.commitUnversionedFolds.isOpen(in: PathKey.normalized(copy.path))
+    }
+
+    /// Opens or closes the copy's UNVERSIONED group.
+    package func setUnversionedOpen(_ isOpen: Bool) {
+        guard isOpen != isUnversionedOpen else { return }
+        project.commitUnversionedFolds.set(isOpen, in: PathKey.normalized(copy.path))
+    }
+
     /// True when Commit can run: a message, and files or an amended message.
     package var canCommit: Bool {
         phase == .ready && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -174,7 +186,12 @@ package final class CommitStore {
         phase = .ready
         // The first file the tree shows: folders come before files at every level.
         let first = [changes, unversioned].lazy.compactMap { ReviewTree.ordered($0.map(ReviewFile.init)).first }.first
-        if let path = kept ?? first?.path { select(path) }
+        if let path = kept ?? first?.path {
+            // A copy with only untracked files opens their group on its first file; a file kept across a
+            // reload leaves the fold as it is.
+            if kept == nil, unversioned.contains(where: { $0.path == path }) { setUnversionedOpen(true) }
+            select(path)
+        }
     }
 
     /// What ``load()`` reads of one copy.

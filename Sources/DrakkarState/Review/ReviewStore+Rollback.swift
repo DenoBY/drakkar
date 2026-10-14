@@ -118,7 +118,10 @@ extension ReviewStore {
         let found = files(in: scope).filter { $0.kind != .deleted }
         guard !found.isEmpty else { return }
         let folder: String? =
-            if case .folder(let path) = scope { path } else { nil }
+            switch scope {
+            case .folder(let path), .unversionedFolder(let path): path
+            case .file, .unversioned, .all: nil
+            }
         show(.trash(TrashFacts(workspace: workspace, files: found, folder: folder)))
     }
 
