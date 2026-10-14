@@ -46,6 +46,16 @@ struct PaneTreeEditTests {
         #expect(tree.replacing(two, with: one).leaves == [one, one, three])
     }
 
+    @Test("Same shape compares panes, axes and nesting, not split sizes")
+    func sameShape() {
+        let resized = tree.withRatios([0.5, 0.5])
+        #expect(tree.hasSameShape(as: resized))
+        #expect(!tree.hasSameShape(as: tree.swapping(two, three)))
+        let stack = PaneTree.split(.stacked, ratio: 0.3, .pane(two), .pane(three))
+        #expect(!tree.hasSameShape(as: .split(.stacked, ratio: 0.6, .pane(one), stack)))
+        #expect(!tree.hasSameShape(as: .pane(one)))
+    }
+
     @Test("Below puts a pane in the bottom half of the whole tree")
     func addingBelow() {
         let new = UUID()
@@ -66,6 +76,54 @@ struct PaneSwapTests {
         project.split(.sideBySide, kind: .shell, in: tab)
         project.split(.stacked, kind: .shell, in: tab)
         return (project, tab)
+    }
+
+    /// A workspace tab with two panes side by side: claude on the left, a shell on the right.
+    private func twoPanes() async throws -> (ProjectStore, TabModel) {
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        project.open(workspace)
+        let tab = try #require(project.tab(for: workspace))
+        project.split(.sideBySide, kind: .shell, in: tab)
+        return (project, tab)
+    }
+
+    @Test("Zsh | claude: claude's left edge is where zsh already is; its other edges change the layout")
+    func noOpBesideNeighbour() async throws {
+        let (project, tab) = try await twoPanes()
+        let (claude, zsh) = (tab.orderedPanes[0], tab.orderedPanes[1])
+        project.swap(zsh, with: claude)
+        #expect(project.isNoOp(zsh, to: .pane(claude.id, .left)))
+        #expect(project.isNoOp(claude, to: .pane(zsh.id, .right)))
+        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .right)))
+        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .top)))
+        #expect(!project.isNoOp(zsh, to: .pane(claude.id, .bottom)))
+        #expect(project.canMove(zsh, to: .pane(claude.id, .right)))
+    }
+
+    @Test("Claude | (tests / swift): sides inside the stack that keep it are no-ops; claude onto tests' left is not")
+    func noOpNested() async throws {
+        let (project, tab) = try await splitWorkspace()
+        let panes = tab.orderedPanes
+        let (claude, tests, swift) = (panes[0], panes[1], panes[2])
+        #expect(project.isNoOp(tests, to: .pane(swift.id, .top)))
+        #expect(project.isNoOp(swift, to: .pane(tests.id, .bottom)))
+        #expect(!project.isNoOp(swift, to: .pane(tests.id, .top)))
+        // Claude leaves the stack alone, then splits tests: (claude | tests) over swift.
+        #expect(!project.isNoOp(claude, to: .pane(tests.id, .left)))
+        project.move(claude, to: .pane(tests.id, .left))
+        let top = PaneTree.split(.sideBySide, ratio: 0.5, .pane(claude.id), .pane(tests.id))
+        #expect(tab.tree == .split(.stacked, ratio: 0.5, top, .pane(swift.id)))
+    }
+
+    @Test("A drop on a pane in another tab is never a no-op")
+    func noOpOtherTab() async throws {
+        let (project, tab) = try await splitWorkspace()
+        let panes = tab.orderedPanes
+        project.move(panes[2], to: .newTabAfter(tab.id))
+        #expect(!project.isNoOp(panes[2], to: .pane(panes[1].id, .bottom)))
+        #expect(!project.isNoOp(panes[1], to: .tab(tab.id)))
     }
 
     @Test("A drop on the left edge of a pane in the same tab splits it there; the pane keeps its process")

@@ -62,7 +62,8 @@ enum PaneDrop: Equatable {
     case refused(UUID)
     /// A zone of the pane with this id in the shown tab: an edge splits it there, the middle swaps.
     case pane(UUID, PaneDropZone)
-    /// The dragged pane itself: a drop there cancels.
+    /// The dragged pane itself, or a side of a neighbour that would leave the layout as it is: a
+    /// drop there cancels.
     case own
 }
 
@@ -464,6 +465,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         if target.pane === pane { return .own }
         let frame = dropOverlay.convert(target.bounds, from: target)
         guard let zone = PaneDropZone.at(dropOverlay.convert(windowPoint, from: nil), in: frame) else { return .none }
+        if let edge = zone.edge, project.isNoOp(pane, to: .pane(target.pane.id, edge)) { return .own }
         let allowed =
             zone.edge.map { project.canMove(pane, to: .pane(target.pane.id, $0)) }
             ?? project.canSwap(pane, with: target.pane)

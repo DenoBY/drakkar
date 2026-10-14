@@ -55,6 +55,18 @@ package indirect enum PaneTree: Sendable, Hashable {
         }
     }
 
+    /// True when `other` places the same panes the same way, whatever the split sizes.
+    package func hasSameShape(as other: PaneTree) -> Bool {
+        switch (self, other) {
+        case (.pane(let id), .pane(let otherID)):
+            id == otherID
+        case (.split(let axis, _, let first, let second), .split(let otherAxis, _, let otherFirst, let otherSecond)):
+            axis == otherAxis && first.hasSameShape(as: otherFirst) && second.hasSameShape(as: otherSecond)
+        default:
+            false
+        }
+    }
+
     /// The same tree with the split ratios replaced, in ``ratios`` order; splits past the end keep theirs.
     package func withRatios(_ ratios: [Double]) -> PaneTree {
         var remaining = ratios[...]

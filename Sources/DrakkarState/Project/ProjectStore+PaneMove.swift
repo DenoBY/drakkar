@@ -47,6 +47,17 @@ extension ProjectStore {
         }
     }
 
+    /// True when moving `pane` to `destination` would leave its tab laid out as it is.
+    ///
+    /// Split sizes aside: a drop beside a neighbour on the side the pane already takes. The drag
+    /// treats such a place like the pane's own.
+    package func isNoOp(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
+        guard case .pane(let targetID, let edge) = destination, let source = tab(of: pane),
+            source.panes[targetID] != nil, let tree = source.tree, let rest = tree.removing(pane.id)
+        else { return false }
+        return rest.inserting(pane.id, at: edge, of: targetID).hasSameShape(as: tree)
+    }
+
     /// Moves a pane out of its split, keeping its terminal, process and session; the pane gets
     /// focus and its new tab becomes active.
     ///
