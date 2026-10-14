@@ -16,7 +16,7 @@ extension ProjectStore {
         guard tabs.contains(where: { $0 === tab }) else { return }
         if !tab.isOpen { tab.setOpen(true) }
         activeTabID = tab.id
-        if tab.workspacePath == main.path, tab.content == .panes { lastMainTabID = tab.id }
+        if tab.content == .panes { lastTabIDs[tab.workspacePath] = tab.id }
         mode = .workspaces
         app?.visibilityChanged()
         app?.scheduleSave()
@@ -24,7 +24,7 @@ extension ProjectStore {
 
     /// Opens the main checkout's last tab (a click on the YOUR BRANCH row), or a shell when there is none.
     package func openMain() {
-        if let last = lastMainTabID.flatMap(tab(id:)) ?? mainTabs.last {
+        if let last = lastTabIDs[main.path].flatMap(tab(id:)) ?? mainTabs.last {
             activate(last)
         } else {
             newTab(.shell)
@@ -229,7 +229,7 @@ extension ProjectStore {
     func removeTab(_ tab: TabModel) {
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
-        if lastMainTabID == tab.id { lastMainTabID = nil }
+        if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
         if renaming == .tab(tab.id) { renaming = nil }
         app?.tabClosed(tab)
         app?.scheduleSave()

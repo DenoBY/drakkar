@@ -107,22 +107,13 @@ package final class WorkspacesSidebar: FlippedView {
         )
         order.append(Slot(mainRow, Metrics.workspaceRowHeight, 0))
 
+        var shownTabRows = Set<UUID>()
         let mainTabs = project.mainTabs
-        let alive = Set(mainTabs.map(\.id))
-        for (id, row) in tabRows where !alive.contains(id) {
-            row.removeFromSuperview()
-            tabRows[id] = nil
-        }
         if mainTabs.count > 1 {
             for tab in mainTabs {
-                let row = tabRows[tab.id] ?? makeTabRow(tab)
-                let kindName = tab.primaryKind == .claude ? "claude" : "shell"
-                row.show(tab: tab, title: tab.customTitle ?? kindName, isCurrent: activeTab === tab)
-                order.append(Slot(row, Metrics.subRowHeight, 0))
+                order.append(tabRow(tab, isCurrent: activeTab === tab))
+                shownTabRows.insert(tab.id)
             }
-        } else {
-            tabRows.values.forEach { $0.removeFromSuperview() }
-            tabRows.removeAll()
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
@@ -130,7 +121,11 @@ package final class WorkspacesSidebar: FlippedView {
             order.append(Slot(noGit, WorkspacesSidebarMetrics.noGitHeight, WorkspacesSidebarMetrics.sectionGap))
         }
 
-        renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order)
+        renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order, tabRows: &shownTabRows)
+        for (id, row) in tabRows where !shownTabRows.contains(id) {
+            row.removeFromSuperview()
+            tabRows[id] = nil
+        }
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         self.order = order
         needsLayout = true
@@ -140,7 +135,8 @@ package final class WorkspacesSidebar: FlippedView {
         _ project: ProjectStore,
         isGit: Bool,
         activeTab: TabModel?,
-        into order: inout [Slot]
+        into order: inout [Slot],
+        tabRows shownTabRows: inout Set<UUID>
     ) {
         let views: [NSView] = [workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace]
         views.forEach { $0.isHidden = !isGit }
@@ -178,24 +174,9 @@ package final class WorkspacesSidebar: FlippedView {
             }
             let row = rows[workspace.path] ?? makeRow(workspace)
             row.isHidden = false
-            let tab = project.tab(for: workspace)
-            let isCurrent = tab != nil && activeTab === tab
-            let dot: DotStyle = tab == nil ? .idle : status.dotStyle
-            row.show(
-                WorkspaceRowContent(
-                    name: workspace.name,
-                    note: project.note(for: workspace),
-                    status: dot,
-                    noteColor: status == .needsYou
-                        ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
-                    isCurrent: isCurrent,
-                    diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
-                    hint: workspace.isMerged
-                        ? "Merged into main. Delete it from Review or its menu when you are done."
-                        : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
-                )
-            )
+            row.show(rowContent(workspace, status: status, project: project, activeTab: activeTab))
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+            appendTabRows(of: workspace, project: project, into: &order, shown: &shownTabRows)
         }
 
         // The name is not known until the next free ws-N comes back.
@@ -224,7 +205,54 @@ package final class WorkspacesSidebar: FlippedView {
         order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
     }
 
+    /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
+    /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
+    private func appendTabRows(
+        of workspace: WorkspaceModel,
+        project: ProjectStore,
+        into order: inout [Slot],
+        shown: inout Set<UUID>
+    ) {
+        let own = project.tabs(for: workspace)
+        guard own.count > 1 else { return }
+        for tab in own {
+            order.append(tabRow(tab, isCurrent: false))
+            shown.insert(tab.id)
+        }
+    }
+
+    /// What a workspace row shows: name, note, status and its diff against main.
+    private func rowContent(
+        _ workspace: WorkspaceModel,
+        status: AgentStatus,
+        project: ProjectStore,
+        activeTab: TabModel?
+    ) -> WorkspaceRowContent {
+        let tab = project.tab(for: workspace)
+        let isCurrent = tab != nil && activeTab === tab
+        return WorkspaceRowContent(
+            name: workspace.name,
+            note: project.note(for: workspace),
+            status: tab == nil ? .idle : status.dotStyle,
+            noteColor: status == .needsYou
+                ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
+            isCurrent: isCurrent,
+            diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
+            hint: workspace.isMerged
+                ? "Merged into main. Delete it from Review or its menu when you are done."
+                : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
+        )
+    }
+
     // MARK: - Row factories
+
+    /// The row of a tab under its copy's row, named after what it runs unless renamed.
+    private func tabRow(_ tab: TabModel, isCurrent: Bool) -> Slot {
+        let row = tabRows[tab.id] ?? makeTabRow(tab)
+        let kindName = tab.primaryKind == .claude ? "claude" : "shell"
+        row.show(tab: tab, title: tab.customTitle ?? kindName, isCurrent: isCurrent)
+        return Slot(row, Metrics.subRowHeight, 0)
+    }
 
     private func makeTabRow(_ tab: TabModel) -> TabRowView {
         let row = TabRowView()

@@ -95,6 +95,13 @@ package final class TabModel: Identifiable {
         focusedPaneID = pane.id
     }
 
+    /// Puts a pane in the right half of the tab, the panes it had staying on the left.
+    func addRight(_ pane: PaneModel) {
+        panes[pane.id] = pane
+        tree = tree?.addingRight(pane.id) ?? .pane(pane.id)
+        focusedPaneID = pane.id
+    }
+
     /// Removes a pane; returns false when the tab has no panes left.
     func remove(_ paneID: UUID) -> Bool {
         panes[paneID] = nil

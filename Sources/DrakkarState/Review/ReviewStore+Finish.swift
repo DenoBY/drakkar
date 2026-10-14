@@ -265,7 +265,7 @@ extension ReviewStore {
             target: facts.target,
             paths: facts.files.map(\.path)
         )
-        guard let pane = runningAgent(of: facts.workspace), let tab = project.tab(for: facts.workspace) else {
+        guard let pane = runningAgent(of: facts.workspace), let tab = project.tab(of: pane) else {
             notice = .failure(
                 title: "claude is not running",
                 detail: "Start claude in \(facts.workspace.name), then ask again."
@@ -302,7 +302,7 @@ extension ReviewStore {
                         unmergedCommits: facts.commits.count,
                         target: mainBranch,
                         agent: tab.map(\.primaryKind),
-                        agentBusy: tab?.isBusy ?? false,
+                        agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
                         isMerged: workspace.isMerged,
                         tip: facts.status.head
                     )

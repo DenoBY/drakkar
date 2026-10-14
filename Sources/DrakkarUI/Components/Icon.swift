@@ -6,7 +6,7 @@ package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
-    case locate, expandAll, collapseAll
+    case locate, expandAll, collapseAll, moveToNewTab, moveToTab
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -55,6 +55,9 @@ package enum Icon: Sendable, CaseIterable {
                 + "M12.7 12a.7.7 0 1 1-1.4 0 .7.7 0 0 1 1.4 0z"
         case .expandAll: "m7 9.5 5-5 5 5M7 14.5l5 5 5-5"
         case .collapseAll: "m7 4.5 5 5 5-5M7 19.5l5-5 5 5"
+        case .moveToNewTab: "M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"
+        case .moveToTab:
+            "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" + "M4 9h16M9 15h6M13 12l3 3-3 3"
         }
     }
 

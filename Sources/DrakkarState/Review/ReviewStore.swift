@@ -427,15 +427,15 @@ package final class ReviewStore {
 
     /// The claude of a copy when it runs: started, not exited, `claude` found.
     ///
-    /// A workspace has the agent of its tab. Your branch may run claude in several panes and tabs;
-    /// it has the running one that had focus last. Return typed into an exited pane restarts claude,
+    /// A workspace has the agents of its tabs, your branch every claude of its panes; of those, the
+    /// running one that had focus last. Return typed into an exited pane restarts claude,
     /// so text is only sent to a running one.
     func runningAgent(of workspace: WorkspaceModel) -> PaneModel? {
         guard let project else { return nil }
         let agents =
             workspace.isMain
             ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind == .claude }
-            : [project.tab(for: workspace)?.agentPane].compactMap(\.self)
+            : project.tabs(for: workspace).compactMap(\.agentPane)
         // `max` keeps the first of equals: before any focus, the first claude in tab order.
         return agents.filter { $0.command != nil && $0.exit == nil && $0.claudeMissing == nil }
             .max { $0.focusOrder < $1.focusOrder }

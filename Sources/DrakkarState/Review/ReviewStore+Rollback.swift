@@ -50,7 +50,7 @@ extension ReviewStore {
             )
             return
         }
-        let status = workspace.isMain ? nil : project.tab(for: workspace)?.status
+        let status = workspace.isMain || project.tabs(for: workspace).isEmpty ? nil : project.status(of: workspace)
         show(
             .rollback(
                 RollbackFacts(

@@ -225,6 +225,20 @@ package enum Keymap {
             selector: "splitRight:"
         ),
         KeyCommand(id: "splitd", name: "Split down", group: "TABS & PANES", defaultKeys: "⇧⌘D", selector: "splitDown:"),
+        KeyCommand(
+            id: "movePaneToNewTab",
+            name: "Move pane to new tab",
+            group: "TABS & PANES",
+            defaultKeys: "⌃⌘T",
+            selector: "movePaneToNewTab:"
+        ),
+        KeyCommand(
+            id: "movePaneToTab",
+            name: "Move pane to tab…",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌃⌘T",
+            selector: "movePaneToTab:"
+        ),
         KeyCommand(id: "closep", name: "Close pane", group: "TABS & PANES", defaultKeys: "⌘W", selector: "closePane:"),
         KeyCommand(id: "nextPane", name: "Next pane", group: "TABS & PANES", defaultKeys: "⌘]", selector: "nextPane:"),
         KeyCommand(
@@ -279,6 +293,12 @@ package enum Keymap {
     /// The shortcut of `command`: the user's from `keymap`, or the default.
     package static func keys(of command: KeyCommand, in keymap: [String: String]) -> String {
         keymap[command.id] ?? command.defaultKeys
+    }
+
+    /// The shortcut of the app menu command `id` as a menu row shows it, as `⌃⌘T`.
+    package static func keys(ofCommand id: String, in keymap: [String: String]) -> String? {
+        guard let command = commands.first(where: { $0.id == id }) else { return nil }
+        return Shortcut(keys(of: command, in: keymap))?.text
     }
 
     /// The shortcut of a tree command as its menu item shows it, as `⌘C`.

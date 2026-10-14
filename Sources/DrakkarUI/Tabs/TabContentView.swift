@@ -12,6 +12,8 @@ final class TabContentView: FlippedView {
     private weak var project: ProjectStore?
     private let pool: TerminalPool
     private let hooks: WindowHooks
+    /// Handles the pane headers: their menu and dragging a pane to a tab.
+    weak var paneDelegate: PaneHeaderDelegate?
     private var splitView: SplitView?
     private var paneViews: [UUID: PaneView] = [:]
     private var builtTree: PaneTree?
@@ -67,10 +69,16 @@ final class TabContentView: FlippedView {
         custom?.frame = bounds
     }
 
+    /// The view of a pane once it is built.
+    func existingPaneView(_ id: UUID) -> PaneView? {
+        paneViews[id]
+    }
+
     private func paneView(_ id: UUID) -> PaneView? {
         if let view = paneViews[id] { return view }
         guard let pane = tab.panes[id], let project else { return nil }
         let view = PaneView(pane: pane, tab: tab, project: project, pool: pool, hooks: hooks)
+        view.delegate = paneDelegate
         paneViews[id] = view
         return view
     }
