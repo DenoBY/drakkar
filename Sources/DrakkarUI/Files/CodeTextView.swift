@@ -77,7 +77,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     weak var commands: (any CodeTextViewCommands)?
-    /// Search matches to fill, the current one brighter.
+    /// Search matches to fill, the current one in its own colour; the text on them keeps its colours.
     var matches: [NSRange] = [] {
         didSet { needsDisplay = true }
     }

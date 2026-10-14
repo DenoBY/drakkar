@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import DrakkarCore
 
-/// A background behind part of a line: a changed word or a search hit.
+/// A background behind part of a line: a changed word or a search hit; the text on it keeps its colour.
 package struct LineHighlight: Sendable, Hashable {
     /// What the highlight marks, which sets its colours.
     package enum Style: Sendable, Hashable {
@@ -30,15 +30,6 @@ package struct LineHighlight: Sendable, Hashable {
         case .searchMatch: Theme.Color.searchMatch.nsColor
         case .currentSearchMatch: Theme.Color.searchMatchCurrent.nsColor
         case .selection: Theme.Color.diffSelection.nsColor
-        }
-    }
-
-    /// Text colour on the highlight, `nil` to keep the syntax colour.
-    var textColor: NSColor? {
-        switch style {
-        case .addedWord, .removedWord, .selection: nil
-        case .searchMatch: Theme.Color.textPrimary.nsColor
-        case .currentSearchMatch: Theme.Color.backdrop.nsColor
         }
     }
 }
@@ -100,12 +91,6 @@ package struct DiffLineRenderer {
         for token in tokens {
             guard let range = Self.clamp(token.range, to: length) else { continue }
             string.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
-        }
-        for highlight in highlights {
-            guard let textColor = highlight.textColor, let range = Self.clamp(highlight.range, to: length) else {
-                continue
-            }
-            string.addAttribute(.foregroundColor, value: textColor, range: range)
         }
         let ctLine = CTLineCreateWithAttributedString(string)
         let rects = highlights.compactMap { highlight -> (CGRect, NSColor)? in

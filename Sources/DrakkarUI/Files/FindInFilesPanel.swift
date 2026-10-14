@@ -626,7 +626,6 @@ enum HitText {
             match = match.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
             others = others.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
         }
-        // A line from an ignored file is muted, its match lit with the body colour instead of the brightest.
         let result = NSMutableAttributedString(
             string: text,
             attributes: [
@@ -644,16 +643,13 @@ enum HitText {
                 )
             }
         }
+        // A match only gets a fill: the text on it keeps its syntax (or muted) colour.
         for range in others where NSMaxRange(range) <= length {
-            result.addAttributes(
-                [.backgroundColor: Theme.Color.searchMatch.nsColor, .foregroundColor: Theme.Color.textPrimary.nsColor],
-                range: range
-            )
+            result.addAttribute(.backgroundColor, value: Theme.Color.searchMatch.nsColor, range: range)
         }
         if let match, NSMaxRange(match) <= length {
             let fill = current ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
-            let color = current ? Theme.Color.backdrop : (isDimmed ? Theme.Color.textBody : Theme.Color.textPrimary)
-            result.addAttributes([.backgroundColor: fill.nsColor, .foregroundColor: color.nsColor], range: match)
+            result.addAttribute(.backgroundColor, value: fill.nsColor, range: match)
         }
         return result
     }

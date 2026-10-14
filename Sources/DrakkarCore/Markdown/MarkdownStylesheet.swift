@@ -139,8 +139,8 @@ package enum MarkdownStylesheet {
               \(Text.small.css) color: \(Color.textBody.css); vertical-align: middle; }
             .md-missing svg { color: \(Color.textMuted.css); flex: none; }
             .md-missing-path { font-family: \(mono); \(Text.monoSmall.css) color: \(Color.textMuted.css); }
-            mark.md-hit { background: \(Color.searchMatch.css); color: \(Color.textPrimary.css); border-radius: 2px; }
-            mark.md-hit.md-current { background: \(Color.searchMatchCurrent.css); color: \(Color.backdrop.css); }
+            mark.md-hit { background: \(Color.searchMatch.css); color: inherit; border-radius: 2px; }
+            mark.md-hit.md-current { background: \(Color.searchMatchCurrent.css); }
             #md-empty { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center;
               justify-content: center; gap: \(Int(DesignTokens.Space.s4))px; padding-bottom: \(Metrics.emptyRise)px;
               text-align: center; }

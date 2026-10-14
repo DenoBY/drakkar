@@ -79,12 +79,12 @@ extension DesignTokens {
         package static let diffSelection = RGBA(hex: 0x214283)
         /// Dims the whole window, title bar included, under a centred dialog (Commit, confirmations).
         package static let scrim = RGBA(hex: 0x0F1011, alpha: 0.55)
-        /// Background of a search hit in text; the text on it is text-primary.
+        /// Pill of a search hit in text; the text on it keeps its own colour (syntax in code, body in prose).
         package static let searchMatch = RGBA(hex: 0xFFC66D, alpha: 0.25)
         /// ⌘-hover go-to-definition link in the editor: the identifier text and its underline. Darcula hyperlink blue.
         package static let codeLink = RGBA(hex: 0x589DF6)
-        /// Background of the current search hit; the text on it is backdrop.
-        package static let searchMatchCurrent = RGBA(hex: 0xFFC66D)
+        /// Pill of the current search hit — the selection colour, so the hit reads as selected; the text on it keeps its own colour.
+        package static let searchMatchCurrent = RGBA(hex: 0x214283)
         /// Keywords, None, def.
         package static let syntaxKeyword = RGBA(hex: 0xCC7832)
         /// Function names at definition.
