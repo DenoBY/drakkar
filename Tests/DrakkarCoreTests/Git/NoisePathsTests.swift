@@ -23,10 +23,11 @@ struct NoisePathsTests {
         #expect(!NoisePaths.isNoise("dist"))
     }
 
-    @Test("Directory scan treats root-only names as noise")
-    func directoryNames() {
-        #expect(NoisePaths.isNoiseDirectory(named: "target"))
-        #expect(NoisePaths.isNoiseDirectory(named: ".venv"))
-        #expect(!NoisePaths.isNoiseDirectory(named: "Sources"))
+    @Test("A folder path ends with a slash: a root build folder is noise, a nested one is not")
+    func folderPaths() {
+        #expect(NoisePaths.isNoise("target/"))
+        #expect(NoisePaths.isNoise("web/.venv/"))
+        #expect(!NoisePaths.isNoise("resources/views/vendor/"))
+        #expect(!NoisePaths.isNoise("Sources/"))
     }
 }

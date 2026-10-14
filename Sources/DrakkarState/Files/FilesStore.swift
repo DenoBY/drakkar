@@ -12,12 +12,14 @@ import os
 package final class FilesStore {
     /// What the tree knows about one copy.
     package struct Listing: Sendable, Hashable {
+        /// Files git lists, tracked and new; Open file, Changes and Expand all work from them.
         package var files: [String] = []
+        /// Ignored entries; a folder ends with `/`.
         package var ignored: [String] = []
         package var marks: [String: GitMark] = [:]
-        /// Ignored folders read from disk while they are open, by path without the trailing `/`.
-        package var ignoredContents: [String: [FolderEntry]] = [:]
-        /// False until the first listing arrived.
+        /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
+        package var contents: [String: FolderRead] = [:]
+        /// False until git's listing arrived.
         package var isLoaded = false
     }
 
@@ -27,12 +29,18 @@ package final class FilesStore {
     package internal(set) var copyPath: URL {
         didSet { if copyPath != oldValue { revealActiveParents() } }
     }
-    /// `All | Changes`.
-    package var filter: TreeFilter = .all
+    /// `Project | Changes`; a folder without git shows Project only (``shownFilter``).
+    package var filter: TreeFilter = .project
     package internal(set) var listings: [URL: Listing] = [:]
-    /// Folders opened in All per copy, paths without the trailing `/`; everything starts closed.
+    /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
-    /// Folders opened in Changes per copy; like All, everything starts closed.
+    /// Copies whose tree leaves ignored files out (the eye button); ignored files show by default.
+    package internal(set) var ignoredHidden: Set<URL> = []
+    /// Open file's Include ignored box, kept while Drakkar runs.
+    package var quickOpenIncludesIgnored = false
+    /// Files inside ignored folders per copy, read from disk for Open file's Include ignored.
+    package internal(set) var ignoredFiles: [URL: [String]] = [:]
+    /// Folders opened in Changes per copy; like Project, everything starts closed.
     package internal(set) var expandedChanges: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
@@ -50,7 +58,7 @@ package final class FilesStore {
     package internal(set) var deleteRequest: DeleteRequest?
     /// Find in files: query, scope and results.
     package let search: FileSearch
-    /// Ignored folders per copy whose first read is slow enough for the tree to say Loading….
+    /// Folders per copy whose first read is slow enough for the tree to say Loading….
     package internal(set) var loadingFolders: [URL: Set<String>] = [:]
     /// Editor, Split or Preview of each Markdown file shown other than in Editor, while Drakkar runs.
     package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
@@ -59,8 +67,13 @@ package final class FilesStore {
     @ObservationIgnored let filesServices: FilesServices
     @ObservationIgnored var watchTask: Task<Void, Never>?
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
-    /// Ignored folders per copy being read from disk now.
+    /// Folders per copy changed on disk since the last refresh.
+    @ObservationIgnored var changedFolders: [URL: FolderChange] = [:]
+    /// Folders per copy being read from disk now.
     @ObservationIgnored var readingFolders: [URL: Set<String>] = [:]
+    /// Folders per copy asked for while they were being read: read once more when that read ends.
+    @ObservationIgnored var pendingFolders: [URL: Set<String>] = [:]
+    @ObservationIgnored var ignoredFilesTask: Task<Void, Never>?
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Places before each Go to definition; ``navigate(back:)`` walks them.
@@ -85,6 +98,7 @@ package final class FilesStore {
         watchTask?.cancel()
         languageEventsTask?.cancel()
         refreshTasks.values.forEach { $0.cancel() }
+        ignoredFilesTask?.cancel()
     }
 
     // MARK: - Copies
@@ -161,27 +175,41 @@ package final class FilesStore {
             for document in self.tabs where affected.documents.contains(document.id) {
                 Task { await self.checkDisk(document) }
             }
-            for copy in affected.copies { self.scheduleRefresh(copy) }
+            for (copy, change) in affected.copies { self.scheduleRefresh(copy, change) }
         }
     }
 
-    /// The open files and listed copies a batch of events touches.
+    /// The open files and listed copies a batch of events touches, with the folders touched in each copy.
     @concurrent
     nonisolated static func affected(
         by events: [FileEvent],
         documents: [(id: UUID, path: String)],
         copies: [URL]
-    ) async -> (documents: Set<UUID>, copies: Set<URL>) {
+    ) async -> (documents: Set<UUID>, copies: [URL: FolderChange]) {
         let rescan = events.contains { $0.flags.contains(.mustRescan) }
-        let paths = Set(events.map { normalized($0.path) })
+        let changed = events.map { (path: normalized($0.path), isDirectory: $0.flags.contains(.isDirectory)) }
+        let paths = Set(changed.map(\.path))
         var touched = Set<UUID>()
         for document in documents where rescan || paths.contains(normalized(document.path)) {
             touched.insert(document.id)
         }
-        var refreshed = Set<URL>()
+        var refreshed: [URL: FolderChange] = [:]
         for copy in copies {
-            let root = normalized(copy.path(percentEncoded: false)) + "/"
-            if rescan || paths.contains(where: { $0.hasPrefix(root) }) { refreshed.insert(copy) }
+            let root = normalized(copy.path(percentEncoded: false))
+            if rescan {
+                refreshed[copy] = .all
+                continue
+            }
+            var folders = Set<String>()
+            for item in changed {
+                if item.path == root {
+                    folders.insert("")
+                } else if item.path.hasPrefix(root + "/") {
+                    let relative = String(item.path.dropFirst(root.count + 1))
+                    folders.formUnion(changedFolders(at: relative, isDirectory: item.isDirectory))
+                }
+            }
+            if !folders.isEmpty { refreshed[copy] = .folders(folders) }
         }
         return (touched, refreshed)
     }
@@ -192,17 +220,31 @@ package final class FilesStore {
         return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
 
-    private func scheduleRefresh(_ copy: URL) {
+    private func scheduleRefresh(_ copy: URL, _ change: FolderChange) {
+        changedFolders[copy] = change.merged(with: changedFolders[copy])
         refreshTasks[copy]?.cancel()
         refreshTasks[copy] = Task { [weak self] in
             try? await Task.sleep(for: Self.refreshDelay)
             guard !Task.isCancelled, let self else { return }
-            await self.refresh(copy)
+            let change = self.changedFolders.removeValue(forKey: copy) ?? .all
+            await self.refresh(copy, change: change)
         }
     }
 
-    /// Lists a copy's files and reads its git status.
-    package func refresh(_ copy: URL) async {
+    /// Lists a copy's files, reads its git status and reads its shown folders from disk again.
+    ///
+    /// - Parameters:
+    ///   - copy: Root of the copy.
+    ///   - change: The folders changed on disk; only the shown ones among them are read.
+    package func refresh(_ copy: URL, change: FolderChange = .all) async {
+        let shown = shownFolders(in: copy)
+        let folders: Set<String> =
+            switch change {
+            case .all: shown
+            case .folders(let changed): changed.intersection(shown)
+            }
+        // The disk shows first; git's colours follow.
+        let reading = Task { await readFolders(folders, in: copy) }
         let isRepository = isRepository
         async let listed = filesServices.files.list(in: copy, isRepository: isRepository)
         async let status: StatusSnapshot? = isRepository ? services.git.status(in: copy) : nil
@@ -210,16 +252,18 @@ package final class FilesStore {
             let files = try await listed
             let snapshot = try? await status
             var listing = listings[copy] ?? Listing()
+            let ignoredChanged = listing.ignored != files.ignored
             listing.files = files.files
             listing.ignored = files.ignored
             listing.marks = Self.marks(snapshot)
             listing.isLoaded = true
             if listings[copy] != listing { listings[copy] = listing }
-            await rereadIgnoredFolders(in: copy)
+            if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
         } catch {
             Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
-            if listings[copy] == nil { listings[copy] = Listing(isLoaded: true) }
+            if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
         }
+        await reading.value
         for document in tabs where document.copy == copy && document.content == .text {
             await refreshChanges(document)
         }
@@ -233,121 +277,6 @@ package final class FilesStore {
         }
         for path in snapshot.ignored { marks[path] = .ignored }
         return marks
-    }
-
-    // MARK: - Tree
-
-    /// Rows of the tree for the shown copy.
-    package var rows: [FileTreeRow] {
-        guard let tree else { return [] }
-        let hideNoise = project?.app?.settings.hideNoiseInFileTree ?? true
-        return tree.rows(
-            filter: filter,
-            expanded: (filter == .changes ? expandedChanges[copyPath] : expanded[copyPath]) ?? [],
-            hideNoise: hideNoise
-        )
-    }
-
-    /// The listing of the shown copy as a tree; `nil` before it is listed.
-    private var tree: FileTree? {
-        guard let listing = listings[copyPath] else { return nil }
-        // The workspaces' folder holds the other copies; the copy picker shows them, not the tree.
-        let worktrees = (project?.app?.settings.worktreesFolder ?? ".worktrees") + "/"
-        return FileTree(
-            files: listing.files.filter { !$0.hasPrefix(worktrees) },
-            ignored: listing.ignored.filter { $0 != worktrees && !$0.hasPrefix(worktrees) },
-            ignoredContents: listing.ignoredContents,
-            marks: listing.marks
-        )
-    }
-
-    /// Number of changed files in the shown copy, for the Changes hint.
-    package var changeCount: Int {
-        listings[copyPath]?.marks.values.count { $0.isChange } ?? 0
-    }
-
-    /// Opens or closes a folder row.
-    package func toggle(_ row: FileTreeRow) {
-        guard row.isFolder else { return }
-        guard filter == .all else {
-            var open = expandedChanges[copyPath] ?? []
-            if open.remove(row.path) == nil { open.insert(row.path) }
-            expandedChanges[copyPath] = open
-            return
-        }
-        var open = expanded[copyPath] ?? []
-        if open.contains(row.path) {
-            open.remove(row.path)
-        } else {
-            open.insert(row.path)
-        }
-        expanded[copyPath] = open
-        if row.mark == .ignored { readIgnoredFolders(in: copyPath) }
-    }
-
-    /// Opens the folders above `path` so its row shows, in both views (All and Changes).
-    package func expandParents(of path: String) {
-        var parents: [String] = []
-        var folder = ""
-        for part in path.split(separator: "/").dropLast() {
-            folder += (folder.isEmpty ? "" : "/") + part
-            parents.append(folder)
-        }
-        let openInChanges = expandedChanges[copyPath] ?? []
-        let openedInChanges = openInChanges.union(parents)
-        if openedInChanges != openInChanges { expandedChanges[copyPath] = openedInChanges }
-        let open = expanded[copyPath] ?? []
-        let opened = open.union(parents)
-        if opened != open { expanded[copyPath] = opened }
-        // Go to definition can land in `vendor`: the ignored folders above the file are read.
-        readIgnoredFolders(in: copyPath)
-    }
-
-    /// Expand all of the tree's header: opens every listed folder of the shown view.
-    ///
-    /// In All it works on the listing already in memory: ignored and tool folders stay closed (folders
-    /// opened by hand stay open), nothing is read from disk.
-    package func expandAll() {
-        guard filter == .all else {
-            expandedChanges[copyPath] = tree?.folders(filter: .changes)
-            return
-        }
-        guard let tree else { return }
-        let folders = tree.folders(filter: .all).filter { !NoisePaths.isNoise($0 + "/") }
-        expanded[copyPath] = (expanded[copyPath] ?? []).union(folders)
-    }
-
-    /// Collapse all of the tree's header: closes every folder of the shown view.
-    package func collapseAll() {
-        guard filter == .all else {
-            expandedChanges[copyPath] = nil
-            return
-        }
-        expanded[copyPath] = nil
-    }
-
-    /// What Expand all and Collapse all can do on `rows`, the rows the tree shows.
-    package func folds(of rows: [FileTreeRow]) -> TreeFolds {
-        // In Changes Expand all opens every folder; in All it leaves ignored and tool folders closed.
-        let opens: (FileTreeRow) -> Bool = filter == .changes ? \.isFolder : \.opensWithExpandAll
-        return TreeFolds(
-            canExpand: rows.contains { opens($0) && !$0.isExpanded },
-            canCollapse: rows.contains { $0.isFolder && $0.isExpanded }
-        )
-    }
-
-    /// Select opened file: shows the active tab's file in the tree.
-    ///
-    /// Switches to the tab's copy, and to All when Changes leaves the file out, then opens the folders
-    /// above it.
-    /// - Returns: The file's path in its copy; `nil` without an active tab.
-    package func revealActive() -> String? {
-        guard let document = active else { return nil }
-        if document.copy != copyPath { showCopy(document.copy) }
-        if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .all }
-        expandParents(of: document.path)
-        treeReveal = TreeReveal(copy: copyPath, path: document.path)
-        return document.path
     }
 
     // MARK: - Tabs

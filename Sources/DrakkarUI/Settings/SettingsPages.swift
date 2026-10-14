@@ -522,12 +522,6 @@ struct SettingsPageView: View {
                         model.update { $0.reviewOpenMode = DrakkarCore.Settings.ReviewOpenMode(rawValue: id) ?? .diff }
                     }
                 }
-                switchRow(
-                    "noise",
-                    label: "File tree",
-                    text: "Hide .idea, node_modules, __pycache__ and other noise",
-                    value: settings.hideNoiseInFileTree
-                ) { $0.hideNoiseInFileTree = $1 }
             }
         }
     }

@@ -1,0 +1,179 @@
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+extension String {
+    fileprivate func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
+    }
+}
+
+@MainActor
+@Suite("Files tree read from disk")
+struct DiskTreeTests {
+    let files = FakeProjectFiles()
+
+    private func makeStore(git: Bool = true) async -> (FilesStore, ProjectStore) {
+        let harness = Harness(repository: FakeRepository(isGit: git))
+        let project = await harness.open()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
+        )
+        return (store, project)
+    }
+
+    /// Puts files on the fake disk; `ignored` are the entries git would report.
+    private func disk(_ project: ProjectStore, _ paths: [String], ignored: [String] = []) {
+        for path in paths { files.put(project.main.path.appending(path: path), "x\n") }
+        files.ignored.withLock { $0 = ignored }
+    }
+
+    private func row(_ store: FilesStore, _ path: String) -> FileTreeRow? {
+        store.rows.first { $0.path == path }
+    }
+
+    @Test("Opening a folder reads it from disk, a level at a time; an ignored folder opens like any other")
+    func opensLevelByLevel() async throws {
+        let (store, project) = await makeStore()
+        disk(project, ["vendor/autoload.php", "vendor/laravel/framework/src.php", "app.php"], ignored: ["vendor/"])
+        await store.refresh(project.main.path)
+        #expect(store.rows.map(\.name) == ["vendor", "app.php"])
+        #expect(row(store, "vendor")?.mark == .ignored)
+
+        store.toggle(try #require(row(store, "vendor")))
+        #expect(await eventually { row(store, "vendor/autoload.php") != nil })
+        #expect(row(store, "vendor/laravel")?.mark == .ignored)
+        #expect(row(store, "vendor/laravel/framework") == nil)
+        // The read is per folder: the closed subfolder was not read.
+        #expect(store.listings[project.main.path]?.contents["vendor/laravel"] == nil)
+    }
+
+    @Test("A folder holding one folder opens it too, as one row")
+    func chainOpens() async throws {
+        let (store, project) = await makeStore()
+        disk(project, ["Sources/Drakkar/App.swift", "Sources/Drakkar/Pane.swift", "README.md"])
+        await store.refresh(project.main.path)
+        store.toggle(try #require(row(store, "Sources")))
+        #expect(
+            await eventually { store.rows.map(\.name) == ["Sources/Drakkar", "App.swift", "Pane.swift", "README.md"] }
+        )
+        #expect(row(store, "Sources/Drakkar")?.isExpanded == true)
+        store.toggle(try #require(row(store, "Sources/Drakkar")))
+        #expect(store.expanded[project.main.path]?.isEmpty == true)
+        #expect(store.rows.map(\.name) == ["Sources/Drakkar", "README.md"])
+    }
+
+    @Test("A slow first read shows Loading… until the contents arrive; a quick one never does")
+    func loading() async throws {
+        let (store, project) = await makeStore()
+        disk(project, ["node_modules/x/index.js", "a.js"], ignored: ["node_modules/"])
+        await store.refresh(project.main.path)
+        files.entriesDelay.withLock { $0 = .milliseconds(400) }
+        store.toggle(try #require(row(store, "node_modules")))
+        #expect(store.loadingFolders[project.main.path]?.contains("node_modules") != true)
+        #expect(await eventually { store.loadingFolders[project.main.path]?.contains("node_modules") == true })
+        #expect(await eventually { row(store, "node_modules/x") != nil })
+        #expect(store.loadingFolders[project.main.path]?.isEmpty != false)
+    }
+
+    @Test("A change on disk reads the open folders it touched; a closed folder is read when it opens")
+    func followsDisk() async throws {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        disk(project, ["src/a.py", "docs/a.md"])
+        store.expanded[copy] = ["src"]
+        await store.refresh(copy)
+        let reads = files.folderReads.withLock { $0 }
+
+        disk(project, ["src/b.py", "docs/b.md"])
+        await store.refresh(copy, change: .folders(["src", "docs"]))
+        #expect(row(store, "src/b.py") != nil)
+        // Only the shown folder was read: docs is closed.
+        #expect(files.folderReads.withLock { $0 } == reads + 1)
+        #expect(store.listings[copy]?.contents["docs"] == nil)
+
+        store.toggle(try #require(row(store, "docs")))
+        #expect(await eventually { row(store, "docs/b.md") != nil })
+    }
+
+    @Test("Events become the folders to read: an item's folder, and the item when it is a folder")
+    func eventFolders() async {
+        let root = URL(filePath: "/tmp/drakkar-tree-events", directoryHint: .isDirectory)
+        let events = [
+            FileEvent(path: "/tmp/drakkar-tree-events/src/a.py", flags: .modified),
+            FileEvent(path: "/tmp/drakkar-tree-events/new", flags: [.created, .isDirectory]),
+        ]
+        let affected = await FilesStore.affected(by: events, documents: [], copies: [root])
+        #expect(affected.copies[root] == .folders(["src", "", "new"]))
+        let rescan = await FilesStore.affected(
+            by: [FileEvent(path: "/tmp/drakkar-tree-events", flags: .mustRescan)],
+            documents: [],
+            copies: [root]
+        )
+        #expect(rescan.copies[root] == .all)
+    }
+
+    @Test("The eye hides ignored entries in the shown copy only, while Drakkar runs")
+    func eye() async throws {
+        let (store, project) = await makeStore()
+        disk(project, [".env", "app.py"], ignored: [".env"])
+        await store.refresh(project.main.path)
+        #expect(store.rows.map(\.name) == [".env", "app.py"])
+        store.toggleIgnoredShown()
+        #expect(!store.showsIgnored)
+        #expect(store.rows.map(\.name) == ["app.py"])
+        #expect(store.showsIgnored(in: project.main.path.appending(path: "other")))
+        store.toggleIgnoredShown()
+        #expect(store.rows.count == 2)
+    }
+
+    @Test("A folder that cannot be read opens to a note; an empty one has no chevron")
+    func unreadableAndEmpty() async throws {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        let key = { (url: URL) in url.path(percentEncoded: false).trimmingSuffix("/") }
+        disk(project, ["private/secret.txt", "app.py"])
+        files.folders.withLock {
+            $0[key(copy.appending(path: "empty"))] = []
+            $0[key(copy)] = [
+                FolderEntry(name: "private", isFolder: true), FolderEntry(name: "empty", isFolder: true),
+                FolderEntry(name: "app.py", isFolder: false),
+            ]
+        }
+        files.unreadable.withLock { $0 = [key(copy.appending(path: "private"))] }
+        await store.refresh(copy)
+        store.toggle(try #require(row(store, "private")))
+        #expect(await eventually { row(store, "private")?.isUnreadable == true })
+        store.toggle(try #require(row(store, "empty")))
+        #expect(await eventually { row(store, "empty")?.isEmpty == true })
+        #expect(store.folds(of: store.rows).canExpand == false)
+    }
+
+    @Test("Without git: Changes is unavailable and tool folders count as ignored")
+    func plainFolder() async throws {
+        let (store, project) = await makeStore(git: false)
+        disk(project, ["node_modules/x.js", "index.html"], ignored: ["node_modules/"])
+        await store.refresh(project.main.path)
+        store.filter = .changes
+        #expect(store.shownFilter == .project)
+        #expect(row(store, "node_modules")?.mark == .ignored)
+        #expect(row(store, "index.html")?.mark == nil)
+    }
+
+    @Test("Include ignored reads the ignored files for Open file; clearing it keeps the box off")
+    func includeIgnored() async {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        disk(project, ["app.py", ".venv/lib/conn.py"], ignored: [".venv/"])
+        files.ignoredList.withLock { $0 = [".venv/lib/conn.py"] }
+        await store.refresh(copy)
+        store.setQuickOpenIncludesIgnored(true, in: copy)
+        #expect(await eventually { store.ignoredFiles[copy] == [".venv/lib/conn.py"] })
+        store.setQuickOpenIncludesIgnored(false, in: copy)
+        #expect(!store.quickOpenIncludesIgnored)
+        #expect(store.isIgnored(".venv/lib/conn.py", in: copy))
+    }
+}

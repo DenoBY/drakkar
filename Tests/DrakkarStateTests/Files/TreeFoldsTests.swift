@@ -13,20 +13,20 @@ struct TreeFoldsTests {
             files: ["src/app/a.py", "src/b.py", "docs/x/y/z.md", "top.py"],
             marks: ["src/app/a.py": .modified, "top.py": .untracked]
         )
-        #expect(tree.folders(filter: .all) == ["src", "src/app", "docs", "docs/x", "docs/x/y"])
+        #expect(tree.folders(filter: .project) == ["src", "src/app", "docs", "docs/x", "docs/x/y"])
         #expect(tree.folders(filter: .changes) == ["src", "src/app"])
     }
 
-    @Test("Changes opens only the folders in expanded, like All")
+    @Test("Changes opens only the folders in expanded, like Project")
     func changesCollapsed() {
         let tree = FileTree(
             files: ["src/app/a.py", "src/b.py"],
             marks: ["src/app/a.py": .modified, "src/b.py": .added]
         )
-        let closed = tree.rows(filter: .changes, expanded: [], hideNoise: true)
+        let closed = tree.rows(filter: .changes, expanded: [], showsIgnored: true)
         #expect(closed.map(\.id) == ["src/"])
         #expect(closed.first?.isExpanded == false)
-        #expect(tree.rows(filter: .changes, expanded: ["src"], hideNoise: true).count == 3)
+        #expect(tree.rows(filter: .changes, expanded: ["src"], showsIgnored: true).count == 3)
     }
 
     @Test("The shown rows decide what Expand all and Collapse all can do")
@@ -62,9 +62,12 @@ struct FilesTreeButtonsTests {
             project: project,
             services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
         )
+        let copy = project.main.path
+        for path in listing.files + [".venv/pyvenv.cfg"] { files.put(copy.appending(path: path), "x\n") }
         var listing = listing
         listing.isLoaded = true
-        store.listings[project.main.path] = listing
+        store.listings[copy] = listing
+        await store.readFolders([""], in: copy)
         return (store, project)
     }
 
@@ -76,16 +79,15 @@ struct FilesTreeButtonsTests {
         return listing
     }()
 
-    @Test("Expand all in All opens every listed folder but ignored and tool ones; Collapse all closes all")
+    @Test("Expand all in Project opens every listed folder but ignored and tool ones; Collapse all closes all")
     func expandAndCollapseAll() async {
         let (store, project) = await makeStore(Self.listing)
-        project.app?.settings.hideNoiseInFileTree = false
         store.expandAll()
         #expect(store.expanded[project.main.path] == ["src", "src/app"])
+        #expect(await eventually { store.rows.contains { $0.id == "src/app/a.py" } })
         let rows = store.rows
         #expect(rows.first { $0.id == ".venv/" }?.isExpanded == false)
-        #expect(rows.first { $0.id == "node_modules/pkg/" }?.isExpanded == false)
-        #expect(rows.contains { $0.id == "src/app/a.py" })
+        #expect(rows.first { $0.id == "node_modules/" }?.isExpanded == false)
         #expect(store.folds(of: rows) == TreeFolds(canExpand: false, canCollapse: true))
         store.collapseAll()
         #expect(store.expanded[project.main.path] == nil)
@@ -101,7 +103,7 @@ struct FilesTreeButtonsTests {
         #expect(store.expanded[project.main.path] == [".venv", "src", "src/app"])
     }
 
-    @Test("Changes folds on its own: Collapse all, a click and Expand all leave All as the reveal left it")
+    @Test("Changes folds on its own: Collapse all, a click and Expand all leave Project as the reveal left it")
     func changesFolds() async {
         let (store, project) = await makeStore(Self.listing)
         store.filter = .changes
@@ -116,7 +118,7 @@ struct FilesTreeButtonsTests {
         #expect(store.expanded[project.main.path] == ["src", "src/app"])
     }
 
-    @Test("Select opened file opens the file's folders; in Changes an unchanged file switches to All")
+    @Test("Select opened file opens the file's folders; in Changes an unchanged file switches to Project")
     func revealActive() async {
         let (store, project) = await makeStore(Self.listing)
         #expect(store.revealActive() == nil)
@@ -125,8 +127,19 @@ struct FilesTreeButtonsTests {
         store.filter = .changes
         store.collapseAll()
         #expect(store.revealActive() == "src/b.py")
-        #expect(store.filter == .all)
-        #expect(store.rows.contains { $0.id == "src/b.py" })
+        #expect(store.filter == .project)
+        #expect(await eventually { store.rows.contains { $0.id == "src/b.py" } })
+    }
+
+    @Test("Select opened file on an ignored file shows the ignored files again")
+    func revealIgnored() async {
+        let (store, project) = await makeStore(Self.listing)
+        store.toggleIgnoredShown()
+        #expect(!store.rows.contains { $0.id == ".venv/" })
+        store.open(".venv/pyvenv.cfg", in: project.main.path)
+        #expect(store.revealActive() == ".venv/pyvenv.cfg")
+        #expect(store.showsIgnored)
+        #expect(await eventually { store.rows.contains { $0.id == ".venv/pyvenv.cfg" } })
     }
 
     @Test("Select opened file keeps Changes for a changed file and opens its folders there")

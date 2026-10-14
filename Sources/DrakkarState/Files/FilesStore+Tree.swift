@@ -47,7 +47,7 @@ extension FilesStore {
             open.insert(target)
             expanded[copy] = open
         }
-        await refresh(copy)
+        await refresh(copy, change: .folders([parent, target]))
     }
 
     // MARK: - New file
@@ -56,7 +56,8 @@ extension FilesStore {
     package func beginNewFile(in folder: String) {
         renaming = nil
         newFileFolder = folder
-        if !folder.isEmpty { expanded[copyPath, default: []].insert(folder) }
+        guard !folder.isEmpty, expanded[copyPath, default: []].insert(folder).inserted else { return }
+        readShown(under: folder, in: copyPath)
     }
 
     /// Leaves the New file row without creating anything.
@@ -78,7 +79,7 @@ extension FilesStore {
             fail("Could not create \(name)", error)
             return
         }
-        await refresh(copy)
+        await refresh(copy, change: .folders(Set([folder] + Self.parents(of: path))))
         open(path, in: copy)
     }
 
@@ -132,7 +133,7 @@ extension FilesStore {
             // The user moved the file to the Trash: its tab goes with it, unsaved edits included.
             removeTab(document)
         }
-        await refresh(request.copy)
+        await refresh(request.copy, change: .folders([(request.path as NSString).deletingLastPathComponent]))
     }
 
     func fail(_ title: String, _ error: any Error) {

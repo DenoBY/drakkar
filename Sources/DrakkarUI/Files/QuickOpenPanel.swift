@@ -5,12 +5,13 @@ import DrakkarState
 /// Open file (⌘P): a fuzzy list of files, near the top of the window.
 ///
 /// ↵ opens the file in a file tab; ⌥↵ opens a changed file in Review for its copy;
-/// ⇥ switches between this tab's copy and all copies.
+/// ⇥ switches between this tab's copy and all copies; ⌘P again ticks or clears Include ignored.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = PlainField(font: DesignTokens.Text.body.resized(to: 14), placeholder: "File name or path")
+    private let includeIgnored: Checkbox
     private let scope = SegmentedControl(
         [
             Segment("This tab's copy"),
@@ -35,6 +36,11 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     init(store: FilesStore, actions: any FilesActions) {
         self.store = store
         self.actions = actions
+        includeIgnored = Checkbox(
+            "Include ignored",
+            isOn: store.quickOpenIncludesIgnored,
+            font: DesignTokens.Text.small.nsFont
+        )
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -42,6 +48,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         )
         field.delegate = self
         scope.onChange = { [weak self] _ in self?.requestMatches() }
+        includeIgnored.toolTip = "Also files git ignores: .venv, node_modules, vendor, build output. ⌘P again flips it"
+        includeIgnored.onChange = { [weak self] on in self?.setIncludesIgnored(on) }
+        if store.quickOpenIncludesIgnored { store.loadIgnoredFiles(in: store.active?.copy ?? store.copyPath) }
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
@@ -51,7 +60,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             self?.openSelected(inReview: false)
         }
         footer.onClose = { [weak self] in self?.close() }
-        [searchIcon, field, scope, headerLine, listScroll, footer].forEach(addSubview)
+        [searchIcon, field, includeIgnored, scope, headerLine, listScroll, footer].forEach(addSubview)
         store.loadAllCopies()
         // Ranks again when a copy's files arrive; the results come back to `showMatches`.
         loop = ObservationLoop { [weak self] in self?.requestMatches() }
@@ -103,7 +112,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             root: active,
             name: store.name(of: active),
             files: listing?.files ?? [],
-            marks: listing?.marks ?? [:]
+            marks: listing?.marks ?? [:],
+            ignoredFiles: store.quickOpenIncludesIgnored ? store.ignoredFiles[active] ?? [] : []
         )
         let others: [QuickOpenCandidate.Copy] =
             scope.selectedIndex == 0
@@ -122,11 +132,11 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         list.show(matches, selected: selected, activeCopy: active)
         let copies = Set(matches.map(\.candidate.copy)).count
         let count = matches.count == 1 ? "1 file" : "\(matches.count) files"
-        footer.show(
-            hints: hints,
-            trailing: scope.selectedIndex == 0
-                ? "\(count) in \(store.name(of: active))" : "\(count) in \(copies == 1 ? "1 copy" : "\(copies) copies")"
-        )
+        let ignored = matches.count { $0.candidate.mark == .ignored }
+        let place =
+            scope.selectedIndex == 0
+            ? "in \(store.name(of: active))" : "in \(copies == 1 ? "1 copy" : "\(copies) copies")"
+        footer.show(hints: hints, trailing: ignored > 0 ? "\(count) · \(ignored) ignored" : "\(count) \(place)")
         if let host { frame = frameIn(host) }
         needsLayout = true
     }
@@ -136,8 +146,32 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         if matches.indices.contains(selected), matches[selected].candidate.mark?.isChange == true, store.isRepository {
             hints.append(("⌥↵", "open in review"))
         }
-        hints += [("⇥", "scope"), ("Esc", "close")]
+        hints += [("⇥", "scope"), (openFileKeys, "include ignored"), ("Esc", "close")]
         return hints
+    }
+
+    /// The Open file shortcut, ⌘P unless the keymap changed it: pressed here, it flips Include ignored.
+    private var openFileKeys: String {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        let command = Keymap.commands.first { $0.id == "openFile" }
+        return command.flatMap { Shortcut(Keymap.keys(of: $0, in: keymap))?.text } ?? "⌘P"
+    }
+
+    private func setIncludesIgnored(_ on: Bool) {
+        if includeIgnored.isOn != on { includeIgnored.isOn = on }
+        store.setQuickOpenIncludesIgnored(on, in: activeCopy)
+        requestMatches()
+    }
+
+    override package func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        if let command = Keymap.commands.first(where: { $0.id == "openFile" }),
+            Shortcut(event: event) == Shortcut(Keymap.keys(of: command, in: keymap))
+        {
+            setIncludesIgnored(!includeIgnored.isOn)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     private func move(by offset: Int) {
@@ -214,12 +248,19 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             width: scopeSize.width,
             height: scopeSize.height
         )
+        let boxSize = includeIgnored.fittingSize
+        includeIgnored.frame = NSRect(
+            x: scope.frame.minX - DesignTokens.Space.s10 - boxSize.width,
+            y: (header - boxSize.height) / 2,
+            width: boxSize.width,
+            height: boxSize.height
+        )
         let fieldX = searchIcon.frame.maxX + DesignTokens.Space.s10
         let fieldHeight = field.fittingSize.height
         field.frame = NSRect(
             x: fieldX,
             y: (header - fieldHeight) / 2,
-            width: scope.frame.minX - fieldX - DesignTokens.Space.s10,
+            width: includeIgnored.frame.minX - fieldX - DesignTokens.Space.s10,
             height: fieldHeight
         )
         headerLine.frame = NSRect(x: 0, y: header - 1, width: bounds.width, height: 1)
@@ -303,6 +344,10 @@ private final class QuickList: FlippedView {
                     color: Theme.Color.statusRemote
                 )
                 right -= branch + DesignTokens.Space.s8
+            }
+            if candidate.mark == .ignored {
+                let chip = IgnoredChip.draw(rightEdge: right, midY: rect.midY)
+                right = chip.minX - DesignTokens.Space.s8
             }
             let folder = NSAttributedString(
                 string: candidate.folder,
@@ -428,5 +473,42 @@ package final class PanelFooter: Surface {
     override package func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let closeHintRect, closeHintRect.contains(point) { onClose?() }
+    }
+}
+
+/// The `ignored` mark after a result from a file git ignores, in Open file and Find in files.
+enum IgnoredChip {
+    private static var text: NSAttributedString {
+        NSAttributedString(
+            string: "ignored",
+            attributes: [
+                .font: FilesFonts.monoSmall.withSize(FilesMetrics.ignoredChipFont),
+                .foregroundColor: Theme.Color.textMuted.nsColor,
+            ]
+        )
+    }
+
+    /// Draws the chip ending at `rightEdge`, centred on `midY`.
+    ///
+    /// - Returns: Where it was drawn.
+    @discardableResult
+    static func draw(rightEdge: CGFloat, midY: CGFloat) -> NSRect {
+        let label = text
+        let size = label.size()
+        let padding = FilesMetrics.ignoredChipPadding
+        let height = FilesMetrics.ignoredChipHeight
+        let rect = NSRect(
+            x: rightEdge - size.width - padding * 2,
+            y: midY - height / 2,
+            width: size.width + padding * 2,
+            height: height
+        )
+        let radius = FilesMetrics.ignoredChipRadius
+        let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        Theme.Color.borderControl.nsColor.setStroke()
+        border.lineWidth = 1
+        border.stroke()
+        label.draw(at: NSPoint(x: rect.minX + padding, y: midY - size.height / 2))
+        return rect
     }
 }

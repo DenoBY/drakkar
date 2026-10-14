@@ -7,6 +7,7 @@ package enum Icon: Sendable, CaseIterable {
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
+    case eye, eyeOff, lock, symlink
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -63,15 +64,25 @@ package enum Icon: Sendable, CaseIterable {
         case .swap: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"
         case .markdownEditor: Self.frame + "M7 9h10M7 12h10M7 15h6"
         case .preview: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
+        case .eye:
+            "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
+                + "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+        case .eyeOff:
+            "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                + "M14.084 14.158a3 3 0 0 1-4.242-4.242"
+                + "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                + "M2 2l20 20"
+        case .lock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"
+        case .symlink: "M7 17 17 7M9 7h8v8"
         }
     }
 
     /// Stroke width on the 24-point grid, as the boards draw each icon.
     package var strokeWidth: CGFloat {
         switch self {
-        case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap: 2
+        case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
         case .chevronDown, .chevronRight: 2.4
-        case .more: 3
+        case .more, .symlink: 3
         default: Metrics.iconStroke
         }
     }

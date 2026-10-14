@@ -14,6 +14,8 @@ package nonisolated struct SearchHit: Sendable, Hashable, Identifiable {
     package var text: String
     /// UTF-16 range of the match in `text`.
     package var range: NSRange
+    /// The file is one git ignores; Include ignored found it.
+    package var isIgnored = false
 }
 
 /// Where Find in files looks.
@@ -31,9 +33,13 @@ package final class FileSearch {
     package var scope: SearchScope = .project
     /// File name pattern such as `*.py`, `nil` for all files.
     package var mask: String?
+    /// The Include ignored box, kept while Drakkar runs.
+    package var includesIgnored = false
     package internal(set) var hits: [SearchHit] = []
     /// Number of files the hits are in.
     package internal(set) var fileCount = 0
+    /// Number of those files git ignores.
+    package internal(set) var ignoredFileCount = 0
     package internal(set) var isSearching = false
     /// Git's error, such as a broken regular expression.
     package internal(set) var error: String?
@@ -92,7 +98,8 @@ package final class FileSearch {
             wholeWords: query.wholeWords,
             isRegex: query.isRegex,
             folder: folder,
-            mask: mask
+            mask: mask,
+            includesIgnored: searchesIgnored
         )
         isSearching = true
         // Only the newest search says when searching is over.
@@ -108,7 +115,8 @@ package final class FileSearch {
             self.error = FilesStore.describe(error)
             return
         }
-        let found = await Self.hits(in: lines, query: query)
+        let ignored = store.tree(of: copy)?.ignored ?? IgnoredPaths([])
+        let found = await Self.hits(in: lines, query: query, ignored: ignored)
         // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
         guard !Task.isCancelled, current == runs else { return }
         self.copy = copy
@@ -121,32 +129,52 @@ package final class FileSearch {
         hits = found
         isTruncated = lines.count >= Self.lineLimit
         fileCount = Set(found.map(\.path)).count
+        ignoredFileCount = Set(found.filter(\.isIgnored).map(\.path)).count
     }
 
-    /// One hit per match: git finds the lines, the query finds the matches in each.
+    /// True when the search also reads ignored files: the box is ticked, or the scope is an ignored folder,
+    /// which holds nothing else.
+    package var searchesIgnored: Bool {
+        guard !includesIgnored else { return true }
+        guard case .folder(let folder) = scope, let store, let copy = searchedCopy else { return false }
+        return store.isIgnored(folder, in: copy)
+    }
+
+    /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files
+    /// come after the others.
     ///
     /// Runs off the main actor; `nil` when the expression ran past ``TextQuery/timeLimit``.
     @concurrent
-    static func hits(in lines: [GrepLine], query: TextQuery) async -> [SearchHit]? {
+    static func hits(in lines: [GrepLine], query: TextQuery, ignored: IgnoredPaths) async -> [SearchHit]? {
         let deadline = ContinuousClock.now + TextQuery.timeLimit
         var hits: [SearchHit] = []
+        var ignoredHits: [SearchHit] = []
         for line in lines {
             switch query.search(in: line.text, until: deadline) {
             case .found(let ranges):
-                hits += ranges.map { SearchHit(path: line.path, line: line.line, text: line.text, range: $0) }
+                let isIgnored = ignored.contains(line.path)
+                let found = ranges.map {
+                    SearchHit(path: line.path, line: line.line, text: line.text, range: $0, isIgnored: isIgnored)
+                }
+                if isIgnored {
+                    ignoredHits += found
+                } else {
+                    hits += found
+                }
             case .broken:
                 return []
             case .tooSlow:
                 return nil
             }
         }
-        return hits
+        return hits + ignoredHits
     }
 
     private func clear(_ copy: URL) {
         self.copy = copy
         hits = []
         fileCount = 0
+        ignoredFileCount = 0
         error = nil
         isTruncated = false
     }

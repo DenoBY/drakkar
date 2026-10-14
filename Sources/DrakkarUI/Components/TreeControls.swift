@@ -9,27 +9,33 @@ enum TreeControlsMetrics {
     static let gap: CGFloat = 2
 }
 
-/// The buttons at the right end of a tree's header: Select opened file (Files only), Expand all, Collapse all.
+/// The buttons at the right end of a tree's header: Select opened file (Files only), Expand all, Collapse all,
+/// and the eye that shows or hides ignored files (Files only).
 ///
 /// A button with nothing to do is dim. No tooltips: the icons are the standard ones.
 final class TreeControls: FlippedView {
     var onLocate: (() -> Void)?
     var onExpandAll: (() -> Void)?
     var onCollapseAll: (() -> Void)?
+    var onToggleIgnored: (() -> Void)?
     private let locate: ChromeButton?
     private let expand = ChromeButton(icon: .expandAll, style: .statusIcon)
     private let collapse = ChromeButton(icon: .collapseAll, style: .statusIcon)
+    private let eye: ChromeButton?
 
-    /// Creates the buttons; `locates` adds Select opened file in front.
-    init(locates: Bool) {
+    /// Creates the buttons; `locates` adds Select opened file in front, `togglesIgnored` the eye at the end.
+    init(locates: Bool, togglesIgnored: Bool = false) {
         locate = locates ? ChromeButton(icon: .locate, style: .statusIcon) : nil
+        eye = togglesIgnored ? ChromeButton(icon: .eye, style: .statusIcon) : nil
         super.init(frame: .zero)
         locate?.onPress = { [weak self] in self?.onLocate?() }
         expand.onPress = { [weak self] in self?.onExpandAll?() }
         collapse.onPress = { [weak self] in self?.onCollapseAll?() }
+        eye?.onPress = { [weak self] in self?.onToggleIgnored?() }
         locate?.setAccessibilityLabel("Select opened file")
         expand.setAccessibilityLabel("Expand all")
         collapse.setAccessibilityLabel("Collapse all")
+        eye?.setAccessibilityLabel("Show ignored files")
         for button in buttons {
             button.iconSize = TreeControlsMetrics.icon
             addSubview(button)
@@ -42,7 +48,7 @@ final class TreeControls: FlippedView {
     }
 
     private var buttons: [ChromeButton] {
-        [locate, expand, collapse].compactMap(\.self)
+        [locate, expand, collapse, eye].compactMap(\.self)
     }
 
     /// The width the buttons take.
@@ -51,11 +57,14 @@ final class TreeControls: FlippedView {
         return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
     }
 
-    /// Dims the buttons with nothing to do.
-    func update(_ folds: TreeFolds, canLocate: Bool = false) {
+    /// Dims the buttons with nothing to do; the eye is crossed out and pressed while ignored files are hidden.
+    func update(_ folds: TreeFolds, canLocate: Bool = false, hidesIgnored: Bool = false) {
         if locate?.isEnabled != canLocate { locate?.isEnabled = canLocate }
         if expand.isEnabled != folds.canExpand { expand.isEnabled = folds.canExpand }
         if collapse.isEnabled != folds.canCollapse { collapse.isEnabled = folds.canCollapse }
+        guard let eye, eye.isOn != hidesIgnored else { return }
+        eye.isOn = hidesIgnored
+        eye.icon = hidesIgnored ? .eyeOff : .eye
     }
 
     override func layout() {

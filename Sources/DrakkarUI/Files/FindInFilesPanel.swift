@@ -34,6 +34,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
     private let folderField = PlainField(font: FilesFonts.codeCaption, placeholder: "folder/")
     private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
     private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let includeIgnored = Checkbox("Include ignored", isOn: false, font: DesignTokens.Text.small.nsFont)
     private let mask = ChromeButton("Files", style: .secondary)
     private let scopeLine = Surface(background: Theme.Color.borderDivider)
     private let results = HitList()
@@ -71,6 +72,11 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             folderField.stringValue = folder + "/"
         }
         scope.onChange = { [weak self] _ in self?.queryChanged() }
+        includeIgnored.toolTip = "Also search files git ignores; slower on big folders such as node_modules"
+        includeIgnored.onChange = { [weak self] on in
+            self?.search.includesIgnored = on
+            self?.queryChanged()
+        }
         mask.textFont = DesignTokens.Text.small.nsFont
         mask.textColor = Theme.Color.textPrimary
         mask.toolTip = "File mask: search only files whose names match"
@@ -87,8 +93,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         footer.onClose = { [weak self] in self?.close() }
         [folderIcon, folderField].forEach(folderBox.addSubview)
         [
-            searchIcon, field, matchCase, words, regex, queryLine, scope, folderBox, copyIcon, copyLabel, mask,
-            scopeLine,
+            searchIcon, field, matchCase, words, regex, queryLine, scope, folderBox, copyIcon, copyLabel,
+            includeIgnored, mask, scopeLine,
             resultsScroll, resultsLine, preview, empty, footer,
         ].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -155,6 +161,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         mask.title = "Files"
         mask.keyHint = maskText + " ▾"
         folderBox.isHidden = scope.selectedIndex == 0
+        // A Directory scope inside an ignored folder searches it with the box ticked.
+        let searchesIgnored = search.searchesIgnored
+        if includeIgnored.isOn != searchesIgnored { includeIgnored.isOn = searchesIgnored }
         selected = min(selected, max(0, hits.count - 1))
         results.show(hits, selected: selected, query: search.query)
         let hasHits = !hits.isEmpty
@@ -169,7 +178,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         } else if hasHits {
             let matches = hits.count == 1 ? "1 match" : "\(hits.count) matches"
             let files = search.fileCount == 1 ? "1 file" : "\(search.fileCount) files"
-            count = "\(matches)\(search.isTruncated ? "+" : "") in \(files)"
+            let ignored = search.ignoredFileCount > 0 ? " · \(search.ignoredFileCount) ignored" : ""
+            count = "\(matches)\(search.isTruncated ? "+" : "") in \(files)\(ignored)"
         } else {
             count = search.query.text.isEmpty ? "" : "No matches"
         }
@@ -205,6 +215,10 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 parts.append((narrowed ? "" : "by ") + flags.joined(separator: " and ") + " on")
             }
             note = "The search is narrowed " + parts.joined(separator: ", ") + "."
+        } else if search.searchesIgnored {
+            note =
+                "Searched every file of \(copy), ignored ones too. "
+                + "Your branch and the other workspaces are searched from their own tabs."
         } else {
             note =
                 "Searched the files of \(copy), tracked and new; ignored ones like .venv/ are skipped. "
@@ -440,6 +454,13 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             width: maskWidth,
             height: Dims.maskHeight
         )
+        let boxSize = includeIgnored.fittingSize
+        includeIgnored.frame = NSRect(
+            x: mask.frame.minX - DesignTokens.Space.s12 - boxSize.width,
+            y: scopeTop + (row - boxSize.height) / 2,
+            width: boxSize.width,
+            height: boxSize.height
+        )
         scopeLine.frame = NSRect(x: 0, y: scopeTop + row - 1, width: width, height: 1)
 
         let bodyTop = scopeTop + row
@@ -511,8 +532,9 @@ private final class HitList: FlippedView {
             hit.text,
             match: hit.range,
             current: current,
-            language: SyntaxLanguage.forPath(hit.path),
-            trimLeading: true
+            language: hit.isIgnored ? nil : SyntaxLanguage.forPath(hit.path),
+            trimLeading: true,
+            isDimmed: hit.isIgnored
         )
     }
 
@@ -554,8 +576,11 @@ private final class HitList: FlippedView {
             let plain = chosen == nil ? self.row(index) : nil
             let file = chosen?.file ?? plain?.file ?? NSAttributedString()
             let fileSize = file.size()
-            let fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
+            var fileX = rect.maxX - DesignTokens.Space.s8 - fileSize.width
             file.draw(at: NSPoint(x: fileX, y: rect.minY + (row - fileSize.height) / 2))
+            if hits[index].isIgnored {
+                fileX = IgnoredChip.draw(rightEdge: fileX - DesignTokens.Space.s8, midY: rect.midY).minX
+            }
             let line = chosen?.line ?? plain?.line ?? NSAttributedString()
             let size = line.size()
             line.draw(
@@ -589,7 +614,8 @@ enum HitText {
         current: Bool,
         language: SyntaxLanguage?,
         trimLeading: Bool,
-        others: [NSRange] = []
+        others: [NSRange] = [],
+        isDimmed: Bool = false
     ) -> NSAttributedString {
         var text = text
         var match = match
@@ -600,9 +626,13 @@ enum HitText {
             match = match.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
             others = others.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
         }
+        // A line from an ignored file is muted, its match lit with the body colour instead of the brightest.
         let result = NSMutableAttributedString(
             string: text,
-            attributes: [.font: FilesFonts.codeSmall, .foregroundColor: Theme.Color.textTerminal.nsColor]
+            attributes: [
+                .font: FilesFonts.codeSmall,
+                .foregroundColor: (isDimmed ? Theme.Color.textMuted : Theme.Color.textTerminal).nsColor,
+            ]
         )
         let length = result.length
         if let language {
@@ -622,7 +652,7 @@ enum HitText {
         }
         if let match, NSMaxRange(match) <= length {
             let fill = current ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
-            let color = current ? Theme.Color.backdrop : Theme.Color.textPrimary
+            let color = current ? Theme.Color.backdrop : (isDimmed ? Theme.Color.textBody : Theme.Color.textPrimary)
             result.addAttributes([.backgroundColor: fill.nsColor, .foregroundColor: color.nsColor], range: match)
         }
         return result

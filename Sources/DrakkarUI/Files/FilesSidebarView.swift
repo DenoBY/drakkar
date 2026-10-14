@@ -2,18 +2,21 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files sidebar: the copy picker (only with workspaces, on its own row), `All | Changes` with the tree
-/// buttons, and the tree of the copy.
+/// The Files sidebar: the copy picker (only with workspaces, on its own row), `Project | Changes` with the
+/// tree buttons, and the tree of the copy.
 package final class FilesSidebarView: FlippedView {
     private let store: FilesStore
     private let actions: FilesActions
     private let copyButton = CopyPickerButton()
     private let filter = SegmentedControl(
-        [Segment("All", hint: "Every file of this copy"), Segment("Changes", hint: "Changed and new files only")],
+        [
+            Segment("Project", hint: "The folder of this copy as it is on disk"),
+            Segment("Changes", hint: "Changed and new files only"),
+        ],
         selectedIndex: 0,
         compact: true
     )
-    private let controls = TreeControls(locates: true)
+    private let controls = TreeControls(locates: true, togglesIgnored: true)
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
@@ -32,10 +35,11 @@ package final class FilesSidebarView: FlippedView {
         self.actions = actions
         super.init(frame: .zero)
         copyButton.onPress = { [weak self] in self?.showCopyMenu() }
-        filter.onChange = { [weak store] index in store?.filter = index == 0 ? .all : .changes }
+        filter.onChange = { [weak store] index in store?.filter = index == 0 ? .project : .changes }
         controls.onLocate = { [weak self] in self?.revealActiveFile() }
         controls.onExpandAll = { [weak store] in store?.expandAll() }
         controls.onCollapseAll = { [weak store] in store?.collapseAll() }
+        controls.onToggleIgnored = { [weak store] in store?.toggleIgnoredShown() }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
         table.addTableColumn(column)
         table.headerView = nil
@@ -78,14 +82,17 @@ package final class FilesSidebarView: FlippedView {
         }
         copyButton.title = store.name(of: store.copyPath)
         copyButton.isHidden = store.copies.count < 2
-        filter.selectedIndex = store.filter == .all ? 0 : 1
+        filter.selectedIndex = store.shownFilter == .project ? 0 : 1
+        filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
         let count = store.changeCount
-        filter.toolTip = count == 1 ? "1 changed file" : "\(count) changed files"
+        filter.toolTip = store.isRepository ? (count == 1 ? "1 changed file" : "\(count) changed files") : nil
         let rows = store.rows
-        controls.update(store.folds(of: rows), canLocate: store.active != nil)
+        controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesIgnored: !store.showsIgnored)
         let loading = store.loadingFolders[store.copyPath] ?? []
         var next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
-            guard row.isFolder, row.isExpanded, loading.contains(row.path) else { return [.row(row)] }
+            guard row.isFolder, row.isExpanded else { return [.row(row)] }
+            if row.isUnreadable { return [.row(row), .unreadable(depth: row.depth + 1)] }
+            guard loading.contains(row.path) else { return [.row(row)] }
             return [.row(row), .loading(depth: row.depth + 1)]
         }
         if let folder = store.newFileFolder {
@@ -503,8 +510,10 @@ private enum TreeItem: Equatable {
     case row(FileTreeRow)
     /// The name field of New file….
     case newFile(folder: String, depth: Int)
-    /// Loading… under an ignored folder whose read from disk is slow.
+    /// Loading… under a folder whose first read from disk is slow.
     case loading(depth: Int)
+    /// The lock line under an open folder that could not be read.
+    case unreadable(depth: Int)
 }
 
 extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
@@ -560,6 +569,8 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
             _ = folder
         case .loading(let depth):
             cell.showNote("Loading…", depth: depth)
+        case .unreadable(let depth):
+            cell.showNote("No permission to read this folder", icon: .lock, depth: depth)
         }
         return cell
     }
@@ -577,11 +588,21 @@ private final class TreeCell: Surface {
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
     private let icon = IconView(.file, size: FilesMetrics.treeIcon, color: Theme.Color.textMuted)
     private let label = TextLabel("", font: FilesFonts.row, color: Theme.Color.textBody)
+    /// The arrow on a link's icon, on a patch of the sidebar's colour.
+    private let linkBadge = Surface(background: Theme.Color.surfaceSidebar, cornerRadius: DesignTokens.Radius.xs)
+    private let linkArrow = IconView(.symlink, size: FilesMetrics.treeLinkBadge, color: Theme.Color.textBody)
+    /// Where a link points: `→ ../shared`.
+    private let target = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private var depth = 0
+    /// A note's icon stands in place of the chevron and folder icon.
+    private var isNote = false
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        [chevron, icon, label].forEach(addSubview)
+        linkBadge.addSubview(linkArrow)
+        linkBadge.isHidden = true
+        target.isHidden = true
+        [chevron, icon, linkBadge, label, target].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -592,22 +613,32 @@ private final class TreeCell: Surface {
     /// `highlight` marks the row the keyboard is on: brighter while the tree has the keyboard.
     func show(_ row: FileTreeRow, isActive: Bool, highlight: RGBA?, menuOpen: Bool) {
         depth = row.depth
-        chevron.isHidden = !row.isFolder || row.isEmpty
+        chevron.isHidden = !row.isFolder || row.isEmpty || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.icon = row.isFolder ? .folder : .file
+        icon.color = row.mark == .ignored ? Theme.Color.statusIdle : Theme.Color.textMuted
         label.stringValue = row.name
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
         label.color = Self.color(of: row.mark) ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
+        linkBadge.isHidden = row.link == nil
+        target.isHidden = row.link == nil
+        target.stringValue = row.link.map { "→ " + $0 } ?? ""
         background = menuOpen ? Theme.Color.surfaceSelected : highlight
-        toolTip = row.mark.map { "\(row.path) · \($0.word)" }
+        if let link = row.link {
+            toolTip = "\(row.name) → \(link) (symbolic link)"
+        } else {
+            toolTip = row.mark.map { "\(row.path) · \($0.word)" }
+        }
         showsPointingHand = true
     }
 
-    /// A muted line in place of a row's name, such as Loading….
-    func showNote(_ text: String, depth: Int) {
+    /// A muted line in place of a row's name, such as Loading…, with an icon where the folder's would be.
+    func showNote(_ text: String, icon noteIcon: Icon? = nil, depth: Int) {
         self.depth = depth
+        isNote = true
         chevron.isHidden = true
-        icon.isHidden = true
+        icon.isHidden = noteIcon == nil
+        if let noteIcon { icon.icon = noteIcon }
         label.stringValue = text
         label.font = FilesFonts.row
         label.color = Theme.Color.textMuted
@@ -661,9 +692,37 @@ private final class TreeCell: Surface {
             height: Dims.treeChevron
         )
         x += Dims.treeChevron + Dims.treeGap
+        if isNote {
+            // A note lines up with the icons of the folder's rows; its own icon is 13 points.
+            icon.frame = NSRect(
+                x: x,
+                y: (height - Dims.treeNoteIcon) / 2,
+                width: Dims.treeNoteIcon,
+                height: Dims.treeNoteIcon
+            )
+            if !icon.isHidden { x += Dims.treeNoteIcon + Dims.treeGap }
+            place(label, x: x, height: height, width: bounds.width - x - Dims.tabRightPadding)
+            return
+        }
         icon.frame = NSRect(x: x, y: (height - Dims.treeIcon) / 2, width: Dims.treeIcon, height: Dims.treeIcon)
+        let badge = Dims.treeLinkBadge
+        linkBadge.frame = NSRect(
+            x: icon.frame.maxX + Dims.treeLinkBadgeOffset - badge,
+            y: icon.frame.maxY + Dims.treeLinkBadgeOffset - badge,
+            width: badge,
+            height: badge
+        )
+        linkArrow.frame = linkBadge.bounds
         x += Dims.treeIcon + Dims.treeGap
-        place(label, x: x, height: height, width: bounds.width - x - Dims.tabRightPadding)
+        let available = bounds.width - x - Dims.tabRightPadding
+        guard !target.isHidden else {
+            place(label, x: x, height: height, width: available)
+            return
+        }
+        // The target sits at the row's right end, as the board draws it.
+        let targetWidth = min(target.fittingWidth, available / 2)
+        place(label, x: x, height: height, width: available - targetWidth - Dims.treeGap)
+        place(target, x: x + available - targetWidth, height: height, width: targetWidth)
     }
 
     override func rightMouseDown(with event: NSEvent) {

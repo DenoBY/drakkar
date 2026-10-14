@@ -23,6 +23,8 @@ private enum ControlMetrics {
     /// Labels in segments sit a little left of the padding, as the board's text does.
     static let segmentPull: CGFloat = 2
     static let segmentTrim: CGFloat = 4
+    /// A segment that cannot be picked: `opacity: .4` on the boards.
+    static let disabledAlpha: CGFloat = 0.4
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
     static let chipPadding: CGFloat = 6
     static let chipHeight: CGFloat = 18
@@ -229,6 +231,7 @@ package final class SegmentedControl: Surface {
     /// Runs after the user picked another segment.
     package var onChange: ((Int) -> Void)?
     private var buttons: [SegmentButton] = []
+    private let hints: [String?]
     private let compact: Bool
 
     /// Creates a control.
@@ -240,6 +243,7 @@ package final class SegmentedControl: Surface {
     package init(_ segments: [Segment], selectedIndex: Int, compact: Bool = false) {
         self.selectedIndex = selectedIndex
         self.compact = compact
+        hints = segments.map(\.hint)
         super.init(
             background: Theme.Color.surfaceTerminal,
             border: compact ? Theme.Color.borderDivider : Theme.Color.borderControl,
@@ -289,8 +293,24 @@ package final class SegmentedControl: Surface {
         for (index, button) in buttons.enumerated() { button.isSelected = index == selectedIndex }
     }
 
+    /// Greys out a segment that cannot be picked now, with a tooltip that says why; `nil` restores its hint.
+    package func setDisabledReason(_ reason: String?, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        let button = buttons[index]
+        let enabled = reason == nil
+        guard button.isEnabled != enabled || (reason != nil && button.toolTip != reason) else { return }
+        button.isEnabled = enabled
+        button.toolTip = reason ?? hints[index]
+    }
+
     private final class SegmentButton: Surface {
         var onPress: (() -> Void)?
+        var isEnabled = true {
+            didSet {
+                alphaValue = isEnabled ? 1 : ControlMetrics.disabledAlpha
+                showsPointingHand = isEnabled
+            }
+        }
         var isSelected = false {
             didSet {
                 background = isSelected ? Theme.Color.surfacePressed : nil
@@ -337,7 +357,7 @@ package final class SegmentedControl: Surface {
         }
 
         override func mouseDown(with event: NSEvent) {
-            onPress?()
+            if isEnabled { onPress?() }
         }
     }
 }
