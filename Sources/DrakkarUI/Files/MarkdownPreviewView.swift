@@ -228,6 +228,10 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         switch kind {
         case "scroll":
             if let line = message["line"] as? Double { owner?.previewScrolled(toLine: line) }
+        case "copy":
+            guard let text = message["text"] as? String else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         case "link":
             guard let href = message["href"] as? String else { return }
             owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory))
