@@ -12,7 +12,8 @@ import Foundation
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
 /// `reconnect`: the definition link), quick, quickignored (Include
-/// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, treemenu (the tree
+/// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
+/// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
@@ -126,11 +127,11 @@ final class FilesHarness {
             let none = "n  func zzqx no such thing in any file at all"
             files.search.query = TextQuery(state == "find" ? "reconnect" : none)
             hooks.findInFiles?(project)
-        case "findbar", "replace":
+        case "findbar", "replace", "findclose":
             await openFindBar(replace: state == "replace", in: window)
         case "savefailed":
             await failSave(files: files)
-        case "scrolled", "lsp", "endline", "link":
+        case "scrolled", "lsp", "endline", "link", "selection":
             await moveCaret(files: files, window: window)
         case "deleted":
             await deleteUnderEdits(files: files)
@@ -153,6 +154,10 @@ final class FilesHarness {
     /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`); for
     /// `link`, holds ⌘ over a call instead.
     private func moveCaret(files: FilesStore, window: NSWindow) async {
+        if state == "selection" {
+            await selectBackwards(in: window)
+            return
+        }
         if state == "endline" {
             await moveCaretToEnd(in: window)
             return
@@ -229,7 +234,7 @@ final class FilesHarness {
     }
 
     /// Opens the find bar as Edit › Find… or Edit › Replace… does, there being no button for it,
-    /// and looks for `reconnect`.
+    /// and looks for `reconnect`; for `findclose`, closes it again with Esc.
     private func openFindBar(replace: Bool, in window: NSWindow) async {
         let action =
             replace ? #selector(EditorMenuCommands.replaceInFile(_:)) : #selector(EditorMenuCommands.findInFile(_:))
@@ -243,6 +248,23 @@ final class FilesHarness {
         // Again from the code: the find bar keeps the typed query and shows its matches.
         window.makeFirstResponder(code)
         NSApp.sendAction(action, to: code, from: nil)
+        guard state == "findclose" else { return }
+        // Esc in the find field, as the key would.
+        await settle(0.4)
+        window.firstResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    }
+
+    /// Selects back from the end of `self.reconnect` with ⌥⇧← twice, as the keys would: the caret
+    /// stays at the start of the selection.
+    private func selectBackwards(in window: NSWindow) async {
+        guard let code = editorText(in: window.contentView) else { return }
+        let call = (code.string as NSString).range(of: "self.reconnect()")
+        guard call.location != NSNotFound else { return }
+        window.makeFirstResponder(code)
+        code.setSelectedRange(NSRange(location: call.location + 14, length: 0))
+        code.scrollRangeToVisible(call)
+        await settle(0.3)
+        for _ in 0..<2 { code.doCommand(by: #selector(NSResponder.moveWordLeftAndModifySelection(_:))) }
     }
 
     /// Selects a word on line 4 and opens the editor's menu as VoiceOver's Show menu does, there
@@ -278,6 +300,15 @@ final class FilesHarness {
         guard let view else { return nil }
         if let sidebar = view as? FilesSidebarView { return sidebar }
         return view.subviews.lazy.compactMap { self.sidebar(in: $0) }.first
+    }
+
+    /// The visible editor's text view.
+    private func editorText(in view: NSView?) -> NSTextView? {
+        guard let view else { return nil }
+        if let text = view as? NSTextView, view is any EditorMenuCommands, !view.isHiddenOrHasHiddenAncestor {
+            return text
+        }
+        return view.subviews.lazy.compactMap { self.editorText(in: $0) }.first
     }
 
     /// The visible code view: the text view that takes the editor's menu commands.

@@ -103,6 +103,15 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     private var isMouseOverText = false
     private var flagsMonitor: Any?
+    /// The caret of a non-empty selection, which AppKit hides: it stays at the end that moves, as in
+    /// the editor's, in the colour and blink of AppKit's own.
+    private let selectionCaret = NSTextInsertionIndicator()
+    /// Where the caret of the selection stands, one of its ends.
+    private(set) var selectionCaretOffset = 0
+    /// The selection changes by ⇧ and an arrow or by the mouse, which keep its anchor.
+    private var extendsSelection = false
+    /// A double or triple click: its word or line is a new selection, the caret at its end.
+    private var selectsUnit = false
 
     static func make() -> CodeTextView {
         let view = CodeTextView(usingTextLayoutManager: true)
@@ -147,6 +156,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         let attributes = Self.baseAttributes
         typingAttributes = attributes
         defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
+        selectionCaret.displayMode = .hidden
+        selectionCaret.automaticModeOptions = []
+        addSubview(selectionCaret)
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero,
@@ -343,10 +355,79 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         affinity: NSSelectionAffinity,
         stillSelecting stillSelectingFlag: Bool
     ) {
+        let old = selectedRange()
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        let new = selectedRange()
+        if extendsSelection, !(selectsUnit && new.length > 0) {
+            selectionCaretOffset = SelectionCaret.extended(new, from: old, caret: selectionCaretOffset)
+        } else {
+            if new.length > 0 { selectsUnit = false }
+            selectionCaretOffset = NSMaxRange(new)
+        }
+        updateSelectionCaret()
         // The caret line band follows the caret.
         needsDisplay = true
         enclosingScrollView?.verticalRulerView?.needsDisplay = true
+    }
+
+    override func doCommand(by selector: Selector) {
+        extendsSelection = NSStringFromSelector(selector).hasSuffix("AndModifySelection:")
+        defer { extendsSelection = false }
+        super.doCommand(by: selector)
+    }
+
+    // MARK: - Selection caret
+
+    /// Shows the selection's caret while the view has the focus in the key window, where AppKit
+    /// shows its own; `focused` stands for the first responder while the focus is changing.
+    private func updateSelectionCaret(focused: Bool? = nil) {
+        guard selectedRange().length > 0, selectedRanges.count == 1, isEditable, !hasMarkedText(),
+            let window, window.isKeyWindow, focused ?? (window.firstResponder === self),
+            let frame = caretFrame(at: selectionCaretOffset)
+        else {
+            selectionCaret.displayMode = .hidden
+            return
+        }
+        selectionCaret.color = insertionPointColor
+        selectionCaret.frame = frame
+        selectionCaret.displayMode = .automatic
+    }
+
+    /// The caret at a text offset as AppKit places its own: no width, the line's height.
+    private func caretFrame(at offset: Int) -> NSRect? {
+        if let rect = rects(for: NSRange(location: offset, length: 0)).first {
+            return NSRect(x: rect.minX, y: rect.minY, width: 0, height: rect.height)
+        }
+        // The empty line after a final newline has no fragment yet.
+        guard let band = lineBand(at: offset) else { return nil }
+        return NSRect(x: textContainerOrigin.x, y: band.minY, width: 0, height: band.height)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { updateSelectionCaret(focused: true) }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { updateSelectionCaret(focused: false) }
+        return accepted
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        updateSelectionCaret()
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        updateSelectionCaret()
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        updateSelectionCaret()
     }
 
     // MARK: - Keys
@@ -485,7 +566,19 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             setSelectedRange(NSRange(location: offset, length: 0))
             return
         }
+        extendsSelection = true
+        selectsUnit = event.clickCount > 1
+        defer {
+            extendsSelection = false
+            selectsUnit = false
+        }
         super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        extendsSelection = true
+        defer { extendsSelection = false }
+        super.mouseDragged(with: event)
     }
 
     // MARK: - ⌘-hover link
@@ -567,6 +660,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        updateSelectionCaret()
         guard let window else {
             if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
             flagsMonitor = nil
@@ -576,6 +671,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             self,
             selector: #selector(windowResignedKey),
             name: NSWindow.didResignKeyNotification,
+            object: window
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowBecameKey),
+            name: NSWindow.didBecomeKeyNotification,
             object: window
         )
         // ⌘ goes down and up with the mouse at rest and the focus anywhere: only a monitor hears it.
@@ -592,6 +693,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     @objc private func windowResignedKey(_ notification: Notification) {
         isMouseOverText = false
         reportHover(flags: [])
+        updateSelectionCaret()
+    }
+
+    @objc private func windowBecameKey(_ notification: Notification) {
+        updateSelectionCaret()
     }
 
     override func resetCursorRects() {
