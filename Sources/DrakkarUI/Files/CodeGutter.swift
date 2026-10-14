@@ -96,8 +96,7 @@ final class CodeGutter: NSRulerView {
             return
         }
         let visible = codeView.visibleRect
-        let caret = codeView.selectedRange()
-        let caretLine = lines.line(of: caret.location)
+        let caretLine = lines.line(of: codeView.caretLineOffset)
         let changed = changedByLine
         let origin = codeView.textContainerOrigin
         let start =
@@ -115,7 +114,7 @@ final class CodeGutter: NSRulerView {
             draw(
                 line: line,
                 y: y,
-                isCaretLine: line == caretLine && caret.length == 0,
+                isCaretLine: line == caretLine,
                 change: changed[line + 1]
             )
             lastLine = line
@@ -130,7 +129,7 @@ final class CodeGutter: NSRulerView {
             draw(
                 line: lastLine + 1,
                 y: lastBottom,
-                isCaretLine: lastLine + 1 == caretLine && caret.length == 0,
+                isCaretLine: lastLine + 1 == caretLine,
                 change: nil
             )
         }

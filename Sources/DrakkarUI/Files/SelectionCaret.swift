@@ -13,6 +13,11 @@ enum SelectionCaret {
         return min(max(caret, selection.location), NSMaxRange(selection))
     }
 
+    /// The caret's offset for `selection`: its active end, clamped into it; the insertion point when empty.
+    static func offset(in selection: NSRange, caret: Int) -> Int {
+        collapsed(selection, caret: caret) ?? selection.location
+    }
+
     /// The caret in `new`, which ⇧ and an arrow or a drag made of `old` with its caret at `caret`.
     static func extended(_ new: NSRange, from old: NSRange, caret: Int) -> Int {
         let start = new.location
