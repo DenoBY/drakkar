@@ -235,7 +235,8 @@ final class FilesHarness {
             replace ? #selector(EditorMenuCommands.replaceInFile(_:)) : #selector(EditorMenuCommands.findInFile(_:))
         guard let code = codeView(in: window.contentView) else { return }
         window.makeFirstResponder(code)
-        NSApp.sendAction(action, to: code, from: nil)
+        // Find first: with Replace the first command would focus the Replace with field.
+        NSApp.sendAction(#selector(EditorMenuCommands.findInFile(_:)), to: code, from: nil)
         await settle(0.2)
         type("reconnect", in: window)
         await settle(0.2)
