@@ -161,6 +161,12 @@ extension DesignTokens {
         package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
         /// Uppercase group labels in panels.
         package static let labelCaps = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 600, tracking: 0.1)
+        /// Level 1 headings in the Markdown preview.
+        package static let mdH1 = TextStyle(family: Font.sans, size: 24, lineHeight: 32, weight: 600, tracking: 0)
+        /// Level 2 headings in the Markdown preview.
+        package static let mdH2 = TextStyle(family: Font.sans, size: 18, lineHeight: 26, weight: 600, tracking: 0)
+        /// Body text of the Markdown preview; reading lines are taller than the interface's.
+        package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
         /// Terminal panes (libghostty font size).
         package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
         /// Diff and code in review; 22px rows.

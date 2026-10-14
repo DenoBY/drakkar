@@ -1,0 +1,397 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import UniformTypeIdentifiers
+import WebKit
+import os
+
+/// What a Markdown preview asks of the editor it belongs to.
+@MainActor
+protocol MarkdownPreviewOwner: AnyObject {
+    /// The user scrolled the preview; `line` is the one-based source line at its top, fractional.
+    func previewScrolled(toLine line: Double)
+    /// A link to a file of the copy or to the web was clicked.
+    func previewOpens(_ target: MarkdownLinkTarget)
+    /// ⌘F, ⌘G, ⇧⌘G and Esc in the preview.
+    func previewWantsFind()
+    func previewWantsFindNext(backwards: Bool)
+    func previewCancelled()
+    func previewWantsSave()
+}
+
+/// The rendered Markdown file: a web view that runs none of the document's scripts, loads nothing
+/// from the network and no file by itself; images come from the copy through the app.
+final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemValidation {
+    weak var owner: (any MarkdownPreviewOwner)?
+    private let webView: PreviewWebView
+    private let directory: String
+    private let base: URL
+    private var isLoaded = false
+    private var isSplit = true
+    /// The page to show once the first load finished, and the line to scroll it to.
+    private var pending: MarkdownPage?
+    private var pendingLine: Double?
+    private var shown: MarkdownPage?
+    private let messages = MessageRelay()
+    private let navigation = NavigationGuard()
+    private static let log = Logger(subsystem: "dev.drakkar", category: "markdown")
+
+    /// Creates the preview of a file of a copy.
+    ///
+    /// - Parameters:
+    ///   - directory: Folder of the file in the copy: empty, or ending with `/`.
+    ///   - read: Reads a file of the copy by its path from the root, as a URL writes it; `nil`
+    ///     for one outside the copy.
+    init(directory: String, read: @escaping @MainActor (String) async -> Data?) {
+        self.directory = directory
+        base = MarkdownPreviewScript.fileURL(directory)
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(FontSchemeHandler(), forURLScheme: MarkdownPreviewScript.fontScheme)
+        configuration.setURLSchemeHandler(
+            CopyFileSchemeHandler(read: read),
+            forURLScheme: MarkdownPreviewScript.fileScheme
+        )
+        let controller = configuration.userContentController
+        controller.addUserScript(
+            WKUserScript(
+                source: MarkdownPreviewScript.source,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true,
+                in: .defaultClient
+            )
+        )
+        controller.add(messages, contentWorld: .defaultClient, name: MarkdownPreviewScript.handler)
+        webView = PreviewWebView(frame: .zero, configuration: configuration)
+        super.init(frame: .zero)
+        webView.underPageBackgroundColor = Theme.Color.surfaceTerminal.nsColor
+        webView.allowsMagnification = false
+        webView.allowsBackForwardNavigationGestures = false
+        webView.navigationDelegate = navigation
+        webView.commands = self
+        navigation.onLoaded = { [weak self] in self?.loaded() }
+        navigation.onCrashed = { [weak self] in self?.reload() }
+        // Hidden until the page is there: an empty web view is white.
+        webView.isHidden = true
+        messages.onMessage = { [weak self] body in self?.received(body) }
+        wantsLayer = true
+        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
+        addSubview(webView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    isolated deinit {
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
+    override func layout() {
+        super.layout()
+        webView.frame = bounds
+    }
+
+    /// The view that takes the keyboard: ⌘F, ⌘G and text selection.
+    var focusView: NSView { webView }
+
+    // MARK: - Content
+
+    /// Shows a rendered page; the scroll position stays.
+    func show(_ page: MarkdownPage, split: Bool, line: Double?) {
+        guard isLoaded else {
+            if shown == nil {
+                isSplit = split
+                pendingLine = line
+                load(page)
+            } else {
+                pending = page
+                pendingLine = line ?? pendingLine
+            }
+            return
+        }
+        if split != isSplit {
+            isSplit = split
+            call("drakkar.setSplit(split)", ["split": split])
+        }
+        if page != shown {
+            shown = page
+            call(
+                "drakkar.update(html, empty, lines)",
+                ["html": page.html, "empty": page.isEmpty, "lines": page.lineCount]
+            )
+        }
+        if let line { scroll(toLine: line) }
+    }
+
+    /// Scrolls so that the source line `line`, fractional, is at the top.
+    func scroll(toLine line: Double) {
+        guard isLoaded else {
+            pendingLine = line
+            return
+        }
+        call("drakkar.scrollToLine(line)", ["line": line])
+    }
+
+    /// Scrolls to the heading or named element `id`.
+    func scroll(toAnchor id: String) {
+        guard isLoaded else { return }
+        call("drakkar.anchor(id)", ["id": id])
+    }
+
+    /// The source line at the top, fractional; `nil` before the page loaded.
+    func topLine() async -> Double? {
+        guard isLoaded else { return pendingLine }
+        return await evaluate("return drakkar.topLine()", [:]) as? Double
+    }
+
+    /// Loads the page with `page` in it, at the file's folder in the copy.
+    private func load(_ page: MarkdownPage) {
+        shown = page
+        navigation.allowsNextLoad = true
+        webView.loadHTMLString(
+            MarkdownPreviewScript.page(body: page.html, page: page, base: base, split: isSplit),
+            baseURL: base
+        )
+    }
+
+    /// Loads the last page again after the web content process ended.
+    private func reload() {
+        guard let page = pending ?? shown else { return }
+        isLoaded = false
+        pending = nil
+        load(page)
+    }
+
+    private func loaded() {
+        isLoaded = true
+        webView.isHidden = false
+        if let pending {
+            self.pending = nil
+            let line = pendingLine
+            pendingLine = nil
+            show(pending, split: isSplit, line: line)
+        } else if let line = pendingLine {
+            pendingLine = nil
+            scroll(toLine: line)
+        }
+    }
+
+    // MARK: - Find
+
+    /// The rendered text, all text nodes joined; marks of an earlier search are cleared.
+    func findText() async -> String? {
+        guard isLoaded else { return nil }
+        return await evaluate("return drakkar.findText()", [:]) as? String
+    }
+
+    /// Marks matches of the rendered text, in UTF-16 ranges of ``findText()``.
+    func mark(_ ranges: [NSRange]) async {
+        let pairs = ranges.map { [$0.location, $0.length] }
+        _ = await evaluate("drakkar.mark(ranges)", ["ranges": pairs])
+    }
+
+    /// Lights the match at `index` and scrolls to it.
+    func showMatch(_ index: Int) {
+        call("drakkar.current(index)", ["index": index])
+    }
+
+    func clearFind() {
+        guard isLoaded else { return }
+        call("drakkar.clearFind()", [:])
+    }
+
+    // MARK: - Script
+
+    private func call(_ body: String, _ arguments: [String: Any]) {
+        Task { _ = await evaluate(body, arguments) }
+    }
+
+    private func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
+        do {
+            return try await webView.callAsyncJavaScript(
+                body,
+                arguments: arguments,
+                in: nil,
+                contentWorld: .defaultClient
+            )
+        } catch {
+            Self.log.error("Preview script failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    private func received(_ body: Any) {
+        guard let message = body as? [String: Any], let kind = message["kind"] as? String else { return }
+        switch kind {
+        case "scroll":
+            if let line = message["line"] as? Double { owner?.previewScrolled(toLine: line) }
+        case "link":
+            guard let href = message["href"] as? String else { return }
+            owner?.previewOpens(MarkdownLinkTarget.resolve(href, from: directory))
+        default:
+            break
+        }
+    }
+
+    // MARK: - Menu
+
+    func saveFile(_ sender: Any?) {
+        owner?.previewWantsSave()
+    }
+
+    func findInFile(_ sender: Any?) {
+        owner?.previewWantsFind()
+    }
+
+    func replaceInFile(_ sender: Any?) {}
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        // Replace edits the source: it works in Editor and Split, not over the preview.
+        menuItem.action != #selector(replaceInFile(_:))
+    }
+
+    fileprivate func key(_ key: PreviewWebView.Key) {
+        switch key {
+        case .find: owner?.previewWantsFind()
+        case .next: owner?.previewWantsFindNext(backwards: false)
+        case .previous: owner?.previewWantsFindNext(backwards: true)
+        case .cancel: owner?.previewCancelled()
+        case .save: owner?.previewWantsSave()
+        }
+    }
+}
+
+/// The web view with the editor's find and save keys.
+private final class PreviewWebView: WKWebView {
+    enum Key {
+        case find, next, previous, cancel, save
+    }
+
+    weak var commands: MarkdownPreviewView?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self || (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
+        else { return super.performKeyEquivalent(with: event) }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch (event.shortcutCharacters?.lowercased() ?? "", flags) {
+        case ("f", .command): commands?.key(.find)
+        case ("g", .command): commands?.key(.next)
+        case ("g", [.command, .shift]): commands?.key(.previous)
+        case ("s", .command): commands?.key(.save)
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        commands?.key(.cancel)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if Int(event.keyCode) == FilesKeyCode.escape {
+            commands?.key(.cancel)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
+/// Passes the script's messages on without the content controller keeping the preview alive.
+private final class MessageRelay: NSObject, WKScriptMessageHandler {
+    var onMessage: ((Any) -> Void)?
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        onMessage?(message.body)
+    }
+}
+
+/// Lets the page itself load and nothing else: links go through the script to the app.
+private final class NavigationGuard: NSObject, WKNavigationDelegate {
+    var onLoaded: (() -> Void)?
+    var onCrashed: (() -> Void)?
+    var allowsNextLoad = false
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+    ) {
+        // Only the page the app loads, never one the document asks for (a form, a refresh).
+        if allowsNextLoad, navigationAction.navigationType == .other, navigationAction.targetFrame?.isMainFrame == true
+        {
+            allowsNextLoad = false
+            decisionHandler(.allow)
+        } else {
+            decisionHandler(.cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        onLoaded?()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        onCrashed?()
+    }
+}
+
+/// Serves files of the copy to the page, such as its images; the store refuses any outside it.
+private final class CopyFileSchemeHandler: NSObject, WKURLSchemeHandler {
+    private let read: @MainActor (String) async -> Data?
+    /// Tasks the web view stopped: answering one raises an exception.
+    private var stopped: Set<ObjectIdentifier> = []
+
+    init(read: @escaping @MainActor (String) async -> Data?) {
+        self.read = read
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else { return }
+        let path = String(url.path(percentEncoded: true).drop { $0 == "/" })
+        let id = ObjectIdentifier(urlSchemeTask)
+        Task { [weak self] in
+            let data = await self?.read(path)
+            // Re-check after await: the web view may have stopped the task meanwhile.
+            guard let self, self.stopped.remove(id) == nil else { return }
+            guard let data else {
+                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            urlSchemeTask.didReceive(
+                URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil)
+            )
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        stopped.insert(ObjectIdentifier(urlSchemeTask))
+    }
+}
+
+/// Serves the bundled fonts to the page, which cannot see the fonts registered for the app.
+private final class FontSchemeHandler: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        let name = urlSchemeTask.request.url?.lastPathComponent ?? ""
+        guard let url = urlSchemeTask.request.url, let data = BundledFonts.data(named: name) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let type = name.hasSuffix(".otf") ? "font/otf" : "font/ttf"
+        urlSchemeTask.didReceive(
+            URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil)
+        )
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+}

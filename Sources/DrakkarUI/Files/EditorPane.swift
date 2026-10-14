@@ -23,17 +23,33 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     let store: FilesStore
     weak var owner: (any EditorPaneOwner)?
     let codeView = CodeTextView.make()
-    private let scroll = ChromeScrollView()
+    let scroll = ChromeScrollView()
     private let gutter: CodeGutter
-    private let changeMap = ChangeMapView()
+    let changeMap = ChangeMapView()
     private var coloring = SyntaxColoring()
     private var lines = LineIndex()
     private var editedRange: NSRange?
-    private var loaded = false
+    private(set) var loaded = false
     private var applyingReplacement = false
     private var loop: ObservationLoop?
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
+
+    // Markdown preview, for .md and .markdown files only.
+    var modeSwitch: MarkdownModeSwitch?
+    var preview: MarkdownPreviewView?
+    let previewDivider = Surface(background: Theme.Color.borderDivider)
+    let previewHandle = DividerHandle(.horizontal)
+    /// The mode laid out now.
+    var markdownMode: MarkdownViewMode = .editor
+    /// Share of the width the source takes in Split.
+    var splitFraction: CGFloat = 0.5
+    var splitDragStart: CGFloat = 0
+    var previewRender: Task<Void, Never>?
+    /// True while the code scrolls to follow the preview, so it does not drive the preview back.
+    var followingPreview = false
+    /// The side ⌘F was last pressed in, in Split.
+    var findsInPreview = false
 
     init(document: EditorDocument, store: FilesStore) {
         self.document = document
@@ -96,6 +112,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         updateChangeMap()
         codeView.indentUnit = document.format.indentUnit
         updateSquiggles()
+        updateMarkdown()
     }
 
     private func load(_ replacement: TextReplacement) {
@@ -127,6 +144,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         loaded = true
         document.replacementLoaded(replacement)
+        renderPreview(after: nil)
     }
 
     private func show(_ reveal: TextReveal) {
@@ -210,13 +228,15 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     @objc private func scrolled() {
         language?.closePopups()
+        codeScrolled()
     }
 
     override func layout() {
         super.layout()
         let mapWidth = FilesMetrics.changeMapWidth
-        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
-        changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        let source = layoutMarkdown()
+        scroll.frame = NSRect(x: 0, y: 0, width: max(0, source - mapWidth), height: bounds.height)
+        changeMap.frame = NSRect(x: max(0, source - mapWidth), y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
         updateChangeMap()
     }
@@ -255,6 +275,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         owner?.paneTextChanged()
         language?.textChanged()
+        renderPreview(after: FilesMetrics.markdownRenderDelay)
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -308,6 +329,7 @@ extension EditorPane: CodeTextViewCommands {
     }
 
     func codeViewFind(replace: Bool) {
+        findsInPreview = false
         owner?.paneWantsFind(replace: replace)
     }
 

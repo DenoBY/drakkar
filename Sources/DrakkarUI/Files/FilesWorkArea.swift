@@ -24,6 +24,8 @@ final class FilesWorkArea: FlippedView {
     private var matchTask: Task<Void, Never>?
     /// The text the find bar's matches were found in.
     private var matchedText: String?
+    /// Matches of the find bar in a Markdown preview: the one in focus and how many.
+    private var previewMatch: (current: Int?, total: Int) = (nil, 0)
     private var loop: ObservationLoop?
 
     init(store: FilesStore, actions: any FilesActions) {
@@ -151,7 +153,7 @@ final class FilesWorkArea: FlippedView {
     private func focusEditor(_ pane: EditorPane) {
         guard let window else { return }
         if let responder = window.firstResponder as? NSView, responder is NSTableView { return }
-        window.makeFirstResponder(pane.codeView)
+        window.makeFirstResponder(pane.keyView)
     }
 
     /// Puts the caret into the active tab; a tab not shown yet takes it when it appears, since the
@@ -159,7 +161,7 @@ final class FilesWorkArea: FlippedView {
     func focusActiveEditor() {
         guard let window else { return }
         if let pane = activePane, shown === pane {
-            window.makeFirstResponder(pane.codeView)
+            window.makeFirstResponder(pane.keyView)
         } else {
             window.makeFirstResponder(nil)
         }
@@ -299,8 +301,17 @@ final class FilesWorkArea: FlippedView {
         guard findBar.isOpen else {
             pane.codeView.matches = []
             pane.markCurrentMatch(nil)
+            pane.preview?.clearFind()
             return
         }
+        findBar.allowsReplace = !pane.searchesPreview
+        if pane.searchesPreview {
+            pane.codeView.matches = []
+            pane.markCurrentMatch(nil)
+            updatePreviewMatches(in: pane)
+            return
+        }
+        pane.preview?.clearFind()
         let query = findBar.query
         let text = pane.codeView.string
         matchTask?.cancel()
@@ -315,19 +326,43 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
-    private func show(_ outcome: TextQuery.Outcome, in pane: EditorPane, text: String, moveToNearest: Bool) {
-        let matches: [NSRange]
+    /// Searches the rendered text of a Markdown preview with the same query as the code.
+    private func updatePreviewMatches(in pane: EditorPane) {
+        let query = findBar.query
+        matchTask?.cancel()
+        matchTask = Task { [weak self, weak pane] in
+            guard let text = await pane?.preview?.findText() else { return }
+            let outcome = await query.search(in: text)
+            // Re-check after await: the query, the tab or its mode may have changed meanwhile.
+            guard !Task.isCancelled, let self, let pane, pane === self.activePane, pane.searchesPreview,
+                self.findBar.query == query, let preview = pane.preview
+            else { return }
+            let matches = self.matches(of: outcome)
+            await preview.mark(matches)
+            guard !Task.isCancelled, pane === self.activePane else { return }
+            self.previewMatch = (matches.isEmpty ? nil : 0, matches.count)
+            if !matches.isEmpty { preview.showMatch(0) }
+            self.findBar.showCount(current: self.previewMatch.current, total: matches.count)
+        }
+    }
+
+    /// The matches of a search; the find bar learns why there are none.
+    private func matches(of outcome: TextQuery.Outcome) -> [NSRange] {
         switch outcome {
         case .found(let found):
-            matches = found
             findBar.problem = nil
+            return found
         case .broken:
-            matches = []
             findBar.problem = "Bad regex"
+            return []
         case .tooSlow:
-            matches = []
             findBar.problem = "Regex too slow"
+            return []
         }
+    }
+
+    private func show(_ outcome: TextQuery.Outcome, in pane: EditorPane, text: String, moveToNearest: Bool) {
+        let matches = matches(of: outcome)
         matchedText = text
         pane.codeView.matches = matches
         var current = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
@@ -349,13 +384,14 @@ final class FilesWorkArea: FlippedView {
             if let current = pane.codeView.currentMatch { pane.codeView.setSelectedRange(current) }
             pane.codeView.matches = []
             pane.markCurrentMatch(nil)
-            window?.makeFirstResponder(pane.codeView)
+            pane.preview?.clearFind()
+            window?.makeFirstResponder(pane.searchesPreview ? pane.preview?.focusView : pane.codeView)
         }
         render()
     }
 
     private func replace(all: Bool) {
-        guard let pane = activePane, let storage = pane.codeView.textStorage else { return }
+        guard let pane = activePane, !pane.searchesPreview, let storage = pane.codeView.textStorage else { return }
         let query = findBar.query
         let template = findBar.replacement
         let text = pane.codeView.string
@@ -394,8 +430,9 @@ final class FilesWorkArea: FlippedView {
 extension FilesWorkArea: EditorPaneOwner {
     func paneWantsFind(replace: Bool) {
         guard let pane = activePane else { return }
+        findBar.allowsReplace = !pane.searchesPreview
         let selection = pane.codeView.selectedRange()
-        if selection.length > 0, selection.length < 200 {
+        if !pane.searchesPreview, selection.length > 0, selection.length < 200 {
             let selected = (pane.codeView.string as NSString).substring(with: selection)
             if !selected.contains("\n") { findBar.setText(selected) }
         }
@@ -403,12 +440,21 @@ extension FilesWorkArea: EditorPaneOwner {
         findBar.showsReplace = replace
         render()
         layoutSubtreeIfNeeded()
-        findBar.focus(replace: replace)
+        findBar.focus(replace: findBar.showsReplace)
         updateMatches(moveToNearest: true)
     }
 
     func paneWantsFindNext(backwards: Bool) {
         guard let pane = activePane, findBar.isOpen else { return }
+        if pane.searchesPreview {
+            let total = previewMatch.total
+            guard total > 0 else { return }
+            let next = ((previewMatch.current ?? -1) + (backwards ? -1 : 1) + total) % total
+            previewMatch.current = next
+            pane.preview?.showMatch(next)
+            findBar.showCount(current: next, total: total)
+            return
+        }
         let matches = pane.codeView.matches
         guard !matches.isEmpty else { return }
         let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1

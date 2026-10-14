@@ -1,0 +1,260 @@
+import DrakkarCore
+import Foundation
+
+/// The preview page's own script and frame.
+///
+/// The script runs in an isolated content world; the document's scripts never run at all. It
+/// swaps the rendered body in place, maps the scroll position to source lines and back, hands
+/// link clicks to the app, puts the "not found" frame where an image fails and marks find matches.
+enum MarkdownPreviewScript {
+    /// Name of the message handler the script posts to.
+    static let handler = "drakkar"
+    /// URL scheme the page loads the bundled fonts from.
+    static let fontScheme = "drakkar-font"
+    /// URL scheme of the copy's files: `drakkar-file:///docs/logo.png`, from the copy's root.
+    static let fileScheme = "drakkar-file"
+
+    /// The URL of a folder of the copy, empty or ending with `/`, in ``fileScheme``.
+    static func fileURL(_ directory: String) -> URL {
+        var components = URLComponents()
+        components.scheme = fileScheme
+        components.host = ""
+        components.path = "/" + directory
+        return components.url ?? URL(filePath: "/")
+    }
+
+    /// A bundled font file and the face it is in the stylesheet.
+    struct Face {
+        var file: String
+        var family: String
+        var weight: Int
+        var italic = false
+    }
+
+    /// The bundled fonts the stylesheet uses.
+    static let fonts = [
+        Face(file: "Geist-Regular.otf", family: DesignTokens.Font.sans, weight: 400),
+        Face(file: "Geist-Medium.otf", family: DesignTokens.Font.sans, weight: 500),
+        Face(file: "Geist-SemiBold.otf", family: DesignTokens.Font.sans, weight: 600),
+        Face(file: "JetBrainsMono-Regular.ttf", family: DesignTokens.Font.mono, weight: 400),
+        Face(file: "JetBrainsMono-Italic.ttf", family: DesignTokens.Font.mono, weight: 400, italic: true),
+        Face(file: "JetBrainsMono-Bold.ttf", family: DesignTokens.Font.mono, weight: 700),
+    ]
+
+    /// The page: no script of the document runs, nothing loads from the network; images and media
+    /// come only from the copy, through ``fileScheme``.
+    static func page(body: String, page: MarkdownPage, base: URL, split: Bool) -> String {
+        let policy = [
+            "default-src 'none'", "img-src \(fileScheme): data:", "media-src \(fileScheme):",
+            "style-src 'unsafe-inline'",
+            "font-src \(fontScheme):",
+        ]
+        let faces = fonts.map { font in
+            "@font-face { font-family: \"\(font.family)\"; src: url(\"\(fontScheme):///\(font.file)\"); "
+                + "font-weight: \(font.weight); font-style: \(font.italic ? "italic" : "normal"); }"
+        }
+        let classes = [split ? "split" : "preview", page.isEmpty ? "empty" : ""].filter { !$0.isEmpty }
+        return """
+            <!doctype html>
+            <html><head><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="\(policy.joined(separator: "; "))">
+            <base href="\(MarkdownHTML.escape(base.absoluteString))">
+            <style>\(faces.joined(separator: "\n"))
+            \(MarkdownStylesheet.css)</style></head>
+            <body class="\(classes.joined(separator: " "))" data-lines="\(page.lineCount)">
+            <div id="md-root">\(body)</div>
+            <div id="md-empty"><span class="title">Nothing to preview</span>\
+            <span class="hint">The file is empty; what you type shows up here.</span></div>
+            </body></html>
+            """
+    }
+
+    /// The script, run in the app's content world when the page has loaded.
+    static var source: String {
+        let icon = MarkdownStylesheet.missingImageIcon.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "`", with: "\\`")
+        return """
+            (() => {
+              const root = () => document.getElementById('md-root');
+              const post = (message) => window.webkit.messageHandlers.\(handler).postMessage(message);
+              const icon = `\(icon)`;
+              let expectedTop = null;
+              let hits = [];
+
+              // Blocks with their source line and the scroll offset that puts them at the top, less
+              // the column's top padding, so the first block shows at the page's start.
+              const blocks = () => {
+                const out = [];
+                const pad = parseFloat(getComputedStyle(root()).paddingTop) || 0;
+                for (const el of root().querySelectorAll('[data-line]')) {
+                  const line = Number(el.dataset.line);
+                  const top = el.getBoundingClientRect().top + window.scrollY - pad;
+                  out.push({ line, top });
+                }
+                out.sort((a, b) => a.line - b.line || a.top - b.top);
+                const kept = [];
+                for (const b of out) {
+                  const last = kept[kept.length - 1];
+                  if (last && (b.line === last.line || b.top < last.top)) continue;
+                  kept.push(b);
+                }
+                return kept;
+              };
+              const end = () => ({
+                line: Number(document.body.dataset.lines || 1) + 1,
+                top: document.documentElement.scrollHeight
+              });
+              const lineAt = (y) => {
+                let prev = { line: 1, top: 0 }, next = end();
+                for (const b of blocks()) {
+                  if (b.top > y) { next = b; break; }
+                  prev = b;
+                }
+                const span = Math.max(1, next.top - prev.top);
+                const part = Math.min(1, Math.max(0, (y - prev.top) / span));
+                return prev.line + part * (next.line - prev.line);
+              };
+              const topOf = (line) => {
+                let prev = { line: 1, top: 0 }, next = end();
+                for (const b of blocks()) {
+                  if (b.line > line) { next = b; break; }
+                  prev = b;
+                }
+                const span = Math.max(1, next.line - prev.line);
+                return prev.top + (line - prev.line) / span * (next.top - prev.top);
+              };
+              const scrollTo = (y) => {
+                const max = document.documentElement.scrollHeight - window.innerHeight;
+                const top = Math.round(Math.max(0, Math.min(max, y)));
+                if (top === Math.round(window.scrollY)) return;
+                expectedTop = top;
+                window.scrollTo(0, top);
+              };
+
+              const missing = (img) => {
+                const path = img.dataset.mdPath || img.getAttribute('src') || '';
+                const frame = document.createElement('span');
+                frame.className = 'md-missing';
+                frame.setAttribute('role', 'img');
+                const alt = img.getAttribute('alt') || 'Image';
+                frame.setAttribute('aria-label', alt + ': image not found');
+                frame.title = path + ' is not in this copy';
+                frame.innerHTML = icon;
+                frame.append(alt);
+                const where = document.createElement('span');
+                where.className = 'md-missing-path';
+                where.textContent = path + ' · not found';
+                frame.append(where);
+                img.replaceWith(frame);
+              };
+
+              // Text nodes of the body with where each starts in the joined text.
+              const textNodes = () => {
+                const walker = document.createTreeWalker(root(), NodeFilter.SHOW_TEXT, {
+                  acceptNode: (node) => ['STYLE', 'SCRIPT'].includes(node.parentNode.nodeName)
+                    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+                });
+                const nodes = [];
+                let offset = 0;
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                  nodes.push({ node, start: offset });
+                  offset += node.data.length;
+                }
+                return nodes;
+              };
+              const clearFind = () => {
+                for (const mark of root().querySelectorAll('mark.md-hit')) {
+                  mark.replaceWith(...mark.childNodes);
+                }
+                root().normalize();
+                hits = [];
+              };
+
+              window.drakkar = {
+                update(html, empty, lines) {
+                  clearFind();
+                  root().innerHTML = html;
+                  document.body.classList.toggle('empty', empty);
+                  document.body.dataset.lines = String(lines);
+                },
+                setSplit(split) {
+                  document.body.classList.toggle('split', split);
+                  document.body.classList.toggle('preview', !split);
+                },
+                scrollToLine(line) { scrollTo(topOf(line)); },
+                topLine() { return lineAt(window.scrollY); },
+                anchor(id) {
+                  const target = document.getElementById(id) || document.getElementsByName(id)[0];
+                  const pad = parseFloat(getComputedStyle(root()).paddingTop) || 0;
+                  if (target) scrollTo(target.getBoundingClientRect().top + window.scrollY - pad);
+                },
+                findText() {
+                  clearFind();
+                  return textNodes().map((item) => item.node.data).join('');
+                },
+                // Wraps each [start, length] range in marks; later ranges first so earlier offsets hold.
+                mark(ranges) {
+                  const nodes = textNodes();
+                  hits = ranges.map(() => []);
+                  for (let index = ranges.length - 1; index >= 0; index--) {
+                    const [start, length] = ranges[index];
+                    const stop = start + length;
+                    for (let n = nodes.length - 1; n >= 0; n--) {
+                      const { node, start: from } = nodes[n];
+                      const to = from + node.data.length;
+                      if (to <= start || from >= stop) continue;
+                      const head = Math.max(start, from) - from;
+                      const tail = Math.min(stop, to) - from;
+                      const middle = node.splitText(head);
+                      middle.splitText(tail - head);
+                      const mark = document.createElement('mark');
+                      mark.className = 'md-hit';
+                      middle.replaceWith(mark);
+                      mark.append(middle);
+                      hits[index].unshift(mark);
+                    }
+                  }
+                },
+                current(index) {
+                  for (const mark of root().querySelectorAll('mark.md-current')) mark.classList.remove('md-current');
+                  const marks = hits[index] || [];
+                  for (const mark of marks) mark.classList.add('md-current');
+                  if (marks[0]) {
+                    const box = marks[0].getBoundingClientRect();
+                    if (box.top < 0 || box.bottom > window.innerHeight) {
+                      scrollTo(box.top + window.scrollY - window.innerHeight / 2);
+                    }
+                  }
+                },
+                clearFind
+              };
+
+              window.addEventListener('scroll', () => {
+                if (expectedTop !== null && Math.abs(window.scrollY - expectedTop) < 2) {
+                  expectedTop = null;
+                  return;
+                }
+                expectedTop = null;
+                post({ kind: 'scroll', line: lineAt(window.scrollY) });
+              }, { passive: true });
+              document.addEventListener('click', (event) => {
+                const link = event.target.closest && event.target.closest('a[href]');
+                if (!link) return;
+                event.preventDefault();
+                const href = link.getAttribute('href');
+                if (href.startsWith('#')) {
+                  window.drakkar.anchor(decodeURIComponent(href.slice(1)));
+                } else {
+                  post({ kind: 'link', href });
+                }
+              }, true);
+              document.addEventListener('error', (event) => {
+                if (event.target.tagName === 'IMG') missing(event.target);
+              }, true);
+              for (const img of document.images) {
+                if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) missing(img);
+              }
+            })();
+            """
+    }
+}

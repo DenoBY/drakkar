@@ -12,8 +12,8 @@ import Foundation
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
 /// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, quick, find, findempty, findbar, replace,
 /// conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, treemenu (the tree
-/// focused, a folder's menu open). `DRAKKAR_WINDOW_WIDTH=<points>` sets the
-/// window's width, for the narrow status bar.
+/// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview).
+/// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
     private let store: AppStore
@@ -136,8 +136,16 @@ final class FilesHarness {
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }
         default:
-            break
+            showMarkdown(files: files)
         }
+    }
+
+    /// README.md in Split or Preview for the `mdsplit` and `mdpreview` states.
+    private func showMarkdown(files: FilesStore) {
+        let modes: [String: MarkdownViewMode] = ["mdsplit": .split, "mdpreview": .preview]
+        guard let mode = modes[state], let readme = files.tabs.first(where: { $0.path == "README.md" }) else { return }
+        files.activate(readme)
+        files.setMarkdownMode(mode, for: readme)
     }
 
     /// Puts the caret inside a class (`scrolled`), or types where completion opens (`lsp`).

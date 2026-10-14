@@ -1,0 +1,273 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The menu command of the Markdown preview, for the app menu's View › Markdown Preview item.
+@MainActor
+@objc package protocol MarkdownMenuCommands {
+    /// View › Markdown Preview (⌥⌘P): Editor → Split → Preview.
+    func cycleMarkdownView(_ sender: Any?)
+}
+
+// MARK: - Modes
+
+extension EditorPane {
+    /// True when ⌘F searches the rendered text: in Preview, and in Split after ⌘F in the preview.
+    var searchesPreview: Bool {
+        markdownMode == .preview || (markdownMode == .split && findsInPreview)
+    }
+
+    /// The view that takes the keyboard when the tab is shown.
+    var keyView: NSView {
+        markdownMode == .preview ? preview?.focusView ?? codeView : codeView
+    }
+
+    /// Follows the file's mode in the store: the switch, then the preview beside or over the code.
+    func updateMarkdown() {
+        guard document.isMarkdown else {
+            if modeSwitch != nil { removeMarkdown() }
+            return
+        }
+        let mode = store.markdownMode(of: document)
+        if modeSwitch == nil {
+            let control = MarkdownModeSwitch()
+            control.onPick = { [weak self] mode in
+                guard let self else { return }
+                self.store.setMarkdownMode(mode, for: self.document)
+            }
+            addSubview(control)
+            modeSwitch = control
+            needsLayout = true
+        }
+        modeSwitch?.mode = mode
+        if mode != markdownMode { switchMode(to: mode) }
+    }
+
+    /// A file renamed away from Markdown loses the switch and the preview.
+    private func removeMarkdown() {
+        modeSwitch?.removeFromSuperview()
+        modeSwitch = nil
+        previewRender?.cancel()
+        preview?.removeFromSuperview()
+        preview = nil
+        markdownMode = .editor
+        scroll.isHidden = false
+        changeMap.isHidden = false
+        needsLayout = true
+    }
+
+    private func switchMode(to mode: MarkdownViewMode) {
+        let old = markdownMode
+        let hadFocus = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
+        let line = codeTopLine
+        markdownMode = mode
+        findsInPreview = mode == .preview
+        if mode != .editor { makePreview() }
+        needsLayout = true
+        switch mode {
+        case .editor:
+            previewRender?.cancel()
+            if old == .preview { followPreviewTop() }
+        case .split:
+            renderPreview(after: nil)
+            if old == .preview { followPreviewTop() }
+        case .preview:
+            renderPreview(after: nil, line: old == .editor ? line : nil)
+        }
+        if hadFocus { window?.makeFirstResponder(keyView) }
+        // The find bar searches the other side now.
+        owner?.paneTextChanged()
+    }
+
+    private func makePreview() {
+        guard preview == nil else { return }
+        let copy = document.copy
+        let read: @MainActor (String) async -> Data? = { [weak store] path in
+            await store?.previewResource(path, in: copy)
+        }
+        let view = MarkdownPreviewView(directory: MarkdownLocation(path: document.path).directory, read: read)
+        view.owner = self
+        addSubview(view, positioned: .below, relativeTo: modeSwitch)
+        addSubview(previewDivider, positioned: .below, relativeTo: modeSwitch)
+        addSubview(previewHandle, positioned: .below, relativeTo: modeSwitch)
+        previewHandle.onBegin = { [weak self] in
+            guard let self else { return }
+            self.splitDragStart = self.splitFraction * self.bounds.width
+        }
+        previewHandle.onDrag = { [weak self] distance in
+            guard let self, self.bounds.width > 0 else { return }
+            self.splitFraction = (self.splitDragStart + distance) / self.bounds.width
+            self.needsLayout = true
+        }
+        previewHandle.onReset = { [weak self] in
+            self?.splitFraction = 0.5
+            self?.needsLayout = true
+        }
+        preview = view
+    }
+
+    /// Scrolls the code to the preview's top line once the preview tells it.
+    private func followPreviewTop() {
+        guard let preview else { return }
+        Task { [weak self, weak preview] in
+            guard let line = await preview?.topLine() else { return }
+            // Re-check after await: the mode may have changed again.
+            guard let self, self.markdownMode != .preview else { return }
+            self.scrollCode(toLine: line)
+        }
+    }
+
+    /// Renders the text into the preview, now or after a pause in typing.
+    ///
+    /// - Parameters:
+    ///   - delay: The pause; `nil` renders at once.
+    ///   - line: Where the preview scrolls in Preview; Split follows the code anyway.
+    func renderPreview(after delay: Duration?, line: Double? = nil) {
+        guard markdownMode != .editor, let preview, loaded else { return }
+        previewRender?.cancel()
+        let text = codeView.string
+        let location = MarkdownLocation(path: document.path, files: store.listings[document.copy]?.files)
+        previewRender = Task { [weak self, weak preview] in
+            if let delay {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+            }
+            let page = await Self.render(text, at: location)
+            // Re-check after await: the mode, the text or the pane may have changed meanwhile.
+            guard !Task.isCancelled, let self, let preview, self.preview === preview, self.markdownMode != .editor
+            else { return }
+            let split = self.markdownMode == .split
+            preview.show(page, split: split, line: split ? self.codeTopLine : line)
+            if self.searchesPreview { self.owner?.paneTextChanged() }
+        }
+    }
+
+    @concurrent
+    nonisolated private static func render(_ text: String, at location: MarkdownLocation) async -> MarkdownPage {
+        MarkdownHTML.render(text, at: location)
+    }
+
+    // MARK: - Layout and scrolling
+
+    /// Places the switch, the divider and the preview for the mode.
+    ///
+    /// - Returns: The width left for the source and its change map.
+    func layoutMarkdown() -> CGFloat {
+        typealias Dims = FilesMetrics
+        let width = bounds.width
+        var source = width
+        let split = markdownMode == .split
+        scroll.isHidden = markdownMode == .preview
+        changeMap.isHidden = markdownMode == .preview
+        previewDivider.isHidden = !split
+        previewHandle.isHidden = !split
+        preview?.isHidden = markdownMode == .editor
+        switch markdownMode {
+        case .editor:
+            break
+        case .split:
+            let least = min(Dims.markdownMinimumSide, width / 2)
+            source = min(max(least, (width * splitFraction).rounded()), width - least)
+            previewDivider.frame = NSRect(x: source, y: 0, width: 1, height: bounds.height)
+            let thickness = Metrics.resizeHandleThickness
+            previewHandle.frame = NSRect(
+                x: source + 0.5 - thickness / 2,
+                y: 0,
+                width: thickness,
+                height: bounds.height
+            )
+            preview?.frame = NSRect(x: source + 1, y: 0, width: max(0, width - source - 1), height: bounds.height)
+        case .preview:
+            source = 0
+            preview?.frame = bounds
+        }
+        if let modeSwitch {
+            let size = modeSwitch.fittingSize
+            let right = markdownMode == .editor ? Dims.markdownSwitchRightOverCode : Dims.markdownSwitchRight
+            modeSwitch.frame = NSRect(
+                x: width - right - size.width,
+                y: Dims.markdownSwitchTop,
+                width: size.width,
+                height: size.height
+            )
+        }
+        return source
+    }
+
+    /// The source line at the top of the code, one-based and fractional: lines never wrap, so
+    /// each is one code line tall.
+    var codeTopLine: Double {
+        let top = scroll.contentView.bounds.minY - codeView.textContainerOrigin.y
+        return max(1, top / FilesMetrics.codeLineHeight + 1)
+    }
+
+    /// Scrolls the code so that the source line `line`, fractional, is at the top.
+    func scrollCode(toLine line: Double) {
+        let visible = scroll.contentView.bounds
+        let limit = max(0, codeView.frame.height - visible.height)
+        let y = codeView.textContainerOrigin.y + (line - 1) * FilesMetrics.codeLineHeight
+        followingPreview = true
+        defer { followingPreview = false }
+        scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: min(max(0, y), limit)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// The code scrolled: in Split the preview follows, unless the code is following it.
+    func codeScrolled() {
+        guard markdownMode == .split, !followingPreview, let preview else { return }
+        preview.scroll(toLine: codeTopLine)
+    }
+}
+
+// MARK: - Menu
+
+extension EditorPane: MarkdownMenuCommands, NSMenuItemValidation {
+    func cycleMarkdownView(_ sender: Any?) {
+        store.cycleMarkdownMode(of: document)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(cycleMarkdownView(_:)) ? document.isMarkdown : true
+    }
+}
+
+// MARK: - Preview's requests
+
+extension EditorPane: MarkdownPreviewOwner {
+    func previewScrolled(toLine line: Double) {
+        guard markdownMode == .split else { return }
+        scrollCode(toLine: line)
+    }
+
+    func previewOpens(_ target: MarkdownLinkTarget) {
+        switch target {
+        case .external(let url):
+            NSWorkspace.shared.open(url)
+        case .file(let path, let anchor) where path == document.path:
+            if let anchor { preview?.scroll(toAnchor: anchor) }
+        case .file(let path, _):
+            store.openMarkdownLink(to: path, from: document)
+        case .anchor(let anchor):
+            preview?.scroll(toAnchor: anchor)
+        case .blocked:
+            break
+        }
+    }
+
+    func previewWantsFind() {
+        findsInPreview = true
+        owner?.paneWantsFind(replace: false)
+    }
+
+    func previewWantsFindNext(backwards: Bool) {
+        owner?.paneWantsFindNext(backwards: backwards)
+    }
+
+    func previewCancelled() {
+        owner?.paneCancelled()
+    }
+
+    func previewWantsSave() {
+        Task { await store.save(document) }
+    }
+}
