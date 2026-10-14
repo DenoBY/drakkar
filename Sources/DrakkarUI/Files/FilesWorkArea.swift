@@ -432,7 +432,9 @@ extension FilesWorkArea: EditorPaneOwner {
         guard let pane = activePane else { return }
         findBar.allowsReplace = !pane.searchesPreview
         let selection = pane.codeView.selectedRange()
-        if !pane.searchesPreview, selection.length > 0, selection.length < 200 {
+        // The editor keeps its selection while the bar has focus; only a live editor selection seeds the query.
+        let editorFocused = window?.firstResponder === pane.codeView
+        if editorFocused, !pane.searchesPreview, selection.length > 0, selection.length < 200 {
             let selected = (pane.codeView.string as NSString).substring(with: selection)
             if !selected.contains("\n") { findBar.setText(selected) }
         }
@@ -582,5 +584,27 @@ private final class NoFileRow: Surface {
     private func setHover(_ hovering: Bool) {
         background = hovering ? Theme.Color.surfaceChrome : nil
         label.color = hovering ? Theme.Color.textPrimary : Theme.Color.textBody
+    }
+}
+
+/// Edit › Find… and Replace… while the find bar's fields hold focus: the fields are not the
+/// editor, so without this the menu actions find no target and ⌘F / ⌘R do nothing there.
+extension FilesWorkArea: EditorMenuCommands, NSMenuItemValidation {
+    func saveFile(_ sender: Any?) {
+        guard let pane = activePane else { return }
+        pane.codeViewSave()
+    }
+
+    func findInFile(_ sender: Any?) {
+        paneWantsFind(replace: false)
+    }
+
+    func replaceInFile(_ sender: Any?) {
+        paneWantsFind(replace: true)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(replaceInFile(_:)) { return findBar.allowsReplace }
+        return activePane != nil
     }
 }
