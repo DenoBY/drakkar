@@ -497,7 +497,8 @@ struct SettingsPageView: View {
                     "fetch",
                     label: "Fetch",
                     text: "Fetch from remotes every \(fetchMinutes) minutes",
-                    hint: "Keeps ↑ ↓ in the branch widget current. Never pulls or merges.",
+                    hint: "Keeps ↑ ↓ in the branch widget current, also when a window comes to the front. "
+                        + "Never pulls or merges.",
                     value: settings.fetchIntervalMinutes > 0
                 ) { settings, on in settings.fetchIntervalMinutes = on ? Self.defaultFetchMinutes : 0 }
             }

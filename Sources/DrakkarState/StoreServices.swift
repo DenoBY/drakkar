@@ -5,6 +5,8 @@ import Foundation
 /// The services the stores call; the composition root passes the real ones, tests pass fakes.
 package struct StoreServices: Sendable {
     package var git: any GitClient
+    /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
+    package let fetcher: RepositoryFetcher
     package var worktrees: any WorktreeManager
     package var claudeLocator: any ClaudeLocator
     package var hookServer: any HookServer
@@ -44,6 +46,7 @@ package struct StoreServices: Sendable {
         sleepGuard: (any SleepGuard)? = nil
     ) {
         self.git = git
+        fetcher = RepositoryFetcher(git: git)
         self.worktrees = worktrees
         self.claudeLocator = claudeLocator
         self.hookServer = hookServer

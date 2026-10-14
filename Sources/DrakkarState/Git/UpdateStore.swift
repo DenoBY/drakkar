@@ -49,7 +49,7 @@ package final class UpdateStore {
         let root = project.project.root
         let git = project.services.git
         do {
-            try await git.fetch(in: root)
+            try await project.services.fetcher.fetch(root)
         } catch {
             // Offline still lets the user merge what the last fetch brought.
             self.error = "Fetch failed: \(ProjectStore.message(of: error))"

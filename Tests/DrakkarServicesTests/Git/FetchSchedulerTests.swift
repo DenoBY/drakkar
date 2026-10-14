@@ -22,7 +22,7 @@ struct FetchSchedulerTests {
                 ? ProcessResult(status: 128, stderr: Data("fatal: unable to access remote\n".utf8))
                 : ProcessResult(status: 0)
         }
-        let scheduler = FetchScheduler(git: CLIGitClient(runner: runner))
+        let scheduler = FetchScheduler(fetcher: RepositoryFetcher(git: CLIGitClient(runner: runner)))
         let repositories = [URL(filePath: "/repos/ok", directoryHint: .isDirectory), failing]
 
         var reports: [FetchScheduler.Report] = []
