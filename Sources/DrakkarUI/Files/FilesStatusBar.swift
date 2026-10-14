@@ -20,10 +20,12 @@ package final class FilesStatusBar: Surface {
     /// The whole path of the active file; the label may show it cut.
     private var fullPath = ""
     private var loop: ObservationLoop?
+    private let installInTerminal: ((String) -> Void)?
 
-    init(store: FilesStore, project: ProjectStore) {
+    init(store: FilesStore, project: ProjectStore, installInTerminal: ((String) -> Void)? = nil) {
         self.store = store
         self.project = project
+        self.installInTerminal = installInTerminal
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -34,6 +36,31 @@ package final class FilesStatusBar: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    // The bar shows only in Files mode: a server installed meanwhile (Install in terminal) is
+    // looked for again when Files is shown (⌘4) or its window comes to the front.
+    override package func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        guard let newWindow else { return }
+        // Selector-based observers are dropped automatically when the view goes away.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(recheckServers),
+            name: NSWindow.didBecomeKeyNotification,
+            object: newWindow
+        )
+    }
+
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        recheckServers()
+    }
+
+    @objc private func recheckServers() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        store.recheckMissingServers()
     }
 
     private func render() {
@@ -103,7 +130,7 @@ package final class FilesStatusBar: Surface {
         let view: NoticeView
         switch document.languageStatus {
         case .notInstalled(let name, let message):
-            view = .serverNotInstalled(name, message: message)
+            view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
         default:

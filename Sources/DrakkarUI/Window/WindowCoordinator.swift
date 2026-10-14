@@ -14,6 +14,13 @@ package final class WindowCoordinator {
     /// Welcome and the first run, shown while no project window is open.
     package var welcome: WelcomeWindowController?
     private var loop: ObservationLoop?
+    /// Where the last Install in terminal typed its command, for See the pane.
+    private var lastInstall = InstallTarget()
+
+    private struct InstallTarget {
+        weak var project: ProjectStore?
+        weak var pane: PaneModel?
+    }
 
     /// Creates the coordinator; call ``start()`` once the app is launched.
     ///
@@ -58,6 +65,49 @@ package final class WindowCoordinator {
                 self.store.select(project)
             }
         }
+    }
+
+    /// Types an install command in a new shell pane on the right of a project's active tab, in
+    /// Workspaces, without running it; the window comes to the front.
+    ///
+    /// - Parameters:
+    ///   - command: The command, such as `brew install pyright`.
+    ///   - project: The project; `nil` takes the frontmost project window's, as from Settings.
+    /// - Returns: The name of the project that got the pane; `nil` when no project is open.
+    @discardableResult
+    package func installInTerminal(_ command: String, in project: ProjectStore? = nil) -> String? {
+        let controller: ProjectWindowController?
+        if let project {
+            controller = controllers.values.first { $0.model.projects.contains { $0 === project } }
+        } else {
+            controller =
+                NSApp.orderedWindows.lazy.compactMap { window in
+                    self.controllers.values.first { $0.window === window }
+                }.first ?? controllers.values.first
+        }
+        guard let controller, let target = project ?? controller.project,
+            let pane = target.openShellOnTheRight()
+        else { return nil }
+        lastInstall = InstallTarget(project: target, pane: pane)
+        bringForward(target, in: controller)
+        pool.typeAtPrompt(command, in: pane, project: target)
+        return target.project.name
+    }
+
+    /// Brings the pane of the last Install in terminal to the front, as See the pane does.
+    package func showInstallPane() {
+        guard let project = lastInstall.project, let pane = lastInstall.pane,
+            let tab = project.tabs.first(where: { $0.orderedPanes.contains { $0 === pane } }),
+            let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === project } })
+        else { return }
+        project.activate(tab)
+        bringForward(project, in: controller)
+    }
+
+    private func bringForward(_ project: ProjectStore, in controller: ProjectWindowController) {
+        store.select(project)
+        controller.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
 
     private func sync() {

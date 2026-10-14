@@ -8,6 +8,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let titleBar = AppTitleBar(title: "Settings")
     private let statusBar = AppStatusBar()
     private let content: NSHostingView<SettingsRootView>
+    private var footer: ObservationLoop?
 
     /// Creates the window for `model`.
     package init(model: SettingsModel) {
@@ -21,7 +22,10 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         )
         super.init(window: window)
         window.delegate = self
-        statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: model.settingsPath)
+        footer = ObservationLoop { [weak self] in
+            guard let self else { return }
+            self.statusBar.show([AppStatusBar.item("Changes apply right away")], trailing: self.model.footerPath)
+        }
         let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
         window.contentView = root
     }
@@ -44,6 +48,11 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
 
     package func windowDidExitFullScreen(_ notification: Notification) {
         titleBar.positionTrafficLights()
+    }
+
+    // A server installed in a terminal meanwhile turns its row green when Settings comes back.
+    package func windowDidBecomeKey(_ notification: Notification) {
+        if model.page == .languages { model.languages.check() }
     }
 
     package func windowDidResignKey(_ notification: Notification) {

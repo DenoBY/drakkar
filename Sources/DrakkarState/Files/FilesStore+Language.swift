@@ -83,6 +83,26 @@ extension FilesStore {
         }
     }
 
+    /// Looks again for the servers of tabs whose server was missing, and starts the ones found:
+    /// a server installed in a terminal is picked up without reopening the file.
+    package func recheckMissingServers() {
+        for document in tabs {
+            guard case .notInstalled(let name, _) = document.languageStatus else { continue }
+            let path = Self.serverPath(of: document)
+            let firstLine = String(document.buffer.prefix { $0 != "\n" })
+            let servers = servers
+            Task {
+                guard case .available = await servers.availability(forFile: path, firstLine: firstLine) else { return }
+                // Re-check after await: another look may have started it, or the tab closed.
+                guard case .notInstalled = document.languageStatus, tabs.contains(where: { $0 === document }) else {
+                    return
+                }
+                document.languageStatus = .starting(name)
+                await openLanguageServer(for: document)
+            }
+        }
+    }
+
     func textChanged(_ document: EditorDocument) {
         guard let server = document.server else { return }
         document.syncTask?.cancel()

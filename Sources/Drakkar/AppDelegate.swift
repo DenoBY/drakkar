@@ -65,7 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.sessions = SessionsMode()
         let welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
-        installFiles()
+        let locator = LanguageServerLocator.standard()
+        installFiles(locator: locator)
+        hooks.installInTerminal = { [weak coordinator] project, command in
+            coordinator?.installInTerminal(command, in: project)
+        }
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
         self.review = review
@@ -78,9 +82,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store,
             updates: updates,
             terminalApp: terminalApp,
+            languages: LanguageServersStore(scanner: SystemLanguageServerScanner(locator: locator)),
             settingsPath: Self.displayPath(folder.file("settings.json")),
             version: Self.version
         )
+        screens.settingsModel.installInTerminal = { [weak coordinator] command in
+            coordinator?.installInTerminal(command)
+        }
+        screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
@@ -174,8 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Composition
 
     /// The Files mode: tree, editor with language servers, Open file and Find in files.
-    private func installFiles() {
-        let locator = LanguageServerLocator.standard()
+    private func installFiles(locator: LanguageServerLocator) {
         let provider = FilesWorkAreaProvider(
             services: FilesServices(
                 files: SystemProjectFiles(runner: SystemProcessRunner()),

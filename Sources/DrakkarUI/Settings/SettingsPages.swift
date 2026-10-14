@@ -170,6 +170,7 @@ struct SettingsPageView: View {
             case .terminal: terminal
             case .agents: agents
             case .git: git
+            case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
             }
         }
@@ -179,9 +180,15 @@ struct SettingsPageView: View {
     private var settings: DrakkarCore.Settings { model.settings }
 
     private var lead: String? {
-        model.page == .agents
-            ? "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
-            : nil
+        switch model.page {
+        case .agents:
+            "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
+        case .languages:
+            "Completion, go to definition and errors in Files come from language servers. Drakkar looks for each on "
+                + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."
+        default:
+            nil
+        }
     }
 
     private func lit(_ id: String) -> Bool { model.isHighlighted(id) }
