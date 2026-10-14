@@ -117,6 +117,33 @@ struct PaneSwapTests {
         #expect(tab.tree == .split(.stacked, ratio: 0.5, top, .pane(swift.id)))
     }
 
+    @Test("Claude | zsh: zsh onto claude's left edge is a swap; the near edge stays a no-op, top and bottom split")
+    func swapEdgeBesideNeighbour() async throws {
+        let (project, tab) = try await twoPanes()
+        let (claude, zsh) = (tab.orderedPanes[0], tab.orderedPanes[1])
+        #expect(project.isSwap(zsh, to: .pane(claude.id, .left)))
+        #expect(project.isSwap(claude, to: .pane(zsh.id, .right)))
+        #expect(!project.isSwap(zsh, to: .pane(claude.id, .right)))
+        #expect(project.isNoOp(zsh, to: .pane(claude.id, .right)))
+        for edge in [PaneEdge.top, .bottom] {
+            #expect(!project.isSwap(zsh, to: .pane(claude.id, edge)))
+            #expect(!project.isNoOp(zsh, to: .pane(claude.id, edge)))
+        }
+    }
+
+    @Test("Claude | (tests / swift): tests onto swift's bottom is a swap inside the stack; other edges are not")
+    func swapEdgeNested() async throws {
+        let (project, tab) = try await splitWorkspace()
+        let panes = tab.orderedPanes
+        let (claude, tests, swift) = (panes[0], panes[1], panes[2])
+        #expect(project.isSwap(tests, to: .pane(swift.id, .bottom)))
+        #expect(project.isSwap(swift, to: .pane(tests.id, .top)))
+        #expect(!project.isSwap(tests, to: .pane(swift.id, .top)))
+        #expect(!project.isSwap(tests, to: .pane(swift.id, .left)))
+        #expect(!project.isSwap(claude, to: .pane(tests.id, .left)))
+        #expect(!project.isSwap(claude, to: .pane(tests.id, .right)))
+    }
+
     @Test("A drop on a pane in another tab is never a no-op")
     func noOpOtherTab() async throws {
         let (project, tab) = try await splitWorkspace()
