@@ -199,4 +199,76 @@ struct ProjectFilesTests {
         #expect(lines.count == 20)
         #expect(lines.allSatisfy { $0.text == "hit" })
     }
+
+    @Test("A folder reads sorted, without .git and .DS_Store; links show their target and loops are found")
+    func folderEntries() async throws {
+        let folder = try await TempRepository()
+        try folder.write("b.txt", "b\n")
+        try folder.write(".DS_Store", "x")
+        try folder.write("src/a.swift", "a\n")
+        let manager = FileManager.default
+        try manager.createSymbolicLink(
+            atPath: folder.url.appending(path: "src/up").path(percentEncoded: false),
+            withDestinationPath: ".."
+        )
+        try manager.createSymbolicLink(
+            atPath: folder.url.appending(path: "shared").path(percentEncoded: false),
+            withDestinationPath: "src"
+        )
+        let root = try await files.entries(of: folder.url)
+        #expect(root.map(\.name) == ["b.txt", "shared", "src"])
+        #expect(root.first { $0.name == "shared" } == FolderEntry(name: "shared", isFolder: true, link: "src"))
+        let src = try await files.entries(of: folder.url.appending(path: "src"))
+        #expect(src.first { $0.name == "up" } == FolderEntry(name: "up", isFolder: true, link: "..", isLoop: true))
+        #expect(src.first { $0.name == "a.swift" }?.isFolder == false)
+    }
+
+    @Test("A folder without permission fails to read")
+    func unreadableFolder() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("private/a.txt", "a\n")
+        let path = folder.url.appending(path: "private").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.entries(of: folder.url.appending(path: "private"))
+        }
+    }
+
+    @Test("Ignored files are listed from disk up to the limit, without .git or .DS_Store")
+    func ignoredFiles() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write(".venv/lib/a.py", "a\n")
+        try folder.write(".venv/lib/b.py", "b\n")
+        try folder.write(".venv/.DS_Store", "x")
+        try folder.write(".env", "KEY=1\n")
+        let all = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 10)
+        #expect(Set(all) == [".venv/lib/a.py", ".venv/lib/b.py", ".env"])
+        let capped = try await files.ignoredFiles([".venv/", ".env"], in: folder.url, limit: 1)
+        #expect(capped.count == 1)
+    }
+
+    @Test("Include ignored searches what git ignores; a plain folder skips tool folders unless asked")
+    func searchIgnored() async throws {
+        let repository = try await TempRepository()
+        try repository.write(".gitignore", ".venv/\n")
+        try repository.write("conn.py", "reconnect\n")
+        try await repository.commitAll("Initial")
+        try repository.write(".venv/lib/connection.py", "reconnect\n")
+        let plain = TextSearchRequest(pattern: "reconnect")
+        var everything = plain
+        everything.includesIgnored = true
+        let tracked = try await files.search(plain, in: repository.url, isRepository: true, limit: 10)
+        #expect(tracked.map(\.path) == ["conn.py"])
+        let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 10)
+        #expect(Set(all.map(\.path)) == ["conn.py", ".venv/lib/connection.py"])
+
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("index.js", "reconnect\n")
+        try folder.write("node_modules/ws/index.js", "reconnect\n")
+        let skipped = try await files.search(plain, in: folder.url, isRepository: false, limit: 10)
+        #expect(skipped.map(\.path) == ["index.js"])
+        let searched = try await files.search(everything, in: folder.url, isRepository: false, limit: 10)
+        #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js"])
+    }
 }

@@ -20,6 +20,16 @@ enum FilesMetrics {
     static let treeChevron: CGFloat = 10
     static let treeIcon: CGFloat = 14
     static let treeGap: CGFloat = 6
+    /// A link's arrow badge: 9 points over the folder icon's corner, 3 points out.
+    static let treeLinkBadge: CGFloat = 9
+    static let treeLinkBadgeOffset: CGFloat = 3
+    /// The lock before "No permission to read this folder".
+    static let treeNoteIcon: CGFloat = 13
+    /// The `ignored` chip in Open file and Find in files: `padding: 0 5px`, a 15-point line in a 1-point border, radius 4.
+    static let ignoredChipPadding: CGFloat = 5
+    static let ignoredChipHeight: CGFloat = 17
+    static let ignoredChipRadius: CGFloat = 4
+    static let ignoredChipFont: CGFloat = 10.5
     /// The copy picker's branch icon and chevron.
     static let pickerIcon: CGFloat = 13
     static let pickerChevron: CGFloat = 10

@@ -31,11 +31,16 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
 
     /// Ignored entries every listing reports; folders end with `/`.
     let ignored = Mutex<[String]>([])
-    /// Folders read from disk, by absolute path without the trailing `/`.
+    /// Folders whose entries are set by hand, by absolute path without the trailing `/`; any other folder
+    /// lists what ``contents`` holds under it.
     let folders = Mutex<[String: [FolderEntry]]>([:])
+    /// Folders that cannot be read, by absolute path without the trailing `/`.
+    let unreadable = Mutex<Set<String>>([])
     /// Time each folder read takes.
     let entriesDelay = Mutex<Duration>(.zero)
     let folderReads = Mutex<Int>(0)
+    /// What Include ignored finds, whatever the entries.
+    let ignoredList = Mutex<[String]>([])
 
     func entries(of folder: URL) async throws -> [FolderEntry] {
         let delay = entriesDelay.withLock { $0 }
@@ -43,8 +48,20 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         folderReads.withLock { $0 += 1 }
         var path = folder.path(percentEncoded: false)
         if path.hasSuffix("/") { path.removeLast() }
-        guard let entries = folders.withLock({ $0[path] }) else { throw ProjectFilesError.failed("missing") }
-        return entries
+        if unreadable.withLock({ $0.contains(path) }) { throw ProjectFilesError.failed("permission denied") }
+        if let entries = folders.withLock({ $0[path] }) { return entries }
+        let prefix = path + "/"
+        var entries: [String: Bool] = [:]
+        for file in contents.withLock({ Array($0.keys) }) where file.hasPrefix(prefix) {
+            let rest = file.dropFirst(prefix.count)
+            let name = rest.split(separator: "/").first.map(String.init) ?? String(rest)
+            entries[name] = entries[name] == true || rest.contains("/")
+        }
+        return entries.map { FolderEntry(name: $0.key, isFolder: $0.value) }.sorted { $0.name < $1.name }
+    }
+
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String] {
+        Array(ignoredList.withLock { $0 }.prefix(limit))
     }
 
     func read(_ file: URL) async throws -> Data {
@@ -258,56 +275,55 @@ struct FilesStoreTests {
         #expect(store.deleteRequest?.isFolder == true)
     }
 
-    @Test("All starts with every folder closed; revealing a file and manual toggles open folders and survive Changes")
+    /// Puts files on the fake disk and lists the project's copy, as opening Files does.
+    private func onDisk(_ paths: [String], _ store: FilesStore, _ project: ProjectStore) async {
+        for path in paths { files.put(url(project, path), "x\n") }
+        await store.refresh(project.main.path)
+    }
+
+    @Test("Project starts with every folder closed; revealing a file opens its folders and survives Changes")
     func collapsedByDefault() async {
         let (store, project) = await makeStore()
-        var listing = FilesStore.Listing()
-        listing.files = ["src/app/a.py", "src/c.py", "z.py"]
-        listing.isLoaded = true
-        store.listings[project.main.path] = listing
+        await onDisk(["src/app/a.py", "src/c.py", "z.py"], store, project)
         #expect(store.rows.map(\.id) == ["src/", "z.py"])
         store.expandParents(of: "src/app/a.py")
-        #expect(store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"])
+        #expect(
+            await eventually { store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"] }
+        )
         store.filter = .changes
-        store.filter = .all
+        store.filter = .project
         #expect(store.rows.count == 5)
     }
 
     @Test("Showing a tab opens the folders above its file")
     func activeExpandsParents() async {
         let (store, project) = await makeStore()
-        var listing = FilesStore.Listing()
-        listing.files = ["src/app/a.py", "src/c.py", "z.py"]
-        listing.isLoaded = true
-        store.listings[project.main.path] = listing
+        await onDisk(["src/app/a.py", "src/c.py", "z.py"], store, project)
         #expect(store.rows.map(\.id) == ["src/", "z.py"])
         store.open("src/app/a.py", in: project.main.path)
-        #expect(store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"])
+        #expect(
+            await eventually { store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"] }
+        )
     }
 
     @Test("Showing the active file's copy again opens the folders above it")
     func copyExpandsActiveParents() async {
         let (store, project) = await makeStore()
         let other = project.main.path.appending(path: "other-copy")
-        var listing = FilesStore.Listing()
-        listing.files = ["src/app/a.py", "z.py"]
-        listing.isLoaded = true
-        store.listings[project.main.path] = listing
+        await onDisk(["src/app/a.py", "z.py"], store, project)
         store.open("src/app/a.py", in: project.main.path)
         store.showCopy(other)
         store.expanded[project.main.path] = []
         store.showCopy(project.main.path)
-        #expect(store.rows.map(\.id).contains("src/app/a.py"))
+        #expect(await eventually { store.rows.map(\.id).contains("src/app/a.py") })
     }
 
     @Test("Opening the shown tab again with Open file opens the folders closed since and asks the tree to scroll")
     func reopenShownTabExpandsParents() async {
         let (store, project) = await makeStore()
-        var listing = FilesStore.Listing()
-        listing.files = ["docs/faq/overview.md", "docs/intro.md", "z.py"]
-        listing.isLoaded = true
-        store.listings[project.main.path] = listing
+        await onDisk(["docs/faq/overview.md", "docs/intro.md", "z.py"], store, project)
         store.open("docs/faq/overview.md", in: project.main.path)
+        #expect(await eventually { store.rows.count == 5 })
         store.collapseAll()
         store.treeReveal = nil
         #expect(store.rows.map(\.id) == ["docs/", "z.py"])
@@ -334,11 +350,8 @@ struct FilesStoreTests {
     @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
     func treeKeys() async {
         let (store, project) = await makeStore()
-        var listing = FilesStore.Listing()
-        listing.files = ["src/app/a.py", "src/app/b.py", "src/c.py", "z.py"]
-        listing.isLoaded = true
-        store.listings[project.main.path] = listing
         store.expanded[project.main.path] = ["src", "src/app"]
+        await onDisk(["src/app/a.py", "src/app/b.py", "src/c.py", "z.py"], store, project)
         let rows = store.rows
         #expect(rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/app/b.py", "src/c.py", "z.py"])
         let nodes = rows.map(\.node)

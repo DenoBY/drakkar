@@ -7,7 +7,7 @@ extension Settings {
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
         case worktreesFolder, branchPrefix, deleteBranchWhenMerged, fetchIntervalMinutes
-        case reviewOpenMode, hideNoiseInFileTree, autosave, shortcutsFollowKeyPosition
+        case reviewOpenMode, autosave, shortcutsFollowKeyPosition
         case keymap
     }
 
@@ -42,7 +42,6 @@ extension Settings {
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
         values.update(&reviewOpenMode, .reviewOpenMode)
-        values.update(&hideNoiseInFileTree, .hideNoiseInFileTree)
         values.update(&autosave, .autosave)
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)

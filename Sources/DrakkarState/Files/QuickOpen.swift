@@ -50,7 +50,7 @@ package nonisolated enum QuickOpen {
     /// Candidates checked between two looks at cancellation.
     private static let cancellationStride = 512
 
-    /// Candidates of the active copy, then the files that differ in the other copies.
+    /// Candidates of the active copy, its ignored files, then the files that differ in the other copies.
     ///
     /// An unchanged file is the same in every copy, so it is listed once, in the active copy;
     /// a file changed in another copy is listed again with that copy's name.
@@ -60,6 +60,9 @@ package nonisolated enum QuickOpen {
     ) -> [QuickOpenCandidate] {
         var result = active.files.map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: active.marks[$0])
+        }
+        result += active.ignoredFiles.map {
+            QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: .ignored)
         }
         for other in others {
             for (path, mark) in other.marks where mark.isChange {
@@ -88,6 +91,8 @@ package nonisolated enum QuickOpen {
 
     /// Orders candidates for a query; an empty query keeps changed files first.
     ///
+    /// Ignored files come after the project's, whatever their match.
+    ///
     /// Stops early and returns nothing when the current task is cancelled, as it is when a
     /// newer query replaced this one.
     ///
@@ -101,9 +106,10 @@ package nonisolated enum QuickOpen {
     {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
-            let changedFirst = candidates.sorted {
-                ($0.mark?.isChange == true ? 0 : 1, $0.path) < ($1.mark?.isChange == true ? 0 : 1, $1.path)
+            let group = { (candidate: QuickOpenCandidate) in
+                candidate.mark == .ignored ? 2 : (candidate.mark?.isChange == true ? 0 : 1)
             }
+            let changedFirst = candidates.sorted { (group($0), $0.path) < (group($1), $1.path) }
             return changedFirst.prefix(limit).map { QuickOpenMatch(candidate: $0, nameMatches: []) }
         }
         let byPath = trimmed.contains("/")
@@ -113,6 +119,8 @@ package nonisolated enum QuickOpen {
             if let found = score(trimmed, candidate, byPath: byPath) { scored.append(found) }
         }
         scored.sort { lhs, rhs in
+            let lhsIgnored = lhs.match.candidate.mark == .ignored
+            if lhsIgnored != (rhs.match.candidate.mark == .ignored) { return !lhsIgnored }
             if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             if lhs.length != rhs.length { return lhs.length < rhs.length }
@@ -166,12 +174,15 @@ extension QuickOpenCandidate {
         package var name: String
         package var files: [String]
         package var marks: [String: GitMark]
+        /// Files inside ignored folders, listed with Include ignored.
+        package var ignoredFiles: [String]
 
-        package init(root: URL, name: String, files: [String], marks: [String: GitMark]) {
+        package init(root: URL, name: String, files: [String], marks: [String: GitMark], ignoredFiles: [String] = []) {
             self.root = root
             self.name = name
             self.files = files
             self.marks = marks
+            self.ignoredFiles = ignoredFiles
         }
     }
 }

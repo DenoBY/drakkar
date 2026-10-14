@@ -7,87 +7,115 @@ import Testing
 
 @Suite("Files tree")
 struct FileTreeTests {
+    private static func folder(_ names: String...) -> FolderRead {
+        .entries(
+            names.map { FolderEntry(name: $0.hasSuffix("/") ? String($0.dropLast()) : $0, isFolder: $0.hasSuffix("/")) }
+        )
+    }
+
     let tree = FileTree(
-        files: [
-            "daemon/conn.py", "daemon/session.py", "Sources/Drakkar/App.swift", "Sources/Drakkar/PaneView.swift",
-            "README.md", ".gitignore", "scratch.py", "node_modules/x/index.js",
+        contents: [
+            "": folder(
+                ".venv/",
+                "daemon/",
+                "node_modules/",
+                "Sources/",
+                ".worktrees/",
+                ".env",
+                ".gitignore",
+                "README.md",
+                "scratch.py"
+            ),
+            "daemon": folder("__pycache__/", "conn.py", "session.py"),
+            "Sources": folder("Drakkar/"),
+            "Sources/Drakkar": folder("App.swift"),
         ],
-        ignored: [".venv/", "build.log"],
-        marks: ["daemon/conn.py": .modified, "scratch.py": .untracked]
+        files: [
+            "daemon/conn.py", "daemon/session.py", "Sources/Drakkar/App.swift", "README.md", ".gitignore", "scratch.py",
+        ],
+        ignored: [".venv/", "node_modules/", ".env", "daemon/__pycache__/"],
+        marks: ["daemon/conn.py": .modified, "scratch.py": .untracked],
+        hidden: [".worktrees"]
     )
 
-    @Test("Folders come before files, a chain of single folders is one row, open folders show their files")
-    func allRows() {
-        let rows = tree.rows(filter: .all, expanded: ["daemon"], hideNoise: true)
+    @Test("Project shows the disk: folders first, ignored entries dimmed, a read chain of single folders joined")
+    func projectRows() {
+        let rows = tree.rows(filter: .project, expanded: ["daemon"], showsIgnored: true)
         #expect(
             rows.map(\.name) == [
-                "daemon", "conn.py", "session.py", "Sources/Drakkar", ".gitignore", "build.log", "README.md",
-                "scratch.py",
+                ".venv", "daemon", "__pycache__", "conn.py", "session.py", "node_modules", "Sources/Drakkar", ".env",
+                ".gitignore", "README.md", "scratch.py",
             ]
         )
-        // A folder never takes its files' colour.
+        // A folder never takes its files' colour; git only colours.
         #expect(rows.first { $0.name == "daemon" }?.mark == nil)
-        #expect(rows.first { $0.name == "Sources/Drakkar" }?.isExpanded == false)
+        #expect(rows.first { $0.name == "conn.py" }?.mark == .modified)
+        #expect(rows.first { $0.name == "scratch.py" }?.mark == .untracked)
+        #expect(rows.first { $0.name == "__pycache__" }?.mark == .ignored)
+        #expect(rows.first { $0.name == ".env" }?.mark == .ignored)
         #expect(rows.first { $0.name == "Sources/Drakkar" }?.id == "Sources/Drakkar/")
-        #expect(rows.first { $0.name == "build.log" }?.mark == .ignored)
-        #expect(tree.rows(filter: .all, expanded: [], hideNoise: false).first?.name == ".venv")
+        // Not read yet: it may hold something, so it keeps its chevron.
+        #expect(rows.first { $0.name == "node_modules" }?.isEmpty == false)
         #expect(rows.first { $0.name == "conn.py" }?.depth == 1)
     }
 
-    @Test("Noise folders stay out unless the setting shows them")
-    func noise() {
-        let hidden = tree.rows(filter: .all, expanded: [], hideNoise: true)
-        #expect(!hidden.contains { $0.name.hasPrefix("node_modules") })
-        let shown = tree.rows(filter: .all, expanded: [], hideNoise: false)
-        #expect(shown.contains { $0.name == "node_modules/x" })
-    }
-
-    @Test("Changes lists changed files only, folders closed")
-    func changes() {
-        let rows = tree.rows(filter: .changes, expanded: ["daemon"], hideNoise: true)
-        #expect(rows.map(\.name) == ["daemon", "conn.py", "scratch.py"])
-    }
-
-    @Test("An ignored folder lists what was read from disk")
-    func ignoredContents() {
-        var withContents = tree
-        withContents.ignoredContents = [".venv": [FolderEntry(name: "pyvenv.cfg", isFolder: false)]]
-        let rows = withContents.rows(filter: .all, expanded: [".venv"], hideNoise: false)
-        #expect(rows.prefix(2).map(\.name) == [".venv", "pyvenv.cfg"])
-        #expect(rows[1].mark == .ignored)
-    }
-
-    @Test("An open root vendor folder shows its contents with noise hidden, a level at a time")
-    func ignoredVendor() {
-        let php = FileTree(
-            files: ["composer.json", "_ide_helper_models.php"],
-            ignored: ["vendor/"],
-            ignoredContents: [
-                // Keys in any order: a subfolder's contents still land under its parent's.
-                "vendor/laravel": [FolderEntry(name: "framework", isFolder: true)],
-                "vendor": [
-                    FolderEntry(name: "autoload.php", isFolder: false),
-                    FolderEntry(name: "laravel", isFolder: true),
-                    FolderEntry(name: "node_modules", isFolder: true),
-                ],
-                "vendor/laravel/framework": [],
-            ]
-        )
-        let rows = php.rows(
-            filter: .all,
-            expanded: ["vendor", "vendor/laravel", "vendor/laravel/framework"],
-            hideNoise: true
-        )
+    @Test("The eye hides ignored files and folders; Changes lists changed files only, folders closed")
+    func hiddenAndChanges() {
+        let hidden = tree.rows(filter: .project, expanded: ["daemon"], showsIgnored: false)
         #expect(
-            rows.map(\.name) == [
-                "vendor", "laravel", "framework", "autoload.php", "_ide_helper_models.php", "composer.json",
+            hidden.map(\.name) == [
+                "daemon", "conn.py", "session.py", "Sources/Drakkar", ".gitignore", "README.md", "scratch.py",
             ]
         )
-        #expect(rows.filter { $0.path.hasPrefix("vendor") }.allSatisfy { $0.mark == .ignored })
-        #expect(rows.first { $0.name == "framework" }?.depth == 2)
-        // Read and empty: nothing to open, no chevron.
-        #expect(rows.first { $0.name == "framework" }?.isEmpty == true)
-        #expect(rows.first { $0.name == "laravel" }?.isEmpty == false)
+        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsIgnored: true)
+        #expect(changes.map(\.name) == ["daemon", "conn.py", "scratch.py"])
+        #expect(tree.rows(filter: .changes, expanded: [], showsIgnored: true).first?.isExpanded == false)
+    }
+
+    @Test("A path is ignored when it or a folder above it is; changes win over ignored")
+    func ignoredPaths() {
+        let ignored = IgnoredPaths(["vendor/", "build.log", "a/b/"])
+        #expect(ignored.contains("vendor"))
+        #expect(ignored.contains("vendor/laravel/framework/src.php"))
+        #expect(ignored.contains("a/b/c"))
+        #expect(!ignored.contains("a"))
+        #expect(!ignored.contains("vendorx/a.php"))
+        #expect(tree.mark(of: "daemon/conn.py") == .modified)
+        #expect(tree.mark(of: ".venv/bin/python") == .ignored)
+    }
+
+    @Test("Links show their target; a loop shows but does not open; an empty or unreadable folder says so")
+    func linksAndStates() {
+        let disk = FileTree(
+            contents: [
+                "": .entries([
+                    FolderEntry(name: "shared", isFolder: true, link: "../shared"),
+                    FolderEntry(name: "loop", isFolder: true, link: "..", isLoop: true),
+                    FolderEntry(name: "empty", isFolder: true),
+                    FolderEntry(name: "private", isFolder: true),
+                ]),
+                "shared": Self.folder("proto/"),
+                "empty": .entries([]),
+                "private": .unreadable,
+            ]
+        )
+        let rows = disk.rows(filter: .project, expanded: ["loop", "private", "shared"], showsIgnored: true)
+        #expect(rows.map(\.name) == ["empty", "loop", "private", "shared", "proto"])
+        // A link is never joined with what it holds.
+        #expect(rows.first { $0.name == "shared" }?.link == "../shared")
+        #expect(rows.first { $0.name == "loop" }?.isExpanded == false)
+        #expect(rows.first { $0.name == "loop" }?.node.isFolder == false)
+        #expect(rows.first { $0.name == "empty" }?.isEmpty == true)
+        #expect(rows.first { $0.name == "private" }?.isUnreadable == true)
+        #expect(rows.first { $0.name == "private" }?.isEmpty == false)
+    }
+
+    @Test("A joined row stands for each of its folders")
+    func chain() {
+        let row = FileTreeRow(id: "a/b/c/d/", name: "c/d", depth: 2, isFolder: true, isExpanded: false)
+        #expect(row.chain == ["a/b/c/d", "a/b/c"])
+        let single = FileTreeRow(id: "x/", name: "x", depth: 0, isFolder: true, isExpanded: false)
+        #expect(single.chain == ["x"])
     }
 }
 
@@ -216,9 +244,20 @@ struct TextQueryTests {
     @Test("Every match of a git grep line is its own hit")
     func hits() async {
         let lines = [GrepLine(path: "a.py", line: 3, text: "x = conn.reconnect() or reconnect()")]
-        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect")) ?? []
+        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([])) ?? []
         #expect(hits.map(\.range.location) == [9, 24])
         #expect(Set(hits.map(\.id)).count == 2)
+    }
+
+    @Test("Hits in ignored files are marked and come after the others")
+    func ignoredHits() async {
+        let lines = [
+            GrepLine(path: ".venv/lib/connection.py", line: 112, text: "reconnect"),
+            GrepLine(path: "daemon/conn.py", line: 88, text: "reconnect"),
+        ]
+        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([".venv/"]))
+        #expect(hits?.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
+        #expect(hits?.map(\.isIgnored) == [false, true])
     }
 }
 
@@ -261,5 +300,18 @@ struct QuickOpenTests {
     func empty() {
         let ranked = QuickOpen.rank("", in: QuickOpen.candidates(active: active, others: []))
         #expect(ranked.first?.candidate.path == "daemon/conn.py")
+    }
+
+    @Test("Include ignored adds ignored files, marked and after the project's even when they match better")
+    func ignored() {
+        var withIgnored = active
+        withIgnored.ignoredFiles = ["node_modules/ws/lib/conn.js", ".venv/lib/connection.py"]
+        let ranked = QuickOpen.rank("conn", in: QuickOpen.candidates(active: withIgnored, others: []))
+        #expect(Set(ranked.map(\.candidate.name).suffix(2)) == ["conn.js", "connection.py"])
+        #expect(ranked.suffix(2).allSatisfy { $0.candidate.mark == .ignored })
+        #expect(
+            QuickOpen.rank("", in: QuickOpen.candidates(active: withIgnored, others: [])).last?.candidate.mark
+                == .ignored
+        )
     }
 }

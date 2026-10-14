@@ -41,7 +41,6 @@ package struct Settings: Sendable, Hashable, Codable {
     package var deleteBranchWhenMerged = true
     package var fetchIntervalMinutes = 10
     package var reviewOpenMode: ReviewOpenMode = .diff
-    package var hideNoiseInFileTree = true
     /// Edits in the Files editor go to disk by themselves after a pause in typing.
     package var autosave = true
     package var shortcutsFollowKeyPosition = true

@@ -110,11 +110,6 @@ enum SettingsCatalog {
             SettingsEntry(page: .git, id: "fetch", words: ["Fetch", "Fetch from remotes", "git"]),
             SettingsEntry(page: .git, id: "review", words: ["Open files as", "Diff", "Final code", "review"]),
             SettingsEntry(
-                page: .git,
-                id: "noise",
-                words: ["File tree", "Hide .idea, node_modules, __pycache__ and other noise"]
-            ),
-            SettingsEntry(
                 page: .keymap,
                 id: "layout",
                 words: ["Keyboard layout", "Shortcuts follow the key, not the letter"]
