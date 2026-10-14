@@ -8,7 +8,7 @@ import os
 /// workspace ends (merge, push, pull request, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
-/// One review per project; the target picker in its sidebar and ⌘4 point it at another copy.
+/// One review per project; the target picker in its sidebar and ⌘3 point it at another copy.
 @Observable
 package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
@@ -216,7 +216,7 @@ package final class ReviewStore {
                 found.append(untracked.diff)
                 lines[change.path] = untracked.lines
             }
-            // Re-check after await: the target picker or ⌘4 may have pointed the review elsewhere.
+            // Re-check after await: the target picker or ⌘3 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             apply(found, lines: lines, facts: facts)
             loadPullRequest(of: workspace, facts: facts)

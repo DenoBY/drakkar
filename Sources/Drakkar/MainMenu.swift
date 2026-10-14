@@ -75,8 +75,8 @@ enum MainMenu {
                 [
                     item("Workspaces", #selector(ProjectWindowController.showWorkspaces(_:)), "1"),
                     item("Sessions", #selector(ProjectWindowController.showSessions(_:)), "2"),
-                    item("Files", #selector(ProjectWindowController.showFiles(_:)), "3"),
-                    item("Review", #selector(ProjectWindowController.showReview(_:)), "4"),
+                    item("Review", #selector(ProjectWindowController.showReview(_:)), "3"),
+                    item("Files", #selector(ProjectWindowController.showFiles(_:)), "4"),
                     .separator(),
                     item(
                         "Add to Favourites",

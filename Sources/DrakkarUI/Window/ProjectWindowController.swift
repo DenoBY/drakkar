@@ -292,12 +292,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.show(.sessions)
     }
 
-    /// Switches to the Files mode (⌘3).
+    /// Switches to the Files mode (⌘4).
     @objc package func showFiles(_ sender: Any?) {
         project?.show(.files)
     }
 
-    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, the shown one in Files.
+    /// Switches to the Review mode (⌘3) on the current copy: the active tab's in Workspaces, the shown one in Files.
     ///
     /// In the Review mode it changes nothing: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
