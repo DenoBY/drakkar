@@ -130,6 +130,7 @@ final class GitLogPanel: FlippedView {
         treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
         detailsScroll.documentView = details
+        detailsScroll.tracksContentWidth = true
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
@@ -269,8 +270,9 @@ final class GitLogPanel: FlippedView {
         folds[group] ?? isOpenByDefault(group)
     }
 
-    /// Local and the folder of the current branch start open, so the current branch shows; Remote
-    /// and the other folders of Local start closed. A remote's folder opens with Remote.
+    /// Local and the folder of the current branch start open, so the current branch shows.
+    ///
+    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote.
     private func isOpenByDefault(_ group: String) -> Bool {
         if group == "Local" { return true }
         if group == "Remote" { return false }
@@ -763,7 +765,7 @@ final class GitLogPanel: FlippedView {
             height: Dims.emptyRow
         )
         detailsScroll.frame = NSRect(x: bounds.width - detailsWidth + 1, y: 0, width: detailsWidth - 1, height: height)
-        details.resize(width: detailsWidth - 1)
+        details.resize(width: detailsScroll.contentSize.width)
     }
 
     private func layoutBar(width: CGFloat) {
@@ -793,7 +795,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
-final class BranchTree: FlippedView {
+final class BranchTree: FlippedView, ClipWidthDocument {
     struct Row: Equatable {
         var title: String
         var depth: Int
@@ -820,8 +822,6 @@ final class BranchTree: FlippedView {
         views.forEach { $0.removeFromSuperview() }
         views = rows.map { row in
             let view = TreeRowView(row: row, isSelected: row.ref != nil && row.ref == selected)
-            // Follows the width the scroll view gives the tree when its scroller shows or hides.
-            view.autoresizingMask = [.width]
             view.onClick = { [weak self] in
                 if let group = row.group { self?.onToggleGroup?(group) }
                 if let ref = row.ref { self?.onPick?(ref) }
@@ -903,7 +903,7 @@ private final class TreeRowView: ClickableSurface {
 }
 
 /// The selected commit: subject, hash, author, date and its files.
-private final class CommitDetails: FlippedView {
+private final class CommitDetails: FlippedView, ClipWidthDocument {
     /// The files as a tree, the same as Review's CHANGED FILES.
     let tree = ChangedFilesTree()
     private let subject = TextLabel(

@@ -71,6 +71,7 @@ package final class ReviewFileList: Surface {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.documentView = tree
+        scrollView.tracksContentWidth = true
         noFiles.isHidden = true
         controls.update(TreeFolds(canExpand: false, canCollapse: false))
         [header, count, controls, noFiles, scrollView].forEach(addSubview)
@@ -161,6 +162,6 @@ package final class ReviewFileList: Surface {
         let top = headerTop + rowHeight + ReviewMetrics.filesHeaderBottom
         place(noFiles, x: textInset, top: top, height: ReviewMetrics.noFilesHeight, width: inner - textInset)
         scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))
-        tree.resize(width: inner)
+        tree.resize(width: scrollView.contentSize.width)
     }
 }
