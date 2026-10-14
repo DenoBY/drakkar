@@ -103,6 +103,30 @@ enum MainMenu {
                     .separator(),
                     item("Next Pane", #selector(ProjectWindowController.nextPane(_:)), "]"),
                     item("Previous Pane", #selector(ProjectWindowController.previousPane(_:)), "["),
+                    item(
+                        "Focus Pane Left",
+                        #selector(ProjectWindowController.focusPaneLeft(_:)),
+                        arrow(NSLeftArrowFunctionKey),
+                        [.command, .shift]
+                    ),
+                    item(
+                        "Focus Pane Right",
+                        #selector(ProjectWindowController.focusPaneRight(_:)),
+                        arrow(NSRightArrowFunctionKey),
+                        [.command, .shift]
+                    ),
+                    item(
+                        "Focus Pane Up",
+                        #selector(ProjectWindowController.focusPaneUp(_:)),
+                        arrow(NSUpArrowFunctionKey),
+                        [.command, .shift]
+                    ),
+                    item(
+                        "Focus Pane Down",
+                        #selector(ProjectWindowController.focusPaneDown(_:)),
+                        arrow(NSDownArrowFunctionKey),
+                        [.command, .shift]
+                    ),
                     item("Next Tab", #selector(ProjectWindowController.nextTab(_:)), "}"),
                     item("Previous Tab", #selector(ProjectWindowController.previousTab(_:)), "{"),
                 ]
@@ -144,6 +168,10 @@ enum MainMenu {
         items.forEach(menu.addItem)
         item.submenu = menu
         return item
+    }
+
+    private static func arrow(_ key: Int) -> String {
+        UnicodeScalar(key).map { String(Character($0)) } ?? ""
     }
 
     private static func item(
