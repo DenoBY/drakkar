@@ -88,4 +88,16 @@ struct ShellAgentTests {
         project.paneRequestedClose(pane)
         #expect(!project.tabs.contains { $0 === setup.tab })
     }
+
+    @Test("A late event of the session that ended with the command does not bring the agent back")
+    func lateEventAfterCommandFinished() async throws {
+        let setup = try await shellPane()
+        let (store, project, pane) = (setup.harness.store, setup.project, setup.pane)
+        store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        project.commandFinished(in: pane)
+        store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        #expect(pane.kind == .shell)
+        store.handle(HookEvent(name: .sessionStart, sessionID: "s2", agentID: pane.agentID))
+        #expect(pane.kind == .claude)
+    }
 }

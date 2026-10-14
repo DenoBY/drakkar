@@ -136,6 +136,7 @@ package final class PaneModel: Identifiable {
     /// The `claude` typed in the shell is gone: the pane is a plain shell again.
     func leaveShell() {
         guard isInShell else { return }
+        endedShellSession = sessionID
         isInShell = false
         kind = .shell
         status = .idle
