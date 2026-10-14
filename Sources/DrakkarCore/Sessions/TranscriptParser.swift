@@ -50,10 +50,23 @@ package struct TranscriptParser: Sendable {
     package func items() -> [TranscriptItem] {
         var builder = TranscriptBuilder()
         let chain = activeChain()
-        for record in records where chain.isEmpty || record.uuid.map(chain.contains) == true {
+        for record in records where chain.isEmpty || isShown(record, chain: chain) {
             builder.add(record)
         }
         return builder.finish()
+    }
+
+    /// True for records on the active branch and for results of parallel tool calls.
+    ///
+    /// Claude Code writes each call of a parallel batch as its own record, one after another,
+    /// and hangs each result under its own call: the branch goes on from the last result only,
+    /// so the other results are side branches that the walk from the leaf never visits.
+    private func isShown(_ record: TranscriptRecord, chain: Set<String>) -> Bool {
+        if record.uuid.map(chain.contains) == true { return true }
+        guard record.type == "user", let parent = record.parentUUID, chain.contains(parent),
+            let blocks = record.content?.blocks, !blocks.isEmpty
+        else { return false }
+        return blocks.allSatisfy { $0.type == "tool_result" }
     }
 
     /// UUIDs on the path from the last record back to the root.
@@ -85,6 +98,13 @@ private struct TranscriptBuilder {
     /// Every call seen, kept after its result: background task reports refer to calls by id.
     private var calls: [String: ToolCall] = [:]
     private var writtenLines: [String: Int] = [:]
+    /// Background agents: agent id → id of the call that launched it.
+    private var agentCalls: [String: String] = [:]
+    /// Reports shown before their task notification: call id → index in `items`.
+    private var reported: [String: Int] = [:]
+
+    /// System records Claude Code prints in the transcript: a fallback model, a usage limit wait.
+    private static let noticeSubtypes: Set<String> = ["informational", "model_refusal_fallback"]
 
     mutating func add(_ record: TranscriptRecord) {
         switch record.type {
@@ -94,6 +114,11 @@ private struct TranscriptBuilder {
             addAttachment(record)
         case "system" where record.subtype == "compact_boundary":
             items.append(.notice(text: "Conversation compacted", isError: false))
+        case "system" where Self.noticeSubtypes.contains(record.subtype ?? ""):
+            let text = cleanText(record.systemContent)
+            if !text.isEmpty {
+                items.append(.notice(text: text, isError: record.level == "error"))
+            }
         default:
             break
         }
@@ -127,6 +152,9 @@ private struct TranscriptBuilder {
 
     private mutating func addMessage(_ record: TranscriptRecord) {
         if record.isMeta {
+            if let agent = record.handbackSender {
+                addHandback(from: agent)
+            }
             addImageAttachments(record.text())
             return
         }
@@ -177,7 +205,9 @@ private struct TranscriptBuilder {
                 break
             }
         }
-        addPrompt(promptParts.joined(separator: "\n"), at: record.timestamp)
+        let text = promptParts.joined(separator: "\n")
+        addPrompt(text, at: record.timestamp)
+        addLocalCommandOutput(text)
         if interrupted {
             items.append(.interruption)
         }
@@ -241,10 +271,7 @@ private struct TranscriptBuilder {
                     .joined(separator: "\n")
             }
         }
-        if result?.isAsync == true {
-            // Launch metadata (agent id, how to resume it) tells the reader nothing.
-            call.output = ""
-        }
+        readAgentResult(of: &call, result: result)
         call.summary = ToolNames.resultSummary(name: call.name, result: result)
         calls[id] = call
 
@@ -268,6 +295,19 @@ private struct TranscriptBuilder {
             call.summary = "Wrote \(TranscriptText.plural(lines, "line"))"
         }
         items[index] = .toolCall(call)
+    }
+
+    /// The report of an agent without its frame; a background launch has none yet.
+    private mutating func readAgentResult(of call: inout ToolCall, result: ToolUseResult?) {
+        if result?.isAsync == true {
+            // Launch metadata (agent id, how to resume it) tells the reader nothing.
+            call.output = ""
+            if let agent = result?.agentID {
+                agentCalls[agent] = call.id
+            }
+        } else if ToolNames.agentTools.contains(call.name), call.state == .succeeded {
+            call.output = ToolOutput.agentReport(call.output)
+        }
     }
 
     private func oneLine(_ text: String) -> String {
@@ -298,11 +338,37 @@ private struct TranscriptBuilder {
         for match in text.matches(of: /(?s)<task-notification>(.*?)<\/task-notification>/) {
             let body = String(match.output.1)
             let field = { (name: String) in TranscriptText.sanitize(TranscriptText.element(name, in: body) ?? "") }
-            let call = calls[field("tool-use-id")]
-            let status = field("status")
-            items.append(
-                .task(BackgroundTask(call: call, status: BackgroundTask.Status(status), summary: field("summary")))
+            let id = field("tool-use-id")
+            let task = BackgroundTask(
+                call: calls[id],
+                status: BackgroundTask.Status(field("status")),
+                summary: field("summary")
             )
+            // The agent handed its report back earlier and Claude answered it there: the report stays there.
+            if let index = reported.removeValue(forKey: id) {
+                items[index] = .task(task)
+            } else {
+                items.append(.task(task))
+            }
+        }
+    }
+
+    /// A background agent's final report: it comes as a message, before the task notification.
+    private mutating func addHandback(from agent: String) {
+        guard let id = agentCalls[agent], reported[id] == nil else { return }
+        reported[id] = items.count
+        items.append(.task(BackgroundTask(call: calls[id], status: .completed, summary: "")))
+    }
+
+    /// What a local command such as `/model` printed, under the command as Claude Code shows it.
+    private mutating func addLocalCommandOutput(_ text: String) {
+        for (tag, isError) in [("local-command-stdout", false), ("local-command-stderr", true)] {
+            guard let raw = TranscriptText.element(tag, in: text) else { continue }
+            // `/compact` points at a key of Claude Code's own window.
+            let output = raw.replacing(/\s*\(ctrl\+o[^)]*\)/, with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !output.isEmpty, output != "(no content)" else { continue }
+            items.append(.notice(text: output, isError: isError))
         }
     }
 }

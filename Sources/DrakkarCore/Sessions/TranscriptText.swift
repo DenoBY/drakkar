@@ -75,7 +75,11 @@ enum TranscriptText {
     /// ``userDisplay(_:)`` without the pastes: empty when the user typed nothing but pasted.
     static func typedDisplay(_ text: String) -> String {
         var text = splitPastes(text).typed
-        for tag in ["local-command-caveat", "local-command-stdout", "command-message", "task-notification"] {
+        let noise = [
+            "local-command-caveat", "local-command-stdout", "local-command-stderr", "command-message",
+            "task-notification",
+        ]
+        for tag in noise {
             text = removingElements(tag, from: text)
         }
         text = removingElements("system-reminder", from: text).trimmingCharacters(in: .whitespacesAndNewlines)

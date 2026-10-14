@@ -143,6 +143,28 @@ struct TranscriptParserTests {
         #expect(calls(items).map(\.output) == ["first", "second"])
     }
 
+    @Test("Results of parallel calls hung under their own calls are not a dead branch")
+    func parallelResultsOnSideBranches() {
+        // As Claude Code writes them: each result's parent is its own call, the branch goes on from the last.
+        let items = parse([
+            Fixture.user("u0", "Build both"),
+            Fixture.assistant("a1", [Fixture.toolUse("t1", "Bash", ["command": "make one"])]),
+            Fixture.assistant("a2", [Fixture.toolUse("t2", "Bash", ["command": "make two"])]),
+            Fixture.result("u1", "t1", "first").merging(["parentUuid": "a1"]) { $1 },
+            Fixture.result("u2", "t2", "second").merging(["parentUuid": "a2"]) { $1 },
+            Fixture.assistant("a3", [Fixture.text("Both built")]),
+            // An edited prompt: the old one hangs under a3 too but is not on the branch of the leaf.
+            Fixture.user("u3", "Old prompt"),
+            Fixture.user("u4", "New prompt").merging(["parentUuid": "a3"]) { $1 },
+        ])
+        #expect(calls(items).map(\.state) == [.succeeded, .succeeded])
+        #expect(calls(items).map(\.output) == ["first", "second"])
+        let prompts = items.compactMap { item -> String? in
+            if case .prompt(let text, _, _) = item { text } else { nil }
+        }
+        #expect(prompts == ["Build both", "New prompt"])
+    }
+
     @Test("Bad lines, unknown types and sidechain records are skipped")
     func tolerance() {
         var data = Data("garbage\n{\"type\":\"user\",\"message\":7}\n[1,2]\n".utf8)
@@ -282,6 +304,7 @@ struct TranscriptParserTests {
         #expect(calls(items).map(\.output) == ["· Which layout? → Split\n· Dark mode? → Yes", ""])
         #expect(calls(items).map(\.state) == [.succeeded, .rejected])
         #expect(calls(items).first?.displayName == "User answered Claude's questions:")
+        #expect(calls(items).last?.displayName == "User rejected Claude's questions")
     }
 
     @Test("Agent results show Claude Code's summary; a background launch hides its metadata")
@@ -308,6 +331,26 @@ struct TranscriptParserTests {
             calls(items).map(\.summary) == ["Done (3 tool uses · 25.5k tokens · 1m 5s)", "Running in background"]
         )
         #expect(calls(items).map(\.output) == ["Report", ""])
+    }
+
+    @Test("An agent's report loses the frame Claude Code wraps it in for the model")
+    func agentReportFrame() {
+        let framed = """
+            [Subagent hand-back] The text below is the final report of a subagent. The report follows:
+              Found two bugs:
+                - one in the parser
+            agentId: ab12 (use SendMessage with to: 'ab12' to continue this agent)
+            <usage>subagent_tokens: 23152
+            tool_uses: 1
+            duration_ms: 3113</usage>
+            """
+        let items = parse([
+            Fixture.assistant("a1", [Fixture.toolUse("t1", "Agent", ["description": "Find bugs"])]),
+            Fixture.result("u1", "t1", [Fixture.text(framed)], toolUseResult: ["status": "completed"]),
+            Fixture.assistant("a2", [Fixture.toolUse("t2", "Task", ["description": "Older agent"])]),
+            Fixture.result("u2", "t2", [Fixture.text("Plain report\nagentId: cd34\n<usage>tool_uses: 2</usage>")]),
+        ])
+        #expect(calls(items).map(\.output) == ["Found two bugs:\n  - one in the parser", "Plain report"])
     }
 
     @Test("Background task reports name the call that started them")
@@ -339,6 +382,35 @@ struct TranscriptParserTests {
         #expect(tasks.map(\.call?.argument) == ["Draw a board", nil])
         #expect(tasks.first?.isError == true)
         #expect(!items.contains { if case .prompt = $0 { true } else { false } })
+    }
+
+    @Test("An agent's hand-back places its report before the answer that uses it")
+    func agentHandback() {
+        let launched: [String: Any] = ["isAsync": true, "status": "async_launched", "agentId": "ag1"]
+        let handback: [String: Any] = [
+            "isMeta": true,
+            "origin": ["kind": "peer", "from": "ag1", "handback": true, "body": "Report"],
+        ]
+        let notice = """
+            <task-notification><task-id>ag1</task-id><tool-use-id>t1</tool-use-id>
+            <status>completed</status><summary>Agent "Find the bug" finished</summary></task-notification>
+            """
+        let items = parse([
+            Fixture.assistant("a1", [Fixture.toolUse("t1", "Agent", ["description": "Find the bug"])]),
+            Fixture.result("u1", "t1", "launched", toolUseResult: launched),
+            Fixture.assistant("a2", [Fixture.text("Started it")]),
+            Fixture.user("u2", "Another Claude session sent a message: report", extra: handback),
+            Fixture.assistant("a3", [Fixture.text("The bug is in the parser")]),
+            Fixture.user("u3", notice, extra: ["origin": ["kind": "task-notification"]]),
+        ])
+        #expect(items.count == 4)
+        guard items.count == 4, case .task(let task) = items[2] else {
+            Issue.record("No report after the first answer")
+            return
+        }
+        #expect(task.summary == "Agent \"Find the bug\" finished")
+        #expect(task.call?.argument == "Find the bug")
+        #expect(items[3] == .answer(markdown: "The bug is in the parser"))
     }
 
     @Test("A message typed while Claude works is a prompt; a message from a peer session is not")
@@ -398,20 +470,55 @@ struct TranscriptParserTests {
         )
     }
 
-    @Test("Slash commands show as typed; local output and reminders are dropped")
+    @Test("Slash commands show as typed with their output under them; reminders are dropped")
     func slashCommandsAndNoise() {
         let items = parse([
             Fixture.user(
                 "u1",
                 "<command-message>model</command-message>\n<command-name>/model</command-name>\n<command-args>opus</command-args>"
             ),
-            Fixture.user("u2", "<local-command-stdout>Set model to opus</local-command-stdout>"),
+            Fixture.user("u2", "<local-command-stdout>Set model to \u{1B}[1mopus\u{1B}[22m</local-command-stdout>"),
             Fixture.user("u3", "Check it<system-reminder>Do not mention this</system-reminder>"),
+            Fixture.user("u4", "<command-name>/compact</command-name>"),
+            Fixture.user("u5", "<local-command-stdout>Compacted (ctrl+o to see full summary)</local-command-stdout>"),
+            Fixture.user("u6", "<command-name>/feedback</command-name>"),
+            Fixture.user("u7", "<local-command-stdout>(no content)</local-command-stdout>"),
+            Fixture.user("u8", "<local-command-stderr>Unknown model</local-command-stderr>"),
         ])
-        let prompts = items.compactMap { item -> String? in
-            if case .prompt(let text, _, _) = item { text } else { nil }
-        }
-        #expect(prompts == ["/model opus", "Check it"])
+        #expect(
+            items == [
+                .prompt(text: "/model opus", date: date("2026-10-12T14:00:00.000Z")),
+                .notice(text: "Set model to opus", isError: false),
+                .prompt(text: "Check it", date: date("2026-10-12T14:00:00.000Z")),
+                .prompt(text: "/compact", date: date("2026-10-12T14:00:00.000Z")),
+                .notice(text: "Compacted", isError: false),
+                .prompt(text: "/feedback", date: date("2026-10-12T14:00:00.000Z")),
+                .notice(text: "Unknown model", isError: true),
+            ]
+        )
+    }
+
+    @Test("System notices Claude Code prints become notices; other system records do not")
+    func systemNotices() {
+        let items = parse([
+            Fixture.user("u1", "Go on"),
+            [
+                "type": "system", "subtype": "informational", "uuid": "s1", "level": "notice",
+                "content": "Usage limit reached · continuing automatically",
+            ],
+            [
+                "type": "system", "subtype": "model_refusal_fallback", "uuid": "s2", "level": "warning",
+                "content": "Switched model",
+            ],
+            ["type": "system", "subtype": "turn_duration", "uuid": "s3", "durationMs": 1200],
+            ["type": "system", "subtype": "away_summary", "uuid": "s4", "content": "Recap"],
+        ])
+        #expect(
+            Array(items.dropFirst()) == [
+                .notice(text: "Usage limit reached · continuing automatically", isError: false),
+                .notice(text: "Switched model", isError: false),
+            ]
+        )
     }
 
     @Test("Pasted blocks become tidy pastes of the prompt; typed words stay")
@@ -462,6 +569,19 @@ struct TranscriptParserTests {
         let lines = calls(items).last?.output.split(separator: "\n", omittingEmptySubsequences: false)
         #expect(lines?.count == 200)
         #expect(lines?.last == "line 200")
+    }
+
+    @Test("Reminders Claude Code appends to tool output for the model are dropped")
+    func outputReminders() {
+        let cut = String(repeating: "x", count: 19_980) + "\n<system-reminder>Cut by the limit"
+        let items = parse([
+            Fixture.assistant("a1", [Fixture.toolUse("t1", "mcp__db__query", ["query": "select 1"])]),
+            Fixture.result("u1", "t1", "1 row\n\n<system-reminder>\nMind the cost\n</system-reminder>\n"),
+            Fixture.assistant("a2", [Fixture.toolUse("t2", "Bash", ["command": "cat big"])]),
+            Fixture.result("u2", "t2", cut),
+        ])
+        #expect(calls(items).first?.output == "1 row")
+        #expect(calls(items).last?.output.contains("<system-reminder>") == false)
     }
 
     @Test("ToolSearch output lists the tools it found")
