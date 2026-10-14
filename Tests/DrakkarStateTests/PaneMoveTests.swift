@@ -99,6 +99,20 @@ struct PaneMoveTests {
         #expect(fix.panes[pane.id] === pane)
     }
 
+    @Test("A tab row shows the worst status among the agents of its panes")
+    func tabShowsWorstAgent() async throws {
+        let setup = try await splitWorkspace()
+        let (harness, project, tab) = (setup.harness, setup.project, setup.tab)
+        let first = try #require(tab.agentPane)
+        project.split(.sideBySide, kind: .claude, in: tab)
+        let second = try #require(tab.orderedPanes.last { $0.kind == .claude })
+        #expect(first !== second)
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: second.agentID))
+        harness.store.handle(HookEvent(name: .permissionRequest, sessionID: "s", agentID: second.agentID))
+        #expect(tab.statusPane === second)
+        #expect(tab.status == .needsYou)
+    }
+
     @Test("A workspace with two tabs: its row sums them up and opens the one shown last")
     func workspaceWithTwoTabs() async throws {
         let setup = try await splitWorkspace()

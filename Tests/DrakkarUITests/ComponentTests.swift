@@ -133,3 +133,14 @@ func copyNoticeDetail() {
     #expect(cut.count == 20)
     #expect(cut.hasPrefix("/Users/de") && cut.hasSuffix("tice.swift") && cut.contains("…"))
 }
+
+@Test("A tab row keeps the whole pane count, then the bare number, then drops it")
+func paneCountFit() {
+    func fit(_ available: CGFloat) -> CountFit {
+        CountFit.choose(available: available, name: 50, minName: 20, full: 60, short: 18)
+    }
+    #expect(fit(110) == .full)
+    #expect(fit(100) == .short)
+    #expect(fit(38) == .short)
+    #expect(fit(37) == .hidden)
+}
