@@ -26,7 +26,7 @@ private enum MenuMetrics {
     static let groupFont: Double = 13
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
-    /// The key hint line at the bottom (`PaneToTab.dc.html`, picture 19): 24 tall, 5 below the
+    /// The key hint line at the bottom (`PaneToTab.dc.html`, picture 3): 24 tall, 5 below the
     /// rows, reaching the menu's edges; `padding: 0 14px; gap: 14px`.
     static let hintsHeight: CGFloat = 24
     static let hintsGap: CGFloat = 5

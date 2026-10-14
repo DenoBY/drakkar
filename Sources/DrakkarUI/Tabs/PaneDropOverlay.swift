@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// What lights over the panes while a pane header is dragged (`PaneToTab.dc.html`, pictures 11–16):
+/// What lights over the panes while a pane header is dragged (`PaneToTab.dc.html`, pictures 10–16):
 /// the half the pane would take or the whole pane with "Swap", and a dashed frame on the dragged
 /// pane's own place.
 final class PaneDropOverlay: FlippedView {

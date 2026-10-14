@@ -195,6 +195,13 @@ package enum Keymap {
             defaultKeys: "⇧⌘F",
             selector: "findInFiles:"
         ),
+        KeyCommand(
+            id: "replaceInFile",
+            name: "Replace",
+            group: "WINDOW",
+            defaultKeys: "⌘R",
+            selector: "replaceInFile:"
+        ),
         KeyCommand(id: "newTab", name: "New tab", group: "TABS & PANES", defaultKeys: "⌘T", selector: "newTab:"),
         KeyCommand(
             id: "reopen",
