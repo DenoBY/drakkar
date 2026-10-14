@@ -133,6 +133,23 @@ package final class WorkspaceRowView: Surface {
     }
 }
 
+/// How much of "N panes" a tab row keeps when the sidebar is narrow.
+package enum CountFit: Equatable {
+    case full
+    case short
+    case hidden
+
+    /// "2 panes" while the whole name fits next to it, then "2" while the name keeps at least
+    /// `minName` (about three letters), then nothing. `full` and `short` include the gap before them.
+    package static func choose(available: CGFloat, name: CGFloat, minName: CGFloat, full: CGFloat, short: CGFloat)
+        -> CountFit
+    {
+        if name + full <= available { return .full }
+        if available - short >= min(minName, name) { return .short }
+        return .hidden
+    }
+}
+
 /// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ● working`.
 package final class TabRowView: Surface {
     var onOpen: (() -> Void)?
@@ -140,6 +157,8 @@ package final class TabRowView: Surface {
     private let name = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     private let trailing = StatusWordView(diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private var countText = ""
+    private var shortCountText = ""
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -159,18 +178,17 @@ package final class TabRowView: Surface {
         glyph.color = agent ? Theme.Color.accent : Theme.Color.textMuted
         name.stringValue = title
         background = isCurrent ? Theme.Color.surfaceSelected : nil
-        if let pane = tab.agentPane {
+        let panes = tab.orderedPanes.count
+        countText = panes > 1 ? "\(panes) panes" : ""
+        shortCountText = panes > 1 ? "\(panes)" : ""
+        if let pane = tab.statusPane {
             trailing.isHidden = false
-            count.isHidden = true
             let status = pane.displayStatus
             let color =
                 status.isFailure ? Theme.Color.textBody : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
             trailing.show(status, word: pane.statusWord, color: color)
         } else {
             trailing.isHidden = true
-            let panes = tab.orderedPanes.count
-            count.stringValue = panes > 1 ? "\(panes) panes" : ""
-            count.isHidden = false
         }
         toolTip = tab.isOpen ? nil : "No tab open · click to open"
         needsLayout = true
@@ -186,12 +204,31 @@ package final class TabRowView: Surface {
             let width = trailing.intrinsicContentSize.width
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + DesignTokens.Space.s8
-        } else if !count.stringValue.isEmpty {
-            let width = count.fittingWidth
-            place(count, x: right - width, height: height, width: width)
-            right -= width + DesignTokens.Space.s8
         }
         let nameX = Dims.tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
+        count.isHidden = true
+        if !countText.isEmpty {
+            let gap = DesignTokens.Space.s8
+            let probe = TextLabel(String(name.stringValue.prefix(3)), font: Typography.row, color: Theme.Color.textBody)
+            count.stringValue = countText
+            let full = count.fittingWidth
+            count.stringValue = shortCountText
+            let short = count.fittingWidth
+            let fit = CountFit.choose(
+                available: right - nameX,
+                name: name.fittingWidth,
+                minName: probe.fittingWidth,
+                full: full + gap,
+                short: short + gap
+            )
+            if fit != .hidden {
+                let width = fit == .full ? full : short
+                count.stringValue = fit == .full ? countText : shortCountText
+                place(count, x: right - width, height: height, width: width)
+                count.isHidden = false
+                right -= width + gap
+            }
+        }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
     }
 
