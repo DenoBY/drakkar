@@ -593,6 +593,10 @@ package final class DiffView: NSView {
         if mode == .final, document.diff.change.kind == .deleted {
             return "The file is deleted"
         }
+        // Git lists an untracked folder with its own repository as one entry with a trailing slash.
+        if document.diff.change.kind == .untracked, document.diff.change.path.hasSuffix("/") {
+            return "Folder with its own git repository"
+        }
         return "No changes in the text"
     }
 
