@@ -42,6 +42,11 @@ package final class ReviewFileList: Surface {
         get { tree.onOtherKey }
         set { tree.onOtherKey = newValue }
     }
+    /// The UNVERSIONED group was opened or closed.
+    var onUnversionedFold: ((Bool) -> Void)? {
+        get { tree.onUnversionedFold }
+        set { tree.onUnversionedFold = newValue }
+    }
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -79,18 +84,27 @@ package final class ReviewFileList: Surface {
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
     ///
     /// - Parameters:
-    ///   - files: The changed files.
+    ///   - files: The changed files, untracked ones among them.
+    ///   - tracked: How many are tracked: the header's count, which leaves the UNVERSIONED group out.
     ///   - selected: The file in the diff.
     ///   - notes: Notes per path.
+    ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
     ///   - isLoading: True while the changes are read: an empty list says nothing yet.
-    func show(_ files: [ReviewFile], selected: String?, notes: [String: Int], isLoading: Bool = false) {
+    func show(
+        _ files: [ReviewFile],
+        tracked: Int,
+        selected: String?,
+        notes: [String: Int],
+        unversionedOpen: Bool,
+        isLoading: Bool = false
+    ) {
         noFiles.isHidden = !files.isEmpty || isLoading
-        let total = "\(files.count)"
+        let total = "\(tracked)"
         if count.stringValue != total {
             count.stringValue = total
             needsLayout = true
         }
-        tree.show(files, selected: selected, notes: notes)
+        tree.show(files, selected: selected, notes: notes, unversionedOpen: unversionedOpen)
     }
 
     /// Gives the tree the keyboard; false when the window keeps it elsewhere.
@@ -115,7 +129,8 @@ package final class ReviewFileList: Surface {
         tree.showMenu(.all, row: nil, at: event.locationInWindow)
     }
 
-    /// Opens the menu of the row at `path` under it, or the header's for `nil`.
+    /// Opens the menu of the row keyed `path` (a path, or ``ReviewTreeRow/key`` of the group) under it,
+    /// or the header's for `nil`.
     package func showMenu(forRow path: String?) {
         guard let path else {
             let anchor = convert(NSPoint(x: header.frame.minX, y: header.frame.maxY), to: nil)

@@ -657,8 +657,8 @@ final class GitLogPanel: FlippedView {
     private static func row(of scope: ReviewScope) -> (path: String, isFolder: Bool)? {
         switch scope {
         case .file(let path): (path, false)
-        case .folder(let path): (path, true)
-        case .all: nil
+        case .folder(let path), .unversionedFolder(let path): (path, true)
+        case .unversioned, .all: nil
         }
     }
 
