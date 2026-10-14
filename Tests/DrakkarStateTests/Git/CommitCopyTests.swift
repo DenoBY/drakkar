@@ -236,4 +236,29 @@ struct CommitCopyTests {
         await again.pick(project.main)
         #expect(again.isUnversionedOpen)
     }
+
+    @Test("A reload under a closed UNVERSIONED group moves the selection from an untracked file to a tracked one")
+    func reloadLeavesClosedGroup() async throws {
+        let repo = try await DiskRepository()
+        let (project, workspace) = try await repo.open()
+        try repo.write("shared.txt", "workspace edit\n", in: workspace.path)
+        try repo.write("new.txt", "new\n", in: workspace.path)
+
+        let store = CommitStore(
+            project: project,
+            copy: workspace,
+            services: repo.services,
+            allFiles: false,
+            message: nil
+        )
+        await store.load()
+        store.setUnversionedOpen(true)
+        store.select("new.txt")
+        await store.load()
+        #expect(store.selectedPath == "new.txt")
+        store.setUnversionedOpen(false)
+        await store.load()
+        #expect(store.selectedPath == "shared.txt")
+        #expect(!store.isUnversionedOpen)
+    }
 }

@@ -168,7 +168,9 @@ package final class CommitStore {
             into: paths,
             defaults: Set(checkEverything ? paths : read.changes.map(\.path))
         )
-        let kept = selectedPath.flatMap { paths.contains($0) ? $0 : nil }
+        // A kept untracked file under a closed UNVERSIONED group gives way to the first tracked one.
+        let hidden = !isUnversionedOpen && !read.changes.isEmpty ? Set(read.unversioned.map(\.path)) : []
+        let kept = selectedPath.flatMap { paths.contains($0) && !hidden.contains($0) ? $0 : nil }
         changes = read.changes
         unversioned = read.unversioned
         isFirstCommit = read.isFirstCommit

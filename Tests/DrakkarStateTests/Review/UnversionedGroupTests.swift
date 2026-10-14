@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 import Testing
 
@@ -215,7 +216,33 @@ struct UnversionedReviewTests {
         #expect(review.selection?.file.path == "a.py")
     }
 
-    @Test("A group closed over a shown untracked file stays closed when the changes are read again")
+    @Test("A launch that restores an untracked file keeps the group closed and shows the first tracked file")
+    func restoredUntracked() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py")]
+        repository.untracked = ["new.py"]
+        let (project, review) = await ReviewHarness(repository).open()
+        project.reviewPosition = ReviewPosition(target: project.main.path, file: "new.py")
+        review.resume()
+        _ = await eventually { !review.isLoading && review.selection != nil }
+        #expect(review.selection?.file.path == "a.py")
+        #expect(!review.isUnversionedOpen)
+    }
+
+    @Test("Opening an untracked file of another copy in Review opens its group")
+    func requestedUntracked() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py")]
+        repository.untracked = ["new.py"]
+        let (review, project) = try #require(await open(repository))
+        let workspace = try #require(project.workspaces.first)
+        review.review(workspace, file: "new.py")
+        _ = await eventually { !review.isLoading && review.selection != nil }
+        #expect(review.selection?.file.path == "new.py")
+        #expect(review.isUnversionedOpen)
+    }
+
+    @Test("A group closed over a shown untracked file stays closed on a reload, the first tracked file shown")
     func reloadKeepsFold() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("a.py")]
@@ -226,7 +253,7 @@ struct UnversionedReviewTests {
         review.setUnversionedOpen(false)
         review.reload()
         _ = await eventually { !review.isLoading }
-        #expect(review.selection?.file.path == "new.py")
+        #expect(review.selection?.file.path == "a.py")
         #expect(!review.isUnversionedOpen)
         let workspace = try #require(project.workspaces.first)
         review.pick(workspace)

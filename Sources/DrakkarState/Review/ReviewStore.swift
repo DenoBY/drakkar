@@ -160,11 +160,14 @@ package final class ReviewStore {
         guard let project, project.repository.isGit else { return }
         if target === workspace, files.contains(where: { $0.path == file }) {
             select(file)
-        } else {
-            lastFiles[Self.key(workspace)] = file
-            if target === workspace { requestedFile = file }
+            review(workspace)
+            return
         }
-        review(workspace)
+        lastFiles[Self.key(workspace)] = file
+        pick(workspace)
+        // Set after `pick`, which drops a file asked for in the copy it leaves.
+        requestedFile = file
+        project.show(.review)
     }
 
     /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
@@ -175,6 +178,7 @@ package final class ReviewStore {
         if target !== workspace {
             if let target, let path = selection?.file.path { lastFiles[Self.key(target)] = path }
             target = workspace
+            requestedFile = nil
             files = []
             selection = nil
             targetFacts = nil
@@ -269,9 +273,14 @@ package final class ReviewStore {
         let requested = requestedFile
         let wanted = requested ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
         requestedFile = nil
-        let keep = wanted.flatMap { path in files.first { $0.path == path } }
+        // A file brought back by a reload, a launch or a return to the copy does not open a closed
+        // UNVERSIONED group while tracked files are there to show: only a pick does.
+        let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { file in
+            file.path == requested || file.kind != .untracked || isUnversionedOpen || groups.tracked.isEmpty
+                ? file : nil
+        }
         if let file = keep ?? files.first {
-            // A link opens the group of its file, and so does the first file, untracked only when every
+            // A pick opens the group of its file, and so does the first file, untracked only when every
             // change is; reading again or coming back to the copy keeps a fold the user set.
             let folded = target.map { unversionedFolds.isSet(in: Self.key($0)) } ?? false
             show(file.path, opensGroup: file.path == requested || keep == nil || !folded)
