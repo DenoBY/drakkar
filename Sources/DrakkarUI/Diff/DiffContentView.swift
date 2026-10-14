@@ -329,7 +329,7 @@ final class DiffContentView: NSView {
         )
         let size = label.size()
         let visible = visibleRect
-        label.draw(at: NSPoint(x: visible.midX - size.width / 2, y: visible.minY + Theme.Space.s24))
+        label.draw(at: NSPoint(x: visible.midX - size.width / 2, y: (visible.midY - size.height / 2).rounded()))
     }
 
     private func textOrigin(x: CGFloat, top: CGFloat) -> NSPoint {
