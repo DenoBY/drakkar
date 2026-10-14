@@ -295,7 +295,18 @@ final class GitLogPanel: FlippedView {
                 let known = store.remotes
                 let byRemote = Dictionary(grouping: remotes) { GitText.remoteBranch($0.name, remotes: known).remote }
                 for remote in byRemote.keys.sorted() {
-                    rows.append(BranchTree.Row(title: remote, depth: 1, icon: .folder, ref: nil))
+                    let key = "Remote/\(remote)"
+                    rows.append(
+                        BranchTree.Row(
+                            title: remote,
+                            depth: 1,
+                            icon: .folder,
+                            ref: nil,
+                            group: key,
+                            isOpen: !collapsed.contains(key)
+                        )
+                    )
+                    if collapsed.contains(key) { continue }
                     for ref in byRemote[remote] ?? [] {
                         rows.append(
                             BranchTree.Row(
@@ -328,7 +339,18 @@ final class GitLogPanel: FlippedView {
         }
         for item in order {
             if let inside = folders[item] {
-                rows.append(BranchTree.Row(title: item, depth: depth, icon: .folder, ref: nil))
+                let key = "Local/\(item)"
+                rows.append(
+                    BranchTree.Row(
+                        title: item,
+                        depth: depth,
+                        icon: .folder,
+                        ref: nil,
+                        group: key,
+                        isOpen: !collapsed.contains(key)
+                    )
+                )
+                if collapsed.contains(key) { continue }
                 for name in inside {
                     rows.append(
                         BranchTree.Row(
@@ -761,7 +783,9 @@ final class BranchTree: FlippedView {
         var icon: GitIcon?
         /// The ref a click filters by.
         var ref: String?
-        /// Local or Remote: a click folds it.
+        /// Local, Remote or a folder in them: a click folds it.
+        ///
+        /// Folders are keyed `Local/feature`, `Remote/origin`.
         var group: String?
         var isOpen = true
     }
@@ -805,19 +829,22 @@ final class BranchTree: FlippedView {
 
 /// A row of the branches column: `☆ main`, `▾ Local`, `📁 origin`.
 private final class TreeRowView: ClickableSurface {
+    private let chevron: IconView?
     private let icon: NSView?
     private let title: TextLabel
     private let depth: Int
 
     init(row: BranchTree.Row, isSelected: Bool) {
         depth = row.depth
-        if row.group != nil {
-            icon = IconView(
+        chevron =
+            row.group == nil
+            ? nil
+            : IconView(
                 row.isOpen ? .chevronDown : .chevronRight,
                 size: LogPanelMetrics.treeChevron,
                 color: Theme.Color.textMuted
             )
-        } else if let symbol = row.icon {
+        if let symbol = row.icon {
             icon = GitIconView(symbol, color: symbol == .star ? Theme.Color.statusWaiting : Theme.Color.textMuted)
         } else {
             icon = nil
@@ -828,6 +855,7 @@ private final class TreeRowView: ClickableSurface {
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
         super.init(background: isSelected ? Theme.Color.surfaceSelected : nil)
         if let ref = row.ref { toolTip = "Show commits of \(ref)" }
+        if let chevron { addSubview(chevron) }
         if let icon { addSubview(icon) }
         addSubview(title)
     }
@@ -842,9 +870,13 @@ private final class TreeRowView: ClickableSurface {
         typealias Dims = LogPanelMetrics
         var x = DesignTokens.Space.s8 + CGFloat(depth) * Dims.treeIndent
         let size = Dims.treeIcon
+        if let chevron {
+            let side = Dims.treeChevron
+            chevron.frame = NSRect(x: x + (size - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            x += size + DesignTokens.Space.s6
+        }
         if let icon {
-            let side = icon is IconView ? Dims.treeChevron : size
-            icon.frame = NSRect(x: x + (size - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+            icon.frame = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
             x += size + DesignTokens.Space.s6
         }
         place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
