@@ -264,7 +264,7 @@ extension EditorPane: MarkdownPreviewOwner {
     }
 
     func previewCancelled() {
-        owner?.paneCancelled()
+        _ = owner?.paneCancelled()
     }
 
     func previewWantsSave() {

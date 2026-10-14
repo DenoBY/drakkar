@@ -7,6 +7,12 @@ import Foundation
 /// its end; one extended with ⇧ and the arrows or with the mouse keeps its anchor, and the caret goes
 /// to the end that moved.
 enum SelectionCaret {
+    /// Where Esc leaves the caret: at the selection's active end, `nil` when nothing is selected.
+    static func collapsed(_ selection: NSRange, caret: Int) -> Int? {
+        guard selection.length > 0 else { return nil }
+        return min(max(caret, selection.location), NSMaxRange(selection))
+    }
+
     /// The caret in `new`, which ⇧ and an arrow or a drag made of `old` with its caret at `caret`.
     static func extended(_ new: NSRange, from old: NSRange, caret: Int) -> Int {
         let start = new.location

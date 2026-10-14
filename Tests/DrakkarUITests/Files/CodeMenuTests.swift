@@ -12,7 +12,7 @@ struct CodeMenuTests {
         func codeViewSave() {}
         func codeViewFind(replace: Bool) {}
         func codeViewFindNext(backwards: Bool) {}
-        func codeViewCancel() {}
+        func codeViewCancel() -> Bool { false }
         func codeViewGoToDefinition(at offset: Int) {}
         func codeViewHover(at offset: Int?, isCommandDown: Bool) {}
         func codeViewCommandClick(at offset: Int) -> Bool { false }
