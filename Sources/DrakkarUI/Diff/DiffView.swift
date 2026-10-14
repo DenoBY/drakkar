@@ -162,7 +162,7 @@ package final class DiffView: NSView {
 
     let options: Options
     let metrics: DiffMetrics
-    let scrollView = NSScrollView()
+    let scrollView = ChromeScrollView()
     let content: DiffContentView
     private let changeMap: DiffChangeMapView
     private let sticky: DiffStickyHeaderView

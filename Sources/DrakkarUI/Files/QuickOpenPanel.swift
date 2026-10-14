@@ -20,7 +20,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         compact: true
     )
     private let list = QuickList()
-    private let listScroll = NSScrollView()
+    private let listScroll = ChromeScrollView()
     private let footer = PanelFooter()
     private let headerLine = Surface(background: Theme.Color.borderDivider)
     private let search = QuickOpenSearch()

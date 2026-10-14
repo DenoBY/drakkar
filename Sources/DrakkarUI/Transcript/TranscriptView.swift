@@ -22,7 +22,7 @@ package final class TranscriptView: NSView {
 
     private let style = TranscriptStyle()
     private let document: TranscriptDocument
-    private let scrollView = NSScrollView()
+    private let scrollView = ChromeScrollView()
     private let canvas: TranscriptCanvas
     private var lastWidth: CGFloat = 0
     /// Set by a jump to a prompt; holds until the reader scrolls, so a short last prompt that

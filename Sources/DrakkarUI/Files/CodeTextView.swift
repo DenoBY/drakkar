@@ -401,7 +401,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(visibleRect, cursor: .iBeam)
+        addCursorRect(rectClear(ofScrollersIn: visibleRect), cursor: .iBeam)
     }
 
     // MARK: - Context menu

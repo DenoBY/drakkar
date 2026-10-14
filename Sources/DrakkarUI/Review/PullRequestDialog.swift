@@ -118,7 +118,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
     private let remoteField: FieldBox
     private let remoteNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let descriptionView = NSTextView()
-    private let descriptionScroll = NSScrollView()
+    private let descriptionScroll = ChromeScrollView()
     private let descriptionBox = Surface(
         background: Theme.Color.surfaceTerminal,
         border: Theme.Color.borderControl,

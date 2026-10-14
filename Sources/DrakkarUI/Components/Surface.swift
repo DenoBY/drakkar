@@ -64,6 +64,21 @@ package class Surface: NSView {
         if showsPointingHand { addPointingHand() }
     }
 
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
     override package func updateLayer() {
         guard let layer else { return }
         layer.backgroundColor = background?.nsColor.cgColor
@@ -154,6 +169,21 @@ package class FlippedView: NSView {
 
     override package func resetCursorRects() {
         if showsPointingHand { addPointingHand() }
+    }
+
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        if showsPointingHand { window?.invalidateCursorRects(for: self) }
     }
 }
 

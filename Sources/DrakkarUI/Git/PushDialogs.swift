@@ -131,7 +131,7 @@ private final class PushBody: FlippedView, DialogBody {
     private let filesCount = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let filesTotals = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let fileList = FlippedView()
-    private let fileScroll = NSScrollView()
+    private let fileScroll = ChromeScrollView()
     private var fileRows: [CommitFileLine] = []
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private var loop: ObservationLoop?

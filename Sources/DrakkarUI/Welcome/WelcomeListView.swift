@@ -9,7 +9,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private let bar = Surface()
     private let search = WelcomeSearchField(placeholder: "Search projects")
     private let openButton = WelcomeOpenButton(title: "Open folder", shortcut: nil)
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let list = FlippedView()
     private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []

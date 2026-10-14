@@ -171,7 +171,7 @@ final class RollbackTree: Surface, DialogBody {
     var onChange: (() -> Void)?
     private(set) var checked: Set<String>
     private let files: [ReviewFile]
-    private let scrollView = NSScrollView()
+    private let scrollView = ChromeScrollView()
     private let list = CheckTree()
 
     init(files: [ReviewFile], checked: Set<String>) {

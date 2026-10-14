@@ -275,6 +275,21 @@ package class ChromeButton: NSControl {
         if isEnabled { addPointingHand() }
     }
 
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        window?.invalidateCursorRects(for: self)
+    }
+
     override package func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(

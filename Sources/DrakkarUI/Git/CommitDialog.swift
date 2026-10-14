@@ -160,7 +160,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private let store: CommitStore
     private let split = Surface()
     private let list = CheckTree()
-    private let listScroll = NSScrollView()
+    private let listScroll = ChromeScrollView()
     private let diffPanel = Surface(background: Theme.Color.surfaceTerminal)
     private let diffHeader = Surface()
     private let diffPath = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -173,7 +173,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         border: Theme.Color.borderControl,
         cornerRadius: DesignTokens.Radius.sm
     )
-    private let messageScroll = NSScrollView()
+    private let messageScroll = ChromeScrollView()
     private let messageView = NSTextView()
     private let amend: Checkbox?
     private let noteDot = StatusDotView(.done, diameter: CommitMetrics.noteDot)

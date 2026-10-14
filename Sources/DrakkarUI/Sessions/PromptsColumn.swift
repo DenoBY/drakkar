@@ -21,7 +21,7 @@ final class PromptsColumn: Panel {
         glyphSize: SessionScreenMetrics.arrowIcon
     )
     private let head = Panel(edges: [.bottom])
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let rows = PromptRows()
     private let legend = Panel(edges: [.top])
     private var legendLabels: [TextLabel] = []

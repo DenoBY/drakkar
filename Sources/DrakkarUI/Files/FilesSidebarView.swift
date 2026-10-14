@@ -13,7 +13,7 @@ package final class FilesSidebarView: FlippedView {
         compact: true
     )
     private let searchButton = ChromeButton(icon: .search, style: .toolbar)
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
     private var menuRow: String?

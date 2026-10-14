@@ -22,7 +22,7 @@ struct SessionRowActions {
 final class SessionListView: NSView {
     /// Keys the list does not handle itself: ↑ ↓ ↵ Esc go to the screen.
     var onKey: ((NSEvent) -> Bool)?
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let canvas: SessionListCanvas
 
     init(actions: SessionRowActions) {

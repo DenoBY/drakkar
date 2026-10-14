@@ -418,10 +418,8 @@ final class DiffContentView: NSView {
     override func resetCursorRects() {
         let visible = visibleRect
         if selectsText {
-            addCursorRect(
-                NSRect(x: columns.gutterEnd, y: visible.minY, width: visible.maxX, height: visible.height),
-                cursor: .iBeam
-            )
+            let text = NSRect(x: columns.gutterEnd, y: visible.minY, width: visible.maxX, height: visible.height)
+            addCursorRect(rectClear(ofScrollersIn: text), cursor: .iBeam)
         }
         if gutterTakesClicks {
             addCursorRect(

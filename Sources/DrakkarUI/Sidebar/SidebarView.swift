@@ -28,7 +28,7 @@ package final class SidebarView: Surface {
     private let hooks: WindowHooks
     private let modeItems: [ModeItem]
     private let divider = Surface(background: Theme.Color.borderDivider)
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let workspaces: WorkspacesSidebar
     private var providedSidebars: [WorkMode: NSView] = [:]
     private var loop: ObservationLoop?

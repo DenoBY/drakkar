@@ -10,7 +10,7 @@ final class MergeView: FlippedView {
     private let document: EditorDocument
     private let store: FilesStore
     private let header = MergeHeader()
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let canvas = MergeCanvas()
     private let map = MergeMap()
     private var loop: ObservationLoop?
