@@ -242,6 +242,21 @@ struct FilesStoreTests {
         #expect(store.deleteRequest?.isFolder == true)
     }
 
+    @Test("All starts with every folder closed; revealing a file and manual toggles open folders and survive Changes")
+    func collapsedByDefault() async {
+        let (store, project) = await makeStore()
+        var listing = FilesStore.Listing()
+        listing.files = ["src/app/a.py", "src/c.py", "z.py"]
+        listing.isLoaded = true
+        store.listings[project.main.path] = listing
+        #expect(store.rows.map(\.id) == ["src/", "z.py"])
+        store.expandParents(of: "src/app/a.py")
+        #expect(store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"])
+        store.filter = .changes
+        store.filter = .all
+        #expect(store.rows.count == 5)
+    }
+
     @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
     func treeKeys() async {
         let (store, project) = await makeStore()

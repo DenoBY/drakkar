@@ -46,7 +46,6 @@ struct FileTreeTests {
     func changes() {
         let rows = tree.rows(filter: .changes, expanded: [], hideNoise: true)
         #expect(rows.map(\.name) == ["daemon", "conn.py", "scratch.py"])
-        #expect(tree.changedFolders() == ["daemon"])
     }
 
     @Test("An ignored folder lists what was read from disk")

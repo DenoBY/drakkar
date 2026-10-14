@@ -121,19 +121,6 @@ package struct FileTree: Sendable {
         root.flatten(into: &rows, depth: 0, expanded: filter == .changes ? nil : expanded)
         return rows
     }
-
-    /// Folders that hold a change: the tree opens them at first.
-    package func changedFolders() -> Set<String> {
-        var folders: Set<String> = []
-        for (path, mark) in marks where mark.isChange {
-            var parts = path.split(separator: "/").dropLast()
-            while !parts.isEmpty {
-                folders.insert(parts.joined(separator: "/"))
-                parts = parts.dropLast()
-            }
-        }
-        return folders
-    }
 }
 
 /// A folder or file while the tree is built.
