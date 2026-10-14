@@ -40,6 +40,8 @@ package final class FilesStore {
     package internal(set) var activeID: UUID? {
         didSet { if activeID != oldValue { revealActiveParents() } }
     }
+    /// The latest file whose row the tree should scroll to, once the row is listed.
+    package internal(set) var treeReveal: TreeReveal?
     /// The tree row being renamed: a path in the shown copy.
     package internal(set) var renaming: String?
     /// The folder of the New file row in the shown copy, `""` for the root.
@@ -116,6 +118,7 @@ package final class FilesStore {
     private func revealActiveParents() {
         guard let document = active, document.copy == copyPath else { return }
         expandParents(of: document.path)
+        treeReveal = TreeReveal(copy: copyPath, path: document.path)
     }
 
     /// Shows another copy in the tree.
@@ -338,6 +341,7 @@ package final class FilesStore {
         if document.copy != copyPath { showCopy(document.copy) }
         if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .all }
         expandParents(of: document.path)
+        treeReveal = TreeReveal(copy: copyPath, path: document.path)
         return document.path
     }
 
@@ -382,6 +386,7 @@ package final class FilesStore {
     ) -> EditorDocument {
         project?.show(.files)
         let existing = tabs.first { $0.copy == copy && $0.path == path }
+        let wasShown = mode != .newTab && existing != nil && existing === active && copyPath == copy
         let document: EditorDocument
         if let existing, mode != .newTab {
             document = existing
@@ -401,6 +406,9 @@ package final class FilesStore {
             Task { await load(document) }
         }
         activate(document)
+        // Showing another tab or copy reveals the file on its own; opening the shown tab again
+        // changes neither, yet the folders above it may have been closed since.
+        if wasShown { revealActiveParents() }
         if let place { document.show(place) }
         return document
     }
@@ -495,6 +503,21 @@ package final class FilesStore {
     private func close(_ document: EditorDocument) {
         document.saveTask?.cancel()
         Task { await closeLanguageServer(of: document) }
+    }
+}
+
+/// A request for the tree to scroll to a file's row; every request is a new value.
+package struct TreeReveal: Sendable, Hashable {
+    /// Root of the copy the file is in.
+    package let copy: URL
+    /// Path relative to the copy.
+    package let path: String
+    private let id = UUID()
+
+    /// Creates a request for `path` in `copy`.
+    package init(copy: URL, path: String) {
+        self.copy = copy
+        self.path = path
     }
 }
 
