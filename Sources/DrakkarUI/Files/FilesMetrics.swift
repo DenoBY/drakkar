@@ -158,6 +158,22 @@ enum FilesMetrics {
     static let panelInset: CGFloat = 14
     /// Status bar: `gap: 18px`.
     static let statusGap: CGFloat = 18
+
+    // MARK: - Markdown preview (Editor board, PROPOSAL "Markdown preview")
+
+    /// Editor | Split | Preview: `top: 8px`, `right: 18px` over the code, 14 over the preview.
+    static let markdownSwitchTop: CGFloat = 8
+    static let markdownSwitchRightOverCode: CGFloat = 18
+    static let markdownSwitchRight: CGFloat = 14
+    /// Segments 26×22 with a 14-point icon, 2 apart in a 2-point inset track.
+    static let markdownSegmentWidth: CGFloat = 26
+    static let markdownSegmentHeight: CGFloat = 22
+    static let markdownSegmentIcon: CGFloat = 14
+    static let markdownSwitchInset: CGFloat = 2
+    /// The narrowest a side of Split gets while the divider is dragged.
+    static let markdownMinimumSide: CGFloat = 160
+    /// The pause in typing after which Split renders the text again.
+    static let markdownRenderDelay = Duration.milliseconds(150)
 }
 
 /// Fonts of the Files mode built from the type tokens.

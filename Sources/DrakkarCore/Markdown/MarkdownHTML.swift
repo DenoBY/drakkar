@@ -1,0 +1,372 @@
+import Foundation
+import Markdown
+
+/// A Markdown file rendered for the preview.
+package struct MarkdownPage: Sendable, Hashable {
+    /// The body's HTML.
+    ///
+    /// Blocks carry `data-line`, the one-based source line they start at, so the preview can
+    /// scroll with the source.
+    package var html: String
+    /// Number of lines in the source, for the end of the scroll map.
+    package var lineCount: Int
+    /// True when the file has nothing but white space.
+    package var isEmpty: Bool
+}
+
+/// Where the Markdown file being rendered lives in its copy.
+package struct MarkdownLocation: Sendable, Hashable {
+    /// Path of the file relative to the copy's root.
+    package var path: String
+    /// Files of the copy relative to its root; a link to a path not among them says "not found".
+    /// `nil` when the list is not known yet: no link says so.
+    package var files: [String]?
+
+    package init(path: String, files: [String]? = nil) {
+        self.path = path
+        self.files = files
+    }
+
+    /// Folder of the file in its copy: empty at the root, else ending with `/`.
+    package var directory: String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[...slash])
+    }
+}
+
+/// Turns Markdown (CommonMark with GitHub's tables, task lists and strikethrough) into the
+/// preview's HTML.
+///
+/// Text is escaped; raw HTML of the file is passed through, since the preview runs no script of
+/// the document and loads nothing from the network. Fenced code is coloured by
+/// ``SyntaxHighlighter`` with `sx-*` classes the stylesheet maps to the `syntax-*` tokens.
+package enum MarkdownHTML {
+    /// Renders `text`, a file at `location`.
+    package static func render(_ text: String, at location: MarkdownLocation) -> MarkdownPage {
+        let lineCount = text.reduce(into: 1) { count, character in
+            if character == "\n" || character == "\r\n" { count += 1 }
+        }
+        guard !text.allSatisfy(\.isWhitespace) else {
+            return MarkdownPage(html: "", lineCount: lineCount, isEmpty: true)
+        }
+        let document = Document(parsing: text, options: [.disableSmartOpts])
+        var writer = MarkdownHTMLWriter(location: location)
+        writer.blocks(of: document)
+        return MarkdownPage(html: writer.html, lineCount: lineCount, isEmpty: false)
+    }
+
+    /// Escapes text for HTML content and attribute values.
+    package static func escape(_ text: String) -> String {
+        var out = ""
+        out.reserveCapacity(text.utf8.count)
+        for character in text {
+            switch character {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            case "\"": out += "&quot;"
+            case "'": out += "&#39;"
+            default: out.append(character)
+            }
+        }
+        return out
+    }
+
+    /// The anchor GitHub gives a heading: lowercased, punctuation dropped, spaces as hyphens.
+    package static func slug(_ heading: String) -> String {
+        var slug = ""
+        for character in heading.lowercased() {
+            if character.isLetter || character.isNumber || character == "-" || character == "_" {
+                slug.append(character)
+            } else if character == " " {
+                slug.append("-")
+            }
+        }
+        return slug
+    }
+}
+
+/// The renderer's walk over the parsed document.
+private struct MarkdownHTMLWriter {
+    let location: MarkdownLocation
+    var html = ""
+    private var slugs: [String: Int] = [:]
+    private var columnAlignments: [Table.ColumnAlignment?] = []
+    private var existingFiles: Set<String>?
+
+    init(location: MarkdownLocation) {
+        self.location = location
+    }
+
+    // MARK: - Blocks
+
+    mutating func blocks(of parent: any Markup) {
+        for child in parent.children { block(child) }
+    }
+
+    mutating func block(_ markup: any Markup) {
+        let line = lineAttribute(markup)
+        switch markup {
+        case let heading as Heading:
+            let id = uniqueSlug(MarkdownHTML.slug(heading.plainText))
+            html += "<h\(heading.level) id=\"\(MarkdownHTML.escape(id))\"\(line)>"
+            inlines(of: heading)
+            html += "</h\(heading.level)>\n"
+        case let paragraph as Paragraph:
+            html += "<p\(line)>"
+            inlines(of: paragraph)
+            html += "</p>\n"
+        case let quote as BlockQuote:
+            html += "<blockquote\(line)>\n"
+            blocks(of: quote)
+            html += "</blockquote>\n"
+        case let list as any ListItemContainer:
+            self.list(list, line: line)
+        case let code as CodeBlock:
+            codeBlock(code, line: line)
+        case let table as Table:
+            self.table(table, line: line)
+        case is ThematicBreak:
+            html += "<hr\(line)>\n"
+        case let raw as HTMLBlock:
+            html += raw.rawHTML
+        default:
+            // Directives and Doxygen commands are not parsed; anything else keeps its text.
+            blocks(of: markup)
+        }
+    }
+
+    private mutating func list(_ list: any ListItemContainer, line: String) {
+        if let ordered = list as? OrderedList {
+            let start = ordered.startIndex == 1 ? "" : " start=\"\(ordered.startIndex)\""
+            html += "<ol\(start)\(line)>\n"
+        } else {
+            html += "<ul\(line)>\n"
+        }
+        for item in list.listItems { listItem(item) }
+        html += list is OrderedList ? "</ol>\n" : "</ul>\n"
+    }
+
+    /// A list item: a task box for `[ ]` and `[x]`; the first paragraph sits on the marker's line.
+    private mutating func listItem(_ item: ListItem) {
+        let line = lineAttribute(item)
+        if let checkbox = item.checkbox {
+            let checked = checkbox == .checked
+            html += "<li class=\"md-task\"\(line)>"
+            html += "<span class=\"md-box\(checked ? " md-box-on" : "")\" role=\"checkbox\" "
+            html += "aria-checked=\"\(checked)\" aria-readonly=\"true\" "
+            html += "title=\"Read-only: edit [ ] in the source\">\(checked ? "✓" : "")</span>"
+        } else {
+            html += "<li\(line)>"
+        }
+        for (index, child) in item.children.enumerated() {
+            if index == 0, let paragraph = child as? Paragraph {
+                inlines(of: paragraph)
+                html += "\n"
+            } else {
+                block(child)
+            }
+        }
+        html += "</li>\n"
+    }
+
+    private mutating func codeBlock(_ code: CodeBlock, line: String) {
+        var source = code.code
+        if source.hasSuffix("\n") { source.removeLast() }
+        let tag = code.language?.split(separator: " ").first.map(String.init)
+        html += "<pre\(line)><code>"
+        if let tag, let language = SyntaxLanguage.forFenceTag(tag) {
+            html += Self.highlighted(source, language: language)
+        } else {
+            html += MarkdownHTML.escape(source)
+        }
+        html += "</code></pre>\n"
+    }
+
+    /// The code with each token in a `span` of its role's class.
+    private static func highlighted(_ source: String, language: SyntaxLanguage) -> String {
+        let text = source as NSString
+        var out = ""
+        var position = 0
+        for token in SyntaxHighlighter.tokens(in: source, language: language) {
+            if token.range.lowerBound > position {
+                out += MarkdownHTML.escape(text.substring(with: NSRange(position..<token.range.lowerBound)))
+            }
+            let piece = MarkdownHTML.escape(text.substring(with: NSRange(token.range)))
+            out += "<span class=\"\(MarkdownStylesheet.className(of: token.role))\">\(piece)</span>"
+            position = token.range.upperBound
+        }
+        if position < text.length {
+            out += MarkdownHTML.escape(text.substring(from: position))
+        }
+        return out
+    }
+
+    /// A table in a box of its own that scrolls sideways when the table is wider than the column.
+    private mutating func table(_ table: Table, line: String) {
+        columnAlignments = table.columnAlignments
+        html += "<div class=\"md-table\"\(line)><table>\n<thead>\n<tr>"
+        cells(of: table.head, tag: "th")
+        html += "</tr>\n</thead>\n"
+        if !table.body.isEmpty {
+            html += "<tbody>\n"
+            for row in table.body.rows {
+                html += "<tr\(lineAttribute(row))>"
+                cells(of: row, tag: "td")
+                html += "</tr>\n"
+            }
+            html += "</tbody>\n"
+        }
+        html += "</table></div>\n"
+    }
+
+    private mutating func cells(of row: any Markup, tag: String) {
+        for (column, child) in row.children.enumerated() {
+            guard let cell = child as? Table.Cell, cell.colspan > 0, cell.rowspan > 0 else { continue }
+            var attributes = ""
+            if column < columnAlignments.count, let alignment = columnAlignments[column] {
+                let value =
+                    switch alignment {
+                    case .left: "left"
+                    case .center: "center"
+                    case .right: "right"
+                    }
+                attributes += " style=\"text-align: \(value)\""
+            }
+            if cell.colspan > 1 { attributes += " colspan=\"\(cell.colspan)\"" }
+            if cell.rowspan > 1 { attributes += " rowspan=\"\(cell.rowspan)\"" }
+            html += "<\(tag)\(attributes)>"
+            inlines(of: cell)
+            html += "</\(tag)>"
+        }
+    }
+
+    // MARK: - Inlines
+
+    private mutating func inlines(of parent: any Markup) {
+        for child in parent.children { inline(child) }
+    }
+
+    private mutating func inline(_ markup: any Markup) {
+        if let tag = Self.tag(of: markup) {
+            html += "<\(tag)>"
+            inlines(of: markup)
+            html += "</\(tag)>"
+            return
+        }
+        switch markup {
+        case let text as Markdown.Text:
+            html += MarkdownHTML.escape(text.string)
+        case let code as InlineCode:
+            html += "<code>\(MarkdownHTML.escape(code.code))</code>"
+        case let link as Link:
+            self.link(link)
+        case let image as Image:
+            self.image(image)
+        case let raw as InlineHTML:
+            html += raw.rawHTML
+        case is LineBreak:
+            html += "<br>\n"
+        case is SoftBreak:
+            html += "\n"
+        default:
+            inlines(of: markup)
+        }
+    }
+
+    /// The tag of an element that only wraps its children: `em`, `strong`, `del`.
+    private static func tag(of markup: any Markup) -> String? {
+        switch markup {
+        case is Emphasis: "em"
+        case is Strong: "strong"
+        case is Strikethrough: "del"
+        default: nil
+        }
+    }
+
+    private mutating func link(_ link: Link) {
+        let destination = link.destination ?? ""
+        var attributes = " href=\"\(MarkdownHTML.escape(destination))\""
+        if let hint = linkHint(MarkdownLinkTarget.resolve(destination, from: location.directory)) {
+            attributes += " title=\"\(MarkdownHTML.escape(hint))\""
+        }
+        html += "<a\(attributes)>"
+        inlines(of: link)
+        html += "</a>"
+    }
+
+    /// The tooltip of a link: where it goes and what a click does.
+    private mutating func linkHint(_ target: MarkdownLinkTarget) -> String? {
+        switch target {
+        case .external(let url):
+            return url.absoluteString + " · opens in your browser"
+        case .file(let path, _):
+            return exists(path) ? "Opens \(path) in the editor" : "\(path) · not found"
+        case .anchor, .blocked:
+            return nil
+        }
+    }
+
+    /// Whether a file or a folder of that path is in the copy; true while the list is unknown.
+    private mutating func exists(_ path: String) -> Bool {
+        guard let files = location.files else { return true }
+        if existingFiles == nil { existingFiles = Set(files) }
+        if existingFiles?.contains(path) == true { return true }
+        let folder = path + "/"
+        return files.contains { $0.hasPrefix(folder) }
+    }
+
+    /// An image of the copy, or the quiet "not found" frame for one outside it or on the network.
+    private mutating func image(_ image: Image) {
+        let source = image.source ?? ""
+        let alt = image.plainText
+        if source.lowercased().hasPrefix("data:image/") {
+            html += "<img src=\"\(MarkdownHTML.escape(source))\" alt=\"\(MarkdownHTML.escape(alt))\">"
+            return
+        }
+        switch MarkdownLinkTarget.resolve(source, from: location.directory) {
+        case .file(let path, _):
+            // From the copy's root: the page's base URL is the file's folder in the copy.
+            let encoded = path.addingPercentEncoding(withAllowedCharacters: Self.pathCharacters) ?? path
+            var attributes = " src=\"/\(MarkdownHTML.escape(encoded))\""
+            attributes += " alt=\"\(MarkdownHTML.escape(alt))\" data-md-path=\"\(MarkdownHTML.escape(path))\""
+            if let title = image.title, !title.isEmpty {
+                attributes += " title=\"\(MarkdownHTML.escape(title))\""
+            }
+            html += "<img\(attributes)>"
+        case .external:
+            html += Self.missingImage(alt: alt, path: source, reason: "not loaded")
+        case .anchor, .blocked:
+            html += Self.missingImage(alt: alt, path: source, reason: "not found")
+        }
+    }
+
+    /// Characters a path keeps in a URL; `?` and `#` would start a query or a fragment.
+    private static let pathCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "?#"))
+
+    /// The frame that stands for an image that is not shown: alt text, path and why.
+    static func missingImage(alt: String, path: String, reason: String) -> String {
+        let label = MarkdownHTML.escape(alt.isEmpty ? "Image" : alt)
+        let shown = MarkdownHTML.escape(path)
+        let hint =
+            reason == "not loaded"
+            ? "Images from the network are not loaded" : "\(shown) is not in this copy"
+        return "<span class=\"md-missing\" role=\"img\" aria-label=\"\(label): image \(reason)\" title=\"\(hint)\">"
+            + MarkdownStylesheet.missingImageIcon
+            + "\(label)<span class=\"md-missing-path\">\(shown) · \(reason)</span></span>"
+    }
+
+    // MARK: - Source map
+
+    private func lineAttribute(_ markup: any Markup) -> String {
+        guard let line = markup.range?.lowerBound.line else { return "" }
+        return " data-line=\"\(line)\""
+    }
+
+    /// The slug, with `-1`, `-2`… for a heading that repeats one before it, as GitHub does.
+    private mutating func uniqueSlug(_ slug: String) -> String {
+        let count = slugs[slug, default: 0]
+        slugs[slug] = count + 1
+        return count == 0 ? slug : "\(slug)-\(count)"
+    }
+}

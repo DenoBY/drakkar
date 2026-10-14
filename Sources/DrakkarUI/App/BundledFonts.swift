@@ -37,6 +37,17 @@ package enum BundledFonts {
         }
     }
 
+    /// The bytes of a bundled font file such as `Geist-Regular.otf`; `nil` for any other name.
+    ///
+    /// The Markdown preview's web view runs in its own process and does not see the fonts
+    /// registered for this one, so it loads them by name.
+    package static func data(named name: String) -> Data? {
+        guard !name.contains("/"), extensions.contains((name as NSString).pathExtension.lowercased()),
+            let folder = folder()
+        else { return nil }
+        return try? Data(contentsOf: folder.appending(path: name, directoryHint: .notDirectory))
+    }
+
     /// `Contents/Resources/Fonts` in the app, `Resources/Fonts` in the source tree.
     private static func folder() -> URL? {
         let bundled = Bundle.main.resourceURL?.appending(path: "Fonts", directoryHint: .isDirectory)

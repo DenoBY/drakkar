@@ -85,6 +85,12 @@ enum MainMenu {
                     .separator(),
                     item("Hide Sidebar", #selector(ProjectWindowController.toggleProjectSidebar(_:)), "b"),
                     item("Git Log", #selector(ProjectWindowController.toggleGitLog(_:)), "9"),
+                    item(
+                        "Markdown Preview",
+                        #selector(MarkdownMenuCommands.cycleMarkdownView(_:)),
+                        "p",
+                        [.command, .option]
+                    ),
                     .separator(),
                     item("Bigger", #selector(TerminalView.increaseFontSize(_:)), "+"),
                     item("Smaller", #selector(TerminalView.decreaseFontSize(_:)), "-"),

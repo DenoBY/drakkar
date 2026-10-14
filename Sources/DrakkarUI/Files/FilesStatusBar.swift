@@ -63,8 +63,10 @@ package final class FilesStatusBar: Surface {
             let position = "Ln \(document.caret.line + 1), Col \(document.caret.column + 1)"
             caret.stringValue =
                 document.selectionLength > 0 ? position + " (\(document.selectionLength) chars)" : position
+            // A preview has no caret.
+            caret.isHidden = store.markdownMode(of: document) == .preview
             language.stringValue =
-                document.language?.displayName ?? (document.path.hasSuffix(".md") ? "Markdown" : "Plain text")
+                document.language?.displayName ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
             server.show(document.languageStatus)
         } else {
@@ -131,7 +133,7 @@ package final class FilesStatusBar: Surface {
             saveDot: shows ? save.dotWidth : 0,
             saveWord: shows ? save.wordWidth : 0,
             saveWordFolds: save.indicator.foldsToDot,
-            caret: shows ? caret.fittingWidth : 0,
+            caret: caret.isHidden ? 0 : caret.fittingWidth,
             language: shows ? language.fittingWidth : 0,
             format: shows ? format.fittingWidth : 0,
             server: server.isHidden ? 0 : server.fullWidth,

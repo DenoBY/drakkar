@@ -1,0 +1,156 @@
+import Foundation
+
+/// The preview's CSS, made from the design tokens: the same colours and type as the rest of the
+/// app, in the look of the Editor board's Markdown preview.
+package enum MarkdownStylesheet {
+    /// Sizes of the preview taken from the Editor board (PROPOSAL "Markdown preview").
+    private enum Metrics {
+        static let column = 860
+        static let splitPadding = "18px 24px 32px"
+        static let previewPadding = "24px 32px 40px"
+        static let blockGap = 14
+        static let h1Gap = "0 0 14px"
+        static let h1Rule = 8
+        static let h2Gap = "26px 0 10px"
+        static let h2Rule = 6
+        static let h3Gap = "20px 0 8px"
+        static let listIndent = 22
+        static let itemGap = 4
+        static let quoteEdge = 3
+        static let quoteIndent = 14
+        static let box = 14
+        static let boxTick = 10
+        static let codePadding = "9px 14px"
+        static let inlineCodePadding = "1px 5px"
+        static let inlineCodeSize = 12
+        static let cellPadding = "5px 12px"
+        static let cellLine = 20
+        static let ruleGap = 22
+        static let missingHeight = 30
+        static let emptyRise = 72
+        /// The thin knob of ``ChromeScroller``: 6 wide, white at 27 %.
+        static let knob = 6
+        static let knobAlpha = 0.27
+    }
+
+    /// The `class` of a syntax role in fenced code.
+    package static func className(of role: SyntaxRole) -> String {
+        switch role {
+        case .keyword: "sx-keyword"
+        case .function: "sx-function"
+        case .string: "sx-string"
+        case .number: "sx-number"
+        case .selfReference: "sx-self"
+        case .parameter: "sx-param"
+        case .magic: "sx-magic"
+        case .comment: "sx-comment"
+        }
+    }
+
+    /// The broken-picture icon of the "not found" frame, 14 points, in the muted text colour.
+    package static let missingImageIcon =
+        "<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" "
+        + "stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">"
+        + "<path d=\"M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4"
+        + "M14 13l2-2 5 5M3 3l18 18\"/></svg>"
+
+    /// The whole stylesheet: page, blocks, inline elements, find matches and the empty state.
+    package static var css: String {
+        typealias Color = DesignTokens.Color
+        typealias Text = DesignTokens.Text
+        let sans = "\"\(DesignTokens.Font.sans)\", system-ui, sans-serif"
+        let mono = "\"\(DesignTokens.Font.mono)\", ui-monospace, monospace"
+        let divider = Color.borderDivider.css
+        // The box stands where the bullet would, its gap to the text that of the bullet.
+        let boxMargin = "0 \(Metrics.listIndent - Metrics.box)px 0 -\(Metrics.listIndent)px"
+        let syntax = SyntaxRole.allCases.map { ".\(className(of: $0)) { color: \($0.color.css); }" }
+        return """
+            :root { color-scheme: dark; }
+            html, body { margin: 0; padding: 0; background: \(Color.surfaceTerminal.css); }
+            body { font-family: \(sans); \(Text.mdBody.css) color: \(Color.textBody.css);
+              -webkit-font-smoothing: antialiased; overflow-wrap: break-word; }
+            ::selection { background: \(Color.diffSelection.css); }
+            #md-root { max-width: \(Metrics.column)px; margin: 0 auto; box-sizing: border-box;
+              padding: \(Metrics.previewPadding); }
+            body.split #md-root { padding: \(Metrics.splitPadding); }
+            #md-root > :first-child { margin-top: 0; }
+            h1, h2, h3, h4, h5, h6 { color: \(Color.textPrimary.css); }
+            h1 { margin: \(Metrics.h1Gap); padding-bottom: \(Metrics.h1Rule)px;
+              border-bottom: 1px solid \(divider); \(Text.mdH1.css) }
+            h2 { margin: \(Metrics.h2Gap); padding-bottom: \(Metrics.h2Rule)px;
+              border-bottom: 1px solid \(divider); \(Text.mdH2.css) }
+            h3 { margin: \(Metrics.h3Gap); \(Text.title.css) }
+            h4, h5, h6 { margin: \(Metrics.h3Gap); \(Text.heading.css) }
+            p, blockquote, ul, ol, pre, .md-table { margin: 0 0 \(Metrics.blockGap)px; }
+            blockquote { padding: 0 0 0 \(Metrics.quoteIndent)px;
+              border-left: \(Metrics.quoteEdge)px solid \(Color.borderControl.css); color: \(Color.textMuted.css); }
+            blockquote > :last-child { margin-bottom: 0; }
+            ul, ol { padding-left: \(Metrics.listIndent)px; }
+            li::marker { color: \(Color.textMuted.css); }
+            li + li { margin-top: \(Metrics.itemGap)px; }
+            li > ul, li > ol, li > p, li > pre, li > blockquote, li > .md-table { margin: \(Metrics.itemGap)px 0 0; }
+            li.md-task { list-style: none; }
+            .md-box { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+              width: \(Metrics.box)px; height: \(Metrics.box)px; margin: \(boxMargin); vertical-align: -2px; border-radius: \(Int(DesignTokens.Radius.xs))px;
+              border: 1px solid \(Color.borderControl.css); font-size: \(Metrics.boxTick)px; font-weight: 700;
+              line-height: 1; color: \(Color.backdrop.css); }
+            .md-box-on { background: \(Color.accent.css); border-color: \(Color.accent.css); }
+            strong { font-weight: 600; color: \(Color.textPrimary.css); }
+            a { color: \(Color.accentText.css); text-decoration: none; }
+            a:hover { color: \(Color.accentTextHover.css); text-decoration: underline; }
+            code { font-family: \(mono); font-size: \(Metrics.inlineCodeSize)px; padding: \(Metrics.inlineCodePadding);
+              border-radius: \(Int(DesignTokens.Radius.xs))px; background: \(Color.surfaceChrome.css);
+              color: \(Color.textBody.css); }
+            pre { padding: \(Metrics.codePadding); border-radius: \(Int(DesignTokens.Radius.sm))px;
+              background: \(Color.surfaceChrome.css); overflow-x: auto; }
+            pre code { font-family: \(mono); \(Text.code.css) padding: 0; border-radius: 0; background: none;
+              color: \(Color.textTerminal.css); white-space: pre; }
+            \(syntax.joined(separator: "\n"))
+            .md-table { overflow-x: auto; }
+            table { border-collapse: collapse; font-size: \(Int(Text.body.size))px; line-height: \(Metrics.cellLine)px; }
+            th, td { padding: \(Metrics.cellPadding); border: 1px solid \(divider); white-space: nowrap; }
+            th { background: \(Color.surfaceChrome.css); font-weight: \(Text.bodyStrong.weight);
+              color: \(Color.textPrimary.css); }
+            hr { height: 1px; margin: \(Metrics.ruleGap)px 0; border: 0; background: \(divider); }
+            img { max-width: 100%; height: auto; }
+            .md-missing { display: inline-flex; align-items: center; gap: \(Int(DesignTokens.Space.s8))px;
+              height: \(Metrics.missingHeight)px; padding: 0 \(Int(DesignTokens.Space.s10))px; box-sizing: border-box;
+              border: 1px solid \(Color.borderControl.css); border-radius: \(Int(DesignTokens.Radius.sm))px;
+              \(Text.small.css) color: \(Color.textBody.css); vertical-align: middle; }
+            .md-missing svg { color: \(Color.textMuted.css); flex: none; }
+            .md-missing-path { font-family: \(mono); \(Text.monoSmall.css) color: \(Color.textMuted.css); }
+            mark.md-hit { background: \(Color.searchMatch.css); color: \(Color.textPrimary.css); border-radius: 2px; }
+            mark.md-hit.md-current { background: \(Color.searchMatchCurrent.css); color: \(Color.backdrop.css); }
+            #md-empty { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center;
+              justify-content: center; gap: \(Int(DesignTokens.Space.s4))px; padding-bottom: \(Metrics.emptyRise)px;
+              text-align: center; }
+            body.empty #md-empty { display: flex; }
+            #md-empty .title { \(Text.body.css) color: \(Color.textBody.css); }
+            #md-empty .hint { \(Text.small.css) color: \(Color.textMuted.css); }
+            ::-webkit-scrollbar { width: \(Metrics.knob + 4)px; height: \(Metrics.knob + 4)px; background: transparent; }
+            ::-webkit-scrollbar-thumb { border-radius: \(Metrics.knob)px; border: 2px solid transparent;
+              background-clip: padding-box; background-color: rgba(255, 255, 255, \(Metrics.knobAlpha)); }
+            ::-webkit-scrollbar-corner { background: transparent; }
+            """
+    }
+}
+
+extension RGBA {
+    /// The colour in CSS: `#RRGGBB`, or `rgba(…)` when it is see-through.
+    package var css: String {
+        guard alpha < 1 else { return hexString }
+        let components = [red, green, blue].map { String(Int(($0 * 255).rounded())) }
+        return "rgba(\(components.joined(separator: ", ")), \(alpha))"
+    }
+}
+
+extension TextStyle {
+    /// Size, line height and weight as CSS declarations.
+    package var css: String {
+        "font-size: \(Self.number(size))px; line-height: \(Self.number(lineHeight))px; font-weight: \(weight);"
+    }
+
+    private static func number(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(value)
+    }
+}

@@ -11,8 +11,16 @@ let package = Package(
     products: [
         .executable(name: "Drakkar", targets: ["Drakkar"])
     ],
+    dependencies: [
+        // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
+    ],
     targets: [
-        .target(name: "DrakkarCore", swiftSettings: strict),
+        .target(
+            name: "DrakkarCore",
+            dependencies: [.product(name: "Markdown", package: "swift-markdown")],
+            swiftSettings: strict
+        ),
         .target(name: "DrakkarServices", dependencies: ["DrakkarCore"], swiftSettings: strict),
         .target(name: "DrakkarState", dependencies: ["DrakkarCore", "DrakkarServices"], swiftSettings: mainActor),
         // Built by Scripts/build_ghosttykit.sh from a pinned Ghostty commit.

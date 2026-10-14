@@ -50,6 +50,8 @@ package final class FilesStore {
     package internal(set) var deleteRequest: DeleteRequest?
     /// Find in files: query, scope and results.
     package let search: FileSearch
+    /// Editor, Split or Preview of each Markdown file shown other than in Editor, while Drakkar runs.
+    package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let filesServices: FilesServices

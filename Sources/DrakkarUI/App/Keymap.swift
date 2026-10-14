@@ -202,6 +202,13 @@ package enum Keymap {
             defaultKeys: "⌘R",
             selector: "replaceInFile:"
         ),
+        KeyCommand(
+            id: "markdownPreview",
+            name: "Markdown preview",
+            group: "WINDOW",
+            defaultKeys: "⌥⌘P",
+            selector: "cycleMarkdownView:"
+        ),
         KeyCommand(id: "newTab", name: "New tab", group: "TABS & PANES", defaultKeys: "⌘T", selector: "newTab:"),
         KeyCommand(
             id: "reopen",

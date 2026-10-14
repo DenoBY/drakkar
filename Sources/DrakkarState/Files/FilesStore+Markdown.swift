@@ -1,0 +1,86 @@
+import DrakkarCore
+import Foundation
+
+/// How the editor shows a Markdown file: the source, the source beside its preview, or the preview.
+package enum MarkdownViewMode: String, Sendable, CaseIterable {
+    case editor
+    case split
+    case preview
+
+    /// The mode ⌥⌘P moves to: Editor → Split → Preview → Editor.
+    package var next: MarkdownViewMode {
+        switch self {
+        case .editor: .split
+        case .split: .preview
+        case .preview: .editor
+        }
+    }
+}
+
+/// A file of a copy, which keeps its Markdown mode even after its tab closes.
+package struct MarkdownModeKey: Sendable, Hashable {
+    package var copy: URL
+    package var path: String
+}
+
+extension EditorDocument {
+    /// True for `.md` and `.markdown` files, which can show a preview.
+    package var isMarkdown: Bool { MarkdownFile.isMarkdown(path) }
+}
+
+extension FilesStore {
+    /// The mode a file shows in: Editor for any file that is not Markdown or was never switched.
+    package func markdownMode(of document: EditorDocument) -> MarkdownViewMode {
+        guard document.isMarkdown else { return .editor }
+        return markdownModes[MarkdownModeKey(copy: document.copy, path: document.path)] ?? .editor
+    }
+
+    /// Shows a Markdown file in `mode`; the choice lasts until Drakkar quits.
+    package func setMarkdownMode(_ mode: MarkdownViewMode, for document: EditorDocument) {
+        guard document.isMarkdown else { return }
+        markdownModes[MarkdownModeKey(copy: document.copy, path: document.path)] = mode
+    }
+
+    /// Moves a Markdown file to the next mode (⌥⌘P).
+    package func cycleMarkdownMode(of document: EditorDocument) {
+        setMarkdownMode(markdownMode(of: document).next, for: document)
+    }
+
+    /// Reads a file of a copy for a Markdown preview, such as an image it shows.
+    ///
+    /// Nothing outside the copy is read: not by `..`, not through a symlink.
+    ///
+    /// - Parameters:
+    ///   - path: Path relative to the copy's root as a URL writes it, with percent escapes.
+    ///   - copy: Root of the copy.
+    /// - Returns: The bytes; `nil` when the file is outside the copy, missing or unreadable.
+    package func previewResource(_ path: String, in copy: URL) async -> Data? {
+        guard case .file(let relative, _) = MarkdownLinkTarget.resolve("/" + path, from: "") else { return nil }
+        let file = copy.appending(path: relative, directoryHint: .notDirectory)
+        let root = Self.normalized(copy.path(percentEncoded: false))
+        guard Self.normalized(file.path(percentEncoded: false)).hasPrefix(root + "/") else { return nil }
+        return try? await filesServices.files.read(file)
+    }
+
+    /// Opens the file a preview's link points at, in a tab of the same copy.
+    ///
+    /// A Markdown file opens in its own mode, or else in the mode of the file the link is in;
+    /// any other file opens in Editor.
+    ///
+    /// - Parameters:
+    ///   - path: The target relative to the copy's root.
+    ///   - document: The file whose preview has the link.
+    /// - Returns: False when the copy has no such file: nothing opens.
+    @discardableResult
+    package func openMarkdownLink(to path: String, from document: EditorDocument) -> Bool {
+        if let listing = listings[document.copy], listing.isLoaded, !listing.files.contains(path) {
+            return false
+        }
+        let key = MarkdownModeKey(copy: document.copy, path: path)
+        if MarkdownFile.isMarkdown(path), markdownModes[key] == nil {
+            markdownModes[key] = markdownMode(of: document)
+        }
+        open(path, in: document.copy)
+        return true
+    }
+}
