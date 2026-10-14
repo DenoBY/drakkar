@@ -42,9 +42,9 @@ struct FileTreeTests {
         #expect(shown.contains { $0.name == "node_modules/x" })
     }
 
-    @Test("Changes lists changed files only, every folder open")
+    @Test("Changes lists changed files only, folders closed")
     func changes() {
-        let rows = tree.rows(filter: .changes, expanded: [], hideNoise: true)
+        let rows = tree.rows(filter: .changes, expanded: ["daemon"], hideNoise: true)
         #expect(rows.map(\.name) == ["daemon", "conn.py", "scratch.py"])
     }
 

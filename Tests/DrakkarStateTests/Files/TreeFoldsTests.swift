@@ -17,16 +17,16 @@ struct TreeFoldsTests {
         #expect(tree.folders(filter: .changes) == ["src", "src/app"])
     }
 
-    @Test("Changes opens every folder but those in collapsed")
+    @Test("Changes opens only the folders in expanded, like All")
     func changesCollapsed() {
         let tree = FileTree(
             files: ["src/app/a.py", "src/b.py"],
             marks: ["src/app/a.py": .modified, "src/b.py": .added]
         )
-        #expect(tree.rows(filter: .changes, expanded: [], hideNoise: true).map(\.id).count == 4)
-        let rows = tree.rows(filter: .changes, expanded: [], collapsed: ["src"], hideNoise: true)
-        #expect(rows.map(\.id) == ["src/"])
-        #expect(rows.first?.isExpanded == false)
+        let closed = tree.rows(filter: .changes, expanded: [], hideNoise: true)
+        #expect(closed.map(\.id) == ["src/"])
+        #expect(closed.first?.isExpanded == false)
+        #expect(tree.rows(filter: .changes, expanded: ["src"], hideNoise: true).count == 3)
     }
 
     @Test("The shown rows decide what Expand all and Collapse all can do")
@@ -101,12 +101,10 @@ struct FilesTreeButtonsTests {
         #expect(store.expanded[project.main.path] == [".venv", "src", "src/app"])
     }
 
-    @Test("Changes folds on its own: Collapse all, a click and Expand all leave All untouched")
+    @Test("Changes folds on its own: Collapse all, a click and Expand all leave All as the reveal left it")
     func changesFolds() async {
         let (store, project) = await makeStore(Self.listing)
         store.filter = .changes
-        #expect(store.rows.map(\.id) == ["src/app/", "src/app/a.py"])
-        store.collapseAll()
         #expect(store.rows.map(\.id) == ["src/app/"])
         #expect(store.folds(of: store.rows) == TreeFolds(canExpand: true, canCollapse: false))
         store.expandParents(of: "src/app/a.py")
@@ -115,7 +113,7 @@ struct FilesTreeButtonsTests {
         #expect(store.rows.count == 1)
         store.expandAll()
         #expect(store.rows.count == 2)
-        #expect(store.expanded[project.main.path] == nil)
+        #expect(store.expanded[project.main.path] == ["src", "src/app"])
     }
 
     @Test("Select opened file opens the file's folders; in Changes an unchanged file switches to All")
