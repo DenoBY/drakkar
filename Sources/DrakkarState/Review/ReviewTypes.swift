@@ -210,6 +210,43 @@ package nonisolated enum ReviewTree {
         )
     }
 
+    /// Closes the folders of the UNVERSIONED group the first time they show, so opening the group does not
+    /// bring a wall of untracked files; the folders on the way to `reveal` stay open.
+    ///
+    /// - Parameters:
+    ///   - untracked: The untracked files, the group's content.
+    ///   - keyPrefix: What goes before a folder's path in the keys of `collapsed`.
+    ///   - reveal: The picked untracked file, if any.
+    ///   - seen: Keys already decided; the user's later folding is not touched.
+    ///   - collapsed: Keys of the closed folders.
+    package static func foldNewFolders(
+        of untracked: [ReviewFile],
+        keyPrefix: String,
+        reveal: String?,
+        seen: inout Set<String>,
+        collapsed: inout Set<String>
+    ) {
+        for row in rows(untracked) {
+            guard case .folder(let path, _, _, _, _) = row, seen.insert(keyPrefix + path).inserted else { continue }
+            if let reveal, reveal.hasPrefix(path + "/") { continue }
+            collapsed.insert(keyPrefix + path)
+        }
+    }
+
+    /// Opens the folders of the UNVERSIONED group on the way to the untracked file `path`.
+    package static func revealFolders(
+        to path: String,
+        in untracked: [ReviewFile],
+        keyPrefix: String,
+        collapsed: inout Set<String>
+    ) {
+        for row in rows(untracked) {
+            if case .folder(let folder, _, _, _, _) = row, path.hasPrefix(folder + "/") {
+                collapsed.remove(keyPrefix + folder)
+            }
+        }
+    }
+
     /// What Expand all and Collapse all can do with the shown `rows`.
     ///
     /// Expand all leaves the UNVERSIONED group as it is, so a closed group gives it nothing to do; Collapse
