@@ -37,6 +37,8 @@ package final class ChangedFilesTree: FlippedView {
     var onUnversionedFold: ((Bool) -> Void)?
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
+    /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
+    private var seenUnversioned: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
     /// Key of the highlighted row when the keyboard or a click left it on a folder or on a file not
@@ -47,6 +49,8 @@ package final class ChangedFilesTree: FlippedView {
     private var picked: String?
     /// Key of the row whose menu is open: it stays lit until the menu closes.
     private var menuPath: String?
+
+    private static let folderPrefix = ReviewTreeRow.unversionedKey + "/"
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
@@ -70,11 +74,22 @@ package final class ChangedFilesTree: FlippedView {
         unversionedOpen: Bool = false,
         resetFolds: Bool = false
     ) {
-        if resetFolds { collapsed = [] }
+        if resetFolds {
+            collapsed = []
+            seenUnversioned = []
+        }
         let wanted = Shown(files: files, selected: selected, notes: notes, unversionedOpen: unversionedOpen)
         if shown == wanted, !resetFolds { return }
         if selected != shown?.selected {
             if selected == picked { picked = nil } else { cursor = nil }
+            if let selected, let file = files.first(where: { $0.path == selected }), file.kind == .untracked {
+                ReviewTree.revealFolders(
+                    to: selected,
+                    in: files.filter { $0.kind == .untracked },
+                    keyPrefix: Self.folderPrefix,
+                    collapsed: &collapsed
+                )
+            }
         }
         shown = wanted
         rebuild()
@@ -88,6 +103,16 @@ package final class ChangedFilesTree: FlippedView {
 
     private func rebuild() {
         guard let shown else { return }
+        if shown.unversionedOpen {
+            let picked = shown.files.first { $0.path == shown.selected && $0.kind == .untracked }
+            ReviewTree.foldNewFolders(
+                of: shown.files.filter { $0.kind == .untracked },
+                keyPrefix: Self.folderPrefix,
+                reveal: picked?.path,
+                seen: &seenUnversioned,
+                collapsed: &collapsed
+            )
+        }
         subviews.forEach { $0.removeFromSuperview() }
         var y: CGFloat = 0
         let width = frame.width

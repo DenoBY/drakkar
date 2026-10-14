@@ -53,6 +53,44 @@ struct UnversionedGroupTests {
         #expect(rows[3].scope == .unversioned)
     }
 
+    @Test("Folders of the group close on arrival, apart from the way to the picked file; later folding is kept")
+    func foldersArriveClosed() {
+        let untracked = files.filter { $0.kind == .untracked }
+        let prefix = ReviewTreeRow.unversionedKey + "/"
+        var seen: Set<String> = []
+        var collapsed: Set<String> = []
+        ReviewTree.foldNewFolders(
+            of: untracked,
+            keyPrefix: prefix,
+            reveal: nil,
+            seen: &seen,
+            collapsed: &collapsed
+        )
+        #expect(collapsed == [prefix + "notes", prefix + "src"])
+        collapsed = []
+        ReviewTree.foldNewFolders(
+            of: untracked,
+            keyPrefix: prefix,
+            reveal: nil,
+            seen: &seen,
+            collapsed: &collapsed
+        )
+        #expect(collapsed.isEmpty)
+
+        seen = []
+        ReviewTree.foldNewFolders(
+            of: untracked,
+            keyPrefix: prefix,
+            reveal: "src/new.py",
+            seen: &seen,
+            collapsed: &collapsed
+        )
+        #expect(collapsed == [prefix + "notes"])
+        collapsed = [prefix + "src", prefix + "notes"]
+        ReviewTree.revealFolders(to: "src/new.py", in: untracked, keyPrefix: prefix, collapsed: &collapsed)
+        #expect(collapsed == [prefix + "notes"])
+    }
+
     @Test("Without untracked files there is no group; files order tracked ones first")
     func noGroupAndOrder() {
         let tracked = files.filter { $0.kind != .untracked }

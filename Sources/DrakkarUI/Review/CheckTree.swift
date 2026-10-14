@@ -34,6 +34,8 @@ final class CheckTree: FlippedView {
     private var selected: String?
     /// Keys of folded rows: ``Row/key``.
     private var collapsed: Set<String> = []
+    /// Keys of the folders of a section with its own fold already closed on arrival.
+    private var seenFolders: Set<String> = []
     private var rows: [Row] = []
     /// Key of the current row; the selected file's until the keyboard or a click moves it.
     private var cursor: String?
@@ -73,7 +75,19 @@ final class CheckTree: FlippedView {
     ///   - selected: The file picked for its diff; the cursor goes to it when it changes.
     func show(_ sections: [Section], checked: Set<String>, selected: String? = nil) {
         guard sections != self.sections || checked != self.checked || selected != self.selected else { return }
-        if selected != self.selected { cursor = selected.map { "/" + $0 } }
+        if selected != self.selected {
+            cursor = selected.map { "/" + $0 }
+            if let selected {
+                for (index, section) in sections.enumerated() where section.isOpen != nil {
+                    ReviewTree.revealFolders(
+                        to: selected,
+                        in: section.files,
+                        keyPrefix: Row.root(section: index).key,
+                        collapsed: &collapsed
+                    )
+                }
+            }
+        }
         self.sections = sections
         self.checked = checked
         self.selected = selected
@@ -116,6 +130,16 @@ final class CheckTree: FlippedView {
             let root = Row.root(section: index)
             rows.append(root)
             guard isOpen(root) else { continue }
+            if section.isOpen != nil {
+                // A section the owner folds is UNVERSIONED: its folders open closed.
+                ReviewTree.foldNewFolders(
+                    of: section.files,
+                    keyPrefix: root.key,
+                    reveal: section.files.first { $0.path == selected }?.path,
+                    seen: &seenFolders,
+                    collapsed: &collapsed
+                )
+            }
             let folded = Set(
                 collapsed.compactMap { key in key.hasPrefix(root.key) ? String(key.dropFirst(root.key.count)) : nil }
             )
