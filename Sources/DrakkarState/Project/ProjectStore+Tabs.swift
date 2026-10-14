@@ -142,6 +142,22 @@ extension ProjectStore {
         return pane
     }
 
+    /// Opens a shell for a command the user runs himself, as Install in terminal does: the
+    /// Workspaces mode, the active tab split right with the shell in its folder, or a new shell tab
+    /// when no tab holds panes.
+    ///
+    /// - Returns: The new shell pane.
+    package func openShellOnTheRight() -> PaneModel? {
+        if let tab = activeTab, tab.content == .panes {
+            let pane = PaneModel(kind: .shell, directory: tab.workspacePath)
+            tab.addRight(pane)
+            launch(pane, start: nil)
+            activate(tab)
+            return pane
+        }
+        return newTab(.shell).orderedPanes.first
+    }
+
     // MARK: - Closing
 
     /// Closes the focused pane (⌘W); the last pane closes its tab.

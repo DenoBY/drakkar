@@ -28,12 +28,26 @@ private enum NoticeMetrics {
     static let fadeDuration: TimeInterval = 0.4
 }
 
+/// A link of a notice: `Install in terminal`, `Copy command`.
+package struct NoticeLink {
+    package var title: String
+    package var toolTip: String?
+    /// Runs when the link is clicked; the notice closes first.
+    package var run: () -> Void
+
+    package init(_ title: String, toolTip: String? = nil, run: @escaping () -> Void) {
+        self.title = title
+        self.toolTip = toolTip
+        self.run = run
+    }
+}
+
 /// A notice at the bottom right of the window that fades by itself: `● Initialized git in notes`.
 package final class NoticeView: Surface {
     private let dot: StatusDotView
     private let title: TextLabel
     private let detail: TextLabel?
-    private let action: ChromeButton?
+    private let links: [ChromeButton]
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)
     private weak var host: OverlayHost?
     private var fadeTask: Task<Void, Never>?
@@ -46,7 +60,7 @@ package final class NoticeView: Surface {
     /// Runs once when the notice goes, whether by ×, its link, or fading.
     package var onClose: (() -> Void)?
 
-    /// Creates a notice.
+    /// Creates a notice with at most one link.
     ///
     /// - Parameters:
     ///   - dot: Colour of the dot before the title.
@@ -55,22 +69,33 @@ package final class NoticeView: Surface {
     ///   - actionTitle: A link after the detail, such as `Commit…`; on a line of its own when the
     ///     detail leaves no room for it.
     ///   - onAction: Runs when the link is clicked; the notice closes.
-    package init(
+    package convenience init(
         dot: DotStyle,
         title: String,
         detail: String? = nil,
         actionTitle: String? = nil,
         onAction: (() -> Void)? = nil
     ) {
+        let link = actionTitle.map { NoticeLink($0) { onAction?() } }
+        self.init(dot: dot, title: title, detail: detail, links: link.map { [$0] } ?? [])
+    }
+
+    /// Creates a notice with links after the detail, wrapped as the board's `flex-wrap` row.
+    ///
+    /// - Parameters:
+    ///   - dot: Colour of the dot before the title.
+    ///   - title: First line.
+    ///   - detail: Muted text under the title; wraps onto up to three lines.
+    ///   - links: Links after the detail, in order; each closes the notice.
+    package init(dot: DotStyle, title: String, detail: String?, links: [NoticeLink]) {
         self.dot = StatusDotView(dot, diameter: Metrics.dotLarge)
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         self.detail = detail.map(Self.detailLabel)
-        if let actionTitle {
-            let button = ChromeButton(actionTitle, style: .link)
+        self.links = links.map { link in
+            let button = ChromeButton(link.title, style: .link)
             button.textFont = DesignTokens.Text.small.nsFont
-            action = button
-        } else {
-            action = nil
+            button.toolTip = link.toolTip
+            return button
         }
         super.init(
             background: Theme.Color.surfaceChrome,
@@ -80,11 +105,13 @@ package final class NoticeView: Surface {
         closeButton.iconSize = NoticeMetrics.closeIcon
         closeButton.toolTip = "Dismiss"
         closeButton.onPress = { [weak self] in self?.close() }
-        action?.onPress = { [weak self] in
-            self?.close()
-            onAction?()
+        for (button, link) in zip(self.links, links) {
+            button.onPress = { [weak self] in
+                self?.close()
+                link.run()
+            }
         }
-        [self.dot, self.title, self.detail, action, closeButton].compactMap(\.self).forEach(addSubview)
+        ([self.dot, self.title, self.detail, closeButton].compactMap(\.self) + self.links).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -191,48 +218,56 @@ package final class NoticeView: Surface {
         place(title, x: left + Dims.textX, top: Dims.paddingTop, height: Dims.titleHeight, width: titleWidth)
         let arranged = arrangement(width: bounds.width)
         if let detail, let frame = arranged.detail { detail.frame = frame }
-        if let action, let frame = arranged.action { action.frame = frame }
+        for (link, frame) in zip(links, arranged.links) { link.frame = frame }
     }
 
     /// Frames under the title and the height they make.
     private struct Arrangement {
         var detail: NSRect?
-        var action: NSRect?
+        var links: [NSRect] = []
         var height: CGFloat
     }
 
-    /// The board's `flex-wrap` row: the link follows the detail when both fit on one line; otherwise
-    /// the detail wraps across the whole width and the link starts the next line, inside the card.
+    /// Lays out the board's `flex-wrap` row under the title.
+    ///
+    /// Each link follows on the line while it fits, else starts the next one. A detail longer than
+    /// a line wraps across the whole width and the links start under it, inside the card.
     private func arrangement(width: CGFloat) -> Arrangement {
         typealias Dims = NoticeMetrics
         var result = Arrangement(height: Dims.oneLineHeight)
-        guard detail != nil || action != nil else { return result }
+        guard detail != nil || !links.isEmpty else { return result }
         let x = Dims.paddingLeft + Dims.textX
         let room = max(0, width - x - Dims.paddingRight)
-        let actionWidth = action.map { min($0.intrinsicContentSize.width, max(0, room - Dims.labelInset)) } ?? 0
-        var actionX = x
-        var actionTop = Dims.secondLineTop
-        var bottom = Dims.secondLineTop + Dims.lineHeight
+        let gap = DesignTokens.Space.s12
+        // A link that starts a line under the detail lines up with the detail's inset text.
+        let lineStart = detail == nil ? x : x + Dims.labelInset
+        var lineTop = Dims.secondLineTop
+        // Where the current line's last item ends; `nil` while the line is empty.
+        var lineEnd: CGFloat?
         if let detail {
             let oneLine = detail.fittingHeight(width: .greatestFiniteMagnitude)
             let slack = (Dims.lineHeight - oneLine) / 2
             let detailWidth = detail.fittingWidth
-            let gap = DesignTokens.Space.s12
-            if detailWidth + (action == nil ? 0 : gap + actionWidth) <= room {
-                result.detail = NSRect(x: x, y: Dims.secondLineTop + slack, width: detailWidth, height: oneLine)
-                actionX = x + detailWidth + gap
+            if detailWidth <= room {
+                result.detail = NSRect(x: x, y: lineTop + slack, width: detailWidth, height: oneLine)
+                lineEnd = x + detailWidth
             } else {
                 let height = detail.fittingHeight(width: room)
-                result.detail = NSRect(x: x, y: Dims.secondLineTop + slack, width: room, height: height)
-                bottom = Dims.secondLineTop + height + slack * 2
-                actionTop = bottom
-                actionX = x + Dims.labelInset
-                if action != nil { bottom += Dims.lineHeight }
+                result.detail = NSRect(x: x, y: lineTop + slack, width: room, height: height)
+                lineTop += height + slack * 2
             }
         }
-        if action != nil {
-            result.action = NSRect(x: actionX, y: actionTop, width: actionWidth, height: Dims.lineHeight)
+        for link in links {
+            let linkWidth = min(link.intrinsicContentSize.width, max(0, room - Dims.labelInset))
+            if let end = lineEnd, end + gap + linkWidth > x + room {
+                lineTop += Dims.lineHeight
+                lineEnd = nil
+            }
+            let linkX = lineEnd.map { $0 + gap } ?? lineStart
+            result.links.append(NSRect(x: linkX, y: lineTop, width: linkWidth, height: Dims.lineHeight))
+            lineEnd = linkX + linkWidth
         }
+        let bottom = lineEnd == nil ? lineTop : lineTop + Dims.lineHeight
         result.height = bottom + Dims.paddingBottom
         return result
     }

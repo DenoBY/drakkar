@@ -2,10 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 import Observation
+import os
 
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, terminal, agents, git, keymap
+    case general, appearance, terminal, agents, git, languages, keymap
 
     package var id: String { rawValue }
 
@@ -17,6 +18,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .terminal: "Terminal"
         case .agents: "Agents"
         case .git: "Workspaces & Git"
+        case .languages: "Languages"
         case .keymap: "Keymap"
         }
     }
@@ -29,6 +31,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .terminal: "m4 17 6-6-6-6M12 19h8"
         case .agents: "M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"
         case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
         }
     }
@@ -120,6 +123,25 @@ enum SettingsCatalog {
         + Keymap.commands.map {
             SettingsEntry(page: .keymap, id: "key." + $0.id, words: [$0.name, $0.defaultKeys, "shortcut"])
         }
+        + languageEntries
+
+    /// The built-in language servers by name, extensions and binary, plus the page itself.
+    private static var languageEntries: [SettingsEntry] {
+        let page = SettingsEntry(
+            page: .languages,
+            id: "lsp",
+            words: ["Languages", "Language servers", "LSP", "lsp.json", "Check again", "Install in terminal"]
+        )
+        let servers = LanguageServerCatalog.entries(builtIn: BuiltInLanguageServers.file, user: nil).map { entry in
+            SettingsEntry(
+                page: .languages,
+                id: "lang." + entry.language,
+                words: [LanguageServerCatalog.name(of: entry.language)] + (entry.config.extensions ?? [])
+                    + (entry.config.command?.prefix(1) ?? [])
+            )
+        }
+        return [page] + servers
+    }
 
     /// Entries whose words contain `query`, ignoring case; every entry for an empty query.
     static func matches(_ query: String) -> [SettingsEntry] {
@@ -154,7 +176,15 @@ package final class SettingsModel {
     @ObservationIgnored let shells: [String]
     /// The login shell from the environment.
     @ObservationIgnored let loginShell: String
+    /// Settings › Languages.
+    @ObservationIgnored package let languages: LanguageServersStore
+    /// Install in terminal: types a command in the frontmost project window and returns that
+    /// project's name; `nil` when no project is open.
+    @ObservationIgnored package var installInTerminal: ((String) -> String?)?
+    /// Brings the pane of the last Install in terminal to the front.
+    @ObservationIgnored package var showInstallPane: (() -> Void)?
 
+    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
     private static let knownShells = [
         "/bin/zsh", "/bin/bash", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish",
         "/opt/homebrew/bin/nu",
@@ -165,10 +195,12 @@ package final class SettingsModel {
     /// - Parameters:
     ///   - app: Settings are read from and saved through it.
     ///   - updates: The update check, for Settings › General.
+    ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file, shown at the bottom.
-    package init(app: AppStore, updates: UpdateChecker, settingsPath: String) {
+    package init(app: AppStore, updates: UpdateChecker, languages: LanguageServersStore, settingsPath: String) {
         self.app = app
         self.updates = updates
+        self.languages = languages
         self.settingsPath = settingsPath
         loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         shells = Self.knownShells.filter { FileManager.default.isExecutableFile(atPath: $0) }
@@ -248,6 +280,39 @@ package final class SettingsModel {
         self.page = page
         openMenu = nil
         recording = nil
+        languages.installing = nil
+    }
+
+    // MARK: - Languages
+
+    /// True while a project window is open: Install in terminal needs a project to type in.
+    var canInstallInTerminal: Bool {
+        app.windows.contains { !$0.projects.isEmpty }
+    }
+
+    /// Types the install command of a missing server in the frontmost project, not run.
+    func installInTerminal(_ listing: LanguageServerListing) {
+        guard let command = listing.installCommand, let project = installInTerminal?(command) else { return }
+        languages.installing = LanguageServersStore.InstallNote(language: listing.language, project: project)
+    }
+
+    /// Opens the user's `lsp.json` in the default editor, creating it with an empty list first.
+    func openUserConfig() {
+        Task {
+            let url: URL
+            do {
+                url = try await languages.prepareUserConfig()
+            } catch {
+                Self.log.error("lsp.json not created: \(String(describing: error), privacy: .private)")
+                return
+            }
+            if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+    }
+
+    /// The status bar's path: `lsp.json` on Languages, the settings file elsewhere.
+    var footerPath: String {
+        page == .languages ? (languages.userConfigPath as NSString).abbreviatingWithTildeInPath : settingsPath
     }
 
     // MARK: - Shortcuts

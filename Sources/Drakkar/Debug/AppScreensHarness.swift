@@ -10,8 +10,9 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
-/// agents, git, keymap), settings-select, settings-recording, settings-search. Projects come from
-/// `~/Projects`; nothing of the real support folder is read or written.
+/// agents, git, languages, keymap), settings-select, settings-recording, settings-search,
+/// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
+/// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
 final class AppScreensHarness {
     private let state: String
@@ -58,6 +59,16 @@ final class AppScreensHarness {
             store: store,
             updates: updates,
             terminalApp: terminalApp,
+            languages: LanguageServersStore(
+                scanner: SystemLanguageServerScanner(
+                    locator: LanguageServerLocator(
+                        environment: SessionEnvironment.current,
+                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
+                        userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
+                        cacheDirectory: folder.file("lsp").path(percentEncoded: false)
+                    )
+                )
+            ),
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
             version: "0.1.0"
         )
@@ -154,6 +165,11 @@ final class AppScreensHarness {
         guard let window else { return }
         let notices = [
             NoticeView.serverNotInstalled(
+                "pyright",
+                message: "pyright-langserver not installed — run: brew install pyright",
+                installInTerminal: { _ in }
+            ),
+            NoticeView.serverNotInstalled(
                 "intelephense",
                 message: "intelephense not installed — run: npm install -g intelephense"
             ),
@@ -190,6 +206,14 @@ final class AppScreensHarness {
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = "font"
+        case "settings-installing":
+            let config = #"{"servers": {"ruby": {"command": ["bundle", "exec", "ruby-lsp"]}}}"#
+            FileManager.default.createFile(
+                atPath: folder.file("lsp.json").path(percentEncoded: false),
+                contents: Data(config.utf8)
+            )
+            screens.openSettings(page: "languages")
+            model.languages.installing = LanguageServersStore.InstallNote(language: "java", project: "drakkar")
         default:
             screens.openSettings(page: page)
         }

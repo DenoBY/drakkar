@@ -14,8 +14,15 @@ package final class TerminalPool {
     private let app: TerminalApp
     private let store: AppStore
     private var terminals: [UUID: Entry] = [:]
+    /// Text waiting for the prompt of a new shell, by pane.
+    private var pendingInput: [UUID: String] = [:]
     private var pruning: ObservationLoop?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
+    /// the keyboard a moment later, and text that comes sooner is echoed once more above the prompt.
+    private static let promptSettle = Duration.milliseconds(300)
+    /// A shell without integration never reports its folder: the text goes after this long anyway.
+    private static let promptTimeout = Duration.seconds(3)
 
     private struct Entry {
         let generation: Int
@@ -44,10 +51,36 @@ package final class TerminalPool {
         let view = TerminalView(app: app, launch: launch)
         view.onEvent = { [weak self, weak project, weak pane] event in
             guard let self, let project, let pane else { return }
+            if case .workingDirectoryChanged = event { self.promptIsUp(in: pane.id) }
             self.handle(event, pane: pane, project: project)
         }
         terminals[pane.id] = Entry(generation: pane.generation, view: view)
         return view
+    }
+
+    /// Types `text` at the prompt of a new shell pane once the prompt is up, without Return: the
+    /// user reads the command and runs it.
+    package func typeAtPrompt(_ text: String, in pane: PaneModel, project: ProjectStore) {
+        guard terminal(for: pane, in: project) != nil else { return }
+        pendingInput[pane.id] = text
+        let id = pane.id
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.promptTimeout)
+            self?.typePendingInput(of: id)
+        }
+    }
+
+    private func promptIsUp(in paneID: UUID) {
+        guard pendingInput[paneID] != nil else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.promptSettle)
+            self?.typePendingInput(of: paneID)
+        }
+    }
+
+    private func typePendingInput(of paneID: UUID) {
+        guard let text = pendingInput.removeValue(forKey: paneID), let view = terminals[paneID]?.view else { return }
+        view.sendText(text)
     }
 
     /// The terminal of a pane if it exists, without creating one.
@@ -60,6 +93,7 @@ package final class TerminalPool {
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
             terminals[id] = nil
+            pendingInput[id] = nil
         }
     }
 

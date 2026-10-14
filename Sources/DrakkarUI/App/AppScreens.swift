@@ -34,12 +34,14 @@ package final class AppScreens {
     ///   - store: The app state.
     ///   - updates: The update check.
     ///   - terminalApp: Gets the terminal settings whenever they change.
+    ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file as shown in the Settings window.
     ///   - version: The app version.
     package init(
         store: AppStore,
         updates: UpdateChecker,
         terminalApp: TerminalApp,
+        languages: LanguageServersStore,
         settingsPath: String,
         version: String
     ) {
@@ -47,7 +49,12 @@ package final class AppScreens {
         self.updates = updates
         self.terminalApp = terminalApp
         self.version = version
-        settingsModel = SettingsModel(app: store, updates: updates, settingsPath: settingsPath)
+        settingsModel = SettingsModel(
+            app: store,
+            updates: updates,
+            languages: languages,
+            settingsPath: settingsPath
+        )
     }
 
     /// Applies terminal settings and shortcuts as they change, and shows newer releases.
