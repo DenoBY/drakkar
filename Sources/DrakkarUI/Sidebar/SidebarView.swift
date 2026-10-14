@@ -200,16 +200,21 @@ package final class StatusBarView: Surface {
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let right = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var loop: ObservationLoop?
+    /// The pane and grid last rendered: a change of the same pane's grid is a resize.
+    private var lastGrid: (pane: ObjectIdentifier, grid: TerminalGrid)?
+    private var gridHider: Timer?
+    private var showsGrid = false
 
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        right.alignment = .right
-        [location, branch, counts, right].forEach(addSubview)
+        [location, branch, counts, panesLabel, gridLabel, shellLabel].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -235,12 +240,38 @@ package final class StatusBarView: Surface {
             ? NSAttributedString() : branchText(project, workspace: workspace)
         counts.attributedStringValue = countsText(project.counts)
         let panes = tab?.orderedPanes.count ?? 0
-        var paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
-        if let grid = tab?.focusedPane?.terminalGrid { paneText += " · \(grid.columns)×\(grid.rows)" }
+        let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
+        trackResize(of: tab?.focusedPane)
         // Panes and the shell belong to terminal tabs, which Review does not show.
-        right.stringValue =
-            project.mode == .review ? "" : paneText + "      " + PaneView.shellName(project.app?.settings.shell)
+        let inReview = project.mode == .review
+        panesLabel.stringValue = inReview ? "" : paneText
+        shellLabel.stringValue = inReview ? "" : PaneView.shellName(project.app?.settings.shell)
+        if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
+            gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
+        } else {
+            gridLabel.stringValue = ""
+        }
         needsLayout = true
+    }
+
+    /// The size shows while a window or split resize changes the focused pane's grid, and
+    /// hides a second after it stops.
+    private func trackResize(of pane: PaneModel?) {
+        guard let pane, let grid = pane.terminalGrid else {
+            lastGrid = nil
+            return
+        }
+        let id = ObjectIdentifier(pane)
+        defer { lastGrid = (id, grid) }
+        guard let last = lastGrid, last.pane == id, last.grid != grid else { return }
+        showsGrid = true
+        gridHider?.invalidate()
+        gridHider = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.showsGrid = false
+                self?.render()
+            }
+        }
     }
 
     private func branchText(_ project: ProjectStore, workspace: WorkspaceModel) -> NSAttributedString {
@@ -301,7 +332,11 @@ package final class StatusBarView: Surface {
             place(label, x: x, height: height, width: width)
             x += width + Dims.statusGap - Dims.labelSlack
         }
-        let width = right.fittingWidth
-        place(right, x: bounds.width - Dims.statusPadding - width, height: height, width: width)
+        var right = bounds.width - Dims.statusPadding
+        for label in [shellLabel, gridLabel, panesLabel] where !label.stringValue.isEmpty {
+            let width = label.fittingWidth
+            place(label, x: right - width, height: height, width: width)
+            right -= width + Dims.statusGap - Dims.labelSlack
+        }
     }
 }
