@@ -263,14 +263,18 @@ struct Harness {
     let sleepGuard = FakeSleepGuard()
     let root: URL
 
-    init(repository: FakeRepository = FakeRepository()) {
-        root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
-        files.add(root, .folder)
-        git = FakeGit(root: root, repository: repository)
+    /// - Parameters:
+    ///   - repository: What the fake git describes.
+    ///   - root: A real folder to open instead of a made-up one.
+    ///   - client: Git to use instead of the fake, such as the real one on `root`.
+    init(repository: FakeRepository = FakeRepository(), root: URL? = nil, client: (any GitClient)? = nil) {
+        self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
+        files.add(self.root, .folder)
+        git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
-                git: git,
+                git: client ?? git,
                 worktrees: worktrees,
                 claudeLocator: locator,
                 hookServer: FakeHookServer(),
