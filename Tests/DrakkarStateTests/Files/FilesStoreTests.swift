@@ -284,6 +284,37 @@ struct FilesStoreTests {
         #expect(store.rows.map(\.id).contains("src/app/a.py"))
     }
 
+    @Test("Opening the shown tab again with Open file opens the folders closed since and asks the tree to scroll")
+    func reopenShownTabExpandsParents() async {
+        let (store, project) = await makeStore()
+        var listing = FilesStore.Listing()
+        listing.files = ["docs/faq/overview.md", "docs/intro.md", "z.py"]
+        listing.isLoaded = true
+        store.listings[project.main.path] = listing
+        store.open("docs/faq/overview.md", in: project.main.path)
+        store.collapseAll()
+        store.treeReveal = nil
+        #expect(store.rows.map(\.id) == ["docs/", "z.py"])
+        store.open("docs/faq/overview.md", in: project.main.path)
+        #expect(store.rows.map(\.id) == ["docs/", "docs/faq/", "docs/faq/overview.md", "docs/intro.md", "z.py"])
+        #expect(store.treeReveal?.path == "docs/faq/overview.md")
+        #expect(store.treeReveal?.copy == project.main.path)
+    }
+
+    @Test("Opening a file of a copy not listed yet asks the tree to scroll to it in that copy")
+    func openUnlistedCopyRequestsReveal() async {
+        let (store, project) = await makeStore()
+        let other = project.main.path.appending(path: "other-copy", directoryHint: .isDirectory)
+        store.open("README.md", in: project.main.path)
+        let first = store.treeReveal
+        store.open("docs/faq/overview.md", in: other)
+        #expect(store.copyPath == other)
+        #expect(store.expanded[other] == ["docs", "docs/faq"])
+        #expect(store.treeReveal?.copy == other)
+        #expect(store.treeReveal?.path == "docs/faq/overview.md")
+        #expect(store.treeReveal != first)
+    }
+
     @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
     func treeKeys() async {
         let (store, project) = await makeStore()

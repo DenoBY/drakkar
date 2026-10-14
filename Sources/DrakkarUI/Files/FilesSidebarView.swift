@@ -20,8 +20,10 @@ package final class FilesSidebarView: FlippedView {
     private var menuRow: String?
     /// The row the keyboard is on, by id; `nil` puts it on the file of the active tab.
     private var cursor: String?
-    /// The file Select opened file scrolls to once its row is in the table: another copy lists first.
-    private var pendingReveal: String?
+    /// The file the store asked to show, scrolled to once its row is in the table: another copy lists first.
+    private var pendingReveal: TreeReveal?
+    /// The store's request already taken into ``pendingReveal``.
+    private var takenReveal: TreeReveal?
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
@@ -70,8 +72,10 @@ package final class FilesSidebarView: FlippedView {
     // MARK: - Render
 
     private func render() {
-        let shownPath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
-        let revealing = shownPath != nil && shownPath != renderState.active
+        if let reveal = store.treeReveal, reveal != takenReveal {
+            takenReveal = reveal
+            pendingReveal = reveal
+        }
         copyButton.title = store.name(of: store.copyPath)
         copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.filter == .all ? 0 : 1
@@ -112,18 +116,18 @@ package final class FilesSidebarView: FlippedView {
             renderState = state
             table.reloadData()
             focusEditingRow()
-            if revealing, let shownPath { revealRow(shownPath) }
         }
-        if let pendingReveal, revealRow(pendingReveal) { self.pendingReveal = nil }
+        if let pendingReveal, pendingReveal.copy != store.copyPath || revealRow(pendingReveal.path) {
+            self.pendingReveal = nil
+        }
         needsLayout = true
     }
 
     /// Select opened file: opens the active file's folders and scrolls to its row; the editor keeps the keyboard.
     private func revealActiveFile() {
-        guard let path = store.revealActive() else { return }
+        guard store.revealActive() != nil else { return }
         // The cursor follows the active file again, so its row is the one lit.
         cursor = nil
-        pendingReveal = path
         render()
     }
 
