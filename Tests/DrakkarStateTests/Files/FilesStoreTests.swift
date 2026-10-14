@@ -26,10 +26,26 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         let files = contents.withLock {
             $0.keys.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
         }
-        return FileListing(files: files.sorted())
+        return FileListing(files: files.sorted(), ignored: ignored.withLock { $0 })
     }
 
-    func entries(of folder: URL) async throws -> [FolderEntry] { [] }
+    /// Ignored entries every listing reports; folders end with `/`.
+    let ignored = Mutex<[String]>([])
+    /// Folders read from disk, by absolute path without the trailing `/`.
+    let folders = Mutex<[String: [FolderEntry]]>([:])
+    /// Time each folder read takes.
+    let entriesDelay = Mutex<Duration>(.zero)
+    let folderReads = Mutex<Int>(0)
+
+    func entries(of folder: URL) async throws -> [FolderEntry] {
+        let delay = entriesDelay.withLock { $0 }
+        if delay > .zero { try await Task.sleep(for: delay) }
+        folderReads.withLock { $0 += 1 }
+        var path = folder.path(percentEncoded: false)
+        if path.hasSuffix("/") { path.removeLast() }
+        guard let entries = folders.withLock({ $0[path] }) else { throw ProjectFilesError.failed("missing") }
+        return entries
+    }
 
     func read(_ file: URL) async throws -> Data {
         guard let data = contents.withLock({ $0[file.path(percentEncoded: false)] }) else {

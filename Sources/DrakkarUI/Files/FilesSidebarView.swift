@@ -83,7 +83,11 @@ package final class FilesSidebarView: FlippedView {
         filter.toolTip = count == 1 ? "1 changed file" : "\(count) changed files"
         let rows = store.rows
         controls.update(store.folds(of: rows), canLocate: store.active != nil)
-        var next: [TreeItem] = rows.map { .row($0) }
+        let loading = store.loadingFolders[store.copyPath] ?? []
+        var next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
+            guard row.isFolder, row.isExpanded, loading.contains(row.path) else { return [.row(row)] }
+            return [.row(row), .loading(depth: row.depth + 1)]
+        }
         if let folder = store.newFileFolder {
             let parentIndex = next.firstIndex { item in
                 if case .row(let row) = item { return row.isFolder && row.path == folder }
@@ -499,6 +503,8 @@ private enum TreeItem: Equatable {
     case row(FileTreeRow)
     /// The name field of New file….
     case newFile(folder: String, depth: Int)
+    /// Loading… under an ignored folder whose read from disk is slow.
+    case loading(depth: Int)
 }
 
 extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
@@ -552,6 +558,8 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
                 self?.cancelEditing { self?.store.cancelNewFile() }
             }
             _ = folder
+        case .loading(let depth):
+            cell.showNote("Loading…", depth: depth)
         }
         return cell
     }
@@ -584,7 +592,7 @@ private final class TreeCell: Surface {
     /// `highlight` marks the row the keyboard is on: brighter while the tree has the keyboard.
     func show(_ row: FileTreeRow, isActive: Bool, highlight: RGBA?, menuOpen: Bool) {
         depth = row.depth
-        chevron.isHidden = !row.isFolder
+        chevron.isHidden = !row.isFolder || row.isEmpty
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.icon = row.isFolder ? .folder : .file
         label.stringValue = row.name
@@ -593,6 +601,16 @@ private final class TreeCell: Surface {
         background = menuOpen ? Theme.Color.surfaceSelected : highlight
         toolTip = row.mark.map { "\(row.path) · \($0.word)" }
         showsPointingHand = true
+    }
+
+    /// A muted line in place of a row's name, such as Loading….
+    func showNote(_ text: String, depth: Int) {
+        self.depth = depth
+        chevron.isHidden = true
+        icon.isHidden = true
+        label.stringValue = text
+        label.font = FilesFonts.row
+        label.color = Theme.Color.textMuted
     }
 
     func showRename(_ row: FileTreeRow, commit: @escaping (String) -> Void, cancel: @escaping () -> Void) {

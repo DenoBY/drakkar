@@ -15,7 +15,7 @@ package final class FilesStore {
         package var files: [String] = []
         package var ignored: [String] = []
         package var marks: [String: GitMark] = [:]
-        /// Ignored folders read from disk after they were opened.
+        /// Ignored folders read from disk while they are open, by path without the trailing `/`.
         package var ignoredContents: [String: [FolderEntry]] = [:]
         /// False until the first listing arrived.
         package var isLoaded = false
@@ -50,6 +50,8 @@ package final class FilesStore {
     package internal(set) var deleteRequest: DeleteRequest?
     /// Find in files: query, scope and results.
     package let search: FileSearch
+    /// Ignored folders per copy whose first read is slow enough for the tree to say Loading….
+    package internal(set) var loadingFolders: [URL: Set<String>] = [:]
     /// Editor, Split or Preview of each Markdown file shown other than in Editor, while Drakkar runs.
     package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
 
@@ -57,6 +59,8 @@ package final class FilesStore {
     @ObservationIgnored let filesServices: FilesServices
     @ObservationIgnored var watchTask: Task<Void, Never>?
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
+    /// Ignored folders per copy being read from disk now.
+    @ObservationIgnored var readingFolders: [URL: Set<String>] = [:]
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Places before each Go to definition; ``navigate(back:)`` walks them.
@@ -211,6 +215,7 @@ package final class FilesStore {
             listing.marks = Self.marks(snapshot)
             listing.isLoaded = true
             if listings[copy] != listing { listings[copy] = listing }
+            await rereadIgnoredFolders(in: copy)
         } catch {
             Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
             if listings[copy] == nil { listings[copy] = Listing(isLoaded: true) }
@@ -275,9 +280,9 @@ package final class FilesStore {
             open.remove(row.path)
         } else {
             open.insert(row.path)
-            if row.mark == .ignored { Task { await loadIgnored(row.path, in: copyPath) } }
         }
         expanded[copyPath] = open
+        if row.mark == .ignored { readIgnoredFolders(in: copyPath) }
     }
 
     /// Opens the folders above `path` so its row shows, in both views (All and Changes).
@@ -294,6 +299,8 @@ package final class FilesStore {
         let open = expanded[copyPath] ?? []
         let opened = open.union(parents)
         if opened != open { expanded[copyPath] = opened }
+        // Go to definition can land in `vendor`: the ignored folders above the file are read.
+        readIgnoredFolders(in: copyPath)
     }
 
     /// Expand all of the tree's header: opens every listed folder of the shown view.
@@ -341,13 +348,6 @@ package final class FilesStore {
         expandParents(of: document.path)
         treeReveal = TreeReveal(copy: copyPath, path: document.path)
         return document.path
-    }
-
-    private func loadIgnored(_ folder: String, in copy: URL) async {
-        guard listings[copy]?.ignoredContents[folder] == nil else { return }
-        let url = copy.appending(path: folder, directoryHint: .isDirectory)
-        guard let entries = try? await filesServices.files.entries(of: url) else { return }
-        listings[copy]?.ignoredContents[folder] = entries
     }
 
     // MARK: - Tabs
