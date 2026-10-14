@@ -441,29 +441,23 @@ enum FilesKeyCode {
 }
 
 /// "No file open": every tab closed.
+///
+/// The mark over two quiet rows, 36 points above the middle.
 private final class NoFileView: FlippedView {
-    var onOpenFile: (() -> Void)?
-    var onFindInFiles: (() -> Void)?
-    private let title = TextLabel("No file open", style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
-    private let openLink = ChromeButton("Open file…", style: .link)
-    private let openKey = TextLabel("⌘P", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let findLink = ChromeButton("Find in files…", style: .link)
-    private let findKey = TextLabel("⇧⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let hint = TextLabel(
-        "or pick one in the tree",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
+    var onOpenFile: (() -> Void)? {
+        didSet { openRow.onPress = onOpenFile }
+    }
+    var onFindInFiles: (() -> Void)? {
+        didSet { findRow.onPress = onFindInFiles }
+    }
+    private let mark = MarkView()
+    private let openRow = NoFileRow(label: "Open file", key: "⌘P")
+    private let findRow = NoFileRow(label: "Find in files", key: "⇧⌘F")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        openLink.textFont = DesignTokens.Text.body.nsFont
-        findLink.textFont = DesignTokens.Text.body.nsFont
-        openKey.alignment = .right
-        findKey.alignment = .right
-        openLink.onPress = { [weak self] in self?.onOpenFile?() }
-        findLink.onPress = { [weak self] in self?.onFindInFiles?() }
-        [title, openLink, openKey, findLink, findKey, hint].forEach(addSubview)
+        mark.tint = Theme.Color.borderControl
+        [mark, openRow, findRow].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -474,29 +468,73 @@ private final class NoFileView: FlippedView {
     override func layout() {
         super.layout()
         typealias Dims = FilesMetrics
-        let rowWidth = Dims.emptyLinkWidth + Dims.emptyColumnGap + Dims.emptyKeyWidth
-        let row = Dims.emptyRow
-        let gap = DesignTokens.Space.s4
-        let total =
-            Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap + (row + gap) * 2 + DesignTokens.Space.s8
-            + Dims.emptyHintHeight
-        var y = (bounds.height - total) / 2
-        let titleWidth = title.fittingWidth
-        title.frame = NSRect(x: (bounds.width - titleWidth) / 2, y: y, width: titleWidth, height: Dims.emptyTitleHeight)
-        y += Dims.emptyTitleHeight + DesignTokens.Space.s8 + gap
-        let x = (bounds.width - rowWidth) / 2
-        for (link, key) in [(openLink, openKey), (findLink, findKey)] {
-            link.frame = NSRect(
-                x: x,
-                y: y,
-                width: min(Dims.emptyLinkWidth, link.intrinsicContentSize.width),
-                height: row
-            )
-            place(key, x: x + Dims.emptyLinkWidth + Dims.emptyColumnGap, top: y, height: row, width: Dims.emptyKeyWidth)
-            y += row + gap
+        let total = Dims.emptyMarkHeight + Dims.emptyMarkGap + Dims.emptyRow * 2
+        var y = ((bounds.height - total) / 2 - Dims.emptyRise).rounded()
+        mark.frame = NSRect(
+            x: ((bounds.width - Dims.emptyMarkWidth) / 2).rounded(),
+            y: y,
+            width: Dims.emptyMarkWidth,
+            height: Dims.emptyMarkHeight
+        )
+        y += Dims.emptyMarkHeight + Dims.emptyMarkGap
+        let x = ((bounds.width - Dims.emptyColumn) / 2).rounded()
+        for row in [openRow, findRow] {
+            row.frame = NSRect(x: x, y: y, width: Dims.emptyColumn, height: Dims.emptyRow)
+            y += Dims.emptyRow
         }
-        y += DesignTokens.Space.s8 - gap
-        let hintWidth = hint.fittingWidth
-        hint.frame = NSRect(x: (bounds.width - hintWidth) / 2, y: y, width: hintWidth, height: Dims.emptyHintHeight)
+    }
+}
+
+/// One row of "No file open": label left, shortcut right, filled and brightened under the mouse.
+private final class NoFileRow: Surface {
+    var onPress: (() -> Void)?
+    private let label: TextLabel
+    private let key: TextLabel
+    private var pressing = false
+
+    init(label: String, key: String) {
+        self.label = TextLabel(label, style: DesignTokens.Text.body, color: Theme.Color.textBody)
+        self.key = TextLabel(key, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        showsPointingHand = true
+        self.key.alignment = .right
+        addSubview(self.label)
+        addSubview(self.key)
+    }
+
+    override func layout() {
+        super.layout()
+        let pad = FilesMetrics.emptyRowPadding
+        let keyWidth = key.fittingWidth
+        place(label, x: pad, height: bounds.height, width: max(0, bounds.width - pad * 2 - keyWidth))
+        place(key, x: bounds.width - pad - keyWidth, height: bounds.height, width: keyWidth)
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHover(true) }
+
+    override func mouseExited(with event: NSEvent) { setHover(false) }
+
+    override func mouseDown(with event: NSEvent) { pressing = true }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { pressing = false }
+        if pressing, bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+    }
+
+    private func setHover(_ hovering: Bool) {
+        background = hovering ? Theme.Color.surfaceChrome : nil
+        label.color = hovering ? Theme.Color.textPrimary : Theme.Color.textBody
     }
 }

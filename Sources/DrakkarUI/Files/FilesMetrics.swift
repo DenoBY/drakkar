@@ -50,13 +50,17 @@ enum FilesMetrics {
     static let separatorHeight: CGFloat = 18
     /// Delete… confirmation: `width: 440px`.
     static let deleteDialogWidth: CGFloat = 440
-    /// "No file open": links in `100px 36px` columns with `column-gap: 12px`, rows 28.
-    static let emptyLinkWidth: CGFloat = 100
-    static let emptyKeyWidth: CGFloat = 36
-    static let emptyColumnGap: CGFloat = 12
-    static let emptyRow: CGFloat = 28
+    /// "No file open": the mark 56 x 40, 24 above two 30 high rows in a 220 column (10 padding),
+    /// the block 36 above the middle.
+    static let emptyMarkWidth: CGFloat = 56
+    static let emptyMarkHeight: CGFloat = 40
+    static let emptyMarkGap: CGFloat = 24
+    static let emptyColumn: CGFloat = 220
+    static let emptyRow: CGFloat = 30
+    static let emptyRowPadding: CGFloat = 10
+    static let emptyRise: CGFloat = 36
+    /// The "can't be read" label in the middle of the work area.
     static let emptyTitleHeight: CGFloat = 20
-    static let emptyHintHeight: CGFloat = 18
 
     // MARK: - Code
 
