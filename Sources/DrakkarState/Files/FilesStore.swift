@@ -24,7 +24,9 @@ package final class FilesStore {
     /// The project the store belongs to; the store does not keep it alive.
     package private(set) weak var project: ProjectStore?
     /// Root of the copy the tree shows.
-    package internal(set) var copyPath: URL
+    package internal(set) var copyPath: URL {
+        didSet { if copyPath != oldValue { revealActiveParents() } }
+    }
     /// `All | Changes`.
     package var filter: TreeFilter = .all
     package internal(set) var listings: [URL: Listing] = [:]
@@ -34,12 +36,9 @@ package final class FilesStore {
     package internal(set) var collapsedChanges: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
-    /// Showing another tab opens the folders above its file in the tree.
+    /// Showing another tab, or the tree showing the copy of the active tab again, opens the folders above its file.
     package internal(set) var activeID: UUID? {
-        didSet {
-            guard activeID != oldValue, let document = active, document.copy == copyPath else { return }
-            expandParents(of: document.path)
-        }
+        didSet { if activeID != oldValue { revealActiveParents() } }
     }
     /// The tree row being renamed: a path in the shown copy.
     package internal(set) var renaming: String?
@@ -112,6 +111,11 @@ package final class FilesStore {
         for copy in copies.map(\.path) where listings[copy]?.isLoaded != true {
             Task { await refresh(copy) }
         }
+    }
+
+    private func revealActiveParents() {
+        guard let document = active, document.copy == copyPath else { return }
+        expandParents(of: document.path)
     }
 
     /// Shows another copy in the tree.

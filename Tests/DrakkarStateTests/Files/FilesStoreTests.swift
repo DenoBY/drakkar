@@ -269,6 +269,21 @@ struct FilesStoreTests {
         #expect(store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"])
     }
 
+    @Test("Showing the active file's copy again opens the folders above it")
+    func copyExpandsActiveParents() async {
+        let (store, project) = await makeStore()
+        let other = project.main.path.appending(path: "other-copy")
+        var listing = FilesStore.Listing()
+        listing.files = ["src/app/a.py", "z.py"]
+        listing.isLoaded = true
+        store.listings[project.main.path] = listing
+        store.open("src/app/a.py", in: project.main.path)
+        store.showCopy(other)
+        store.expanded[project.main.path] = []
+        store.showCopy(project.main.path)
+        #expect(store.rows.map(\.id).contains("src/app/a.py"))
+    }
+
     @Test("Keys move through the Files rows: ← steps out to the folder, → into it")
     func treeKeys() async {
         let (store, project) = await makeStore()
