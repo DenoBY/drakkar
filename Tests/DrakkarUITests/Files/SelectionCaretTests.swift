@@ -90,4 +90,11 @@ struct SelectionEscapeTests {
         #expect(SelectionCaret.collapsed(range(4, 3), caret: 99) == 7)
         #expect(SelectionCaret.collapsed(range(4, 0), caret: 4) == nil)
     }
+
+    @Test("The caret line follows the active end, also over several lines")
+    func caretLineOffset() {
+        #expect(SelectionCaret.offset(in: range(4, 0), caret: 4) == 4)
+        #expect(SelectionCaret.offset(in: range(4, 30), caret: 34) == 34)
+        #expect(SelectionCaret.offset(in: range(4, 30), caret: 4) == 4)
+    }
 }

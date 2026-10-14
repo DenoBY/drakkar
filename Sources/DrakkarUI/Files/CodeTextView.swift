@@ -237,6 +237,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return band.map { NSRect(x: 0, y: $0.minY, width: bounds.width, height: FilesMetrics.codeLineHeight) }
     }
 
+    /// The text offset of the caret: the selection's active end, the insertion point when nothing is selected.
+    var caretLineOffset: Int {
+        SelectionCaret.offset(in: selectedRange(), caret: selectionCaretOffset)
+    }
+
     /// The caret's rectangle in view coordinates.
     var caretRect: NSRect? {
         rects(for: NSRange(location: selectedRange().location, length: 0)).first
@@ -249,8 +254,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     private func drawUnderText(in rect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
         bounds.intersection(rect).fill()
-        let selection = selectedRange()
-        if selection.length == 0, let band = lineBand(at: selection.location), band.intersects(rect) {
+        // The band is under the caret's line, also with a selection; the selection colour paints over it.
+        if let band = lineBand(at: caretLineOffset), band.intersects(rect) {
             Theme.Color.surfaceChrome.nsColor.setFill()
             band.fill()
         }
