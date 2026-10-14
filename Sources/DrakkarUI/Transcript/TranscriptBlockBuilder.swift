@@ -3,12 +3,14 @@ import Foundation
 
 /// Turns transcript items into lines, in Claude Code style as drawn on the Session board.
 nonisolated struct TranscriptBlockBuilder {
-    /// Folded output shows this many lines, then `… +N lines`, as Claude Code does.
+    /// Folded output shows this many rows at the width of the view, then `… +N lines`, as Claude Code does.
     static let outputLines = 3
-    /// A diff folds later: its first lines already tell what the edit did.
+    /// A diff folds later: its first rows already tell what the edit did.
     static let diffLines = 5
-    /// A plan folds later still: the first lines are only its title.
+    /// A plan folds later still: the first lines are only its title; so does a long task list.
     static let planLines = 10
+    /// A message from a peer shorter than this stays on the line that names the sender.
+    static let inlineMessage = 100
     /// An unfolded paste shows this many lines, then `… +N lines`.
     static let pasteLines = 200
     /// A multi-line command shows this many lines in the call header, then `…`.
@@ -38,16 +40,34 @@ nonisolated struct TranscriptBlockBuilder {
             return plain(self.exploration(exploration))
         case .task(let task):
             return plain(self.task(task))
+        case .tasks(let change):
+            return plain(tasks(change))
+        case .interruption, .notice, .peerMessage, .recap:
+            return plain(notice(item))
+        }
+    }
+
+    /// Lines Claude Code prints around the conversation rather than in it.
+    private func notice(_ item: TranscriptItem) -> [TranscriptLine] {
+        switch item {
         case .interruption:
             // Claude Code prints an interruption in red though it is no error; the board does too.
-            return plain([output([run(Self.interruption, .error)], gap: .none)])
+            return [output([run(Self.interruption, .error)], gap: .none)]
         case .notice(let text, let isError):
             // Local command output can run over lines (`/copy`); one run would draw them as one.
             var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
                 TranscriptLine([run(String($0), isError ? .error : .muted)], level: 2)
             }
             lines[0].gutter = .output
-            return plain(lines)
+            return lines
+        case .peerMessage(let sender, let text):
+            return peerMessage(text, from: sender)
+        case .recap(let text):
+            // Claude Code prints it in grey italics: a reminder, not part of the conversation.
+            let run = TranscriptRun(text: "recap: " + text, ink: .muted, isItalic: true)
+            return [TranscriptLine([run], level: 1, gutter: .recap, gap: .item)]
+        default:
+            return []
         }
     }
 
@@ -196,14 +216,15 @@ nonisolated struct TranscriptBlockBuilder {
         return foldedOutput(call.output, ink: .muted)
     }
 
-    /// Output under `⎿`: the first lines, then a fold.
+    /// Output under `⎿`: the first rows, then a fold.
     private func foldedOutput(_ text: String, ink: TranscriptInk, first gap: TranscriptGap = .none) -> [TranscriptLine]
     {
         var rows = outputRows(text, ink: ink)
         guard !rows.isEmpty else { return [] }
         rows[0].gutter = .output
         rows[0].gap = gap
-        return fold(rows, keep: Self.outputLines)
+        rows[0].rowFold = Self.outputLines
+        return rows
     }
 
     /// One line per line of `text`, blank lines at both ends dropped.
@@ -223,18 +244,20 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     /// Keeps `keep` lines; the rest show after `… +N lines`, which turns into `▾ N more lines`.
+    ///
+    /// Folds by lines, not rows, because a plan holds tables and code blocks that do not wrap.
     private func fold(_ lines: [TranscriptLine], keep: Int, level: Int = 2) -> [TranscriptLine] {
         // Folding one line would hide nothing: the fold label takes its place.
         guard lines.count > keep + 1 else { return lines }
         let hidden = lines.count - keep
         let closed = TranscriptLine(
-            [run("… +\(hidden) lines", .muted)],
+            [run(TranscriptWords.foldLabel(hidden: hidden, isOpen: false), .muted)],
             level: level,
             visibility: .collapsed,
             isToggle: true
         )
         let open = TranscriptLine(
-            [run("▾ \(hidden) more lines", .muted)],
+            [run(TranscriptWords.foldLabel(hidden: hidden, isOpen: true), .muted)],
             level: level,
             visibility: .expanded,
             isToggle: true
@@ -262,7 +285,11 @@ nonisolated struct TranscriptBlockBuilder {
             counts.append(TranscriptWords.plural(edit.deletions, "removal"))
         }
         let summary = output([run("Updated \(path) with \(counts.joined(separator: " and "))", .muted)])
-        return [head, summary] + fold(TranscriptEditLines.lines(edit.hunks), keep: Self.diffLines)
+        var diff = TranscriptEditLines.lines(edit.hunks)
+        if !diff.isEmpty {
+            diff[0].rowFold = Self.diffLines
+        }
+        return [head, summary] + diff
     }
 
     private func exploration(_ exploration: Exploration) -> [TranscriptLine] {
@@ -327,6 +354,47 @@ nonisolated struct TranscriptBlockBuilder {
         return lines
     }
 
+    /// The header Claude Code puts over its task list, then the tasks the calls touched: `✔` done
+    /// and struck out, `◼` under way, `◻` not started.
+    private func tasks(_ change: TaskListChange) -> [TranscriptLine] {
+        let head = TranscriptLine([run(change.summary, .muted)], level: 1, gutter: .dot(.muted), gap: .item)
+        var lines = change.tasks.map { task in
+            let runs =
+                switch task.status {
+                case .completed:
+                    [run("✔ ", .done), TranscriptRun(text: task.subject, ink: .muted, isStruck: true)]
+                case .inProgress:
+                    [run("◼ ", .accent), run(task.subject, .primary, bold: true)]
+                case .pending:
+                    [run("◻ ", .body), run(task.subject, .body)]
+                }
+            return TranscriptLine(runs, level: 2, hanging: 2)
+        }
+        if !lines.isEmpty {
+            lines[0].gutter = .output
+            lines[0].rowFold = Self.planLines
+        }
+        return [head] + lines
+    }
+
+    /// `› Message from @sender: text` for a short message; a longer one goes under the name, folded.
+    private func peerMessage(_ text: String, from sender: String) -> [TranscriptLine] {
+        let name = "Message from @\(sender)"
+        let isShort = !text.contains("\n") && text.count <= Self.inlineMessage
+        let head = TranscriptLine(
+            [run(isShort ? "\(name): \(text)" : name, .muted)],
+            level: 1,
+            gutter: .peer,
+            gap: .item
+        )
+        guard !isShort else { return [head] }
+        var body = text.split(separator: "\n", omittingEmptySubsequences: false).map {
+            TranscriptLine([run(String($0), .muted)], level: 2)
+        }
+        body[0].rowFold = Self.outputLines
+        return [head] + body
+    }
+
     // MARK: - Helpers
 
     private func plain(_ lines: [TranscriptLine]) -> TranscriptBlockContent {
@@ -365,6 +433,11 @@ nonisolated enum TranscriptWords {
     /// `1 line`, `3 lines`.
     static func plural(_ count: Int, _ word: String) -> String {
         "\(count) \(word)\(count == 1 ? "" : "s")"
+    }
+
+    /// The label of a fold: `… +N lines` while folded, `▾ N more lines` while open.
+    static func foldLabel(hidden: Int, isOpen: Bool) -> String {
+        isOpen ? "▾ \(hidden) more lines" : "… +\(hidden) lines"
     }
 
     static func firstLine(_ text: String) -> String {

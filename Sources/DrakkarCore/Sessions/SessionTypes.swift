@@ -81,6 +81,12 @@ package enum TranscriptItem: Sendable, Hashable {
     case interruption
     /// A notice such as `Conversation compacted` or an API error.
     case notice(text: String, isError: Bool)
+    /// Consecutive calls that changed Claude's task list: `TaskCreate`, `TaskUpdate`, `TaskList`, `TodoWrite`.
+    case tasks(TaskListChange)
+    /// A message another agent or session sent, such as a subagent's `SendMessage`; `sender` is its name.
+    case peerMessage(sender: String, text: String)
+    /// The recap Claude Code writes for a user who comes back after being away.
+    case recap(String)
 }
 
 /// A tool call and its result.
@@ -108,6 +114,8 @@ package struct ToolCall: Sendable, Hashable {
     /// A line Claude Code shows instead of folded output: `Read 402 lines`, `Done (3 tool uses · 18s)`.
     package var summary: String?
     package var state: State
+    /// What the call does to Claude's task list; `nil` for other tools.
+    var taskEffect: TaskListEffect?
 
     package init(
         id: String,

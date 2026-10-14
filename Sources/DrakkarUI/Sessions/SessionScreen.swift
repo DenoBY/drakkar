@@ -82,8 +82,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
         findButton.keyHint = "⌘F"
         findButton.toolTip = "Find in the conversation (⌘F)"
-        expandButton.keyHint = "⌃O"
-        expandButton.toolTip = "Unfold or fold every collapsed output (⌃O)"
+        expandButton.toolTip = "Unfold or fold every collapsed output"
         findButton.onPress = { [weak self] in self?.toggleFind() }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }
@@ -92,8 +91,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         findField.delegate = self
         findField.textColor = Theme.Color.textPrimary.nsColor
         [findIcon, findField].forEach(findBox.addSubview)
-        previousMatch.toolTip = "Previous match (⇧N)"
-        nextMatch.toolTip = "Next match (N)"
+        previousMatch.toolTip = "Previous match (⇧⌘G)"
+        nextMatch.toolTip = "Next match (⌘G)"
         closeFind.toolTip = "Close find (Esc)"
         closeFind.iconColor = Theme.Color.textMuted
         previousMatch.onPress = { [weak self] in self?.step(forward: false) }
@@ -102,7 +101,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         [findBox, matchLabel, previousMatch, nextMatch, findHint, closeFind].forEach(findBar.addSubview)
         findBar.isHidden = true
         transcript.delegate = self
-        prompts.onPick = { [weak self] index in self?.goToPrompt(index) }
+        prompts.onPick = { [weak self] index in self?.transcript.scrollToPrompt(index) }
+        prompts.onOpen = { [weak self] index in self?.goToPrompt(index) }
         prompts.onPrevious = { [weak self] in self?.stepPrompt(by: -1) }
         prompts.onNext = { [weak self] in self?.stepPrompt(by: 1) }
         [transcript, prompts, pathBar, sessionBar, findBar].forEach(addSubview)
@@ -270,6 +270,15 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         updateFindState()
     }
 
+    /// `⌘G` and `⇧⌘G`: the next or previous match; with find closed, opens it.
+    func findNext(forward: Bool) {
+        if isFindOpen {
+            step(forward: forward)
+        } else {
+            setFind(open: true)
+        }
+    }
+
     // MARK: - Find field
 
     func controlTextDidChange(_ notification: Notification) {
@@ -309,37 +318,15 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         if !handle(event) { super.keyDown(with: event) }
     }
 
-    /// Keys of the board: `[ ]` prompts, `g G` start and end, `n N` matches, `⌃O`, `⌘F`, Esc.
+    /// `⌘F` find, Esc closes find or the session.
     func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if handleChord(event, flags: flags) { return true }
-        guard flags.subtracting(.shift).isEmpty else { return false }
-        return handleLetter(event.characters ?? "")
-    }
-
-    private func handleChord(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
-        let key = event.shortcutCharacters ?? ""
-        if flags == .command, key == "f" {
+        if flags == .command, event.shortcutCharacters == "f" {
             setFind(open: true)
-        } else if flags == .control, key == "o" {
-            transcript.toggleAllExpanded()
         } else if event.keyCode == SessionKey.escape {
             if isFindOpen { setFind(open: false) } else { store.closeViewer() }
         } else {
             return false
-        }
-        return true
-    }
-
-    private func handleLetter(_ letter: String) -> Bool {
-        switch letter {
-        case "[": stepPrompt(by: -1)
-        case "]": stepPrompt(by: 1)
-        case "g": transcript.scrollToTop()
-        case "G": transcript.scrollToEnd()
-        case "n": step(forward: true)
-        case "N": step(forward: false)
-        default: return false
         }
         return true
     }
