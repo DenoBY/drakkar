@@ -17,6 +17,8 @@ package final class WorkspacesArea: FlippedView {
     private var empty: EmptyStateView?
     private var loop: ObservationLoop?
     private var shownTabID: UUID?
+    /// Lights the drop zones of the shown panes while a pane header is dragged.
+    let dropOverlay = PaneDropOverlay(frame: .zero)
 
     /// Creates the area for `project`.
     package init(project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
@@ -29,6 +31,7 @@ package final class WorkspacesArea: FlippedView {
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         addSubview(strip)
         addSubview(content)
+        addSubview(dropOverlay)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -56,6 +59,17 @@ package final class WorkspacesArea: FlippedView {
     package func focusNeighbour(on side: PaneSide) {
         guard hasTerminalFocus, let id = project?.activeTabID else { return }
         tabViews[id]?.focusNeighbour(on: side)
+    }
+
+    /// Swaps the focused pane with its neighbour on `side`, when a terminal pane has focus.
+    package func swapNeighbour(on side: PaneSide) {
+        guard hasTerminalFocus, let id = project?.activeTabID else { return }
+        tabViews[id]?.swapNeighbour(on: side)
+    }
+
+    /// The panes of the tab shown now.
+    var shownTabView: TabContentView? {
+        project?.activeTabID.flatMap { tabViews[$0] }
     }
 
     /// The view of a pane in the tab it is in now, once built.
@@ -127,5 +141,6 @@ package final class WorkspacesArea: FlippedView {
         )
         for view in tabViews.values { view.frame = content.bounds }
         empty?.frame = content.bounds
+        dropOverlay.frame = content.frame
     }
 }

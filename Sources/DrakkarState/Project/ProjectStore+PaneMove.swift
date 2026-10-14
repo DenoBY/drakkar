@@ -9,6 +9,11 @@ package enum PaneDestination: Sendable, Hashable {
     case newTabBefore(UUID)
     /// The right half of the tab with this id, full height.
     case tab(UUID)
+    /// The bottom half of the tab with this id, full width.
+    case tabBottom(UUID)
+    /// Half of the pane with this id, on `edge`: that pane splits 50/50 there. The pane may be in
+    /// the same tab or in another tab of the copy.
+    case pane(UUID, PaneEdge)
 }
 
 extension ProjectStore {
@@ -34,8 +39,11 @@ extension ProjectStore {
         case .newTabAfter(let anchorID), .newTabBefore(let anchorID):
             guard source.orderedPanes.count > 1, let anchor = tab(id: anchorID) else { return false }
             return anchor.content == .panes && anchor.workspacePath == source.workspacePath
-        case .tab(let targetID):
+        case .tab(let targetID), .tabBottom(let targetID):
             return tab(id: targetID).map { isMoveTarget($0, from: source) } ?? false
+        case .pane(let targetID, _):
+            guard targetID != pane.id, let target = tab(ofPane: targetID) else { return false }
+            return target === source || isMoveTarget(target, from: source)
         }
     }
 
@@ -55,12 +63,46 @@ extension ProjectStore {
             target = newTab(with: pane, from: source, at: (tabs.firstIndex { $0.id == anchorID } ?? tabs.count - 1) + 1)
         case .newTabBefore(let anchorID):
             target = newTab(with: pane, from: source, at: tabs.firstIndex { $0.id == anchorID } ?? tabs.count)
-        case .tab(let targetID):
+        case .tab(let targetID), .tabBottom(let targetID):
             guard let existing = tab(id: targetID) else { return nil }
             target = existing
             if !source.remove(pane.id) { removeTab(source) }
-            target.addRight(pane)
+            if case .tab = destination { target.addRight(pane) } else { target.addBelow(pane) }
+        case .pane(let targetID, let edge):
+            guard let existing = tab(ofPane: targetID) else { return nil }
+            target = existing
+            // The target pane stays in `source` when it is the same tab, so it never empties then.
+            if !source.remove(pane.id) { removeTab(source) }
+            target.insert(pane, at: edge, of: targetID)
         }
+        activate(target)
+        return target
+    }
+
+    /// True when `pane` and `other` can trade places: two panes of one tab, or of two terminal tabs
+    /// of the same copy.
+    package func canSwap(_ pane: PaneModel, with other: PaneModel) -> Bool {
+        guard pane !== other, let source = tab(of: pane), source.content == .panes, let target = tab(of: other)
+        else { return false }
+        return target === source || isMoveTarget(target, from: source)
+    }
+
+    /// Puts `pane` where `other` is and `other` where `pane` was; the splits keep their sizes, so
+    /// each pane takes the size of its new place.
+    ///
+    /// Terminals, processes and sessions stay. `pane` keeps focus and its tab becomes active.
+    ///
+    /// - Returns: The tab `pane` is in now, `nil` when the swap is not possible.
+    @discardableResult
+    package func swap(_ pane: PaneModel, with other: PaneModel) -> TabModel? {
+        guard canSwap(pane, with: other), let source = tab(of: pane), let target = tab(of: other) else { return nil }
+        if source === target {
+            source.swap(pane.id, other.id)
+        } else {
+            source.replace(pane.id, with: other)
+            target.replace(other.id, with: pane)
+        }
+        target.focusedPaneID = pane.id
         activate(target)
         return target
     }
@@ -75,6 +117,10 @@ extension ProjectStore {
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.insert(tab, at: index)
         return tab
+    }
+
+    private func tab(ofPane id: UUID) -> TabModel? {
+        tabs.first { $0.panes[id] != nil }
     }
 
     private func isMoveTarget(_ candidate: TabModel, from source: TabModel) -> Bool {

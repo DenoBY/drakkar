@@ -41,6 +41,8 @@ package final class TabStripView: Surface {
     private let splitDownButton = ChromeButton(icon: .splitDown, style: .toolbar)
     private var draggedPane: PaneModel?
     private var paneDrop: PaneDrop = .none
+    /// The tab a dragged pane rests on and how far its wait to open has gone, from 0 to 1.
+    private var hoverProgress: (tab: UUID, fraction: CGFloat)?
     private let dropMarker = PaneDropMarker()
     private var loop: ObservationLoop?
 
@@ -105,6 +107,14 @@ package final class TabStripView: Surface {
     func endPaneDrag() {
         draggedPane = nil
         paneDrop = .none
+        hoverProgress = nil
+        applyPaneDrag()
+    }
+
+    /// Fills the bar along the bottom of the tab a dragged pane rests on, `fraction` of the wait to
+    /// open it; `nil` hides it.
+    func showHoverProgress(_ progress: (tab: UUID, fraction: CGFloat)?) {
+        hoverProgress = progress
         applyPaneDrag()
     }
 
@@ -155,6 +165,7 @@ package final class TabStripView: Surface {
             for button in tabButtons {
                 button.alphaValue = 1
                 button.isDropTarget = false
+                button.hoverFraction = nil
             }
             dropMarker.isHidden = true
             return
@@ -166,6 +177,7 @@ package final class TabStripView: Surface {
             let fades = tab === source ? alone : !project.canMove(pane, to: .tab(tab.id))
             button.alphaValue = fades ? PaneDragMetrics.fadedAlpha : 1
             button.isDropTarget = paneDrop == .tab(tab.id)
+            button.hoverFraction = hoverProgress?.tab == tab.id ? hoverProgress?.fraction : nil
         }
         if case .newTab = paneDrop {
             dropMarker.isHidden = false
@@ -334,6 +346,15 @@ private final class TabButton: Surface {
             border = isDropTarget ? Theme.Color.accent : nil
         }
     }
+    /// How far a dragged pane's wait to open this tab has gone, as a bar filling along the bottom.
+    var hoverFraction: CGFloat? {
+        didSet {
+            guard hoverFraction != oldValue else { return }
+            hoverBar.isHidden = hoverFraction == nil
+            needsLayout = true
+        }
+    }
+    private let hoverBar = Surface(background: Theme.Color.statusWaiting)
     private var hovering = false {
         didSet { updateClose() }
     }
@@ -373,8 +394,9 @@ private final class TabButton: Surface {
         close.iconSize = StripMetrics.closeIcon
         close.toolTip = "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
-        [icon, name, dot, count, close, accentLine].forEach(addSubview)
+        [icon, name, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
+        hoverBar.isHidden = true
         if project.renaming == .tab(tab.id) { startRename(project) }
         updateClose()
     }
@@ -418,6 +440,8 @@ private final class TabButton: Surface {
         super.layout()
         let height = bounds.height
         accentLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.activeTabLine)
+        let bar = PaneDragMetrics.hoverBarHeight
+        hoverBar.frame = NSRect(x: 0, y: height - bar, width: bounds.width * (hoverFraction ?? 0), height: bar)
         typealias Dims = StripMetrics
         var x = Dims.tabPadding
         let iconSize = icon is IconView ? Dims.icon : Dims.glyphColumn

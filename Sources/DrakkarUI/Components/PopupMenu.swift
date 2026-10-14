@@ -26,6 +26,12 @@ private enum MenuMetrics {
     static let groupFont: Double = 13
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
+    /// The key hint line at the bottom (`PaneToTab.dc.html`, picture 19): 24 tall, 5 below the
+    /// rows, reaching the menu's edges; `padding: 0 14px; gap: 14px`.
+    static let hintsHeight: CGFloat = 24
+    static let hintsGap: CGFloat = 5
+    static let hintsPadding: CGFloat = 14
+    static let hintsSpacing: CGFloat = 14
 }
 
 private enum KeyCode {
@@ -79,6 +85,9 @@ package struct MenuItem {
     package var accessKey: Character?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
+    /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
+    /// ⇧ picks as usual.
+    package var shiftAction: (() -> Void)?
 
     /// Creates an item that runs `action`.
     package init(
@@ -112,6 +121,18 @@ package enum MenuEntry {
     )
 }
 
+/// The hint line at the bottom of a menu: keys and what they do, then a key on the right, as
+/// `↩ right half   ⇧↩ bottom half   esc`.
+package struct MenuKeyHints {
+    package var hints: [(keys: String, text: String)]
+    package var trailingKey: String?
+
+    package init(_ hints: [(keys: String, text: String)], trailingKey: String? = nil) {
+        self.hints = hints
+        self.trailingKey = trailingKey
+    }
+}
+
 /// A menu drawn like the boards: 10-point corners, 28-point rows, icons, shortcuts and notes.
 ///
 /// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it. Arrow keys
@@ -142,6 +163,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private var query = ""
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
+    private let hintLine: MenuHintLine?
 
     /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
     ///
@@ -149,9 +171,16 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - entries: Rows top to bottom.
     ///   - width: Width of the panel.
     ///   - searchPlaceholder: Adds a search field that filters the items.
-    package init(_ entries: [MenuEntry], width: CGFloat, searchPlaceholder: String? = nil) {
+    ///   - keyHints: Adds a hint line about the keys at the bottom.
+    package init(
+        _ entries: [MenuEntry],
+        width: CGFloat,
+        searchPlaceholder: String? = nil,
+        keyHints: MenuKeyHints? = nil
+    ) {
         self.entries = entries
         menuWidth = width
+        hintLine = keyHints.map(MenuHintLine.init)
         if let searchPlaceholder {
             let field = NSTextField()
             field.placeholderAttributedString = NSAttributedString(
@@ -185,6 +214,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             object: scrollView.contentView
         )
         addSubview(scrollView)
+        if let hintLine { addSubview(hintLine) }
         if let searchField {
             let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
             icon.identifier = NSUserInterfaceItemIdentifier("searchIcon")
@@ -306,7 +336,12 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// The height that shows every row: the list, the search row and the padding.
     private var contentHeight: CGFloat {
         let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
-        return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight
+        return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight + hintsHeight
+    }
+
+    /// Room the hint line takes below the list: its gap and height, less the bottom padding it covers.
+    private var hintsHeight: CGFloat {
+        hintLine == nil ? 0 : MenuMetrics.hintsGap + MenuMetrics.hintsHeight - DesignTokens.Space.s6
     }
 
     /// Closes the menu without choosing.
@@ -396,9 +431,9 @@ package final class PopupMenu: Surface, OverlayMenu {
             guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
             self.highlight(index)
         }
-        row.onPick = { [weak self, weak row] in
+        row.onPick = { [weak self, weak row] shifted in
             guard let self, let row else { return }
-            self.pick(row)
+            self.pick(row, shifted: shifted)
         }
         list.addSubview(row)
         return row
@@ -478,7 +513,13 @@ package final class PopupMenu: Surface, OverlayMenu {
             x: padding,
             y: top,
             width: bounds.width - padding * 2,
-            height: bounds.height - top - padding
+            height: max(0, bounds.height - top - padding - hintsHeight)
+        )
+        hintLine?.frame = NSRect(
+            x: 0,
+            y: bounds.height - MenuMetrics.hintsHeight,
+            width: bounds.width,
+            height: MenuMetrics.hintsHeight
         )
     }
 
@@ -491,7 +532,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         }
     }
 
-    private func pick(_ row: MenuRowView) {
+    private func pick(_ row: MenuRowView, shifted: Bool = false) {
         let item = row.item
         guard item.isEnabled else { return }
         if item.isCollapsible {
@@ -500,7 +541,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             return
         }
         close()
-        item.action?()
+        ((shifted ? item.shiftAction : nil) ?? item.action)?()
     }
 
     private func moveHighlight(by offset: Int) {
@@ -514,10 +555,15 @@ package final class PopupMenu: Surface, OverlayMenu {
     }
 
     @objc private func searchSubmitted() {
+        submit(shifted: false)
+    }
+
+    /// Picks the highlighted row, or the first one that is enabled.
+    private func submit(shifted: Bool) {
         if let highlighted, highlighted < rows.count {
-            pick(rows[highlighted])
+            pick(rows[highlighted], shifted: shifted)
         } else if let first = rows.first(where: { $0.item.isEnabled }) {
-            pick(first)
+            pick(first, shifted: shifted)
         }
     }
 
@@ -540,7 +586,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         case KeyCode.up:
             moveHighlight(by: -1)
         case KeyCode.enter, KeyCode.keypadEnter:
-            searchSubmitted()
+            submit(shifted: event.modifierFlags.contains(.shift))
         case KeyCode.escape:
             close()
         default:
@@ -580,7 +626,8 @@ final class MenuRowView: Surface {
     /// Where the item sits in the menu's entries.
     let entryIndex: Int
     var onHover: (() -> Void)?
-    var onPick: (() -> Void)?
+    /// Called on a click, with whether ⇧ was held.
+    var onPick: ((Bool) -> Void)?
     var isHighlighted = false {
         didSet { background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil }
     }
@@ -697,7 +744,7 @@ final class MenuRowView: Surface {
 
     override func mouseUp(with event: NSEvent) {
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        onPick?()
+        onPick?(event.modifierFlags.contains(.shift))
     }
 
     override func mouseDown(with event: NSEvent) {}
@@ -752,5 +799,65 @@ final class MenuHeaderView: FlippedView {
             right -= width + DesignTokens.Space.s6
         }
         place(title, x: DesignTokens.Space.s8, height: height, width: max(0, right - DesignTokens.Space.s8))
+    }
+}
+
+/// The hint line at the bottom of a menu, under a divider that reaches the menu's edges.
+private final class MenuHintLine: Surface {
+    private let hints: [TextLabel]
+    private let trailing: TextLabel?
+
+    init(_ keyHints: MenuKeyHints) {
+        hints = keyHints.hints.map { hint in
+            let label = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+            label.attributedStringValue = Self.text(keys: hint.keys, text: hint.text)
+            return label
+        }
+        trailing = keyHints.trailingKey.map {
+            TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+        }
+        super.init(background: nil)
+        dividers = [.top]
+        (hints + [trailing].compactMap(\.self)).forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The keys in mono, then what they do.
+    private static func text(keys: String, text: String) -> NSAttributedString {
+        let result = NSMutableAttributedString(
+            string: keys,
+            attributes: [
+                .font: DesignTokens.Text.monoSmall.nsFont,
+                .foregroundColor: Theme.Color.textBody.nsColor,
+            ]
+        )
+        result.append(
+            NSAttributedString(
+                string: " " + text,
+                attributes: [
+                    .font: DesignTokens.Text.caption.nsFont,
+                    .foregroundColor: Theme.Color.textMuted.nsColor,
+                ]
+            )
+        )
+        return result
+    }
+
+    override func layout() {
+        super.layout()
+        var x = MenuMetrics.hintsPadding
+        for label in hints {
+            let width = label.fittingWidth
+            place(label, x: x, height: bounds.height, width: width)
+            x += width + MenuMetrics.hintsSpacing
+        }
+        if let trailing {
+            let width = trailing.fittingWidth
+            place(trailing, x: bounds.width - MenuMetrics.hintsPadding - width, height: bounds.height, width: width)
+        }
     }
 }

@@ -59,6 +59,24 @@ final class TabContentView: FlippedView {
         splitView?.focusNeighbour(on: side)
     }
 
+    /// Swaps the focused pane with its neighbour on `side`, focus moving with the pane.
+    ///
+    /// The neighbour is the pane ``focusNeighbour(on:)`` would focus; at the edge nothing happens.
+    func swapNeighbour(on side: PaneSide) {
+        guard let splitView, let focused = splitView.focusedPane as? PaneView,
+            let neighbour = splitView.neighbour(of: focused, on: side) as? PaneView
+        else { return }
+        project?.swap(focused.pane, with: neighbour.pane)
+    }
+
+    /// The pane view under `windowPoint`, while this tab is shown.
+    func paneView(at windowPoint: NSPoint) -> PaneView? {
+        guard let splitView, !isHiddenOrHasHiddenAncestor else { return nil }
+        return splitView.panes.lazy.compactMap { $0 as? PaneView }.first {
+            $0.convert($0.bounds, to: nil).contains(windowPoint)
+        }
+    }
+
     override func layout() {
         super.layout()
         // Splits are built at a real size: dividers placed in a zero-sized view stay collapsed.

@@ -115,7 +115,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         [scrollView, sticky].forEach(listArea.addSubview)
         [searchIcon, searchField, clearHint, openFolder, divider, listArea].forEach(addSubview)
         openFolder.onHover = { [weak self] in self?.highlight(0) }
-        openFolder.onPick = { [weak self] in self?.targets.first?.pick() }
+        openFolder.onPick = { [weak self] _ in self?.targets.first?.pick() }
         build(query: "")
     }
 

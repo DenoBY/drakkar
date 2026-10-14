@@ -22,6 +22,10 @@ struct AppScreensTests {
             #expect(Shortcut(command.defaultKeys) != nil, "\(command.id)")
         }
         #expect(Set(Keymap.commands.map(\.id)).count == Keymap.commands.count)
+        // The app menu's commands all have shortcuts of their own (the trees reuse ⌘C and the like
+        // only while a tree has the keyboard).
+        let menu = Keymap.commands.filter { $0.group != "TREES" }
+        #expect(Set(menu.compactMap { Shortcut($0.defaultKeys) }).count == menu.count)
     }
 
     @Test("Tree shortcuts match their key presses, F-keys included, and follow the user's keymap")

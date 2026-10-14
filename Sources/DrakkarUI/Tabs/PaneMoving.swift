@@ -33,6 +33,21 @@ enum PaneDragMetrics {
     static let listInset: CGFloat = 16
     static let listGap: CGFloat = 4
     static let escapeKey: UInt16 = 53
+    /// A lit drop zone: the accent at 16 % (`rgba(204,120,50,.16)`) in an accent border, 6-point
+    /// corners; the dragged pane's own place gets the same frame dashed.
+    static let zoneFill = RGBA(hex: 0xCC7832, alpha: 0.16)
+    static let zoneRadius: CGFloat = 6
+    static let dash: [CGFloat] = [3, 3]
+    /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.
+    static let chipHeight: CGFloat = 26
+    static let chipPadding: CGFloat = 10
+    static let chipGap: CGFloat = 6
+    static let chipIcon: CGFloat = 13
+    /// Resting on a tab of the copy this long opens it; a bar 3 tall fills along its bottom meanwhile.
+    static let hoverDelay: TimeInterval = 0.5
+    static let hoverBarHeight: CGFloat = 3
+    /// How often the bar grows while the mouse rests.
+    static let hoverFrame: TimeInterval = 1.0 / 60
 }
 
 /// What a dragged pane header would do if dropped where the mouse is.
@@ -45,6 +60,10 @@ enum PaneDrop: Equatable {
     case tab(UUID)
     /// A tab that does not take the pane: one of another copy, or not a terminal tab.
     case refused(UUID)
+    /// A zone of the pane with this id in the shown tab: an edge splits it there, the middle swaps.
+    case pane(UUID, PaneDropZone)
+    /// The dragged pane itself: a drop there cancels.
+    case own
 }
 
 /// The orange bar in the gap where a dropped pane opens a new tab.
@@ -145,14 +164,49 @@ private final class PaneDragSession {
     private weak var view: PaneView?
     private let strip: TabStripView
     private let ghost: PaneDragGhost
+    /// The tab shown when the drag began; a cancelled drag shows it again.
+    let originTabID: UUID?
+    /// The tab the pane rests on and since when.
+    private var hover: (tab: UUID, since: Date)?
 
-    init(pane: PaneModel, view: PaneView, strip: TabStripView, window: NSWindow) {
+    init(pane: PaneModel, view: PaneView, strip: TabStripView, window: NSWindow, originTabID: UUID?) {
         self.view = view
         self.strip = strip
+        self.originTabID = originTabID
         ghost = PaneDragGhost(view.headerParts)
         view.isLifted = true
         strip.beginPaneDrag(pane)
         OverlayHost.of(window)?.addSubview(ghost)
+    }
+
+    /// When the tracking loop should wake with no event: the next frame of the bar while the pane
+    /// rests on a tab.
+    var wakeDate: Date {
+        hover == nil ? .distantFuture : Date(timeIntervalSinceNow: PaneDragMetrics.hoverFrame)
+    }
+
+    /// Follows the rest on the tab of `drop` (one that is not shown); returns that tab once the
+    /// pane rested there long enough to open it.
+    func rest(on drop: PaneDrop, shownTabID: UUID?) -> UUID? {
+        guard case .tab(let id) = drop, id != shownTabID else {
+            stopResting()
+            return nil
+        }
+        let since = hover?.tab == id ? hover?.since ?? Date() : Date()
+        hover = (id, since)
+        let fraction = Date().timeIntervalSince(since) / PaneDragMetrics.hoverDelay
+        guard fraction < 1 else {
+            stopResting()
+            return id
+        }
+        strip.showHoverProgress((id, CGFloat(fraction)))
+        return nil
+    }
+
+    func stopResting() {
+        guard hover != nil else { return }
+        hover = nil
+        strip.showHoverProgress(nil)
     }
 
     /// Follows the mouse at `point`, in window coordinates.
@@ -174,6 +228,7 @@ private final class PaneDragSession {
     }
 
     func end() {
+        hover = nil
         ghost.removeFromSuperview()
         strip.endPaneDrag()
         view?.isLifted = false
@@ -239,6 +294,10 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 guard let project, let pane, let target else { return }
                 project.move(pane, to: .tab(target.id))
             }
+            item.shiftAction = { [weak project, weak pane, weak target] in
+                guard let project, let pane, let target else { return }
+                project.move(pane, to: .tabBottom(target.id))
+            }
             if target.primaryKind == .claude {
                 item.glyph = "✻"
                 item.iconColor = Theme.Color.accent
@@ -255,7 +314,9 @@ extension WorkspacesArea: PaneHeaderDelegate {
             x: headerFrame.minX + PaneDragMetrics.listInset,
             y: headerFrame.minY - PaneDragMetrics.listGap
         )
-        PopupMenu(entries, width: Metrics.moveMenuWidth).show(in: window, anchor: nil, placement: .at(point))
+        let hints = MenuKeyHints([("↩", "right half"), ("⇧↩", "bottom half")], trailingKey: "esc")
+        PopupMenu(entries, width: Metrics.moveMenuWidth, keyHints: hints)
+            .show(in: window, anchor: nil, placement: .at(point))
     }
 
     /// Moves the pane into a new tab right after `tab` (⌃⌘T), holding nothing strongly.
@@ -288,32 +349,51 @@ extension WorkspacesArea: PaneHeaderDelegate {
     func trackHeader(of pane: PaneModel, in view: PaneView, from mouseDown: NSEvent) {
         guard let window else { return }
         let start = mouseDown.locationInWindow
+        var point = start
         var drag: PaneDragSession?
         // A loop of its own rather than an AppKit drag session: the drop targets are views of
-        // this window, and Esc must cancel.
-        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
-            let point = event.locationInWindow
+        // this window, and Esc must cancel. While the pane rests on a tab the loop also wakes with
+        // no event, each frame, to fill the bar and open the tab.
+        while true {
+            let event = nextDragEvent(in: window, drag: drag, of: pane, at: point)
+            point = event.locationInWindow
             switch event.type {
             case .leftMouseDragged:
                 drag = drag ?? startDrag(of: pane, in: view, from: start, at: point)
-                let drop = tabStrip.paneDrop(at: point)
-                drag?.move(to: point, drop: drop, hint: hint(for: drop, moving: pane))
+                if let drag { follow(drag, of: pane, to: point) }
             case .leftMouseUp:
                 guard let drag else {
                     view.focusTerminal()
                     return
                 }
-                let drop = tabStrip.paneDrop(at: point)
-                drag.end()
-                if let destination = drop.destination { project?.move(pane, to: destination) }
+                drop(pane, with: drag, at: point)
                 return
             case .keyDown where event.keyCode == PaneDragMetrics.escapeKey:
                 guard let drag else { continue }
-                drag.end()
+                finish(drag)
+                showOrigin(of: drag)
                 return
             default:
                 continue
             }
+        }
+    }
+
+    /// The next event of a press on the header; while none comes and the pane rests on a tab, it
+    /// keeps following the mouse at `point` each frame.
+    private func nextDragEvent(in window: NSWindow, drag: PaneDragSession?, of pane: PaneModel, at point: NSPoint)
+        -> NSEvent
+    {
+        while true {
+            if let event = window.nextEvent(
+                matching: [.leftMouseDragged, .leftMouseUp, .keyDown],
+                until: drag?.wakeDate ?? .distantFuture,
+                inMode: .eventTracking,
+                dequeue: true
+            ) {
+                return event
+            }
+            if let drag { follow(drag, of: pane, to: point) }
         }
     }
 
@@ -322,19 +402,147 @@ extension WorkspacesArea: PaneHeaderDelegate {
         -> PaneDragSession?
     {
         guard let window, hypot(point.x - start.x, point.y - start.y) >= PaneDragMetrics.threshold else { return nil }
-        return PaneDragSession(pane: pane, view: view, strip: tabStrip, window: window)
+        return PaneDragSession(
+            pane: pane,
+            view: view,
+            strip: tabStrip,
+            window: window,
+            originTabID: project?.activeTabID
+        )
+    }
+
+    /// Shows what a drop at `point` would do, and opens the tab the pane rested on long enough.
+    private func follow(_ drag: PaneDragSession, of pane: PaneModel, to point: NSPoint) {
+        guard let project else { return }
+        let inside = window?.contentView.map { $0.convert($0.bounds, to: nil).contains(point) } ?? true
+        if !inside {
+            // Out of the window the drag goes back to the tab it began in, as a cancel would.
+            drag.stopResting()
+            showOrigin(of: drag)
+        }
+        var drop = paneDrop(at: point, moving: pane)
+        if let id = drag.rest(on: drop, shownTabID: project.activeTabID), let tab = project.tab(id: id) {
+            project.activate(tab)
+            drop = paneDrop(at: point, moving: pane)
+        }
+        drag.move(to: point, drop: drop, hint: hint(for: drop, moving: pane))
+        showZone(of: drop, moving: pane)
+    }
+
+    /// Ends the drag with the drop at `point`: a move, a swap, or a cancel back to the first tab.
+    private func drop(_ pane: PaneModel, with drag: PaneDragSession, at point: NSPoint) {
+        let drop = paneDrop(at: point, moving: pane)
+        finish(drag)
+        guard let project else { return }
+        if case .pane(let id, .middle) = drop, let other = shownTabView?.tab.panes[id] {
+            project.swap(pane, with: other)
+        } else if let destination = drop.destination {
+            project.move(pane, to: destination)
+        } else {
+            showOrigin(of: drag)
+        }
+    }
+
+    private func finish(_ drag: PaneDragSession) {
+        drag.end()
+        dropOverlay.clear()
+    }
+
+    /// Shows the tab the drag began in again, when resting on another tab opened that one.
+    private func showOrigin(of drag: PaneDragSession) {
+        guard let project, let id = drag.originTabID, project.activeTabID != id, let tab = project.tab(id: id)
+        else { return }
+        project.activate(tab)
+    }
+
+    /// Where the dragged pane would go if dropped at `windowPoint`: a gap or tab of the strip, or a
+    /// zone of a pane in the tab shown.
+    private func paneDrop(at windowPoint: NSPoint, moving pane: PaneModel) -> PaneDrop {
+        let stripDrop = tabStrip.paneDrop(at: windowPoint)
+        guard stripDrop == .none else { return stripDrop }
+        guard let project, let target = shownTabView?.paneView(at: windowPoint) else { return .none }
+        if target.pane === pane { return .own }
+        let frame = dropOverlay.convert(target.bounds, from: target)
+        guard let zone = PaneDropZone.at(dropOverlay.convert(windowPoint, from: nil), in: frame) else { return .none }
+        let allowed =
+            zone.edge.map { project.canMove(pane, to: .pane(target.pane.id, $0)) }
+            ?? project.canSwap(pane, with: target.pane)
+        return allowed ? .pane(target.pane.id, zone) : .none
+    }
+
+    /// Lights the zone of `drop` over the panes; a swap and the pane itself also frame its own place.
+    private func showZone(of drop: PaneDrop, moving pane: PaneModel) {
+        let own = paneView(of: pane).flatMap { view -> NSRect? in
+            guard !view.isHiddenOrHasHiddenAncestor else { return nil }
+            return PaneDropZone.middle.highlight(in: dropOverlay.convert(view.bounds, from: view))
+        }
+        switch drop {
+        case .own:
+            dropOverlay.show(zone: nil, swap: false, own: own)
+        case .pane(let id, let zone):
+            guard let target = shownTabView?.existingPaneView(id) else {
+                dropOverlay.clear()
+                return
+            }
+            let frame = dropOverlay.convert(target.bounds, from: target)
+            let swap = zone == .middle
+            dropOverlay.show(zone: zone.highlight(in: frame), swap: swap, own: swap ? own : nil)
+        case .none, .newTab, .tab, .refused:
+            dropOverlay.clear()
+        }
     }
 
     /// Shows a drag of the pane's header held still, for the debug harness: over `tab` (or the edge
-    /// after it), or over the pane itself without one.
-    package func previewHeaderDrag(of pane: PaneModel, over tab: TabModel?, edgeAfter: Bool = false) {
+    /// after it), or over the pane itself without one. `rest` fills that much of the bar of the wait
+    /// to open `tab`.
+    package func previewHeaderDrag(
+        of pane: PaneModel,
+        over tab: TabModel?,
+        edgeAfter: Bool = false,
+        rest: Double? = nil
+    ) {
         guard let window, let view = paneView(of: pane) else { return }
         let point =
             tab.flatMap { tabStrip.windowPoint(of: $0, edgeAfter: edgeAfter) }
             ?? view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        let session = PaneDragSession(pane: pane, view: view, strip: tabStrip, window: window)
-        let drop = tabStrip.paneDrop(at: point)
+        let session = PaneDragSession(
+            pane: pane,
+            view: view,
+            strip: tabStrip,
+            window: window,
+            originTabID: project?.activeTabID
+        )
+        let drop = paneDrop(at: point, moving: pane)
         session.move(to: point, drop: drop, hint: hint(for: drop, moving: pane))
+        showZone(of: drop, moving: pane)
+        if let tab, let rest { tabStrip.showHoverProgress((tab.id, CGFloat(rest))) }
+    }
+
+    /// Shows a drag of the pane's header held still over `zone` of pane `target` in the tab shown,
+    /// for the debug harness.
+    package func previewHeaderDrop(of pane: PaneModel, onto target: PaneModel, zone: PaneDropZone) {
+        guard let window, let view = paneView(of: pane), let targetView = paneView(of: target) else { return }
+        let frame = dropOverlay.convert(targetView.bounds, from: targetView)
+        let reach = PaneDropZone.band / 2
+        let local =
+            switch zone {
+            case .left: NSPoint(x: frame.minX + frame.width * reach, y: frame.midY)
+            case .right: NSPoint(x: frame.maxX - frame.width * reach, y: frame.midY)
+            case .top: NSPoint(x: frame.midX, y: frame.minY + frame.height * reach)
+            case .bottom: NSPoint(x: frame.midX, y: frame.maxY - frame.height * reach)
+            case .middle: NSPoint(x: frame.midX, y: frame.midY)
+            }
+        let point = dropOverlay.convert(local, to: nil)
+        let session = PaneDragSession(
+            pane: pane,
+            view: view,
+            strip: tabStrip,
+            window: window,
+            originTabID: project?.activeTabID
+        )
+        let drop = paneDrop(at: point, moving: pane)
+        session.move(to: point, drop: drop, hint: hint(for: drop, moving: pane))
+        showZone(of: drop, moving: pane)
     }
 
     /// Opens a pane's header menu as a right click near the header's start does, for the debug harness.
@@ -348,29 +556,67 @@ extension WorkspacesArea: PaneHeaderDelegate {
         let anywhere = "Drop between tabs or on a tab"
         guard let project else { return anywhere }
         switch drop {
-        case .none:
+        case .none, .own:
             return anywhere
         case .newTab:
             return "New tab here"
         case .tab(let id):
             guard let tab = project.tab(id: id) else { return anywhere }
+            // A tab not shown also opens when the pane rests on it.
+            if id != project.activeTabID { return "Drop: right half · hold: open the tab" }
             let closes = project.tab(of: pane)?.orderedPanes.count == 1
             return "Into \(project.title(of: tab)) · right half" + (closes ? " · this tab closes" : "")
         case .refused(let id):
             guard let tab = project.tab(id: id), tab.content == .panes else { return anywhere }
             let copy = project.workspace(of: tab)
             return "\(copy.isMain ? project.mainName : copy.name) is another copy"
+        case .pane(let id, let zone):
+            guard let target = project.tabs.lazy.compactMap({ $0.panes[id] }).first else { return anywhere }
+            return hint(for: zone, of: target, moving: pane, in: project)
         }
+    }
+
+    /// The words for a drop in `zone` of pane `target`: where the pane goes, and the tab that closes.
+    private func hint(for zone: PaneDropZone, of target: PaneModel, moving pane: PaneModel, in project: ProjectStore)
+        -> String
+    {
+        let name = name(of: target, in: project)
+        let text =
+            switch zone {
+            case .left: "Left of \(name)"
+            case .right: "Right of \(name)"
+            case .top: "Above \(name)"
+            case .bottom: "Below \(name)"
+            case .middle: "Swap with \(name)"
+            }
+        // A lone pane leaving for a pane of another tab closes its own tab; a swap fills it again.
+        guard zone != .middle, let source = project.tab(of: pane), source.orderedPanes.count == 1 else { return text }
+        let glyph = source.primaryKind == .claude ? "✻" : "❯"
+        return "\(text) · \(glyph) \(project.title(of: source)) closes"
     }
 }
 
 extension PaneDrop {
-    /// Where a drop here moves the pane; `nil` when it cancels.
+    /// Where a drop here moves the pane; `nil` when it cancels or swaps.
     var destination: PaneDestination? {
         switch self {
         case .newTab(let destination, _): destination
         case .tab(let id): .tab(id)
-        case .none, .refused: nil
+        case .pane(let id, let zone): zone.edge.map { .pane(id, $0) }
+        case .none, .refused, .own: nil
+        }
+    }
+}
+
+extension PaneDropZone {
+    /// The side of the target a drop in this zone puts the pane on; `nil` in the middle, which swaps.
+    var edge: PaneEdge? {
+        switch self {
+        case .left: .left
+        case .right: .right
+        case .top: .top
+        case .bottom: .bottom
+        case .middle: nil
         }
     }
 }

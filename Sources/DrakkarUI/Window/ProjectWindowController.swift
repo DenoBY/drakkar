@@ -364,6 +364,26 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         projectView?.workspacesArea.focusNeighbour(on: .down)
     }
 
+    /// Swaps the focused pane with its neighbour on the left (⌃⇧⌘←).
+    @objc package func swapPaneLeft(_ sender: Any?) {
+        projectView?.workspacesArea.swapNeighbour(on: .left)
+    }
+
+    /// Swaps the focused pane with its neighbour on the right (⌃⇧⌘→).
+    @objc package func swapPaneRight(_ sender: Any?) {
+        projectView?.workspacesArea.swapNeighbour(on: .right)
+    }
+
+    /// Swaps the focused pane with its neighbour above (⌃⇧⌘↑).
+    @objc package func swapPaneUp(_ sender: Any?) {
+        projectView?.workspacesArea.swapNeighbour(on: .up)
+    }
+
+    /// Swaps the focused pane with its neighbour below (⌃⇧⌘↓).
+    @objc package func swapPaneDown(_ sender: Any?) {
+        projectView?.workspacesArea.swapNeighbour(on: .down)
+    }
+
     /// Shows the next tab (⇧⌘]).
     @objc package func nextTab(_ sender: Any?) {
         selectTab(by: 1)
@@ -437,7 +457,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
             return !project.moveTargets(for: pane).isEmpty
         case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
-            #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)):
+            #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)),
+            #selector(swapPaneLeft(_:)), #selector(swapPaneRight(_:)),
+            #selector(swapPaneUp(_:)), #selector(swapPaneDown(_:)):
             // Disabled elsewhere, so ⇧⌘←/→ stay text selection in the editor and fields.
             return project.mode == .workspaces && projectView?.workspacesArea.hasTerminalFocus == true
         case #selector(toggleProjectSidebar(_:)):

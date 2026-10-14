@@ -276,6 +276,34 @@ package enum Keymap {
             defaultKeys: "⇧⌘↓",
             selector: "focusPaneDown:"
         ),
+        KeyCommand(
+            id: "swapPaneLeft",
+            name: "Swap pane left",
+            group: "TABS & PANES",
+            defaultKeys: "⌃⇧⌘←",
+            selector: "swapPaneLeft:"
+        ),
+        KeyCommand(
+            id: "swapPaneRight",
+            name: "Swap pane right",
+            group: "TABS & PANES",
+            defaultKeys: "⌃⇧⌘→",
+            selector: "swapPaneRight:"
+        ),
+        KeyCommand(
+            id: "swapPaneUp",
+            name: "Swap pane up",
+            group: "TABS & PANES",
+            defaultKeys: "⌃⇧⌘↑",
+            selector: "swapPaneUp:"
+        ),
+        KeyCommand(
+            id: "swapPaneDown",
+            name: "Swap pane down",
+            group: "TABS & PANES",
+            defaultKeys: "⌃⇧⌘↓",
+            selector: "swapPaneDown:"
+        ),
         KeyCommand(id: "nextTab", name: "Next tab", group: "TABS & PANES", defaultKeys: "⌘}", selector: "nextTab:"),
         KeyCommand(
             id: "previousTab",
