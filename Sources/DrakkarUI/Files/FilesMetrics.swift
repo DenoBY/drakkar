@@ -78,11 +78,13 @@ enum FilesMetrics {
     /// Code: 13 pt mono on 22 pt lines.
     static let codeFontSize: CGFloat = 13
     static let codeLineHeight: CGFloat = 22
-    /// Gutter: numbers in 50 (10 of it padding), a 3 wide change bar, 15 to the code.
+    /// Gutter: numbers in 50 (10 of it padding), a 3 wide change bar against the gutter's right
+    /// edge, a 1-point divider; the code starts 10 past the divider.
     static let numberColumn: CGFloat = 50
     static let numberPadding: CGFloat = 10
     static let changeBarWidth: CGFloat = 3
-    static let changeBarGap: CGFloat = 15
+    static let gutterDivider: CGFloat = 1
+    static let codePadding: CGFloat = DesignTokens.Space.s10
     /// Change map right of the code.
     static let changeMapWidth: CGFloat = 10
     static let changeMapInset: CGFloat = 2
