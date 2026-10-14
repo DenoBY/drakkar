@@ -9,7 +9,7 @@
 # target, so other worktrees of this repository only copy the result.
 set -eu
 
-GHOSTTY_COMMIT=05dcf887ef51ea27821f20979493306ec3a19149
+GHOSTTY_COMMIT=291fd050b9e9c293c8adb6a140742649b7e42d3a
 ZIG_VERSION=0.16.0
 # native for local builds, universal for releases.
 XCFRAMEWORK_TARGET=${XCFRAMEWORK_TARGET:-native}
