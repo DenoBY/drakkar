@@ -207,9 +207,34 @@ extension FilesStore {
         }
     }
 
-    /// Opens the definition of the symbol at a position (⌘B, ⌥-click); ⌘[ comes back.
-    package func goToDefinition(in document: EditorDocument, at position: BufferPosition) async {
+    /// Whether the server has a definition for the symbol at a position, for the ⌘-hover link.
+    ///
+    /// Only a ready server is asked; failures read as no target and post no notice.
+    package func hasDefinition(in document: EditorDocument, at position: BufferPosition) async -> Bool {
+        guard let server = document.server, server.capabilities.hasDefinition,
+            case .ready = document.languageStatus
+        else { return false }
+        let path = Self.serverPath(of: document)
+        do {
+            document.syncTask?.cancel()
+            try await server.session.synchronize(path: path, text: document.buffer)
+            return try await !server.session.definition(path: path, at: position).isEmpty
+        } catch {
+            return false
+        }
+    }
+
+    /// Opens the definition of the symbol at a position (⌘B, ⌘-click); ⌘[ comes back.
+    ///
+    /// `quietly` posts no notice when the server finds nothing, as for a ⌘-click on a word the
+    /// hover link has not asked about yet.
+    package func goToDefinition(
+        in document: EditorDocument,
+        at position: BufferPosition,
+        quietly: Bool = false
+    ) async {
         guard let server = document.server, server.capabilities.hasDefinition else {
+            if quietly { return }
             fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
             return
         }
@@ -220,14 +245,14 @@ extension FilesStore {
             try await server.session.synchronize(path: path, text: document.buffer)
             locations = try await server.session.definition(path: path, at: position)
         } catch {
-            fail("Go to definition failed", error)
+            if !quietly { fail("Go to definition failed", error) }
             return
         }
         // Re-check after await: the tab may be gone.
         guard tabs.contains(where: { $0 === document }), let location = locations.first,
             let url = URL(string: location.uri.rawValue), url.isFileURL
         else {
-            if locations.isEmpty {
+            if locations.isEmpty, !quietly {
                 project?.notice = .done(
                     title: "No definition found",
                     detail: "The server knows nothing under the caret"

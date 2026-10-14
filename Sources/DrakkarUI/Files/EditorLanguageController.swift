@@ -21,9 +21,12 @@ final class EditorLanguageController {
     private var ranker = CompletionRanker()
     /// Set while the controller edits the text itself, so its own edits do not ask again.
     private var applying = false
+    /// The ⌘-hover link and ⌘-click.
+    let definitionLink: DefinitionLinkController
 
     init(pane: EditorPane) {
         self.pane = pane
+        definitionLink = DefinitionLinkController(pane: pane)
         popup.onPick = { [weak self] index in
             self?.selected = index
             self?.accept()
@@ -94,6 +97,7 @@ final class EditorLanguageController {
     // MARK: - Typing
 
     func textChanged() {
+        definitionLink.textChanged()
         guard !applying, let pane, let store, let document,
             let features = store.languageFeatures(of: document)
         else { return }
@@ -321,10 +325,12 @@ final class EditorLanguageController {
 
     // MARK: - Definition
 
-    func goToDefinition(at position: BufferPosition) {
+    /// Goes to the definition; `quietly`, no notice when nothing is found (a ⌘-click before
+    /// the link showed).
+    func goToDefinition(at position: BufferPosition, quietly: Bool = false) {
         guard let store, let document else { return }
         closePopups()
-        Task { await store.goToDefinition(in: document, at: position) }
+        Task { await store.goToDefinition(in: document, at: position, quietly: quietly) }
     }
 }
 

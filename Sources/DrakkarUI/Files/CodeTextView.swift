@@ -13,8 +13,12 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewFindNext(backwards: Bool)
     /// Esc when no popup of the view is open.
     func codeViewCancel()
-    /// ⌘B or ⌥-click at a text offset.
+    /// ⌘B at a text offset.
     func codeViewGoToDefinition(at offset: Int)
+    /// The mouse moved over the text or ⌘ changed: the character under the mouse, `nil` off the text.
+    func codeViewHover(at offset: Int?, isCommandDown: Bool)
+    /// ⌘-click on a character; true when it went to a definition, false leaves the click to the text.
+    func codeViewCommandClick(at offset: Int) -> Bool
     /// ⌘[ and ⌘].
     func codeViewNavigate(back: Bool)
     /// A key the completion list may want: ↑ ↓ ↵ ⇥ Esc; true when it was taken.
@@ -86,6 +90,19 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     /// Indentation inserted by ⇥ and kept by ↵.
     var indentUnit = "    "
+    /// The ⌘-hover link: an identifier with a definition, in the link colour, underlined, under
+    /// the pointing hand.
+    var definitionLink: NSRange? {
+        didSet {
+            guard definitionLink != oldValue else { return }
+            colorLink(oldValue, on: false)
+            colorLink(definitionLink, on: true)
+            needsDisplay = true
+            if isMouseOverText { (definitionLink == nil ? NSCursor.iBeam : NSCursor.pointingHand).set() }
+        }
+    }
+    private var isMouseOverText = false
+    private var flagsMonitor: Any?
 
     static func make() -> CodeTextView {
         let view = CodeTextView(usingTextLayoutManager: true)
@@ -127,6 +144,17 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         let attributes = Self.baseAttributes
         typingAttributes = attributes
         defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+        )
+    }
+
+    isolated deinit {
+        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
     }
 
     /// Plain code: font, colour, the 22-point line with the glyphs centred in it.
@@ -152,13 +180,18 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     // MARK: - Geometry
 
+    /// The TextKit 2 range of a text range; `nil` when it is past the end.
+    private func textRange(for range: NSRange) -> NSTextRange? {
+        guard let content = textLayoutManager?.textContentManager,
+            let start = content.location(content.documentRange.location, offsetBy: range.location),
+            let end = content.location(start, offsetBy: range.length)
+        else { return nil }
+        return NSTextRange(location: start, end: end)
+    }
+
     /// Rectangles of a text range in view coordinates, one per line fragment.
     func rects(for range: NSRange) -> [NSRect] {
-        guard let layout = textLayoutManager, let content = layout.textContentManager,
-            let start = content.location(content.documentRange.location, offsetBy: range.location),
-            let end = content.location(start, offsetBy: range.length),
-            let textRange = NSTextRange(location: start, end: end)
-        else { return [] }
+        guard let layout = textLayoutManager, let textRange = textRange(for: range) else { return [] }
         var rects: [NSRect] = []
         let origin = textContainerOrigin
         layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
@@ -224,14 +257,36 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
                 drawSquiggle(under: rect, color: squiggle.color)
             }
         }
+        if let definitionLink {
+            Theme.Color.accentText.nsColor.setFill()
+            for rect in rects(for: definitionLink) where rect.intersects(dirtyRect) {
+                NSRect(x: rect.minX, y: Self.baseline(in: rect), width: rect.width, height: 1).fill()
+            }
+        }
+    }
+
+    /// Just under the glyphs' baseline in a line rectangle (flipped coordinates).
+    private static func baseline(in rect: NSRect) -> CGFloat {
+        let font = FilesFonts.code
+        let natural = font.ascender - font.descender
+        return rect.minY + (rect.height - natural) / 2 + font.ascender + 1
+    }
+
+    /// Paints the link's text in the link colour over the syntax colour, without touching the
+    /// text storage: TextKit 2 rendering attributes are neither text nor undo.
+    private func colorLink(_ range: NSRange?, on: Bool) {
+        guard let range, let layout = textLayoutManager, let textRange = textRange(for: range) else { return }
+        if on {
+            layout.setRenderingAttributes([.foregroundColor: Theme.Color.accentText.nsColor], for: textRange)
+        } else {
+            layout.removeRenderingAttribute(.foregroundColor, for: textRange)
+        }
     }
 
     private func drawSquiggle(under rect: NSRect, color: NSColor) {
         let height = FilesMetrics.squiggleHeight
         let step = FilesMetrics.squiggleStep
-        let font = FilesFonts.code
-        let natural = font.ascender - font.descender
-        let baseline = rect.minY + (rect.height - natural) / 2 + font.ascender + 1
+        let baseline = Self.baseline(in: rect)
         let path = NSBezierPath()
         var x = rect.minX
         path.move(to: NSPoint(x: x, y: baseline))
@@ -389,14 +444,106 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             rightMouseDown(with: event)
             return
         }
-        if flags == .option {
-            let point = convert(event.locationInWindow, from: nil)
-            let offset = characterIndexForInsertion(at: point)
+        if Self.isCommandOnly(flags), let offset = character(under: convert(event.locationInWindow, from: nil)),
+            commands?.codeViewCommandClick(at: offset) == true
+        {
+            // The caret goes to the click, so ⌘[ comes back to it.
             setSelectedRange(NSRange(location: offset, length: 0))
-            commands?.codeViewGoToDefinition(at: offset)
             return
         }
         super.mouseDown(with: event)
+    }
+
+    // MARK: - ⌘-hover link
+
+    /// ⌘ alone: with ⇧, ⌥ or ⌃ it is a selection gesture, not a link.
+    private static func isCommandOnly(_ flags: NSEvent.ModifierFlags) -> Bool {
+        flags.intersection([.command, .shift, .option, .control]) == .command
+    }
+
+    /// The character whose glyph is under a point, `nil` past the end of a line or the text.
+    private func character(under point: NSPoint) -> Int? {
+        let index = characterIndexForInsertion(at: point)
+        let length = (string as NSString).length
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < length {
+            let hit = rects(for: NSRange(location: candidate, length: 1)).contains { $0.contains(point) }
+            if hit { return candidate }
+        }
+        return nil
+    }
+
+    /// Tells the owner what is under the mouse now, with ⌘ as `flags` have it.
+    private func reportHover(flags: NSEvent.ModifierFlags) {
+        let isCommandDown = Self.isCommandOnly(flags)
+        guard isMouseOverText, let window else {
+            commands?.codeViewHover(at: nil, isCommandDown: isCommandDown)
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        commands?.codeViewHover(at: character(under: point), isCommandDown: isCommandDown)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isMouseOverText = true
+        reportHover(flags: event.modifierFlags)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isMouseOverText = false
+        reportHover(flags: event.modifierFlags)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        isMouseOverText = true
+        reportHover(flags: event.modifierFlags)
+        // The text view sets the I-beam as the mouse moves; the link keeps the hand.
+        if definitionLink != nil { NSCursor.pointingHand.set() }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if definitionLink != nil {
+            NSCursor.pointingHand.set()
+        } else {
+            super.cursorUpdate(with: event)
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        if isMouseOverText { reportHover(flags: NSEvent.modifierFlags) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        guard let window else {
+            if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
+            flagsMonitor = nil
+            return
+        }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowResignedKey),
+            name: NSWindow.didResignKeyNotification,
+            object: window
+        )
+        // ⌘ goes down and up with the mouse at rest and the focus anywhere: only a monitor hears it.
+        guard flagsMonitor == nil else { return }
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            if let self, self.isMouseOverText, event.window === self.window {
+                self.reportHover(flags: event.modifierFlags)
+            }
+            return event
+        }
+    }
+
+    // ⌘-Tab away releases ⌘ in another app, where no event reaches this view.
+    @objc private func windowResignedKey(_ notification: Notification) {
+        isMouseOverText = false
+        reportHover(flags: [])
     }
 
     override func resetCursorRects() {
