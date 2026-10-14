@@ -309,13 +309,18 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         if !handle(event) { super.keyDown(with: event) }
     }
 
-    /// `⌘F` find, Esc closes find or the session.
+    /// `⌘F` find, Esc closes find or the session, ← goes back to the list.
+    ///
+    /// Only keys the conversation or the PROMPTS column pass on reach here: the find field keeps
+    /// its own ← for the caret.
     func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .command, event.shortcutCharacters == "f" {
             setFind(open: true)
         } else if event.keyCode == SessionKey.escape {
             if isFindOpen { setFind(open: false) } else { store.closeViewer() }
+        } else if event.keyCode == SessionKey.leftArrow, !SessionKey.hasModifiers(event) {
+            store.closeViewer()
         } else {
             return false
         }

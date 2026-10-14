@@ -328,17 +328,23 @@ struct SessionsStoreTests {
         let folders = harness.sessions.requestedFolders.withLock { $0.last } ?? []
         #expect(folders.map(\.lastPathComponent) == ["project", "ws-1"])
         let rows = store.listing().rows
-        store.moveSelection(by: 1, in: rows)
+        // Nothing picked yet: the first row is shown selected, so ↑ stays on it and ↓ leaves it.
+        #expect(store.selectedRow(in: rows)?.id == rows.first?.id)
+        store.moveSelection(by: -1, in: rows)
         #expect(store.selectedID == rows.first?.id)
         store.moveSelection(by: 1, in: rows)
         #expect(store.selectedID == rows.last?.id)
+        store.moveSelection(by: 1, in: rows)
+        #expect(store.selectedID == rows.last?.id)
         let selected = try #require(store.selectedRow(in: rows))
-        store.open(selected)
+        store.view(selected.summary)
         let viewer = try #require(store.viewer)
         #expect(await eventually { viewer.isLoaded })
         #expect(viewer.outline.map(\.result) == ["answer"])
+        // Back (← or Esc) returns to the same row.
         store.closeViewer()
         #expect(store.viewer == nil)
+        #expect(store.selectedRow(in: rows)?.id == selected.id)
         store.pause()
     }
 

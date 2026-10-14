@@ -190,9 +190,12 @@ package final class SessionsStore {
     }
 
     /// Moves the selection up or down the list (↑ ↓).
+    ///
+    /// It starts from the row shown selected: with nothing picked yet that is the first one, so
+    /// the first ↓ already moves.
     package func moveSelection(by offset: Int, in rows: [SessionRow]) {
-        guard !rows.isEmpty else { return }
-        let index = rows.firstIndex { $0.id == selectedID } ?? (offset > 0 ? -1 : rows.count)
+        guard let current = selectedRow(in: rows), let index = rows.firstIndex(where: { $0.id == current.id })
+        else { return }
         select(rows[min(max(index + offset, 0), rows.count - 1)].id)
     }
 
