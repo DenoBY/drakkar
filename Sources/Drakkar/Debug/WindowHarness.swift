@@ -175,13 +175,16 @@ final class WindowHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         // These need no key window: the harness may run behind the apps the user works in.
         if changeTabs(state, project: project) { return }
-        if let controller = NSApp.windows.lazy.compactMap({ $0.windowController as? ProjectWindowController }).first,
-            let window = controller.window,
+        let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
+        if let controller = anyController, let window = controller.window,
             await movePane(state, project: project, controller: controller, window: window)
         {
             return
         }
-        guard let controller = coordinator.frontController, let window = controller.window else { return }
+        // Behind the user's apps no window is in front; the menus open in the project window all the same.
+        guard let controller = coordinator.frontController ?? anyController, let window = controller.window else {
+            return
+        }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
     }
