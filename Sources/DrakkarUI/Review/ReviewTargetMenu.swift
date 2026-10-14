@@ -6,7 +6,7 @@ import DrakkarState
 /// Workspaces sidebar, each with its agent status and `+N −M`.
 ///
 /// ↑↓ move, Return or a click picks, Esc or a click outside closes (`ReviewMode.dc.html`, state 3).
-final class ReviewTargetMenu: Surface {
+final class ReviewTargetMenu: Surface, OverlayMenu {
     private let onPick: (WorkspaceModel) -> Void
     private var rows: [TargetRow] = []
     private var highlighted: Int?

@@ -146,7 +146,7 @@ enum PopoverRow {
 }
 
 /// A popover under a filter chip; its rows come from `rows(query)` and are built again on demand.
-package final class FilterPopover: Surface, NSTextFieldDelegate {
+package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
     private let rowsFor: (String) -> [PopoverRow]
     private let width: CGFloat
     private let scroll = ChromeScrollView()
@@ -211,7 +211,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
     }
 
     /// Closes the popover.
-    func close() {
+    package func close() {
         pendingRebuild?.cancel()
         guard let host else { return }
         self.host = nil

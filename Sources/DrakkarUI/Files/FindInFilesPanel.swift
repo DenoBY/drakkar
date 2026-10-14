@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Find in files (⇧⌘F): the query and how it matches, where to look, one row per match and a
 /// preview of the selected one; centred near the top of the window, without a scrim.
-package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
+package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
@@ -115,7 +115,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         field.currentEditor()?.selectAll(nil)
     }
 
-    func close() {
+    /// Closes the panel and stops its search and preview.
+    package func close() {
         previewTask?.cancel()
         host?.dismiss(self)
         host = nil
