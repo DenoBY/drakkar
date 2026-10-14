@@ -266,7 +266,7 @@ package final class PushStore {
         let root = copy.path
         let git = project.services.git
         do {
-            try await git.fetch(in: root)
+            try await project.services.fetcher.fetch(root)
             incoming = try await git.log(
                 LogQuery(scope: .revisions(["HEAD..\(target ?? "")"]), limit: Self.outgoingLimit),
                 in: root

@@ -187,6 +187,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func windowDidBecomeKey(_ notification: Notification) {
         store.keyWindowID = model.id
+        store.fetchOnActivation(of: model)
     }
 
     package func windowDidResize(_ notification: Notification) {

@@ -15,11 +15,11 @@ package struct FetchScheduler: Sendable {
         }
     }
 
-    private let git: any GitClient
+    private let fetcher: RepositoryFetcher
 
-    /// Creates a scheduler that fetches through `git`.
-    package init(git: any GitClient) {
-        self.git = git
+    /// Creates a scheduler that fetches through `fetcher`.
+    package init(fetcher: RepositoryFetcher) {
+        self.fetcher = fetcher
     }
 
     /// Returns the fetch interval set in `settings`, `nil` when background fetch is off.
@@ -40,7 +40,7 @@ package struct FetchScheduler: Sendable {
         every interval: Duration,
         repositories: @escaping @Sendable () async -> [URL]
     ) -> AsyncStream<Report> {
-        let git = self.git
+        let fetcher = self.fetcher
         return AsyncStream { continuation in
             let rounds = Task {
                 while !Task.isCancelled {
@@ -50,7 +50,7 @@ package struct FetchScheduler: Sendable {
                         break
                     }
                     for repository in await repositories() {
-                        guard let report = await Self.fetch(repository, with: git) else { break }
+                        guard let report = await Self.fetch(repository, with: fetcher) else { break }
                         continuation.yield(report)
                     }
                 }
@@ -61,10 +61,10 @@ package struct FetchScheduler: Sendable {
     }
 
     /// Fetches one repository, `nil` when the schedule was stopped meanwhile.
-    private static func fetch(_ repository: URL, with git: any GitClient) async -> Report? {
+    private static func fetch(_ repository: URL, with fetcher: RepositoryFetcher) async -> Report? {
         guard !Task.isCancelled else { return nil }
         do {
-            try await git.fetch(in: repository)
+            try await fetcher.fetch(repository)
             return Report(repository: repository, error: nil)
         } catch let error as GitError {
             return Report(repository: repository, error: error)

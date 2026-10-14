@@ -604,7 +604,7 @@ package final class AppStore {
     private func restartFetch() {
         fetchTask?.cancel()
         guard let interval = FetchScheduler.interval(from: settings) else { return }
-        let reports = FetchScheduler(git: services.git).reports(every: interval) { [weak self] in
+        let reports = FetchScheduler(fetcher: services.fetcher).reports(every: interval) { [weak self] in
             await self?.repositoryRoots() ?? []
         }
         fetchTask = Task { [weak self] in
@@ -613,6 +613,29 @@ package final class AppStore {
             }
         }
     }
+
+    /// Fetches the repository of a window that just came to the front, so ↓ in the branch widget is current.
+    ///
+    /// Skipped when background fetch is off or the repository was fetched less than a minute ago.
+    /// A failure is only logged, like in the interval fetch.
+    package func fetchOnActivation(of window: WindowModel) {
+        guard FetchScheduler.interval(from: settings) != nil,
+            let project = window.selectedProject, project.repository.isGit
+        else { return }
+        let root = project.project.root
+        let fetcher = services.fetcher
+        Task { [weak self] in
+            do {
+                guard try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge) else { return }
+            } catch {
+                Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
+                return
+            }
+            await self?.project(at: root)?.refreshGit()
+        }
+    }
+
+    private static let activationFetchAge = Duration.seconds(60)
 
     private func repositoryRoots() -> [URL] {
         projects.filter { $0.repository.isGit }.map(\.project.root)
