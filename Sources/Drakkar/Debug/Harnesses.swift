@@ -41,6 +41,24 @@ enum Harnesses {
             return false
         }
         open.append(harness)
+        shortenWindows()
         return true
+    }
+
+    /// `DRAKKAR_WINDOW_HEIGHT=<points>`: the harness windows get that height once they are up, so
+    /// short lists overflow and show their scrollers.
+    private static func shortenWindows() {
+        guard let height = ProcessInfo.processInfo.environment["DRAKKAR_WINDOW_HEIGHT"].flatMap(Double.init) else {
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            for window in NSApp.windows where window.isVisible {
+                var frame = window.frame
+                frame.origin.y = frame.maxY - height
+                frame.size.height = height
+                window.setFrame(frame, display: true)
+            }
+        }
     }
 }

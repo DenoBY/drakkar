@@ -10,7 +10,7 @@ import DrakkarState
 /// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
 /// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
 /// folds are not kept.
-package final class ChangedFilesTree: FlippedView {
+package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
     var onSelect: ((String) -> Void)?
     /// Whether a file reached by the keyboard is selected.

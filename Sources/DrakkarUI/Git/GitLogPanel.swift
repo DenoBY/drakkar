@@ -69,7 +69,8 @@ final class GitLogPanel: FlippedView {
     /// Tracked files by folder, folders sorted, for the list they were grouped from: the Paths
     /// popover filters them on every key, and grouping thousands of files each time held it up.
     private var pathIndex: (files: [String], folders: [(dir: String, files: [String])])?
-    private var collapsed: Set<String> = []
+    /// Branch tree groups the user opened (true) or closed (false); the others keep their default.
+    private var folds: [String: Bool] = [:]
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
@@ -125,12 +126,15 @@ final class GitLogPanel: FlippedView {
         }
         tableScroll.hasHorizontalScroller = true
         treeScroll.documentView = tree
+        // Names that do not fit truncate; the column never scrolls sideways.
+        treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
         detailsScroll.documentView = details
+        detailsScroll.tracksContentWidth = true
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
-            if self.collapsed.contains(group) { self.collapsed.remove(group) } else { self.collapsed.insert(group) }
+            self.folds[group] = !self.isOpen(group)
             self.render()
         }
         table.onSelect = { [weak self] hash in self?.store.select(hash) }
@@ -262,6 +266,21 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Branch tree
 
+    private func isOpen(_ group: String) -> Bool {
+        folds[group] ?? isOpenByDefault(group)
+    }
+
+    /// Local and the folder of the current branch start open, so the current branch shows.
+    ///
+    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote.
+    private func isOpenByDefault(_ group: String) -> Bool {
+        if group == "Local" { return true }
+        if group == "Remote" { return false }
+        guard group.hasPrefix("Local/") else { return true }
+        let folder = group.dropFirst("Local/".count) + "/"
+        return store.refs.contains { $0.kind == .local && $0.isCurrent && $0.name.hasPrefix(folder) }
+    }
+
     private func treeRows() -> [BranchTree.Row] {
         let refs = store.refs
         var rows = [BranchTree.Row(title: "HEAD (current branch)", depth: 0, icon: nil, ref: nil)]
@@ -274,10 +293,10 @@ final class GitLogPanel: FlippedView {
                     icon: nil,
                     ref: nil,
                     group: "Local",
-                    isOpen: !collapsed.contains("Local")
+                    isOpen: isOpen("Local")
                 )
             )
-            if !collapsed.contains("Local") { rows += folderRows(locals.map(\.name), depth: 1) }
+            if isOpen("Local") { rows += folderRows(locals.map(\.name), depth: 1) }
         }
         let remotes = refs.filter { $0.kind == .remote }
         if !remotes.isEmpty {
@@ -288,10 +307,10 @@ final class GitLogPanel: FlippedView {
                     icon: nil,
                     ref: nil,
                     group: "Remote",
-                    isOpen: !collapsed.contains("Remote")
+                    isOpen: isOpen("Remote")
                 )
             )
-            if !collapsed.contains("Remote") {
+            if isOpen("Remote") {
                 let known = store.remotes
                 let byRemote = Dictionary(grouping: remotes) { GitText.remoteBranch($0.name, remotes: known).remote }
                 for remote in byRemote.keys.sorted() {
@@ -303,10 +322,10 @@ final class GitLogPanel: FlippedView {
                             icon: .folder,
                             ref: nil,
                             group: key,
-                            isOpen: !collapsed.contains(key)
+                            isOpen: isOpen(key)
                         )
                     )
-                    if collapsed.contains(key) { continue }
+                    if !isOpen(key) { continue }
                     for ref in byRemote[remote] ?? [] {
                         rows.append(
                             BranchTree.Row(
@@ -347,10 +366,10 @@ final class GitLogPanel: FlippedView {
                         icon: .folder,
                         ref: nil,
                         group: key,
-                        isOpen: !collapsed.contains(key)
+                        isOpen: isOpen(key)
                     )
                 )
-                if collapsed.contains(key) { continue }
+                if !isOpen(key) { continue }
                 for name in inside {
                     rows.append(
                         BranchTree.Row(
@@ -731,7 +750,7 @@ final class GitLogPanel: FlippedView {
             width: treeWidth - 1,
             height: height - Dims.treePadding * 2
         )
-        tree.resize(width: treeWidth - 1)
+        tree.resize(width: treeScroll.contentSize.width)
         bar.frame = NSRect(x: logX, y: 0, width: logWidth, height: Dims.filterBar)
         layoutBar(width: logWidth)
         let tableY = Dims.filterBar + Dims.tableTop
@@ -746,7 +765,7 @@ final class GitLogPanel: FlippedView {
             height: Dims.emptyRow
         )
         detailsScroll.frame = NSRect(x: bounds.width - detailsWidth + 1, y: 0, width: detailsWidth - 1, height: height)
-        details.resize(width: detailsWidth - 1)
+        details.resize(width: detailsScroll.contentSize.width)
     }
 
     private func layoutBar(width: CGFloat) {
@@ -776,7 +795,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
-final class BranchTree: FlippedView {
+final class BranchTree: FlippedView, ClipWidthDocument {
     struct Row: Equatable {
         var title: String
         var depth: Int
@@ -884,7 +903,7 @@ private final class TreeRowView: ClickableSurface {
 }
 
 /// The selected commit: subject, hash, author, date and its files.
-private final class CommitDetails: FlippedView {
+private final class CommitDetails: FlippedView, ClipWidthDocument {
     /// The files as a tree, the same as Review's CHANGED FILES.
     let tree = ChangedFilesTree()
     private let subject = TextLabel(

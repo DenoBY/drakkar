@@ -28,6 +28,12 @@ final class ChromeScroller: NSScroller {
         needsDisplay = true
     }
 
+    /// A scroll invalidates only the old and new `rect(for: .knob)`, but the knob is drawn up to 2 pt
+    /// off the edge, past that rect: the strip outside it kept the old knob as a thin line.
+    override func setNeedsDisplay(_ invalidRect: NSRect) {
+        super.setNeedsDisplay(bounds)
+    }
+
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
         guard isHovered else { return }
         NSColor.white.withAlphaComponent(0.05).setFill()
@@ -55,17 +61,29 @@ final class ChromeScroller: NSScroller {
     }
 }
 
+/// A document view that lays its rows out again for a new width, which a plain frame change does not.
+protocol ClipWidthDocument: NSView {
+    func resize(width: CGFloat)
+}
+
 /// The scroll view of the app: its scrollers show the pointing hand, not the cursor of the content below.
 package class ChromeScrollView: NSScrollView {
-    /// Keeps the document as wide as the clip view, so a legacy scroller takes its width from the content
-    /// and rows keep equal left and right insets.
+    /// Keeps the document as wide as the clip view, also when the scroller shows or hides later.
+    ///
+    /// A legacy scroller takes its width from the content, so rows keep equal left and right insets
+    /// and a row's highlight ends with its rounded corner before the scroller, not cut under it.
     package var tracksContentWidth = false
 
     override package func tile() {
         super.tile()
         guard tracksContentWidth, contentSize.width > 0, let document = documentView else { return }
         let width = contentSize.width
-        if document.frame.width != width { document.setFrameSize(NSSize(width: width, height: document.frame.height)) }
+        guard document.frame.width != width else { return }
+        if let document = document as? ClipWidthDocument {
+            document.resize(width: width)
+        } else {
+            document.setFrameSize(NSSize(width: width, height: document.frame.height))
+        }
     }
 
     override package init(frame: NSRect) {

@@ -45,8 +45,11 @@ struct ReviewResizeTests {
         list.layoutSubtreeIfNeeded()
         let rows = treeRows(of: list)
         #expect(rows.map(ObjectIdentifier.init) == before)
+        // The rows end at the clip view, before a legacy scroller, not under it.
         let inner = 400 - ReviewMetrics.filesPadding * 2
-        #expect(rows.allSatisfy { $0.frame.width == inner })
+        let clip = list.subviews.compactMap { $0 as? NSScrollView }.first?.contentSize.width ?? 0
+        #expect(clip > inner / 2 && clip <= inner)
+        #expect(rows.allSatisfy { $0.frame.width == clip })
     }
 
     @Test("Dragging an edge reports every move and ends once; a click without a move does not end a drag")

@@ -13,7 +13,7 @@ import Foundation
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
-/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-diff, log-filemenu, diff.
+/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-scrolled, log-diff, log-filemenu, diff.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -154,19 +154,25 @@ final class GitHarness {
             guard let first = ReviewTree.rows(files).first?.path else { return }
             views(of: ChangedFilesTree.self, in: NSApp.windows.first(where: \.isVisible)?.contentView).first?
                 .showMenu(forRow: first)
-        case "log-resized", "log-toggled":
-            await resizePanels(project, toggle: state == "log-toggled")
+        case "log-resized", "log-toggled", "log-scrolled":
+            await resizePanels(project, state: state)
         default:
             break
         }
     }
 
-    /// The sizes a drag of the sidebar's and the Git log's edges leaves; with `toggle`, both panels
+    /// The sizes a drag of the sidebar's and the Git log's edges leaves (`log-resized`); with `log-toggled`, both panels
     /// are then hidden (⌘B, ⌘9) and shown again, and must come back at the dragged sizes.
-    private func resizePanels(_ project: ProjectStore, toggle: Bool) async {
+    /// `log-scrolled`: a short Git log, its lists scrolled to their ends.
+    private func resizePanels(_ project: ProjectStore, state: String) async {
+        guard state != "log-scrolled" else {
+            store.resizeGitLog(to: 200)
+            await scrollLists()
+            return
+        }
         store.resizeSidebar(to: 360)
         store.resizeGitLog(to: 480)
-        guard toggle else { return }
+        guard state == "log-toggled" else { return }
         await settle()
         project.toggleSidebar()
         project.toggleGitLog()
@@ -190,6 +196,20 @@ final class GitHarness {
         guard state == "firstcommit-run" else { return }
         await settle()
         press(prefix: "Commit ")
+    }
+
+    /// Scrolls the lists of the Git log to their ends with legacy scrollers ("Show scroll bars:
+    /// Automatic" with a mouse): the knob must leave no trace at its first place, and the branch
+    /// tree must stay as wide as its clip view.
+    private func scrollLists() async {
+        let scrolls = views(of: ChromeScrollView.self, in: NSApp.windows.first(where: \.isVisible)?.contentView)
+        for scroll in scrolls { scroll.scrollerStyle = .legacy }
+        await settle()
+        for scroll in scrolls {
+            let maxY = max((scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height, 0)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
