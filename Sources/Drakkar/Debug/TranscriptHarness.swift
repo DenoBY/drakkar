@@ -480,6 +480,58 @@ enum TranscriptBoardSample {
         ]
     }
 
+    /// A turn with a task list, one long output line, peer messages and a recap, after ``items``.
+    static var notices: [TranscriptItem] {
+        let task = { (id: String, subject: String, status: TaskListEntry.Status) in
+            TaskListEntry(id: id, subject: subject, status: status)
+        }
+        let json =
+            "{\"sessions\":["
+            + (1...60).map { "{\"id\":\($0),\"pty\":\"/dev/ttys0\($0 % 10)\"}" }
+            .joined(separator: ",") + "]}"
+        return [
+            .prompt(
+                text: "Track the reattach work as tasks and ask the helper for the socket path.",
+                date: time(14, 31)
+            ),
+            .tasks(
+                TaskListChange(
+                    tasks: [
+                        task("1", "Ring buffer per session", .completed),
+                        task("2", "Replay on attach", .inProgress),
+                        task("3", "Reattach tabs on launch", .pending),
+                    ],
+                    done: 1,
+                    inProgress: 1,
+                    open: 1
+                )
+            ),
+            .toolCall(
+                ToolCall(
+                    id: "mcp",
+                    name: "mcp__daemon__list_sessions",
+                    argument: "all",
+                    output: json,
+                    state: .succeeded
+                )
+            ),
+            .peerMessage(sender: "general-purpose", text: "Socket lives at ~/Library/Caches/drakkar/daemon.sock"),
+            .peerMessage(
+                sender: "general-purpose",
+                text: """
+                    Found two places that open the socket:
+                    - daemon/conn.py binds it at start
+                    - Sources/Drakkar/PaneView.swift connects on attach
+                    Both use the same path; no permission checks yet.
+                    """
+            ),
+            .tasks(
+                TaskListChange(tasks: [task("2", "Replay on attach", .completed)], done: 2, inProgress: 0, open: 1)
+            ),
+            .recap("Replay on attach is done; reattaching tabs on launch is next."),
+        ]
+    }
+
     private static func time(_ hour: Int, _ minute: Int) -> Date? {
         Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 12, hour: hour, minute: minute))
     }

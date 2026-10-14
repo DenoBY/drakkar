@@ -29,22 +29,17 @@ struct TranscriptBlockBuilderTests {
         #expect(shown(only) == ["▸ Pasted text · 1 line"])
     }
 
-    @Test("Long output shows three lines, then a fold that unfolds the rest")
+    @Test("Output folds by rows from its first line, three rows kept")
     func foldedOutput() {
         let output = (1...8).map { "line \($0)" }.joined(separator: "\n")
         let call = ToolCall(id: "1", name: "Bash", argument: "make", output: output, state: .succeeded)
         let content = builder.content(of: .toolCall(call))
-        #expect(shown(content) == ["Bash(make)", "line 1", "line 2", "line 3", "… +5 lines"])
-        #expect(shown(content, expanded: true).dropFirst(4).first == "▾ 5 more lines")
-        #expect(shown(content, expanded: true).count == 1 + 8 + 1)
+        #expect(content.lines.map(\.text) == ["Bash(make)"] + (1...8).map { "line \($0)" })
+        #expect(content.rowFold?.line == 1)
+        #expect(content.rowFold?.keep == 3)
+        #expect(content.isFoldable)
         #expect(content.lines[0].gutter == .dot(.done))
         #expect(content.lines[1].gutter == .output)
-    }
-
-    @Test("Output one line longer than the fold is shown whole")
-    func shortOutputNotFolded() {
-        let call = ToolCall(id: "1", name: "Bash", argument: "ls", output: "a\nb\nc\nd", state: .succeeded)
-        #expect(!builder.content(of: .toolCall(call)).isFoldable)
     }
 
     @Test("A summary hides the output and unfolds it")
@@ -102,7 +97,8 @@ struct TranscriptBlockBuilderTests {
         #expect(text[0] == "Update(a.py)")
         #expect(text[1] == "Updated a.py with 8 additions")
         #expect(text[2] == "  1 + x1")
-        #expect(text.last == "… +3 lines")
+        #expect(content.rowFold?.line == 2)
+        #expect(content.rowFold?.keep == 5)
         #expect(content.lines[2].fill == .added)
     }
 
@@ -164,5 +160,46 @@ struct TranscriptBlockBuilderTests {
     func tabs() {
         let line = TranscriptLine([TranscriptRun(text: "a\tb", ink: .terminal)], level: 0)
         #expect(line.text == "a    b")
+    }
+
+    @Test("Task changes show the list header, then each task with its mark")
+    func tasks() {
+        let change = TaskListChange(
+            tasks: [
+                TaskListEntry(id: "1", subject: "Write a", status: .completed),
+                TaskListEntry(id: "2", subject: "Write b", status: .inProgress),
+                TaskListEntry(id: "3", subject: "Write c", status: .pending),
+            ],
+            done: 1,
+            inProgress: 1,
+            open: 1
+        )
+        let content = builder.content(of: .tasks(change))
+        #expect(
+            content.lines.map(\.text) == [
+                "3 tasks (1 done, 1 in progress, 1 open)", "✔ Write a", "◼ Write b", "◻ Write c",
+            ]
+        )
+        #expect(content.lines[1].runs[1].isStruck)
+        #expect(content.lines[2].runs[0].ink == .accent)
+        #expect(content.lines[1].gutter == .output)
+    }
+
+    @Test("A short peer message stays on one line; a long one goes under the sender, folded by rows")
+    func peerMessages() {
+        let short = builder.content(of: .peerMessage(sender: "helper", text: "Done"))
+        #expect(short.lines.map(\.text) == ["Message from @helper: Done"])
+        #expect(short.lines[0].gutter == .peer)
+        let long = builder.content(of: .peerMessage(sender: "helper", text: "Line 1\nLine 2"))
+        #expect(long.lines.map(\.text) == ["Message from @helper", "Line 1", "Line 2"])
+        #expect(long.rowFold?.line == 1)
+    }
+
+    @Test("A recap is one muted italic line")
+    func recap() {
+        let content = builder.content(of: .recap("Tests pass."))
+        #expect(content.lines.map(\.text) == ["recap: Tests pass."])
+        #expect(content.lines[0].gutter == .recap)
+        #expect(content.lines[0].runs[0].isItalic)
     }
 }

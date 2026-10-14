@@ -151,11 +151,6 @@ enum SessionScreenMetrics {
     static let promptMeta: CGFloat = 16
     /// The match badge: `padding: 0 5px`, 4-point corners.
     static let badgePadding: CGFloat = 5
-    /// Key legend: `padding: 10px 14px`, 18 a line, `column-gap: 10px`.
-    static let legendPaddingV: CGFloat = 10
-    static let legendPaddingH: CGFloat = 14
-    static let legendLine: CGFloat = 18
-    static let legendGap: CGFloat = 10
 }
 
 /// Fonts of the Sessions boards between the token sizes.

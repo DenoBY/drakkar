@@ -135,6 +135,11 @@ final class TranscriptCanvas: NSView {
             let rowTop = top + row.y
             if rowTop > dirtyRect.maxY { break }
             let line = block.content.lines[row.line]
+            if case .foldLabel(let isOpen) = row.kind {
+                let origin = NSPoint(x: geometry.textX(level: line.level), y: rowTop)
+                drawFoldLabel(isOpen: isOpen, block: index, at: origin, in: context)
+                continue
+            }
             let x = textX(of: line, row: row, card: layout.card != nil, geometry: geometry)
             if let fill = line.fill {
                 style.color(fill).setFill()
@@ -244,6 +249,9 @@ final class TranscriptCanvas: NSView {
                 let slice = RowKey(block: block, line: row.line, range: cell)
                 drawSlice(slice, at: cellOrigin, hits: cellHits, in: pass.context)
             }
+        case .foldLabel:
+            // Drawn by the block, without the fill and gutter of its line.
+            break
         }
     }
 
@@ -277,6 +285,15 @@ final class TranscriptCanvas: NSView {
         draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
     }
 
+    /// `… +N lines` or `▾ N more lines` under the rows a fold keeps.
+    private func drawFoldLabel(isOpen: Bool, block: Int, at origin: NSPoint, in context: CGContext) {
+        let label = NSAttributedString(
+            string: TranscriptWords.foldLabel(hidden: document.foldedRows(of: block), isOpen: isOpen),
+            attributes: [.font: style.font, .foregroundColor: style.color(.muted)]
+        )
+        draw(CTLineCreateWithAttributedString(label), x: origin.x, rowTop: origin.y, in: context)
+    }
+
     /// Table box lines in the faint colour.
     private func drawBorder(_ text: String, at origin: NSPoint, in context: CGContext) {
         let ctLine: CTLine
@@ -293,17 +310,32 @@ final class TranscriptCanvas: NSView {
         draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
     }
 
-    /// Inline code and changed-word backgrounds.
+    /// Inline code and changed-word backgrounds, and lines through struck text.
     private func drawMarks(of line: TranscriptLine, slice: Range<Int>, line ctLine: CTLine, origin: NSPoint) {
         var offset = 0
         for run in line.runs {
             let length = run.text.utf16.count
             defer { offset += length }
-            guard let mark = run.mark else { continue }
             let range = offset..<(offset + length)
             guard range.overlaps(slice) else { continue }
-            fillRange(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(mark))
+            if let mark = run.mark {
+                fillRange(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(mark))
+            }
+            if run.isStruck {
+                strike(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(run.ink))
+            }
         }
+    }
+
+    /// Draws a line through `range` of `slice` at the middle of the lowercase letters; Core Text
+    /// draws no strikethrough itself.
+    private func strike(_ range: Range<Int>, of slice: Range<Int>, in ctLine: CTLine, origin: NSPoint, color: NSColor) {
+        let start = CTLineGetOffsetForStringIndex(ctLine, range.lowerBound - slice.lowerBound, nil)
+        let end = CTLineGetOffsetForStringIndex(ctLine, range.upperBound - slice.lowerBound, nil)
+        let thickness = max(1, style.font.underlineThickness)
+        let y = origin.y + style.baseline - style.font.xHeight / 2 - thickness / 2
+        color.setFill()
+        NSRect(x: origin.x + start, y: y, width: end - start, height: thickness).fill()
     }
 
     /// Fills the background of `range` (offsets in the line) of `slice`, drawn at `origin`.
@@ -393,7 +425,8 @@ final class TranscriptCanvas: NSView {
         let rowIndex = block.layout.firstRow(below: y, lineHeight: geometry.lineHeight)
         guard rowIndex < block.layout.rows.count else { return nil }
         let row = block.layout.rows[rowIndex]
-        guard row.y <= y, block.content.lines[row.line].isToggle,
+        let isLabel = if case .foldLabel = row.kind { true } else { false }
+        guard row.y <= y, isLabel || block.content.lines[row.line].isToggle,
             point.x >= geometry.paddingLeft, point.x <= geometry.paddingLeft + geometry.contentWidth
         else { return nil }
         return index

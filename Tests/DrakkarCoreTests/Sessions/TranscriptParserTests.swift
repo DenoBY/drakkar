@@ -498,7 +498,7 @@ struct TranscriptParserTests {
         )
     }
 
-    @Test("System notices Claude Code prints become notices; other system records do not")
+    @Test("System notices Claude Code prints become notices, a recap a recap; other system records are skipped")
     func systemNotices() {
         let items = parse([
             Fixture.user("u1", "Go on"),
@@ -517,6 +517,7 @@ struct TranscriptParserTests {
             Array(items.dropFirst()) == [
                 .notice(text: "Usage limit reached · continuing automatically", isError: false),
                 .notice(text: "Switched model", isError: false),
+                .recap("Recap"),
             ]
         )
     }

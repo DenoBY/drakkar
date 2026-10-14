@@ -12,6 +12,8 @@ nonisolated enum TranscriptInk: Hashable {
     case faint
     case done
     case error
+    /// A task under way, as Claude Code marks it.
+    case accent
     /// Code coloured by the syntax highlighter.
     case syntax(SyntaxRole)
 }
@@ -29,6 +31,8 @@ nonisolated struct TranscriptRun: Hashable {
     var ink: TranscriptInk
     var isBold = false
     var isItalic = false
+    /// Crossed out, as Claude Code shows a completed task.
+    var isStruck = false
     var mark: TranscriptMark?
 }
 
@@ -70,6 +74,10 @@ nonisolated struct TranscriptGutter: Hashable {
 
     static func dot(_ ink: TranscriptInk) -> Self { Self(glyph: "⏺", ink: ink) }
     static let output = Self(glyph: "⎿", ink: .muted)
+    /// A message from another agent or session.
+    static let peer = Self(glyph: "›", ink: .muted)
+    /// The recap for a user who was away.
+    static let recap = Self(glyph: "※", ink: .muted)
 }
 
 /// One logical line of a block, before wrapping to the width of the view.
@@ -86,6 +94,9 @@ nonisolated struct TranscriptLine: Hashable {
     var visibility: TranscriptVisibility = .always
     /// Clicking the line folds or unfolds its block.
     var isToggle = false
+    /// Starts a fold by visual rows: while the block is folded, this line and the ones after it to
+    /// the end of the block show only their first `rowFold` rows at the width of the view.
+    var rowFold: Int?
     /// False for code blocks: a line wider than the view scrolls sideways instead of wrapping.
     var wraps = true
     /// The cells of a markdown table held in the text; the layout fits its columns to the view.
@@ -102,6 +113,7 @@ nonisolated struct TranscriptLine: Hashable {
         gap: TranscriptGap = .none,
         visibility: TranscriptVisibility = .always,
         isToggle: Bool = false,
+        rowFold: Int? = nil,
         wraps: Bool = true,
         table: TranscriptTable? = nil
     ) {
@@ -119,6 +131,7 @@ nonisolated struct TranscriptLine: Hashable {
         self.gap = gap
         self.visibility = visibility
         self.isToggle = isToggle
+        self.rowFold = rowFold
         self.wraps = wraps
         self.table = table
         text = self.runs.map(\.text).joined()
@@ -141,6 +154,14 @@ nonisolated struct TranscriptBlockContent: Hashable {
 
     /// True when the block has lines that only show in one fold state.
     var isFoldable: Bool {
-        lines.contains { $0.visibility != .always }
+        lines.contains { $0.visibility != .always || $0.rowFold != nil }
+    }
+
+    /// The fold by visual rows: its first line and the rows it keeps while folded.
+    var rowFold: (line: Int, keep: Int)? {
+        guard let line = lines.firstIndex(where: { $0.rowFold != nil }), let keep = lines[line].rowFold else {
+            return nil
+        }
+        return (line, keep)
     }
 }

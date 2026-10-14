@@ -15,7 +15,8 @@ import Foundation
 /// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
 /// under the list), `stars` (three favourites of `SessionFavourites.dc.html`), `favourites` (the
-/// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred).
+/// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
+/// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -40,9 +41,10 @@ final class SessionsHarness {
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
+        let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
         let sessions: any SessionStore =
             realRoot == nil
-            ? BoardSessions(root: root, sample: TranscriptBoardSample.items, sampleRoot: TranscriptBoardSample.root)
+            ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root)
             : ClaudeSessionStore(home: ClaudeHome(), watcher: watcher)
         let services = StoreServices(
             git: git,
@@ -146,7 +148,7 @@ final class SessionsHarness {
         case "empty":
             type("zzz", in: window)
             click(.checkBox, "Live only", in: window)
-        case "session", "find", "unfold":
+        case "session", "find", "unfold", "notices":
             await openSession(in: window)
         default: break
         }
@@ -156,12 +158,13 @@ final class SessionsHarness {
         press("View", in: window)
         try? await Task.sleep(for: .milliseconds(500))
         // It opens at the last prompt; the board shows the second one, or the fourth unfolded.
-        for _ in 0..<(state == "unfold" ? 2 : 4) { send(key: "[", modifiers: [], in: window) }
+        let steps = ["unfold": 2, "notices": 0][state] ?? 4
+        for _ in 0..<steps { press("Previous prompt", in: window) }
         if state == "find" {
             type("attach", in: window)
             send(key: "\r", modifiers: [], in: window)
         } else if state == "unfold" {
-            send(key: "o", modifiers: .control, in: window)
+            press("Unfold all", in: window)
         }
     }
 

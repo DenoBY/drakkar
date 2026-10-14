@@ -59,6 +59,8 @@ nonisolated struct TranscriptRow: Equatable {
         case tableRule(TranscriptTableRule, widths: [Int])
         /// A row of a table: one slice of the line's text per column, empty below a cell's last row.
         case tableCells([Range<Int>], widths: [Int])
+        /// The label of a fold by rows, `… +N lines` or `▾ N more lines`; it shows none of the text.
+        case foldLabel(isOpen: Bool)
     }
 
     /// Index in ``TranscriptBlockContent/lines``.
@@ -75,7 +77,7 @@ nonisolated struct TranscriptRow: Equatable {
     func overlaps(_ other: Range<Int>) -> Bool {
         switch kind {
         case .text: range.overlaps(other)
-        case .tableRule: false
+        case .tableRule, .foldLabel: false
         case .tableCells(let cells, _): cells.contains { $0.overlaps(other) }
         }
     }
@@ -138,12 +140,53 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             return TranscriptBlockLayout(rows: rows, height: bottom, card: top...bottom)
         case .plain:
             var builder = PlainBuilder(geometry: geometry)
+            let fold = content.rowFold
             for (index, line) in content.lines.enumerated() where line.visibility.isShown(expanded: expanded) {
-                builder.add(line, index: index, isFirstInTranscript: isFirst, afterPrompt: afterPrompt)
+                // Folding one row would hide nothing: the label takes its place.
+                if let fold, index == fold.line,
+                    rowCount(content, from: index, expanded: expanded, geometry: geometry, limit: fold.keep + 2)
+                        > fold.keep + 1
+                {
+                    builder.beginFold(keep: fold.keep, isOpen: expanded)
+                }
+                guard builder.add(line, index: index, isFirstInTranscript: isFirst, afterPrompt: afterPrompt) else {
+                    break
+                }
             }
             builder.closeStrip()
             return TranscriptBlockLayout(rows: builder.rows, height: builder.y, card: nil, strips: builder.strips)
         }
+    }
+
+    /// Rows the lines from `first` take, counted up to `limit`.
+    private static func rowCount(
+        _ content: TranscriptBlockContent,
+        from first: Int,
+        expanded: Bool,
+        geometry: TranscriptGeometry,
+        limit: Int = .max
+    ) -> Int {
+        var count = 0
+        for line in content.lines[first...] where line.visibility.isShown(expanded: expanded) {
+            if line.wraps, line.table == nil {
+                let columns = geometry.columns(level: line.level)
+                let left = limit - count
+                count +=
+                    TranscriptWrap.rows(line.text, first: columns, rest: columns - line.hanging, maxRows: left).count
+            } else {
+                count += 1
+            }
+            if count >= limit { break }
+        }
+        return count
+    }
+
+    /// Rows the fold by rows of `content` hides while folded, which its label counts.
+    ///
+    /// Counting wraps every hidden line, so the view asks only for the labels it draws.
+    static func foldedRows(_ content: TranscriptBlockContent, expanded: Bool, geometry: TranscriptGeometry) -> Int {
+        guard let fold = content.rowFold else { return 0 }
+        return rowCount(content, from: fold.line, expanded: expanded, geometry: geometry) - fold.keep
     }
 
     /// Lays out the lines of a plain block one by one.
@@ -155,6 +198,16 @@ nonisolated struct TranscriptBlockLayout: Equatable {
         private var isFirstShown = true
         /// The code lines laid out so far that may scroll together.
         private var open: OpenCode?
+        private var fold: RowFold?
+
+        /// A fold by rows under way.
+        private struct RowFold {
+            /// Rows still shown before the label.
+            var left: Int
+            /// True when the rows after the label show too.
+            var isOpen: Bool
+            var isLabelled = false
+        }
 
         private struct OpenCode {
             var line: Int
@@ -169,7 +222,38 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             self.geometry = geometry
         }
 
-        mutating func add(_ line: TranscriptLine, index: Int, isFirstInTranscript: Bool, afterPrompt: Bool) {
+        /// Shows only `keep` more rows, then the fold label; the rows after it show when `isOpen`.
+        mutating func beginFold(keep: Int, isOpen: Bool) {
+            fold = RowFold(left: keep, isOpen: isOpen)
+        }
+
+        /// Takes the next row, at UTF-16 offset `offset` of line `index`, into the fold under way;
+        /// places the label before the first row past the fold.
+        ///
+        /// - Returns: False when the fold is closed and the row is hidden.
+        private mutating func admitRow(line index: Int, offset: Int) -> Bool {
+            guard var fold else { return true }
+            defer { self.fold = fold }
+            if fold.left > 0 {
+                fold.left -= 1
+                return true
+            }
+            if !fold.isLabelled {
+                fold.isLabelled = true
+                closeStrip()
+                var label = TranscriptRow(line: index, range: offset..<offset, y: y, isFirst: false)
+                label.kind = .foldLabel(isOpen: fold.isOpen)
+                rows.append(label)
+                y += geometry.lineHeight
+            }
+            return fold.isOpen
+        }
+
+        /// Lays out `line`.
+        ///
+        /// - Returns: False once a closed fold hides the rest of the block.
+        mutating func add(_ line: TranscriptLine, index: Int, isFirstInTranscript: Bool, afterPrompt: Bool) -> Bool {
+            if let fold, fold.isLabelled, !fold.isOpen { return false }
             // A code block ends at a line that wraps, at a table and at the gap of the next block.
             if line.wraps || line.table != nil || line.gap != .none || open?.level != line.level {
                 closeStrip()
@@ -184,12 +268,21 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             if let table = line.table {
                 addTable(table, of: line, index: index, columns: columns)
             } else if line.wraps {
-                let ranges = TranscriptWrap.rows(line.text, first: columns, rest: columns - line.hanging)
+                // A closed fold needs the rows it shows and one more, which turns into its label.
+                let limit = fold.map { $0.isOpen ? Int.max : $0.left + 1 } ?? .max
+                let ranges = TranscriptWrap.rows(
+                    line.text,
+                    first: columns,
+                    rest: columns - line.hanging,
+                    maxRows: limit
+                )
                 for (number, range) in ranges.enumerated() {
+                    guard admitRow(line: index, offset: range.lowerBound) else { return false }
                     rows.append(TranscriptRow(line: index, range: range, y: y, isFirst: number == 0))
                     y += geometry.lineHeight
                 }
             } else {
+                guard admitRow(line: index, offset: 0) else { return false }
                 // Every column takes at least one UTF-8 byte, so a short line needs no scan.
                 let width = line.text.utf8.count <= columns ? 0 : TranscriptWrap.width(line.text)
                 var code =
@@ -199,6 +292,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
                 rows.append(TranscriptRow(line: index, range: 0..<line.text.utf16.count, y: y, isFirst: true))
                 y += geometry.lineHeight
             }
+            return true
         }
 
         /// Ends the open code block; one wider than the view becomes a strip with a scroll bar under it.
@@ -319,13 +413,22 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             switch row.kind {
             case .text:
                 if row.range.lowerBound <= offset { found = index }
-            case .tableRule:
+            case .tableRule, .foldLabel:
                 continue
             case .tableCells(let cells, _):
                 if cells.contains(where: { $0.contains(offset) }) { return index }
             }
         }
         return found
+    }
+
+    /// True when a row shows UTF-16 offset `offset` of line `line`; a folded block may show only
+    /// the first rows of a line.
+    func shows(line: Int, offset: Int) -> Bool {
+        guard let index = rowIndex(line: line, offset: offset) else { return false }
+        let row = rows[index]
+        guard case .text = row.kind else { return true }
+        return offset < row.range.upperBound
     }
 
     /// The strip that holds row `index`.
@@ -339,9 +442,11 @@ nonisolated enum TranscriptWrap {
     /// UTF-16 ranges of the rows `text` wraps into.
     ///
     /// Breaks after a space when there is one in the row, inside a word otherwise. A row never
-    /// stays empty, so a column count below one still makes progress.
-    static func rows(_ text: String, first: Int, rest: Int) -> [Range<Int>] {
+    /// stays empty, so a column count below one still makes progress. Stops after `maxRows` rows, so
+    /// the start of a long line costs no more than its first rows.
+    static func rows(_ text: String, first: Int, rest: Int, maxRows: Int = .max) -> [Range<Int>] {
         let first = max(1, first)
+        let maxRows = max(1, maxRows)
         // Every column takes at least one UTF-8 byte, so a short string needs no scan.
         if text.utf8.count <= first {
             return [0..<text.utf16.count]
@@ -365,6 +470,7 @@ nonisolated enum TranscriptWrap {
                     rowStart = position
                     column = 0
                 }
+                if ranges.count == maxRows { return ranges }
                 breakAt = nil
                 limit = max(1, rest)
             }

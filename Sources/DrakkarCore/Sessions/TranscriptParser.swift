@@ -114,6 +114,11 @@ private struct TranscriptBuilder {
             addAttachment(record)
         case "system" where record.subtype == "compact_boundary":
             items.append(.notice(text: "Conversation compacted", isError: false))
+        case "system" where record.subtype == "away_summary":
+            let text = cleanText(record.systemContent)
+            if !text.isEmpty {
+                items.append(.recap(text))
+            }
         case "system" where Self.noticeSubtypes.contains(record.subtype ?? ""):
             let text = cleanText(record.systemContent)
             if !text.isEmpty {
@@ -124,27 +129,42 @@ private struct TranscriptBuilder {
         }
     }
 
-    /// Items with consecutive exploration calls folded.
+    /// Items with consecutive exploration calls folded into one line and consecutive task-list
+    /// calls into the tasks they touched.
     func finish() -> [TranscriptItem] {
         var folded: [TranscriptItem] = []
-        var group: [ToolCall] = []
+        var exploration: [ToolCall] = []
+        // The list is replayed from the start: an update names its task only by id.
+        var taskList = TaskListState()
+        var touchedTasks: Set<String>?
+        func closeGroups() {
+            if !exploration.isEmpty {
+                folded.append(.exploration(Exploration(calls: exploration)))
+                exploration = []
+            }
+            if let touched = touchedTasks {
+                folded.append(.tasks(taskList.change(touching: touched)))
+                touchedTasks = nil
+            }
+        }
         for item in items {
             // A failed call stays visible: red output is what people open a transcript for.
-            if case .toolCall(let call) = item, call.category.isExploration,
-                call.state != .failed, call.state != .rejected
-            {
-                group.append(call)
-                continue
+            if case .toolCall(let call) = item, call.state != .failed, call.state != .rejected {
+                if call.category.isExploration {
+                    if touchedTasks != nil { closeGroups() }
+                    exploration.append(call)
+                    continue
+                }
+                if let effect = call.taskEffect {
+                    if !exploration.isEmpty { closeGroups() }
+                    touchedTasks = (touchedTasks ?? []).union(taskList.apply(effect))
+                    continue
+                }
             }
-            if !group.isEmpty {
-                folded.append(.exploration(Exploration(calls: group)))
-                group = []
-            }
+            closeGroups()
             folded.append(item)
         }
-        if !group.isEmpty {
-            folded.append(.exploration(Exploration(calls: group)))
-        }
+        closeGroups()
         return folded
     }
 
@@ -154,6 +174,9 @@ private struct TranscriptBuilder {
         if record.isMeta {
             if let agent = record.handbackSender {
                 addHandback(from: agent)
+            }
+            if let peer = record.peerMessage {
+                items.append(.peerMessage(sender: peer.sender, text: peer.text))
             }
             addImageAttachments(record.text())
             return
@@ -215,6 +238,10 @@ private struct TranscriptBuilder {
 
     private mutating func addAttachment(_ record: TranscriptRecord) {
         guard let attachment = record.attachment, attachment.type == "queued_command" else { return }
+        if let peer = attachment.peerMessage {
+            items.append(.peerMessage(sender: peer.sender, text: peer.text))
+            return
+        }
         let text = attachment.prompt?.text(separator: "\n") ?? ""
         addTaskReports(text)
         // A message the user typed while Claude was working; peers and task reports are not prompts.
@@ -235,7 +262,8 @@ private struct TranscriptBuilder {
 
     private mutating func addToolUse(_ block: ContentBlock) {
         let name = block.name ?? ""
-        let call = ToolCall(id: block.id ?? "", name: name, argument: block.argument)
+        var call = ToolCall(id: block.id ?? "", name: name, argument: block.argument)
+        call.taskEffect = block.taskEffect
         if let id = block.id {
             pending[id] = items.count
             calls[id] = call
@@ -272,6 +300,7 @@ private struct TranscriptBuilder {
             }
         }
         readAgentResult(of: &call, result: result)
+        call.taskEffect = call.taskEffect?.completed(by: result)
         call.summary = ToolNames.resultSummary(name: call.name, result: result)
         calls[id] = call
 

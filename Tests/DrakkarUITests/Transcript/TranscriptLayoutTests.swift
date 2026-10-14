@@ -130,6 +130,67 @@ struct TranscriptLayoutTests {
         #expect(open.rows.count == 10)
     }
 
+    /// The rows as they read on screen; fold labels as the view writes them.
+    private func render(_ content: TranscriptBlockContent, expanded: Bool, width: CGFloat = 240) -> [String] {
+        let geometry = geometry(width: width)
+        let layout = TranscriptBlockLayout.make(
+            content,
+            expanded: expanded,
+            isFirst: true,
+            afterPrompt: false,
+            geometry: geometry
+        )
+        let hidden = TranscriptBlockLayout.foldedRows(content, expanded: expanded, geometry: geometry)
+        return layout.rows.map { row in
+            if case .foldLabel(let isOpen) = row.kind {
+                return TranscriptWords.foldLabel(hidden: hidden, isOpen: isOpen)
+            }
+            return String(content.lines[row.line].text.slice(utf16: row.range))
+        }
+    }
+
+    @Test("One long output line folds by the rows it wraps into, and unfolds whole")
+    func foldByRows() {
+        // Level 2: 240 - 40 - 40 = 160 pt = 16 columns, two five-letter words a row: ten rows.
+        let output = (1...20).map { "word\($0 % 10)" }.joined(separator: " ")
+        let content = builder.content(
+            of: .toolCall(ToolCall(id: "1", name: "Bash", argument: "x", output: output, state: .succeeded))
+        )
+        #expect(content.lines.count == 2)
+        #expect(
+            render(content, expanded: false) == [
+                "Bash(x)", "word1 word2 ", "word3 word4 ", "word5 word6 ", "… +7 lines",
+            ]
+        )
+        let open = render(content, expanded: true)
+        #expect(open.count == 1 + 10 + 1)
+        #expect(open[4] == "▾ 7 more lines")
+        #expect(open[5] == "word7 word8 ")
+        // At 22 columns three words fit a row: seven rows, four of them folded.
+        #expect(render(content, expanded: false, width: 300).last == "… +4 lines")
+    }
+
+    @Test("Output one row longer than the fold is shown whole")
+    func shortOutputNotFolded() {
+        let call = ToolCall(id: "1", name: "Bash", argument: "ls", output: "a\nb\nc\nd", state: .succeeded)
+        let content = builder.content(of: .toolCall(call))
+        #expect(render(content, expanded: false) == ["Bash(ls)", "a", "b", "c", "d"])
+    }
+
+    @Test("A diff folds by rows, its rows keeping their fill")
+    func diffFold() {
+        let lines = (1...8).map { (number: Int) in
+            DiffLine(kind: .added, text: "x\(number)", oldNumber: nil, newNumber: number)
+        }
+        let hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 8, header: "", lines: lines)
+        let edit = FileEdit(id: "1", path: "a.py", hunks: [hunk], additions: 8, deletions: 0)
+        let rows = render(builder.content(of: .edit(edit)), expanded: false)
+        // The header, the summary on two rows, five diff rows, the label.
+        #expect(rows.count == 1 + 2 + 5 + 1)
+        #expect(rows[3] == "  1 + x1")
+        #expect(rows.last == "… +3 lines")
+    }
+
     @Test("Rows after the first of a list item wrap to the hanging width")
     func hangingRows() {
         let content = builder.content(of: .answer(markdown: "- aaaa bbbb cccc dddd eeee ffff gggg"))
@@ -177,6 +238,8 @@ struct TranscriptWideLayoutTests {
                     characters.replaceSubrange(column..<(column + slice.count), with: slice)
                 }
                 return String(characters)
+            case .foldLabel(let isOpen):
+                return isOpen ? "▾" : "…"
             }
         }
     }

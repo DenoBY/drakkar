@@ -44,6 +44,8 @@ final class TranscriptDocument {
     /// Counts changes of the lines, so matches found in older lines are not shown.
     private(set) var linesGeneration = 0
     private var searchableCache: [SearchLine]?
+    /// Rows hidden by the fold of each block, counted when its label is first drawn.
+    private var foldedRowsCache: [Int: Int] = [:]
 
     /// A line search looks at, with where it is.
     nonisolated struct SearchLine: Sendable {
@@ -82,6 +84,7 @@ final class TranscriptDocument {
         let folds = blocks[first...].map(\.isExpanded)
         blocks.removeSubrange(first...)
         stripOffsets = stripOffsets.filter { $0.key.block < first }
+        foldedRowsCache = foldedRowsCache.filter { $0.key < first }
         for index in first..<items.count {
             var block = Block(item: items[index], content: builder.content(of: items[index]))
             block.isExpanded = index - first < folds.count ? folds[index - first] : false
@@ -151,6 +154,7 @@ final class TranscriptDocument {
     }
 
     private func layoutBlock(_ index: Int) {
+        foldedRowsCache[index] = nil
         guard let geometry else {
             blocks[index].layout = .empty
             return
@@ -163,6 +167,18 @@ final class TranscriptDocument {
             afterPrompt: index > 0 && blocks[index - 1].isPrompt,
             geometry: geometry
         )
+    }
+
+    /// Rows the fold of block `index` hides at the current width, which its label counts.
+    ///
+    /// Counting wraps the whole folded output, so it waits until a label is drawn.
+    func foldedRows(of index: Int) -> Int {
+        if let cached = foldedRowsCache[index] { return cached }
+        guard let geometry else { return 0 }
+        let block = blocks[index]
+        let count = TranscriptBlockLayout.foldedRows(block.content, expanded: block.isExpanded, geometry: geometry)
+        foldedRowsCache[index] = count
+        return count
     }
 
     private func updateTops(from first: Int) {
@@ -280,7 +296,10 @@ final class TranscriptDocument {
     func reveal(_ match: Match) {
         let block = blocks[match.block]
         let line = block.content.lines[match.line]
-        if !line.visibility.isShown(expanded: block.isExpanded) {
+        let isFoldedAway =
+            !block.isExpanded && geometry != nil
+            && !block.layout.shows(line: match.line, offset: match.range.lowerBound)
+        if !line.visibility.isShown(expanded: block.isExpanded) || isFoldedAway {
             setExpanded(!block.isExpanded, block: match.block)
         }
     }
@@ -304,7 +323,7 @@ final class TranscriptDocument {
         let shown: Range<Int>
         var column = 0
         switch block.layout.rows[index].kind {
-        case .text, .tableRule:
+        case .text, .tableRule, .foldLabel:
             shown = 0..<text.utf16.count
         case .tableCells(let cells, let widths):
             guard let cell = cells.firstIndex(where: { $0.contains(match.range.lowerBound) }) else { return nil }

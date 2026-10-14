@@ -172,4 +172,19 @@ struct TranscriptDocumentTests {
         #expect(wider.maxOffset < strip.maxOffset)
         #expect(document.offset(of: wider, block: 0) == wider.maxOffset)
     }
+
+    @Test("A match past the folded rows of one long line unfolds its block")
+    func revealInLongLine() throws {
+        let line = (1...400).map { "w\($0)" }.joined(separator: " ")
+        let call = ToolCall(id: "1", name: "Bash", argument: "x", output: line, state: .succeeded)
+        let document = makeDocument([.toolCall(call)])
+        let folded = document.blocks[0].layout.height
+        #expect(document.foldedRows(of: 0) > 0)
+        document.search("w399")
+        let match = try #require(document.matches.first)
+        document.reveal(match)
+        #expect(document.blocks[0].isExpanded)
+        #expect(document.blocks[0].layout.height > folded)
+        #expect(document.y(of: match) != nil)
+    }
 }

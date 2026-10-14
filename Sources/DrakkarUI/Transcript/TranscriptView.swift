@@ -120,12 +120,12 @@ package final class TranscriptView: NSView {
         updateCurrentPrompt()
     }
 
-    /// Scrolls to the first line (`g`).
+    /// Scrolls to the first line.
     package func scrollToTop() {
         scroll(to: 0)
     }
 
-    /// Scrolls to the last line (`G`).
+    /// Scrolls to the last line.
     package func scrollToEnd() {
         scroll(to: .greatestFiniteMagnitude)
     }
@@ -135,7 +135,7 @@ package final class TranscriptView: NSView {
     /// True when every folded output, diff and exploration is unfolded.
     package var isAllExpanded: Bool { document.isAllExpanded }
 
-    /// Unfolds or folds every block (`⌃O`), keeping the line at the top of the view in place.
+    /// Unfolds or folds every block, keeping the line at the top of the view in place.
     package func setAllExpanded(_ expanded: Bool) {
         let anchor = scrollAnchor()
         document.setAllExpanded(expanded)
@@ -239,14 +239,14 @@ package final class TranscriptView: NSView {
         canvas.needsDisplay = true
     }
 
-    /// Moves to the next match, wrapping to the first (`n`).
+    /// Moves to the next match, wrapping to the first.
     package func showNextMatch() {
         let count = matchCount
         guard count > 0 else { return }
         showMatch(((currentMatch ?? -1) + 1) % count)
     }
 
-    /// Moves to the previous match, wrapping to the last (`N`).
+    /// Moves to the previous match, wrapping to the last.
     package func showPreviousMatch() {
         let count = matchCount
         guard count > 0 else { return }

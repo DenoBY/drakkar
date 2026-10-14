@@ -20,6 +20,8 @@ struct TranscriptRecord: Sendable, Decodable {
     var originKind: String?
     /// The agent id of a background agent whose final report this message carries.
     var handbackSender: String?
+    /// A message another agent or session sent, other than a final report.
+    var peerMessage: PeerMessage?
     var content: TranscriptContent?
     /// Text of a system record.
     var systemContent: String?
@@ -53,6 +55,8 @@ struct TranscriptRecord: Sendable, Decodable {
             originKind = origin?.kind
             if origin?.kind == "peer", origin?.handback == true {
                 handbackSender = origin?.from
+            } else if origin?.kind == "peer" {
+                peerMessage = origin.flatMap(PeerMessage.init)
             }
             content = record.lenient(Message.self, "message")?.content
             toolUseResult = record.lenient(ToolUseResult.self, "toolUseResult")
@@ -73,12 +77,6 @@ struct TranscriptRecord: Sendable, Decodable {
 
     private struct Message: Decodable {
         var content: TranscriptContent?
-    }
-
-    private struct Origin: Decodable {
-        var kind: String?
-        var from: String?
-        var handback: Bool?
     }
 
     /// Text blocks of the message joined by `separator`; tool results and images are left out.
@@ -142,6 +140,8 @@ struct ContentBlock: Sendable, Decodable {
     var argument = ""
     /// Line count of the content a `Write` call wrote.
     var writtenLines: Int?
+    /// What a task-list call does to the list.
+    var taskEffect: TaskListEffect?
     var toolUseID: String?
     var isError = false
     /// Output of a tool result, cleaned and cut.
@@ -167,6 +167,7 @@ struct ContentBlock: Sendable, Decodable {
             if name == "Write", let content = input?["content"]?.string {
                 writtenLines = content.utf8.count(where: { $0 == UInt8(ascii: "\n") }) + 1
             }
+            taskEffect = TaskListEffect(name: name, input: input)
         case "tool_result":
             toolUseID = block.lenient(String.self, "tool_use_id")
             isError = block.lenient(Bool.self, "is_error") ?? false
@@ -248,6 +249,12 @@ struct ToolUseResult: Sendable, Decodable {
     var totalToolUseCount: Int?
     var totalTokens: Int?
     var totalDurationMs: Int?
+    /// The task a `TaskCreate` call created.
+    var createdTask: (id: String, subject: String)?
+    /// The list a `TaskList` call printed.
+    var tasks: [TaskListEntry]?
+    /// The status a `TaskUpdate` call set.
+    var newStatus: String?
 
     init(from decoder: any Decoder) throws {
         if let message = try? decoder.singleValueContainer().decode(String.self) {
@@ -271,6 +278,30 @@ struct ToolUseResult: Sendable, Decodable {
             let questions = result.lenient([Lenient<Question>].self, "questions")?.compactMap(\.value?.question) ?? []
             self.answers = Self.ordered(answers, by: questions)
         }
+        readTaskList(result)
+    }
+
+    private mutating func readTaskList(_ result: KeyedDecodingContainer<AnyKey>) {
+        if let task = result.lenient(ListedTask.self, "task") {
+            createdTask = (task.id, task.subject ?? "")
+        }
+        tasks = result.lenient([Lenient<ListedTask>].self, "tasks")?.compactMap { listed in
+            guard let task = listed.value, let status = task.status.flatMap(TaskListEntry.Status.init) else {
+                return nil
+            }
+            return TaskListEntry(id: task.id, subject: task.subject ?? "", status: status)
+        }
+        newStatus = result.lenient(StatusChange.self, "statusChange")?.to
+    }
+
+    private struct ListedTask: Decodable, Sendable {
+        var id: String
+        var subject: String?
+        var status: String?
+    }
+
+    private struct StatusChange: Decodable {
+        var to: String?
     }
 
     /// Answers in the order the questions were asked; JSON objects decode without order.
@@ -362,18 +393,45 @@ struct TranscriptAttachment: Sendable, Decodable {
     var commandMode: String?
     var originKind: String?
     var isHumanTurn = false
+    /// A message from another agent or session queued while Claude worked, other than a final report.
+    var peerMessage: PeerMessage?
 
     init(from decoder: any Decoder) throws {
         let attachment = try decoder.container(keyedBy: AnyKey.self)
         type = attachment.lenient(String.self, "type")
         prompt = attachment.lenient(TranscriptContent.self, "prompt")
         commandMode = attachment.lenient(String.self, "commandMode")
-        originKind = attachment.lenient(Origin.self, "origin")?.kind
+        let origin = attachment.lenient(Origin.self, "origin")
+        originKind = origin?.kind
         isHumanTurn = attachment.lenient(Bool.self, "humanTurn") ?? false
+        if origin?.kind == "peer", origin?.handback != true {
+            peerMessage = origin.flatMap(PeerMessage.init)
+        }
     }
+}
 
-    private struct Origin: Decodable {
-        var kind: String?
+/// The `origin` of a message: the user, a task notification or another agent.
+struct Origin: Decodable {
+    var kind: String?
+    /// The agent id or socket of a peer.
+    var from: String?
+    /// The peer's name: an agent type such as `general-purpose` or a session name.
+    var name: String?
+    /// The text a peer sent, without the frame Claude Code puts around it for the model.
+    var body: String?
+    var handback: Bool?
+}
+
+/// A message another agent or session sent.
+struct PeerMessage: Sendable {
+    var sender: String
+    var text: String
+
+    init?(_ origin: Origin) {
+        let text = TranscriptText.sanitize(origin.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        sender = origin.name ?? origin.from ?? "peer"
+        self.text = text
     }
 }
 

@@ -3,8 +3,13 @@ import DrakkarCore
 import DrakkarState
 
 /// The PROMPTS column of the Session screen: your messages in order, the way to move around.
+///
+/// A click or ↑ ↓ Home End picks a prompt and scrolls the conversation to it, the list keeping the
+/// keyboard; Return does the same and gives the keyboard to the conversation.
 final class PromptsColumn: Panel {
     var onPick: ((Int) -> Void)?
+    /// Return on a prompt.
+    var onOpen: ((Int) -> Void)?
     var onPrevious: (() -> Void)?
     var onNext: (() -> Void)?
 
@@ -23,8 +28,6 @@ final class PromptsColumn: Panel {
     private let head = Panel(edges: [.bottom])
     private let scroll = ChromeScrollView()
     private let rows = PromptRows()
-    private let legend = Panel(edges: [.top])
-    private var legendLabels: [TextLabel] = []
     private var current: Int?
     /// Set when the current prompt changed; the next layout scrolls its row into view.
     private var revealsCurrent = false
@@ -39,8 +42,8 @@ final class PromptsColumn: Panel {
                 .kern: SessionListMetrics.headingKern,
             ]
         )
-        previous.toolTip = "Previous prompt ([)"
-        next.toolTip = "Next prompt (])"
+        previous.toolTip = "Previous prompt"
+        next.toolTip = "Next prompt"
         previous.onPress = { [weak self] in self?.onPrevious?() }
         next.onPress = { [weak self] in self?.onNext?() }
         [title, count, previous, next].forEach(head.addSubview)
@@ -50,18 +53,8 @@ final class PromptsColumn: Panel {
         scroll.scrollerStyle = .overlay
         scroll.documentView = rows
         rows.onPick = { [weak self] index in self?.onPick?(index) }
-        let keys = [
-            ("[ ]", "previous / next prompt"), ("g G", "start / end"), ("⌘F n N", "find, next / previous"),
-            ("⌃O", "unfold all output"),
-        ]
-        for (key, text) in keys {
-            let keyLabel = TextLabel(key, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
-            let textLabel = TextLabel(text, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-            legendLabels += [keyLabel, textLabel]
-            legend.addSubview(keyLabel)
-            legend.addSubview(textLabel)
-        }
-        [head, scroll, legend].forEach(addSubview)
+        rows.onOpen = { [weak self] index in self?.onOpen?(index) }
+        [head, scroll].forEach(addSubview)
     }
 
     /// Shows the prompts; `matches` are the search hits per prompt, empty while find is closed.
@@ -95,35 +88,11 @@ final class PromptsColumn: Panel {
         next.frame = NSRect(x: headBounds.width - Dims.promptsHeadRight - side, y: top, width: side, height: side)
         previous.frame = NSRect(x: next.frame.minX - Dims.promptsHeadGap - side, y: top, width: side, height: side)
 
-        let legendRows = CGFloat(legendLabels.count / 2)
-        let legendHeight = Dims.legendPaddingV * 2 + legendRows * Dims.legendLine + SessionLine.width
-        legend.frame = NSRect(
-            x: SessionLine.width,
-            y: bounds.height - legendHeight,
-            width: bounds.width - SessionLine.width,
-            height: legendHeight
-        )
-        let keyWidth = stride(from: 0, to: legendLabels.count, by: 2).map { legendLabels[$0].fittingWidth }.max() ?? 0
-        for (index, label) in legendLabels.enumerated() {
-            let row = CGFloat(index / 2)
-            let isKey = index.isMultiple(of: 2)
-            let labelX =
-                isKey
-                ? Dims.legendPaddingH
-                : Dims.legendPaddingH + keyWidth + Dims.legendGap - SessionStatusMetrics.labelSlack
-            legend.place(
-                label,
-                x: labelX,
-                top: SessionLine.width + Dims.legendPaddingV + row * Dims.legendLine,
-                height: Dims.legendLine,
-                width: isKey ? keyWidth : legend.bounds.width - labelX - Dims.legendPaddingH
-            )
-        }
         scroll.frame = NSRect(
             x: SessionLine.width,
             y: head.frame.maxY,
             width: bounds.width - SessionLine.width,
-            height: max(0, legend.frame.minY - head.frame.maxY)
+            height: max(0, bounds.height - head.frame.maxY)
         )
         rows.frame = NSRect(
             x: 0,
@@ -141,6 +110,7 @@ final class PromptsColumn: Panel {
 /// The prompt rows, drawn: number, two lines of text, time and result, match badge.
 private final class PromptRows: NSView {
     var onPick: ((Int) -> Void)?
+    var onOpen: ((Int) -> Void)?
     private var outline: [PromptOutline] = []
     private var current: Int?
     private var matches: [Int] = []
@@ -328,8 +298,30 @@ private final class PromptRows: NSView {
         for frame in frames { addPointingHand(over: frame) }
     }
 
+    // MARK: - Keyboard
+
+    override var acceptsFirstResponder: Bool { true }
+
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         if let index = frames.firstIndex(where: { $0.contains(point) }) { onPick?(index) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+        if plain, event.specialKey == .carriageReturn || event.specialKey == .enter {
+            if let current { onOpen?(current) }
+            return
+        }
+        // The prompts are a flat list: only ↑ ↓ Home End move in it.
+        guard let key = event.treeKey, key != .left, key != .right else {
+            super.keyDown(with: event)
+            return
+        }
+        let nodes = Array(repeating: TreeNode(depth: 0, isFolder: false, isExpanded: false), count: outline.count)
+        if case .move(let target) = TreeNavigation.step(key, from: current, in: nodes) {
+            onPick?(target)
+        }
     }
 }

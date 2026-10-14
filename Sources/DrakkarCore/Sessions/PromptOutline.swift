@@ -61,7 +61,7 @@ package struct PromptOutline: Sendable, Hashable {
                 isInterrupted = true
             case .notice(_, let isError):
                 if isError { hasError = true }
-            case .prompt, .attachment:
+            case .prompt, .attachment, .tasks, .peerMessage, .recap:
                 break
             }
         }
