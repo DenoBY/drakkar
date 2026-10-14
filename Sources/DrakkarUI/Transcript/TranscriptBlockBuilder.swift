@@ -42,7 +42,12 @@ nonisolated struct TranscriptBlockBuilder {
             // Claude Code prints an interruption in red though it is no error; the board does too.
             return plain([output([run(Self.interruption, .error)], gap: .none)])
         case .notice(let text, let isError):
-            return plain([output([run(text, isError ? .error : .muted)], gap: .none)])
+            // Local command output can run over lines (`/copy`); one run would draw them as one.
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
+                TranscriptLine([run(String($0), isError ? .error : .muted)], level: 2)
+            }
+            lines[0].gutter = .output
+            return plain(lines)
         }
     }
 
@@ -122,6 +127,9 @@ nonisolated struct TranscriptBlockBuilder {
         var lines = header(call)
         switch call.state {
         case .pending:
+            break
+        case .rejected where call.name == "AskUserQuestion":
+            // The header says it: `User rejected Claude's questions`.
             break
         case .rejected:
             lines.append(output([run("Rejected by user", .error)]))
@@ -337,7 +345,8 @@ nonisolated struct TranscriptBlockBuilder {
     func displayPath(_ text: String) -> String {
         if let root, !root.isEmpty {
             let prefix = root.hasSuffix("/") ? root : root + "/"
-            if text.hasPrefix(prefix) {
+            // A standardized root drops `/private` from `/private/tmp`; Claude Code logs the real path.
+            for prefix in [prefix, "/private" + prefix] where text.hasPrefix(prefix) {
                 return String(text.dropFirst(prefix.count))
             }
         }

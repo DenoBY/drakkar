@@ -3,6 +3,8 @@ import Foundation
 /// How tool calls are named, summarised and grouped in the transcript, following Claude Code.
 enum ToolNames {
     static let askUserQuestion = "AskUserQuestion"
+    /// The header of questions the user dismissed with Esc.
+    static let rejectedQuestions = "User rejected Claude's questions"
     static let agentTools: Set<String> = ["Agent", "Task"]
     static let editTools: Set<String> = ["Edit", "MultiEdit", "Write", "NotebookEdit"]
 

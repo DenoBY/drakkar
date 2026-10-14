@@ -18,7 +18,13 @@ struct TranscriptRecord: Sendable, Decodable {
     var isCompactSummary = false
     var isAPIError = false
     var originKind: String?
+    /// The agent id of a background agent whose final report this message carries.
+    var handbackSender: String?
     var content: TranscriptContent?
+    /// Text of a system record.
+    var systemContent: String?
+    /// `info`, `notice`, `warning` or `error` of a system record.
+    var level: String?
     var toolUseResult: ToolUseResult?
     var attachment: TranscriptAttachment?
     var cwd: String?
@@ -43,13 +49,19 @@ struct TranscriptRecord: Sendable, Decodable {
             isMeta = record.lenient(Bool.self, "isMeta") ?? false
             isCompactSummary = record.lenient(Bool.self, "isCompactSummary") ?? false
             isAPIError = record.lenient(Bool.self, "isApiErrorMessage") ?? false
-            originKind = record.lenient(Origin.self, "origin")?.kind
+            let origin = record.lenient(Origin.self, "origin")
+            originKind = origin?.kind
+            if origin?.kind == "peer", origin?.handback == true {
+                handbackSender = origin?.from
+            }
             content = record.lenient(Message.self, "message")?.content
             toolUseResult = record.lenient(ToolUseResult.self, "toolUseResult")
         case "attachment":
             attachment = record.lenient(TranscriptAttachment.self, "attachment")
         case "system":
             subtype = record.lenient(String.self, "subtype")
+            systemContent = record.lenient(String.self, "content")
+            level = record.lenient(String.self, "level")
         case "custom-title":
             customTitle = record.lenient(String.self, "customTitle")
         case "ai-title":
@@ -65,6 +77,8 @@ struct TranscriptRecord: Sendable, Decodable {
 
     private struct Origin: Decodable {
         var kind: String?
+        var from: String?
+        var handback: Bool?
     }
 
     /// Text blocks of the message joined by `separator`; tool results and images are left out.
@@ -172,11 +186,17 @@ enum ToolOutput {
     static let maxLines = 200
     static let maxCharacters = 20_000
 
-    /// The output without ANSI codes and `<tool_use_error>` tags, cut to the limits.
+    /// The output without ANSI codes, `<tool_use_error>` tags and system reminders, cut to the limits.
     static func clean(_ raw: String) -> String {
-        let cut = String(raw.prefix(maxCharacters))
+        var cut = String(raw.prefix(maxCharacters))
             .replacingOccurrences(of: "<tool_use_error>", with: "")
             .replacingOccurrences(of: "</tool_use_error>", with: "")
+        // Claude Code appends reminders for the model to some outputs (Read, MCP tools).
+        cut = TranscriptText.removingElements("system-reminder", from: cut)
+        if let open = cut.range(of: "<system-reminder>") {
+            // A reminder cut by the character limit.
+            cut.removeSubrange(open.lowerBound...)
+        }
         let lines = TranscriptText.sanitize(cut).split(separator: "\n", omittingEmptySubsequences: false)
             .prefix(maxLines)
             .map { trimmingTrailingWhitespace($0) }
@@ -186,6 +206,25 @@ enum ToolOutput {
     private static func trimmingTrailingWhitespace(_ line: Substring) -> Substring {
         guard let last = line.lastIndex(where: { !$0.isWhitespace }) else { return "" }
         return line[...last]
+    }
+
+    /// The report of a subagent without the frame Claude Code puts around it for the model:
+    /// the hand-back preamble and its indent, the agent id with how to resume it, the usage counters.
+    static func agentReport(_ output: String) -> String {
+        var report = output
+        let preamble = "[Subagent hand-back]"
+        let follows = "The report follows:"
+        if report.hasPrefix(preamble), let start = report.range(of: follows) {
+            report = report[start.upperBound...].split(separator: "\n", omittingEmptySubsequences: false)
+                .map { $0.hasPrefix("  ") ? $0.dropFirst(2) : $0 }
+                .joined(separator: "\n")
+        }
+        report = TranscriptText.removingElements("usage", from: report)
+        var lines = report.split(separator: "\n", omittingEmptySubsequences: false)
+        while let last = lines.last, last.allSatisfy(\.isWhitespace) || last.hasPrefix("agentId: ") {
+            lines.removeLast()
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
     }
 
     /// True for the paragraph of instructions Claude Code logs when the user refuses a call.
@@ -200,6 +239,8 @@ struct ToolUseResult: Sendable, Decodable {
     var resultType: String?
     var status: String?
     var isAsync = false
+    /// The id of a background agent the call launched.
+    var agentID: String?
     var filePath: String?
     var patch: EditPatch?
     var numLines: Int?
@@ -217,6 +258,7 @@ struct ToolUseResult: Sendable, Decodable {
         resultType = result.lenient(String.self, "type")
         status = result.lenient(String.self, "status")
         isAsync = result.lenient(Bool.self, "isAsync") ?? false
+        agentID = result.lenient(String.self, "agentId")
         filePath = result.lenient(String.self, "filePath")
         if let hunks = result.lenient([Lenient<PatchHunk>].self, "structuredPatch") {
             patch = EditPatch(hunks.compactMap(\.value))

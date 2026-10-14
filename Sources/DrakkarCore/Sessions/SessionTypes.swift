@@ -127,7 +127,11 @@ package struct ToolCall: Sendable, Hashable {
 
     /// Name shown in the transcript: `Update` for `Edit`, `server - tool` for MCP tools.
     package var displayName: String {
-        ToolNames.displayName(name)
+        // The common header would claim the user answered.
+        if name == ToolNames.askUserQuestion, state == .rejected {
+            return ToolNames.rejectedQuestions
+        }
+        return ToolNames.displayName(name)
     }
 
     /// What kind of work the call did, which decides whether it folds into an exploration.
