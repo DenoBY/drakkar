@@ -77,7 +77,7 @@ final class CodeGutter: NSRulerView {
         // Since macOS 14 views draw outside their bounds unless told not to; the gutter must not
         // paint over the code.
         clipsToBounds = true
-        ruleThickness = FilesMetrics.numberColumn + FilesMetrics.changeBarWidth + FilesMetrics.gutterDivider
+        ruleThickness = FilesMetrics.gutterWidth
     }
 
     @available(*, unavailable)

@@ -176,13 +176,13 @@ private final class MergeCanvas: FlippedView {
     private var prepared: [Int: Prepared] = [:]
     private var contexts: [Int: String] = [:]
     private let renderer: DiffLineRenderer
-    private let font = FilesFonts.codeSmall
+    private let font = FilesFonts.code
     private let advance: CGFloat
     private var language: SyntaxLanguage?
 
     override init(frame: NSRect) {
-        advance = ("0" as NSString).size(withAttributes: [.font: FilesFonts.codeSmall]).width
-        renderer = DiffLineRenderer(font: FilesFonts.codeSmall, advance: advance)
+        advance = ("0" as NSString).size(withAttributes: [.font: FilesFonts.code]).width
+        renderer = DiffLineRenderer(font: FilesFonts.code, advance: advance)
         super.init(frame: frame)
     }
 
@@ -373,6 +373,15 @@ private final class MergeCanvas: FlippedView {
         }
         Theme.Color.borderDivider.nsColor.setFill()
         NSRect(x: half, y: dirtyRect.minY, width: 1, height: dirtyRect.height).fill()
+        // Each column's gutter ends in the editor's 1-point separator.
+        for x in [0, half] {
+            NSRect(
+                x: x + FilesMetrics.gutterWidth - FilesMetrics.gutterDivider,
+                y: dirtyRect.minY,
+                width: FilesMetrics.gutterDivider,
+                height: dirtyRect.height
+            ).fill()
+        }
     }
 
     private enum Mode {
@@ -420,7 +429,7 @@ private final class MergeCanvas: FlippedView {
             mode.fill.nsColor.setFill()
             NSRect(x: side.x, y: top, width: side.width, height: lineHeight).fill()
             mode.bar.nsColor.setFill()
-            NSRect(x: side.x + Dims.mergeNumberColumn, y: top, width: Dims.changeBarWidth, height: lineHeight).fill()
+            NSRect(x: side.x + Dims.numberColumn, y: top, width: Dims.changeBarWidth, height: lineHeight).fill()
         }
         guard let line = side.line else { return }
         let number = NSAttributedString(
@@ -430,11 +439,11 @@ private final class MergeCanvas: FlippedView {
         let numberWidth = number.size().width
         number.draw(
             at: NSPoint(
-                x: side.x + Dims.mergeNumberColumn - Dims.mergeNumberPadding - numberWidth,
+                x: side.x + Dims.numberColumn - Dims.numberPadding - numberWidth,
                 y: top + baseline - font.ascender
             )
         )
-        let textX = side.x + Dims.mergeNumberColumn + Dims.changeBarWidth + Dims.mergeBarGap
+        let textX = side.x + Dims.codeOrigin
         context.saveGState()
         context.clip(to: CGRect(x: textX, y: top, width: side.x + side.width - textX, height: lineHeight))
         renderer.draw(line.line, x: textX, rowTop: top, baseline: baseline, in: context)
