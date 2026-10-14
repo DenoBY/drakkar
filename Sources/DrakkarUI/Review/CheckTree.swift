@@ -206,7 +206,6 @@ final class CheckTree: FlippedView {
                 trailing: counts.label(),
                 stretchesName: true
             )
-            view.toolTip = file.oldPath.map { "\($0) → \(file.path)" } ?? file.path
         }
         view.isCurrent = row.key == cursor
         view.onToggle = { [weak self] in self?.toggle(row) }
