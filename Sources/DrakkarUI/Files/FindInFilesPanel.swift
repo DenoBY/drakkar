@@ -662,7 +662,7 @@ enum HitText {
 /// The selected match in its file: a header with the path and a few lines around it.
 private final class HitPreview: FlippedView {
     private let header = Surface(background: Theme.Color.surfaceSidebar)
-    private let icon = IconView(.file, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
+    private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon)
     private let title = TextLabel("", font: FilesFonts.codeCaption, color: Theme.Color.textMuted)
     private var hit: SearchHit?
     private var first = 1
@@ -689,6 +689,8 @@ private final class HitPreview: FlippedView {
         self.first = first
         self.lines = lines
         self.query = query
+        icon.content = FileIconContent(fileName: hit.path)
+        icon.isIgnored = hit.isIgnored
         // Colours and matches are worked out here, once per hit; drawing only paints.
         let language = SyntaxLanguage.forPath(hit.path)
         rendered = lines.enumerated().map { offset, line in
@@ -729,13 +731,8 @@ private final class HitPreview: FlippedView {
         let height = FilesMetrics.findPreviewHeader
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
         let x = FilesMetrics.panelInset
-        icon.frame = NSRect(
-            x: x,
-            y: (height - FilesMetrics.tabIcon) / 2,
-            width: FilesMetrics.tabIcon,
-            height: FilesMetrics.tabIcon
-        )
-        place(title, x: x + FilesMetrics.tabIcon + DesignTokens.Space.s8, height: height, width: bounds.width - x * 2)
+        icon.frame = NSRect(x: x, y: (height - FileIcon.slot) / 2, width: FileIcon.slot, height: FileIcon.slot)
+        place(title, x: x + FileIcon.slot + DesignTokens.Space.s8, height: height, width: bounds.width - x * 2)
     }
 
     override package func draw(_ dirtyRect: NSRect) {

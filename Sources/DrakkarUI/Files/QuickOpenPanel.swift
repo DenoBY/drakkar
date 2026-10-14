@@ -315,13 +315,15 @@ private final class QuickList: FlippedView {
                 NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm).fill()
             }
             var x = DesignTokens.Space.s8
-            let iconSize = FilesMetrics.treeIcon
-            Icon.file.draw(
-                in: NSRect(x: x, y: rect.minY + (row - iconSize) / 2, width: iconSize, height: iconSize),
-                color: Theme.Color.textMuted
-            )
-            x += iconSize + DesignTokens.Space.s8
             let candidate = match.candidate
+            let slot = FileIcon.slot
+            FileIcon.draw(
+                FileIconContent(fileName: candidate.name),
+                in: NSRect(x: x, y: rect.minY + (row - slot) / 2, width: slot, height: slot),
+                outlineColor: Theme.Color.textMuted,
+                isIgnored: candidate.mark == .ignored
+            )
+            x += slot + DesignTokens.Space.s8
             let name = Self.name(candidate, matches: match.nameMatches, isSelected: isSelected)
             let nameSize = name.size()
             name.draw(at: NSPoint(x: x, y: rect.minY + (row - nameSize.height) / 2))

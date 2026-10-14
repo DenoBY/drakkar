@@ -201,7 +201,7 @@ final class CheckTree: FlippedView {
                 depth: depth,
                 isOpen: nil,
                 state: box,
-                icon: .file,
+                icon: FileIconContent(fileName: file.name),
                 name: TextLabel(file.name, font: Typography.row, color: file.nameColor),
                 trailing: counts.label(),
                 stretchesName: true
@@ -321,7 +321,7 @@ private final class CheckTreeRow: Surface {
     private let depth: Int
     private let chevron: IconView?
     private let box = TickBox()
-    private let icon: IconView?
+    private let icon: FileIconView?
     private let name: TextLabel
     private let trailing: TextLabel
     private let stretchesName: Bool
@@ -331,7 +331,7 @@ private final class CheckTreeRow: Surface {
         depth: Int,
         isOpen: Bool?,
         state: TickBox.State,
-        icon: Icon?,
+        icon: FileIconContent?,
         name: TextLabel,
         trailing: TextLabel,
         stretchesName: Bool = false
@@ -340,7 +340,7 @@ private final class CheckTreeRow: Surface {
         chevron = isOpen.map {
             IconView($0 ? .chevronDown : .chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
         }
-        self.icon = icon.map { IconView($0, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted) }
+        self.icon = icon.map { FileIconView($0) }
         self.name = name
         self.trailing = trailing
         self.stretchesName = stretchesName
@@ -368,7 +368,7 @@ private final class CheckTreeRow: Surface {
         x += Metrics.checkboxSize + gap
         if let icon {
             place(icon, x: x, height: bounds.height)
-            x += ReviewMetrics.folderIcon + gap
+            x += FileIcon.slot + gap
         }
         let trailingWidth = trailing.fittingWidth
         let right = bounds.width - ReviewMetrics.fileRowPadding

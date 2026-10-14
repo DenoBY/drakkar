@@ -38,6 +38,7 @@ enum ReviewMetrics {
     /// folder's icon does, past the chevron's room.
     static let treeIndent = FilesMetrics.treeIndent
     static let chevron: CGFloat = 10
+    /// A line icon such as the Rollback dialog's file outline; tree rows use the 16-point `FileIcon.slot`.
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
     /// The count right after CHANGED FILES, `margin-left: 8px` (`TreeControls.dc.html`).
