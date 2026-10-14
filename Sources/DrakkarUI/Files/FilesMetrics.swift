@@ -85,6 +85,9 @@ enum FilesMetrics {
     static let changeBarWidth: CGFloat = 3
     static let gutterDivider: CGFloat = 1
     static let codePadding: CGFloat = DesignTokens.Space.s10
+    /// The gutter's whole width, and where the code starts; the comparison's columns use the same.
+    static let gutterWidth: CGFloat = numberColumn + changeBarWidth + gutterDivider
+    static let codeOrigin: CGFloat = gutterWidth + codePadding
     /// Change map right of the code.
     static let changeMapWidth: CGFloat = 10
     static let changeMapInset: CGFloat = 2
@@ -157,9 +160,6 @@ enum FilesMetrics {
 
     static let mergeHeader: CGFloat = 30
     static let mergeStrip: CGFloat = 30
-    static let mergeNumberColumn: CGFloat = 44
-    static let mergeNumberPadding: CGFloat = 8
-    static let mergeBarGap: CGFloat = 12
     static let mergeChipHeight: CGFloat = 24
     static let mergeStripButton: CGFloat = 22
     /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
