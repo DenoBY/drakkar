@@ -296,11 +296,16 @@ package class ChromeButton: NSControl {
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
                 owner: self
             )
         )
         super.updateTrackingAreas()
+    }
+
+    // The hand must beat the I-beam of an editor under a floating button; a dim button shows the arrow.
+    override package func cursorUpdate(with event: NSEvent) {
+        (isEnabled ? NSCursor.pointingHand : NSCursor.arrow).set()
     }
 
     override package func mouseEntered(with event: NSEvent) {

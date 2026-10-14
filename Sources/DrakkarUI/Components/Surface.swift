@@ -32,8 +32,12 @@ package class Surface: NSView {
     }
     /// Shows the pointing hand over the whole surface, for rows and chips that act on a click.
     package var showsPointingHand = false {
-        didSet { window?.invalidateCursorRects(for: self) }
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            syncPointingHandArea(&pointingHandArea, enabled: showsPointingHand)
+        }
     }
+    private var pointingHandArea: NSTrackingArea?
 
     // Workaround: a `package` designated init makes Swift 6.3 synthesize, in every internal
     // subclass with its own init, an unimplemented-init stub plus a vtable thunk that calls itself
@@ -77,6 +81,16 @@ package class Surface: NSView {
     override package func viewDidUnhide() {
         super.viewDidUnhide()
         if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    // A cursor rect loses to the I-beam of an editor underneath; a cursor update goes to the view on top.
+    override package func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        syncPointingHandArea(&pointingHandArea, enabled: showsPointingHand)
+    }
+
+    override package func cursorUpdate(with event: NSEvent) {
+        if showsPointingHand { NSCursor.pointingHand.set() } else { super.cursorUpdate(with: event) }
     }
 
     override package func updateLayer() {
@@ -162,8 +176,12 @@ extension NSRectEdge {
 package class FlippedView: NSView {
     /// Shows the pointing hand over the whole view, for rows that act on a click.
     package var showsPointingHand = false {
-        didSet { window?.invalidateCursorRects(for: self) }
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            syncPointingHandArea(&pointingHandArea, enabled: showsPointingHand)
+        }
     }
+    private var pointingHandArea: NSTrackingArea?
 
     override package var isFlipped: Bool { true }
 
@@ -184,6 +202,16 @@ package class FlippedView: NSView {
     override package func viewDidUnhide() {
         super.viewDidUnhide()
         if showsPointingHand { window?.invalidateCursorRects(for: self) }
+    }
+
+    // A cursor rect loses to the I-beam of an editor underneath; a cursor update goes to the view on top.
+    override package func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        syncPointingHandArea(&pointingHandArea, enabled: showsPointingHand)
+    }
+
+    override package func cursorUpdate(with event: NSEvent) {
+        if showsPointingHand { NSCursor.pointingHand.set() } else { super.cursorUpdate(with: event) }
     }
 }
 
@@ -253,6 +281,20 @@ package final class TextLabel: NSTextField {
 }
 
 extension NSView {
+    /// Keeps one cursor-update tracking area in `area` while `enabled`.
+    ///
+    /// The pointing hand then wins over the cursor rects of views underneath; other tracking areas stay.
+    func syncPointingHandArea(_ area: inout NSTrackingArea?, enabled: Bool) {
+        if let current = area, !enabled || !trackingAreas.contains(current) {
+            if trackingAreas.contains(current) { removeTrackingArea(current) }
+            area = nil
+        }
+        guard enabled, area == nil else { return }
+        let created = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .inVisibleRect, .activeAlways], owner: self)
+        addTrackingArea(created)
+        area = created
+    }
+
     /// Shows the pointing hand, the cursor of everything clickable, over `rect` or the whole view.
     ///
     /// Cursor rects ignore the clipping of scroll views, so the rect is cut to the visible part.
