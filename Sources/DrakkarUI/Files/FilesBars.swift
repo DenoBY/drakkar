@@ -82,7 +82,7 @@ private final class FileTabView: Surface {
             background = isActive ? Theme.Color.surfaceTerminal : nil
             accentLine.isHidden = !isActive
             name.color = isActive ? Theme.Color.textPrimary : Theme.Color.textBody
-            icon.color = name.color
+            icon.outlineColor = name.color
         }
     }
     var copyName = "" {
@@ -91,7 +91,7 @@ private final class FileTabView: Surface {
             toolTip = "\(copyName) · \(document.path)"
         }
     }
-    private let icon = IconView(.file, size: FilesMetrics.tabIcon, color: Theme.Color.textBody)
+    private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
     private let name = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     private let copy = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let dirty = StatusDotView(.hidden, diameter: Metrics.dotSmall)
@@ -112,6 +112,7 @@ private final class FileTabView: Surface {
         loop = ObservationLoop { [weak self] in
             guard let self else { return }
             self.name.stringValue = document.name
+            self.icon.content = FileIconContent(fileName: document.name)
             self.dirty.style = document.conflict != nil ? .waiting : (document.isDirty ? .idle : .hidden)
             self.needsLayout = true
         }
@@ -124,7 +125,7 @@ private final class FileTabView: Surface {
 
     var fittingWidth: CGFloat {
         typealias Dims = FilesMetrics
-        return Dims.tabLeftPadding + Dims.tabIcon + Dims.tabGap + name.fittingWidth + DesignTokens.Space.s6
+        return Dims.tabLeftPadding + FileIcon.slot + Dims.tabGap + name.fittingWidth + DesignTokens.Space.s6
             + copy.fittingWidth + DesignTokens.Space.s6 + Dims.tabClose + Dims.tabRightPadding
     }
 
@@ -134,8 +135,8 @@ private final class FileTabView: Surface {
         let height = bounds.height
         accentLine.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Metrics.activeTabLine)
         var x = Dims.tabLeftPadding
-        icon.frame = NSRect(x: x, y: (height - Dims.tabIcon) / 2, width: Dims.tabIcon, height: Dims.tabIcon)
-        x += Dims.tabIcon + Dims.tabGap
+        icon.frame = NSRect(x: x, y: (height - FileIcon.slot) / 2, width: FileIcon.slot, height: FileIcon.slot)
+        x += FileIcon.slot + Dims.tabGap
         let closeX = bounds.width - Dims.tabRightPadding - Dims.tabClose
         close.frame = NSRect(x: closeX, y: (height - Dims.tabClose) / 2, width: Dims.tabClose, height: Dims.tabClose)
         let nameWidth = min(name.fittingWidth, max(0, closeX - x - DesignTokens.Space.s6))

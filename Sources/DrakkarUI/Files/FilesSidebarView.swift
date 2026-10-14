@@ -587,7 +587,7 @@ private final class TreeCell: Surface {
     var onMenu: ((NSPoint) -> Void)?
     private(set) var field: InlineRenameField?
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
-    private let icon = IconView(.file, size: FilesMetrics.treeIcon, color: Theme.Color.textMuted)
+    private let icon = FileIconView()
     private let label = TextLabel("", font: FilesFonts.row, color: Theme.Color.textBody)
     /// The arrow on a link's icon, on a patch of the sidebar's colour.
     private let linkBadge = Surface(background: Theme.Color.surfaceSidebar, cornerRadius: DesignTokens.Radius.xs)
@@ -616,8 +616,9 @@ private final class TreeCell: Surface {
         depth = row.depth
         chevron.isHidden = !row.isFolder || row.isEmpty || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
-        icon.icon = row.isFolder ? .folder : .file
-        icon.color = row.mark == .ignored ? Theme.Color.statusIdle : Theme.Color.textMuted
+        icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
+        icon.outlineColor = row.mark == .ignored ? Theme.Color.statusIdle : Theme.Color.textMuted
+        icon.isIgnored = row.mark == .ignored
         label.stringValue = row.name
         label.font = row.isFolder ? FilesFonts.folder : FilesFonts.row
         label.color = Self.color(of: row.mark) ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
@@ -639,7 +640,7 @@ private final class TreeCell: Surface {
         isNote = true
         chevron.isHidden = true
         icon.isHidden = noteIcon == nil
-        if let noteIcon { icon.icon = noteIcon }
+        if let noteIcon { icon.content = .outline(noteIcon) }
         label.stringValue = text
         label.font = FilesFonts.row
         label.color = Theme.Color.textMuted
@@ -705,16 +706,19 @@ private final class TreeCell: Surface {
             place(label, x: x, height: height, width: bounds.width - x - Dims.tabRightPadding)
             return
         }
-        icon.frame = NSRect(x: x, y: (height - Dims.treeIcon) / 2, width: Dims.treeIcon, height: Dims.treeIcon)
+        let slot = FileIcon.slot
+        icon.frame = NSRect(x: x, y: (height - slot) / 2, width: slot, height: slot)
+        // The badge sits on the corner of the 14-point outline, not of the slot.
+        let outline = icon.frame.insetBy(dx: (slot - Dims.treeIcon) / 2, dy: (slot - Dims.treeIcon) / 2)
         let badge = Dims.treeLinkBadge
         linkBadge.frame = NSRect(
-            x: icon.frame.maxX + Dims.treeLinkBadgeOffset - badge,
-            y: icon.frame.maxY + Dims.treeLinkBadgeOffset - badge,
+            x: outline.maxX + Dims.treeLinkBadgeOffset - badge,
+            y: outline.maxY + Dims.treeLinkBadgeOffset - badge,
             width: badge,
             height: badge
         )
         linkArrow.frame = linkBadge.bounds
-        x += Dims.treeIcon + Dims.treeGap
+        x += slot + Dims.treeGap
         let available = bounds.width - x - Dims.tabRightPadding
         guard !target.isHidden else {
             place(label, x: x, height: height, width: available)

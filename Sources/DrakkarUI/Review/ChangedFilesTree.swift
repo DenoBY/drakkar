@@ -438,7 +438,7 @@ private final class FolderRow: TreeRow {
     var onSelect: (() -> Void)?
     private let depth: Int
     private let chevron: IconView
-    private let icon = IconView(.folder, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
+    private let icon = FileIconView(.folder)
     private let name: TextLabel
     private let notes: TextLabel?
     private let count: TextLabel
@@ -474,7 +474,7 @@ private final class FolderRow: TreeRow {
         place(chevron, x: x, height: bounds.height)
         x += ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
-        x += ReviewMetrics.folderIcon + gap
+        x += FileIcon.slot + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding
         right -= measured(count).width
         place(count, x: right)
@@ -564,7 +564,7 @@ private final class GroupRow: TreeRow {
 /// A file row: file icon, name in the colour of its change, notes, `+a −d`.
 private final class FileRow: TreeRow {
     var onSelect: (() -> Void)?
-    private let icon = IconView(.file, size: ReviewMetrics.folderIcon, color: Theme.Color.textMuted)
+    private let icon: FileIconView
     private let name: TextLabel
     private let notes: TextLabel?
     private let stat: TextLabel
@@ -572,6 +572,7 @@ private final class FileRow: TreeRow {
 
     init(_ file: ReviewFile, depth: Int, notes: Int, highlight: RGBA?) {
         self.depth = depth
+        icon = FileIconView(FileIconContent(fileName: file.name))
         name = TextLabel(file.name, font: Typography.row, color: file.nameColor)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
@@ -615,7 +616,7 @@ private final class FileRow: TreeRow {
         let gap = DesignTokens.Space.s6
         var x = rowStart(depth) + ReviewMetrics.chevron + gap
         place(icon, x: x, height: bounds.height)
-        x += ReviewMetrics.folderIcon + gap
+        x += FileIcon.slot + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding - measured(stat).width
         place(stat, x: right)
         if let notes {
