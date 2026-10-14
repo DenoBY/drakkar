@@ -12,9 +12,12 @@ package protocol OverlayMenu: NSView {
 ///
 /// It fills the window's content view and lets clicks through wherever nothing is shown. Each
 /// presented overlay brings its own dismissal: a menu closes on a click outside, a dialog stays
-/// until it is answered.
+/// until it is answered. Like a native menu, every menu also closes on a ⌘ or ⌃ shortcut, which
+/// then runs, and when the window stops being key or closes.
 package final class OverlayHost: FlippedView {
     private var stack: [Presented] = []
+    /// Watches keys while a menu is open: a ⌘ or ⌃ key closes it before it runs as a shortcut.
+    private var keyMonitor: Any?
 
     /// Distance from the bottom edge to the lowest notice: above the status bar.
     package var noticeBase = Metrics.statusBarHeight + Metrics.noticeInset {
@@ -81,7 +84,86 @@ package final class OverlayHost: FlippedView {
             )
         )
         updateScrims()
+        updateKeyMonitor()
         if let focus { window?.makeFirstResponder(focus) }
+    }
+
+    // MARK: - Closing menus like native ones
+
+    override package func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard let window else { return }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        center.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateKeyMonitor()
+        guard let window else { return }
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(windowResignedKey),
+            name: NSWindow.didResignKeyNotification,
+            object: window
+        )
+        center.addObserver(
+            self,
+            selector: #selector(windowWillClose),
+            name: NSWindow.willCloseNotification,
+            object: window
+        )
+    }
+
+    /// ⌘Tab or a click in another window closes the menus; a panel such as Find in files stays.
+    @objc private func windowResignedKey() {
+        dismissMenus(keepingPanels: true)
+    }
+
+    @objc private func windowWillClose() {
+        dismissMenus()
+    }
+
+    /// Installs the key monitor while a menu is shown in a window and removes it otherwise.
+    private func updateKeyMonitor() {
+        let needed = window != nil && stack.contains { $0.kind == .menu }
+        if needed, keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return routeKey(event)
+            }
+        } else if !needed, let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    /// Closes the menus on a ⌘ or ⌃ key and lets the key go on, so the shortcut runs with the
+    /// focus where it was before the menu opened.
+    ///
+    /// The menu's own ⌘ keys (⌘↩ in Find in files) and editing keys in its search field stay with it.
+    /// A dialog on top keeps every key.
+    private func routeKey(_ event: NSEvent) -> NSEvent? {
+        guard let window, event.window === window,
+            let top = stack.last(where: { $0.kind != .notice }), top.kind == .menu
+        else { return event }
+        let responder = window.firstResponder
+        let editingText = responder is NSText && (responder as? NSView)?.isDescendant(of: top.view) == true
+        let route = OverlayKeyRoute.of(
+            modifiers: event.modifierFlags,
+            key: event.charactersIgnoringModifiers,
+            editingText: editingText
+        )
+        guard route == .closeAndPass else { return event }
+        if top.view.performKeyEquivalent(with: event) { return nil }
+        // Menus under a dialog stay: the key goes on to that dialog.
+        let firstAbove = (stack.lastIndex { $0.kind == .dialog } ?? -1) + 1
+        for presented in stack[firstAbove...].reversed() where presented.kind == .menu {
+            close(presented.view)
+        }
+        return event
     }
 
     /// Dims the window once, under the topmost dialog.
@@ -125,17 +207,30 @@ package final class OverlayHost: FlippedView {
     }
 
     /// Removes an overlay and gives focus back to what had it before.
+    ///
+    /// When something outside the overlay took the focus while it was open (a shortcut opened a
+    /// tab, a dialog came up over a menu), the focus stays there: the view that had it before may
+    /// be hidden or gone by now.
     package func dismiss(_ view: NSView) {
         guard let index = stack.firstIndex(where: { $0.view === view }) else { return }
         let presented = stack.remove(at: index)
+        let focused = window?.firstResponder as? NSView
+        let focusMovedAway = focused.map { $0.window === window && !$0.isDescendant(of: presented.view) } ?? false
         presented.view.removeFromSuperview()
         presented.catcher?.removeFromSuperview()
         updateScrims()
-        if presented.kind == .notice { layoutNotices(animated: true) }
-        if let previous = presented.previousResponder as? NSView, previous.window === window {
-            window?.makeFirstResponder(previous)
-        } else if presented.kind != .notice {
-            window?.makeFirstResponder(nil)
+        updateKeyMonitor()
+        if presented.kind == .notice {
+            layoutNotices(animated: true)
+            return
+        }
+        guard let window, !focusMovedAway else { return }
+        if let previous = presented.previousResponder as? NSView, previous.window === window,
+            !previous.isHiddenOrHasHiddenAncestor
+        {
+            window.makeFirstResponder(previous)
+        } else {
+            window.makeFirstResponder(nil)
         }
     }
 
@@ -143,8 +238,13 @@ package final class OverlayHost: FlippedView {
     package func dismissMenus(keepingPanels: Bool = false) {
         for presented in stack.reversed() where presented.kind == .menu {
             if keepingPanels && presented.isPanel { continue }
-            (presented.view as? any OverlayMenu)?.close() ?? dismiss(presented.view)
+            close(presented.view)
         }
+    }
+
+    /// Closes a menu through its own `close()`, so its owner's clean-up runs.
+    private func close(_ view: NSView) {
+        (view as? any OverlayMenu)?.close() ?? dismiss(view)
     }
 
     private struct Presented {

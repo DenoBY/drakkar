@@ -6,7 +6,7 @@ import DrakkarState
 ///
 /// ↵ opens the file in a file tab; ⌥↵ opens a changed file in Review for its copy;
 /// ⇥ switches between this tab's copy and all copies.
-package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
+package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
@@ -71,7 +71,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: field)
     }
 
-    func close() {
+    /// Closes the panel and stops its search.
+    package func close() {
         host?.dismiss(self)
         host = nil
         loop?.cancel()

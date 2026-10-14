@@ -135,8 +135,9 @@ package struct MenuKeyHints {
 
 /// A menu drawn like the boards: 10-point corners, 28-point rows, icons, shortcuts and notes.
 ///
-/// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it. Arrow keys
-/// move the highlight and Return picks it.
+/// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it, and so does
+/// a ⌘ or ⌃ shortcut (which then runs) or the window losing key. Arrow keys move the highlight
+/// and Return picks it.
 package final class PopupMenu: Surface, OverlayMenu {
     /// Where the menu sits relative to its anchor.
     package enum Placement {
@@ -202,8 +203,10 @@ package final class PopupMenu: Surface, OverlayMenu {
             cornerRadius: DesignTokens.Radius.lg
         )
         scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
+        // No scroller, as in native menus: with "Show scroll bars: Automatic" and a mouse a legacy
+        // scroller stays drawn along the edge. The wheel and the arrow keys still scroll.
+        scrollView.hasVerticalScroller = false
+        scrollView.hasHorizontalScroller = false
         scrollView.documentView = list
         scrollView.tracksContentWidth = true
         scrollView.contentView.postsBoundsChangedNotifications = true

@@ -223,26 +223,34 @@ package final class TabStripView: Surface {
         project.repository.isGit ? ("IN YOUR BRANCH", .branch) : ("IN THIS FOLDER", .folder)
     }
 
+    /// The Shell and Claude rows of the "+" and split menus; `1` and `2` pick them, as shown on the right.
+    private func agentRows(
+        shellHint: String,
+        claudeHint: String,
+        selectsShell: Bool = false,
+        pick: @escaping (AgentKind) -> Void
+    ) -> [MenuEntry] {
+        var shell = MenuItem("Shell", glyph: "❯", key: "1", hint: shellHint) { pick(.shell) }
+        shell.iconColor = Theme.Color.textMuted
+        shell.accessKey = "1"
+        shell.isSelected = selectsShell
+        var claude = MenuItem("Claude", glyph: "✻", key: "2", hint: claudeHint) { pick(.claude) }
+        claude.iconColor = Theme.Color.accent
+        claude.accessKey = "2"
+        return [.item(shell), .item(claude)]
+    }
+
     func showNewTabMenu() {
         guard let project, let window else { return }
         let (title, icon) = placeName(project)
         let place = project.repository.isGit ? project.mainName : project.project.name
-        var shell = MenuItem("Shell", glyph: "❯", key: "1", hint: "A shell in your main checkout") { [weak project] in
-            project?.newTab(.shell)
-        }
-        shell.iconColor = Theme.Color.textMuted
-        shell.accessKey = "1"
-        shell.isSelected = true
-        var claude = MenuItem(
-            "Claude",
-            glyph: "✻",
-            key: "2",
-            hint: "claude in your main checkout: works on your files and your branch directly"
-        ) { [weak project] in project?.newTab(.claude) }
-        claude.iconColor = Theme.Color.accent
-        claude.accessKey = "2"
+        let rows = agentRows(
+            shellHint: "A shell in your main checkout",
+            claudeHint: "claude in your main checkout: works on your files and your branch directly",
+            selectsShell: true
+        ) { [weak project] kind in project?.newTab(kind) }
         let menu = PopupMenu(
-            [.header(title, trailingIcon: icon, trailing: place), .item(shell), .item(claude)],
+            [.header(title, trailingIcon: icon, trailing: place)] + rows,
             width: Metrics.newTabMenuWidth
         )
         newButton.isOn = true
@@ -255,20 +263,14 @@ package final class TabStripView: Surface {
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
-        var shell = MenuItem("Shell", glyph: "❯", hint: "A shell in the same folder") { [weak project] in
-            project?.split(axis, kind: .shell, in: tab)
-        }
-        shell.iconColor = Theme.Color.textMuted
-        shell.accessKey = "1"
-        var claude = MenuItem("Claude", glyph: "✻", hint: "Another claude in the same folder") { [weak project] in
-            project?.split(axis, kind: .claude, in: tab)
-        }
-        claude.iconColor = Theme.Color.accent
-        claude.accessKey = "2"
+        let rows = agentRows(
+            shellHint: "A shell in the same folder",
+            claudeHint: "Another claude in the same folder"
+        ) { [weak project] kind in project?.split(axis, kind: kind, in: tab) }
         let title = axis == .sideBySide ? "SPLIT RIGHT" : "SPLIT DOWN"
         let icon: Icon = project.repository.isGit ? .branch : .folder
         let menu = PopupMenu(
-            [.header(title, trailingIcon: icon, trailing: place), .item(shell), .item(claude)],
+            [.header(title, trailingIcon: icon, trailing: place)] + rows,
             width: Metrics.rowMenuWidth
         )
         button.isOn = true
