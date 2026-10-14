@@ -103,14 +103,12 @@ package struct FileTree: Sendable {
     ///
     /// - Parameters:
     ///   - filter: All files, or changes only.
-    ///   - expanded: Folder paths (no trailing `/`) that are open in All; every other folder is closed.
-    ///   - collapsed: Folder paths closed in Changes; every other folder is open.
+    ///   - expanded: Folder paths (no trailing `/`) that are open; every other folder is closed.
     ///   - hideNoise: Leaves out tool folders such as `.venv` and `node_modules`.
     /// - Returns: The rows top to bottom.
     package func rows(
         filter: TreeFilter,
         expanded: Set<String>,
-        collapsed: Set<String> = [],
         hideNoise: Bool
     ) -> [FileTreeRow] {
         let root = Node(name: "", path: "")
@@ -132,9 +130,7 @@ package struct FileTree: Sendable {
             }
         }
         var rows: [FileTreeRow] = []
-        let isOpen: (String) -> Bool =
-            filter == .changes ? { !collapsed.contains($0) } : { expanded.contains($0) }
-        root.flatten(into: &rows, depth: 0, isOpen: isOpen)
+        root.flatten(into: &rows, depth: 0, isOpen: { expanded.contains($0) })
         return rows
     }
 

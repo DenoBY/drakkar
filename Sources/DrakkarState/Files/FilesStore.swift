@@ -32,8 +32,8 @@ package final class FilesStore {
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in All per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
-    /// Folders closed in Changes per copy; there everything starts open.
-    package internal(set) var collapsedChanges: [URL: Set<String>] = [:]
+    /// Folders opened in Changes per copy; like All, everything starts closed.
+    package internal(set) var expandedChanges: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
     /// Showing another tab, or the tree showing the copy of the active tab again, opens the folders above its file.
@@ -238,8 +238,7 @@ package final class FilesStore {
         let hideNoise = project?.app?.settings.hideNoiseInFileTree ?? true
         return tree.rows(
             filter: filter,
-            expanded: expanded[copyPath] ?? [],
-            collapsed: collapsedChanges[copyPath] ?? [],
+            expanded: (filter == .changes ? expandedChanges[copyPath] : expanded[copyPath]) ?? [],
             hideNoise: hideNoise
         )
     }
@@ -266,9 +265,9 @@ package final class FilesStore {
     package func toggle(_ row: FileTreeRow) {
         guard row.isFolder else { return }
         guard filter == .all else {
-            var closed = collapsedChanges[copyPath] ?? []
-            if closed.remove(row.path) == nil { closed.insert(row.path) }
-            collapsedChanges[copyPath] = closed
+            var open = expandedChanges[copyPath] ?? []
+            if open.remove(row.path) == nil { open.insert(row.path) }
+            expandedChanges[copyPath] = open
             return
         }
         var open = expanded[copyPath] ?? []
@@ -281,7 +280,7 @@ package final class FilesStore {
         expanded[copyPath] = open
     }
 
-    /// Opens the folders above `path` so its row shows, in the shown view (All or Changes).
+    /// Opens the folders above `path` so its row shows, in both views (All and Changes).
     package func expandParents(of path: String) {
         var parents: [String] = []
         var folder = ""
@@ -289,12 +288,9 @@ package final class FilesStore {
             folder += (folder.isEmpty ? "" : "/") + part
             parents.append(folder)
         }
-        if filter == .changes {
-            let closed = collapsedChanges[copyPath] ?? []
-            let left = closed.subtracting(parents)
-            if left != closed { collapsedChanges[copyPath] = left }
-            return
-        }
+        let openInChanges = expandedChanges[copyPath] ?? []
+        let openedInChanges = openInChanges.union(parents)
+        if openedInChanges != openInChanges { expandedChanges[copyPath] = openedInChanges }
         let open = expanded[copyPath] ?? []
         let opened = open.union(parents)
         if opened != open { expanded[copyPath] = opened }
@@ -306,7 +302,7 @@ package final class FilesStore {
     /// opened by hand stay open), nothing is read from disk.
     package func expandAll() {
         guard filter == .all else {
-            collapsedChanges[copyPath] = nil
+            expandedChanges[copyPath] = tree?.folders(filter: .changes)
             return
         }
         guard let tree else { return }
@@ -317,7 +313,7 @@ package final class FilesStore {
     /// Collapse all of the tree's header: closes every folder of the shown view.
     package func collapseAll() {
         guard filter == .all else {
-            collapsedChanges[copyPath] = tree?.folders(filter: .changes)
+            expandedChanges[copyPath] = nil
             return
         }
         expanded[copyPath] = nil
