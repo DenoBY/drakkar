@@ -54,7 +54,7 @@ final class RollbackDialog {
             (DialogParts.branch(facts.name), 0),
             (
                 TextLabel(
-                    facts.workspace.isMain ? "uncommitted · your tab" : "back to \(facts.base)",
+                    facts.workspace.isMain ? "uncommitted · your tab" : "uncommitted",
                     style: DesignTokens.Text.monoSmall,
                     color: Theme.Color.textMuted
                 ),
@@ -102,13 +102,7 @@ final class RollbackDialog {
         let text = RichText()
         guard !checked.isEmpty else { return text.add("Check the files to roll back.", font, muted) }
         text.add("Cannot be undone.", ReviewType.strong12, Theme.Color.textPrimary)
-        if !facts.workspace.isMain {
-            text.add(
-                " Checked files go back to how they are in \(facts.base); the change is left uncommitted in the worktree.",
-                font,
-                muted
-            )
-        } else if checked.contains(where: { !ReviewFileActions.isAdded($0) }) {
+        if checked.contains(where: { !ReviewFileActions.isAdded($0) }) {
             text.add(" Modified files go back to the last commit", font, muted)
             if let head = facts.head { text.add(" " + head, DesignTokens.Text.monoSmall.nsFont, muted) }
             text.add(".", font, muted)

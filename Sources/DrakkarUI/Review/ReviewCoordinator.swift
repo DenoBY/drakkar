@@ -81,7 +81,11 @@ package final class ReviewCoordinator {
                 guard let project else { return }
                 self?.hooks?.openFileInEditor?(project, url, line)
             },
-            openURL: { url in NSWorkspace.shared.open(url) }
+            openURL: { url in NSWorkspace.shared.open(url) },
+            showLog: { [weak self, weak project] branch in
+                guard let project else { return }
+                self?.hooks?.showGitLog?(project, branch)
+            }
         )
     }
 

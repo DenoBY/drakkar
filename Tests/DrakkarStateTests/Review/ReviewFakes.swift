@@ -10,6 +10,8 @@ struct ReviewRepository: Sendable {
     var workspaces: [String] = ["fix"]
     var diffs: [FileDiff] = []
     var untracked: [String] = []
+    /// Tracked files git status lists as changed but not committed.
+    var uncommitted: [FileChange] = []
     var commits: [Commit] = []
     var upstream: String?
     var mergeOutcome = MergeOutcome.merged(head: "merged", uncommitted: .nothingToRestore)
@@ -31,6 +33,15 @@ struct ReviewRepository: Sendable {
     var headsDuringMerge: [String: String] = [:]
     /// Commits of the branch still outside main after the merge.
     var commitsAfterMerge: [Commit]?
+    /// The branch `origin/HEAD` points to.
+    var defaultBranch: String?
+    /// What every commit count answers, and the revisions it was asked for.
+    var ahead = 0
+    var counted: [String] = []
+    /// Targets of the diffs read, in order.
+    var diffTargets: [DiffTarget] = []
+    /// The pull request `gh` finds for every branch.
+    var pullRequest: PullRequest?
 }
 
 /// A rollback git was asked for.
@@ -60,7 +71,7 @@ final class ReviewGit: GitClient, Sendable {
         let state = self.state.withLock { $0 }
         let isMain = repository.lastPathComponent == root.lastPathComponent
         let branch = isMain ? "main" : "worktree-\(repository.lastPathComponent)"
-        let changes = state.untracked.map { FileChange(path: $0, kind: .untracked) }
+        let changes = state.uncommitted + state.untracked.map { FileChange(path: $0, kind: .untracked) }
         return StatusSnapshot(
             branch: branch,
             head: state.heads[repository.lastPathComponent] ?? "head-\(repository.lastPathComponent)",
@@ -70,7 +81,10 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
-        state.withLock { $0.diffs }
+        state.withLock {
+            $0.diffTargets.append(target)
+            return $0.diffs
+        }
     }
 
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
@@ -81,6 +95,17 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { "base-\(first)" }
+
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
+        state.withLock {
+            $0.counted.append(revisions)
+            return $0.ahead
+        }
+    }
+
+    func defaultBranch(remote: String, in repository: URL) async throws -> String? {
+        state.withLock { $0.defaultBranch }
+    }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { state.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] { state.withLock { $0.refs } }
 
@@ -178,7 +203,12 @@ struct ReviewGitHub: GitHubClient {
         )
     }
 
-    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? { nil }
+    /// The fake repository whose ``ReviewRepository/pullRequest`` every branch has.
+    var git: ReviewGit?
+
+    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? {
+        git?.state.withLock { $0.pullRequest }
+    }
 }
 
 /// A project on the Review fakes, with its review store.
@@ -219,7 +249,7 @@ struct ReviewHarness {
         let git = self.git
         center = ReviewCenter(
             services: ReviewServices(
-                github: ReviewGitHub(),
+                github: ReviewGitHub(git: git),
                 trash: { url in git.state.withLock { $0.trashed.append(url) } },
                 readFile: { _ in Data(git.state.withLock { $0.fileText }.utf8) },
                 rollBackBlocks: { request in

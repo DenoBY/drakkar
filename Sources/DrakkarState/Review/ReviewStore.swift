@@ -40,6 +40,21 @@ package final class ReviewStore {
     package internal(set) var deletesAddedCopies = false
     /// The UNVERSIONED group of CHANGED FILES, open or closed per copy.
     private var unversionedFolds = UnversionedFolds()
+    /// What the changes shown, or being read, are compared with.
+    package internal(set) var comparison: ReviewComparison = .uncommitted
+    /// The base found for the target's branch; `nil` until it is read, or when the branch has none.
+    package internal(set) var foundBase: ReviewBase?
+    /// Commits of the target since it left ``compareBase``; 0 outside "vs".
+    package internal(set) var commitsAhead = 0
+    /// Bases picked in the base list, by branch; they last until the project closes.
+    var pickedBases: [String: String] = [:]
+    /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
+    /// ``ReviewComparison/initial(isMain:)``.
+    @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
+    /// Bases found per copy, so the switch shows at once when the review comes back to it.
+    @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
+    /// Targets of the open pull requests of copies' branches, from `gh`.
+    @ObservationIgnored var pullRequestBases: [String: ReviewBase] = [:]
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
@@ -54,6 +69,8 @@ package final class ReviewStore {
     @ObservationIgnored private var requestedFile: String?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
+    /// The remote whose default branch and branch copies are the found bases.
+    static let remote = "origin"
 
     init(project: ProjectStore, center: ReviewCenter) {
         self.project = project
@@ -185,6 +202,10 @@ package final class ReviewStore {
             loadError = nil
             diffs = [:]
             fileLines = [:]
+            let key = Self.key(workspace)
+            foundBase = foundBases[key]
+            comparison = comparisons[key] ?? .initial(isMain: workspace.isMain)
+            commitsAhead = 0
         }
         rememberPosition(file: selection?.file.path ?? lastFiles[Self.key(workspace)])
         reload()
@@ -223,6 +244,60 @@ package final class ReviewStore {
         }
     }
 
+    // MARK: - Comparison
+
+    /// The base "vs" compares the target with: the one picked in the base list, else the found one;
+    /// `nil` when there is none, and the review shows only uncommitted changes.
+    package var compareBase: String? {
+        guard let target else { return nil }
+        return pickedBases[Self.branchKey(target)] ?? foundBase?.name
+    }
+
+    /// True when ``compareBase`` is the target branch's own copy on origin: "vs" shows what is not pushed.
+    package var comparesWithOwnRemote: Bool {
+        guard let branch = target?.branch else { return false }
+        return compareBase == "\(Self.remote)/\(branch)"
+    }
+
+    /// Shows the target's uncommitted changes or everything since its base; the copy keeps the choice
+    /// until the project closes.
+    package func compare(_ comparison: ReviewComparison) {
+        guard let target, comparison != self.comparison, comparison == .uncommitted || compareBase != nil else {
+            return
+        }
+        comparisons[Self.key(target)] = comparison
+        self.comparison = comparison
+        readAgain()
+    }
+
+    /// Compares the target with `base` from the base list, for its branch until the project closes;
+    /// the found base forgets an earlier pick.
+    package func pickBase(_ base: String) {
+        guard let target else { return }
+        let branch = Self.branchKey(target)
+        pickedBases[branch] = base == foundBase?.name ? nil : base
+        comparisons[Self.key(target)] = .sinceBase
+        comparison = .sinceBase
+        readAgain()
+    }
+
+    /// Drops the changes shown and reads them again for another comparison, keeping the selected file.
+    private func readAgain() {
+        guard let target else { return }
+        if let path = selection?.file.path { lastFiles[Self.key(target)] = path }
+        files = []
+        selection = nil
+        diffs = [:]
+        fileLines = [:]
+        commitsAhead = 0
+        reload()
+    }
+
+    /// Picked bases follow the branch, not the folder; a detached copy keeps its own.
+    static func branchKey(_ workspace: WorkspaceModel) -> String {
+        workspace.branch ?? key(workspace)
+    }
+
     /// Switches to the tab of the target's agent (the status link in the header).
     ///
     /// For your branch it is the tab of the claude notes go to, or the last main tab without one.
@@ -239,11 +314,18 @@ package final class ReviewStore {
     private func load(_ workspace: WorkspaceModel) async {
         guard let project else { return }
         let git = project.services.git
-        let base = mainBranch
+        let key = Self.key(workspace)
         do {
-            let facts = try await copyFacts(of: workspace, base: base)
-            let target: DiffTarget = workspace.isMain ? .workingTree : .sinceMergeBase(base: base)
+            let facts = try await copyFacts(of: workspace, base: mainBranch)
+            let base = await findBase(of: workspace, branch: facts.branch)
+            let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name
+            let comparison =
+                compared == nil ? .uncommitted : (comparisons[key] ?? .initial(isMain: workspace.isMain))
+            let diffBase = comparison == .sinceBase ? compared : nil
+            let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
+            var ahead = 0
+            if let diffBase { ahead = try await git.commitCount("\(diffBase)..HEAD", in: workspace.path) }
             // Lines of new files are read once here; selecting one later does not read it again.
             var lines: [String: [String]] = [:]
             for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
@@ -253,8 +335,13 @@ package final class ReviewStore {
             }
             // Re-check after await: the target picker or ⌘3 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
+            foundBases[key] = base
+            foundBase = base
+            self.comparison = comparison
+            commitsAhead = ahead
             apply(found, lines: lines, facts: facts)
-            loadPullRequest(of: workspace, facts: facts)
+            // On the default branch itself there is no pull request to look for.
+            if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")

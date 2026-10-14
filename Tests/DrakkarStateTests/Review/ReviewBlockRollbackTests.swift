@@ -57,16 +57,35 @@ struct ReviewBlockRollbackTests {
         )
     }
 
-    @Test("A workspace block goes back to where the workspace left main")
+    @Test("A workspace has no block rollback, in either comparison")
     func workspace() async throws {
         let setup = try #require(await reviewed("fix"))
+        #expect(setup.review.comparison == .sinceBase)
+        #expect(!setup.review.rollsBackBlocks)
         await setup.review.rollBack([try block(setup.review)])
-        #expect(setup.requests.first?.revision == "base-main")
-        #expect(setup.requests.first?.repository == setup.project.workspaces.first?.path)
-        #expect(
-            setup.review.notice
-                == .rolledBack(title: "Change rolled back", detail: "daemon/conn.py · line 2 as in main")
-        )
+        #expect(setup.requests.isEmpty)
+        setup.review.compare(.uncommitted)
+        _ = await eventually { !setup.review.isLoading && setup.review.selection != nil }
+        #expect(!setup.review.rollsBackBlocks)
+    }
+
+    @Test("Your branch has no block rollback in \"vs\"")
+    func mainAgainstBase() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("daemon/conn.py")]
+        repository.fileText = "one\nnew\n"
+        repository.refs = [
+            BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "a")
+        ]
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        review.review(project.main)
+        _ = await eventually { !review.isLoading && review.selection != nil }
+        #expect(review.rollsBackBlocks)
+        review.compare(.sinceBase)
+        _ = await eventually { !review.isLoading && review.selection != nil }
+        #expect(review.comparison == .sinceBase)
+        #expect(!review.rollsBackBlocks)
     }
 
     @Test("A file written since the diff was shown is not rolled back and the diff reloads")

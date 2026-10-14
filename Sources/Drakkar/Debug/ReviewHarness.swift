@@ -21,7 +21,8 @@ import os
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the ReviewMode board:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
-/// with the Git log open); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
+/// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
+/// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
 /// daemon/conn.py), hunkdone (that block rolled back a few seconds after the window opens, the
 /// notice shown). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
@@ -131,7 +132,7 @@ final class ReviewHarness {
             [
                 "main", "mainnotes", "mainnoclaude", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
                 "treefolder",
-                "statuses", "empty", "hunkhover", "hunkdone", "unversioned", "unversionedmenu",
+                "statuses", "empty", "hunkhover", "hunkdone", "unversioned", "unversionedmenu", "compare",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
@@ -165,7 +166,18 @@ final class ReviewHarness {
         await pressInFileList(Self.treeKeys[state] ?? [])
     }
 
-    /// Opens the Rollback dialog or the CHANGED FILES menu of the rollback states, or runs the block
+    /// Shows your branch against origin/main, or opens the base list of the workspace under review.
+    private func runCompare(_ state: String, store reviewStore: ReviewStore) {
+        guard state == "comparemenu" else {
+            reviewStore.compare(.sinceBase)
+            return
+        }
+        if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+            views(of: ReviewCompareSwitch.self, in: window.contentView).first?.pressBase()
+        }
+    }
+
+    /// Opens the Rollback dialog or the CHANGED FILES menu of the rollback states, runs the compare states or the block
     /// rollback states; false for any other state.
     private func runChangedFiles(_ state: String, store reviewStore: ReviewStore) async -> Bool {
         switch state {
@@ -176,6 +188,8 @@ final class ReviewHarness {
             if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
                 views(of: ReviewFileList.self, in: window.contentView).first?.showMenu(forRow: row)
             }
+        case "compare", "comparemenu":
+            runCompare(state, store: reviewStore)
         default:
             return await runBlockRollback(state, store: reviewStore)
         }
@@ -532,7 +546,7 @@ final class ReviewHarness {
           printf '<?php\n\nclass Kernel\n{\n}\n' > app/Http/Kernel.php
         fi
         git add -A; git commit -qm 'Initial daemon'
-        git remote add origin "$DEMO/origin.git"; git push -q -u origin main
+        git remote add origin "$DEMO/origin.git"; git push -q -u origin main; git remote set-head origin main
         for ws in fix-reattach ring-buffer docs-update; do
           git worktree add -q .worktrees/$ws -b worktree-$ws main
         done

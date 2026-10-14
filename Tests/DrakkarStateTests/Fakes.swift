@@ -57,6 +57,7 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] { [] }
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }

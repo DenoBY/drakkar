@@ -531,6 +531,7 @@ private actor DemoGit: GitClient {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { [] }
 
     func refs(in repository: URL) async throws -> [BranchRef] {

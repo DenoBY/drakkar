@@ -82,6 +82,8 @@ package final class WindowHooks {
     package var branchActions: ((ProjectStore, BranchRef) -> Void)?
     /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
     package var gitLogPanel: ((ProjectStore) -> NSView)?
+    /// Opens the Git log panel, filtered to a branch when one is given.
+    package var showGitLog: ((ProjectStore, String?) -> Void)?
 
     // MARK: - Modes and tabs (U6, U7)
 

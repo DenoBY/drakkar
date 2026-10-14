@@ -33,17 +33,20 @@ extension ReviewStore {
         return workspace.isMain || project.workspaces.contains { $0 === workspace }
     }
 
-    /// Looks up the pull request of a pushed workspace branch.
+    /// Looks up the pull request of a pushed branch: a workspace shows it in the header, and its target
+    /// becomes the base of any copy's "vs".
     func loadPullRequest(of workspace: WorkspaceModel, facts: CopyFacts) {
-        guard !workspace.isMain, let upstream = facts.status.upstream, let github = services?.github else { return }
+        guard let upstream = facts.status.upstream, let github = services?.github else { return }
         let branch = ReviewNaming.remoteBranch(fromUpstream: upstream)
         let key = Self.key(workspace)
         Task { [weak self] in
             do {
-                guard let found = try await github.pullRequest(forBranch: branch, in: workspace.path) else { return }
-                self?.pullRequests[key] = ReviewPullRequest(found)
+                let found = try await github.pullRequest(forBranch: branch, in: workspace.path)
+                guard let self else { return }
+                if let found, !workspace.isMain { self.pullRequests[key] = ReviewPullRequest(found) }
+                self.usePullRequestBase(found, of: workspace)
             } catch {
-                // No gh, signed out or offline: the header simply has no PR chip.
+                // No gh, signed out or offline: no PR chip, and the base is found without it.
                 Self.log.debug("No pull request info: \(String(describing: error), privacy: .private)")
             }
         }

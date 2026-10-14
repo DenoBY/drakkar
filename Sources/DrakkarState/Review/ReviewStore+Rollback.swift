@@ -7,11 +7,13 @@ extension ReviewStore {
     /// True when the footer under the diff has something to show.
     ///
     /// Your branch has only the note actions there; a workspace keeps Merge and Delete workspace while
-    /// it has changes, and Delete workspace once merged.
+    /// it has changes or commits to merge, whatever the review compares with, and Delete workspace once
+    /// merged.
     package var showsFooter: Bool {
         guard let target else { return false }
         if target.isMain { return !notes.isEmpty }
-        let isClean = files.isEmpty && !isLoading && loadError == nil
+        let hasCommits = !(targetFacts?.commits.isEmpty ?? true)
+        let isClean = files.isEmpty && !hasCommits && !isLoading && loadError == nil
         return !isClean || isTargetMerged
     }
 
@@ -27,29 +29,39 @@ extension ReviewStore {
 
     // MARK: - Rollback
 
+    /// The files of `files` Rollback can take back: what is not committed, untracked files left out.
+    ///
+    /// Rollback only ever discards uncommitted changes. In "vs" a file changed only in commits has
+    /// nothing to roll back, and one with uncommitted changes is listed as git status has it.
+    package func rollbackable(_ files: [ReviewFile]) -> [ReviewFile] {
+        guard comparison == .sinceBase else { return ReviewFileActions.rollbackable(files) }
+        return Self.uncommitted(files, changes: targetFacts?.status.changes ?? [])
+    }
+
+    /// The files of a "vs" diff that `changes` (git status) has uncommitted changes in, with the kind
+    /// and old path of those changes.
+    static func uncommitted(_ files: [ReviewFile], changes: [FileChange]) -> [ReviewFile] {
+        let tracked = Dictionary(
+            changes.filter { $0.kind != .untracked }.map { ($0.path, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return files.compactMap { file in
+            guard file.kind != .untracked, let change = tracked[file.path] else { return nil }
+            var uncommitted = file
+            uncommitted.kind = change.kind
+            uncommitted.oldPath = change.oldPath
+            return uncommitted
+        }
+    }
+
     /// Opens Rollback Changes with the files of `scope` checked; every other change is listed unchecked.
+    ///
+    /// The files go back to HEAD whatever the review compares with.
     package func beginRollback(_ scope: ReviewScope) async {
         guard let project, let workspace = target, !isRunning else { return }
-        let listed = ReviewFileActions.rollbackable(ReviewTree.ordered(files))
-        let checked = Set(ReviewFileActions.rollbackable(scope.files(in: listed)).map(\.path))
+        let listed = rollbackable(ReviewTree.ordered(files))
+        let checked = Set(scope.files(in: listed).map(\.path))
         guard !checked.isEmpty else { return }
-        let base = mainBranch
-        let revision: String?
-        do {
-            revision = try await rollbackRevision(of: workspace)
-        } catch {
-            notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
-            return
-        }
-        // Re-check after await: the review may have moved to another copy.
-        guard target === workspace else { return }
-        guard let revision else {
-            notice = .failure(
-                title: "Rollback not started",
-                detail: "\(workspace.name) has no commit in common with \(base)."
-            )
-            return
-        }
         let status = workspace.isMain || project.tabs(for: workspace).isEmpty ? nil : project.status(of: workspace)
         show(
             .rollback(
@@ -58,9 +70,8 @@ extension ReviewStore {
                     name: name(of: workspace),
                     files: listed,
                     checked: checked,
-                    revision: revision,
-                    head: workspace.isMain ? targetFacts?.status.head.map { String($0.prefix(7)) } : nil,
-                    base: base,
+                    revision: "HEAD",
+                    head: targetFacts?.status.head.map { String($0.prefix(7)) },
                     busyAgent: status == .working || status == .needsYou ? status : nil
                 )
             )
@@ -143,14 +154,6 @@ extension ReviewStore {
             }
         }
         await refreshAfterChange()
-    }
-
-    /// What a rollback in `workspace` goes back to: `HEAD` of your branch, where a workspace left main
-    /// (the left side of its review); `nil` when the workspace has no commit in common with main.
-    func rollbackRevision(of workspace: WorkspaceModel) async throws -> String? {
-        if workspace.isMain { return "HEAD" }
-        guard let project else { return nil }
-        return try await project.services.git.mergeBase(mainBranch, "HEAD", in: workspace.path)
     }
 
     /// Reads git again after an action changed the copy, as after a change made outside Drakkar.

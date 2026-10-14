@@ -44,6 +44,13 @@ package protocol GitClient: Sendable {
     /// Returns the best common ancestor of two revisions, `nil` when they share no history.
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String?
 
+    /// Returns how many commits `revisions` selects (`git rev-list --count`), such as `main..HEAD`.
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int
+
+    /// Returns the branch a remote's `HEAD` points to, without the remote: `main` for `origin/HEAD`;
+    /// `nil` when the remote has no `HEAD` recorded.
+    func defaultBranch(remote: String, in repository: URL) async throws -> String?
+
     // MARK: - History
 
     /// Returns commits in topological order, children before parents.

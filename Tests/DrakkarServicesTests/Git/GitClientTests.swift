@@ -357,6 +357,26 @@ struct GitClientTests {
         #expect(try await git.status(in: theirs).behind == 1)
     }
 
+    @Test("The default branch comes from origin/HEAD once it is set; commits ahead are counted")
+    func defaultBranchAndCount() async throws {
+        let remote = try await TempRepository(bare: true)
+        let mine = try await TempRepository()
+        try mine.write("a.txt", "a")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.url.path())
+        try await git.push(PushRequest(branch: "main", setUpstream: true), in: mine.url)
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == nil)
+        try await mine.git("remote", "set-head", "origin", "main")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "main")
+        #expect(try await git.defaultBranch(remote: "upstream", in: mine.url) == nil)
+        try mine.write("b.txt", "b")
+        try await mine.commitAll("second")
+        try mine.write("c.txt", "c")
+        try await mine.commitAll("third")
+        #expect(try await git.commitCount("origin/main..HEAD", in: mine.url) == 2)
+        #expect(try await git.commitCount("HEAD..origin/main", in: mine.url) == 0)
+    }
+
     @Test("Push can give the remote branch another name")
     func pushUnderOtherName() async throws {
         let remote = try await TempRepository(bare: true)

@@ -11,6 +11,8 @@ struct ReviewActions {
     var openFile: (URL, Int?) -> Void
     /// Opens a pull request in the browser.
     var openURL: (URL) -> Void
+    /// Opens the Git log (⌘9) on a branch.
+    var showLog: (String?) -> Void
 }
 
 /// The work area of the Review mode: header, the diff with notes, and the footer actions.
@@ -26,6 +28,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let footer = ReviewFooter()
     private var liftsNotices = false
     private var empty: EmptyStateView?
+    /// `fix-reattach has no changes against main.`, centred where the diff would be.
+    private let emptyLine = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     /// Title and message of `empty`.
     private var emptyWords: [String]?
     private var loop: ObservationLoop?
@@ -56,7 +60,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.delegate = self
         diffView.copyNoticeWidth = ReviewMetrics.copyNotice
         diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
-        [header, diffView, footer].forEach(addSubview)
+        emptyLine.alignment = .center
+        emptyLine.isHidden = true
+        [header, diffView, emptyLine, footer].forEach(addSubview)
         fileList.onSelect = { [weak self] path in
             self?.closeEditor()
             self?.store.select(path)
@@ -88,6 +94,19 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             self.updateNoteInsets()
         }
         header.status.onPress = { [weak store] in store?.openAgentTab() }
+        header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
+        header.compare.onBase = { [weak self] anchor in
+            guard let self else { return }
+            if store.comparison == .sinceBase {
+                Task { await self.showBaseMenu(from: anchor) }
+            } else {
+                store.compare(.sinceBase)
+            }
+        }
+        header.commits.onPress = { [weak self] in
+            guard let self else { return }
+            self.actions.showLog(self.store.target?.branch)
+        }
         header.onPullRequest = { [weak self] url in self?.actions.openURL(url) }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -146,32 +165,32 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
+    /// A failed read explains itself; no changes is one centred line saying against what.
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
-        let hasError = store.loadError != nil
-        guard isEmpty || hasError else {
+        let name = store.name(of: target)
+        let reason =
+            target.isMerged && !target.isMain
+            ? "Everything in \(name) is in \(store.mainBranch) now."
+            : (store.comparison == .sinceBase
+                ? "\(name) has no changes against \(store.compareBase ?? store.mainBranch)."
+                : "\(name) has no uncommitted changes.")
+        emptyLine.stringValue = reason
+        emptyLine.isHidden = !isEmpty || store.loadError != nil
+        guard let error = store.loadError else {
             empty?.removeFromSuperview()
             empty = nil
             emptyWords = nil
             return
         }
-        let title = hasError ? "Changes not read" : "Nothing to review"
-        let reason =
-            target.isMain
-            ? "\(store.mainBranch) has no uncommitted changes."
-            : (target.isMerged
-                ? "Everything in \(target.name) is in \(store.mainBranch) now."
-                : "\(target.name) has no changes against \(store.mainBranch).")
-        let message = store.loadError ?? reason + "\n" + Self.whereToGo
+        let title = "Changes not read"
         // Rebuilt only when the words change: every render would otherwise replace it.
-        if empty != nil, emptyWords == [title, message] { return }
+        if empty != nil, emptyWords == [title, error] { return }
         empty?.removeFromSuperview()
-        let view = EmptyStateView(title: title, message: message)
+        let view = EmptyStateView(title: title, message: error)
         addSubview(view, positioned: .below, relativeTo: footer)
         empty = view
-        emptyWords = [title, message]
+        emptyWords = [title, error]
     }
-
-    private static let whereToGo = "Pick a workspace in the list on the left, or see commits in the Git log (⌘9)."
 
     /// Keeps the notices above the footer while it is shown.
     private func liftNotices() {
@@ -208,9 +227,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let diffWidth = bounds.width
         // No file header row: CHANGED FILES already names the file, its status and counts.
         diffView.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
-        let hasFile = shownSelection != nil && empty == nil
+        let hasFile = shownSelection != nil && empty == nil && emptyLine.isHidden
         diffView.isHidden = !hasFile
         empty?.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
+        place(emptyLine, x: diffX, top: bodyTop, height: bodyHeight, width: diffWidth)
         resizeNotes()
     }
 
@@ -423,6 +443,42 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
+    /// The base list under "vs": the found base with where it comes from, then the other branches.
+    private func showBaseMenu(from anchor: NSView) async {
+        let target = store.target
+        let choices = await store.baseChoices()
+        // Re-check after await: the review may have moved to another copy or left "vs".
+        guard let window = anchor.window, store.target === target, store.comparison == .sinceBase,
+            let current = store.compareBase
+        else { return }
+        func item(_ name: String, note: String?) -> MenuEntry {
+            var item = MenuItem(name, icon: .branch) { [weak store] in store?.pickBase(name) }
+            item.iconColor = Theme.Color.statusRemote
+            item.monoTitle = true
+            item.note = note
+            item.noteColor = name == current ? Theme.Color.textBody : Theme.Color.textMuted
+            item.tick = name == current
+            item.isSelected = name == current
+            item.indent = DesignTokens.Space.s8
+            return .item(item)
+        }
+        var entries: [MenuEntry] = []
+        if let found = store.foundBase {
+            entries += [.header("FOUND"), item(found.name, note: found.note)]
+        }
+        if !choices.isEmpty {
+            entries.append(.header("BRANCHES"))
+            entries += choices.map { item($0.name, note: nil) }
+        }
+        let menu = PopupMenu(
+            entries,
+            width: ReviewMetrics.compareMenuWidth,
+            searchPlaceholder: "Search branches",
+            footnote: "A picked base stays for this branch until the project is closed."
+        )
+        menu.show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
+    }
+
     private func beginDelete() {
         guard let target = store.target else { return }
         Task { await store.beginDelete(target) }
@@ -468,19 +524,21 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
 // MARK: - Header
 
-/// `● fix-reattach → main  PR #12 · open  +56 −8 · 3 files  claude · needs you` and the view switch.
+/// `● fix-reattach [ Uncommitted | vs main ▾ ]  PR #12 · open  +56 −8 · 3 files  2 commits ahead of main
+/// claude · needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
         .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
         .init(title: "Changes", key: "c", hint: "Only changed hunks, the rest folded"),
         .init(title: "Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
     ])
+    let compare = ReviewCompareSwitch()
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
+    /// `2 commits ahead of main`: opens the Git log.
+    let commits = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
     var onPullRequest: ((URL) -> Void)?
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
-    private let arrow = TextLabel("→", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
-    private let base = BaseChip()
     private let pullRequest = PullRequestChip()
     private let stats = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textMuted)
     private var pullRequestURL: URL?
@@ -489,11 +547,12 @@ private final class ReviewHeader: Surface {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
         status.toolTip = "Go to its tab"
+        commits.toolTip = "Show these commits in the Git log"
         pullRequest.onPress = { [weak self] in
             guard let self, let url = self.pullRequestURL else { return }
             self.onPullRequest?(url)
         }
-        [dot, name, arrow, base, pullRequest, stats, status, modes].forEach(addSubview)
+        [dot, name, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -509,8 +568,10 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
-        base.label.stringValue = target.isMain ? "HEAD" : store.mainBranch
-        let files = store.files
+        let base = store.compareBase
+        // Without a base there is nothing but uncommitted changes to show.
+        compare.isHidden = base == nil
+        if let base { compare.show(store.comparison, base: base) }
         // As CHANGED FILES and the target chip count: untracked files left out.
         let groups = store.groups
         let counts =
@@ -522,12 +583,16 @@ private final class ReviewHeader: Surface {
             ReviewType.mono12,
             Theme.Color.textMuted
         )
-        let isClean = files.isEmpty && !store.isLoading && store.loadError == nil && !store.isTargetMerged
-        stats.attributedStringValue =
-            isClean ? RichText().add("no changes", ReviewType.mono12, Theme.Color.textMuted).value : counts.value
-        // Your clean branch has no "uncommitted changes" to speak of.
-        status.isHidden = isClean && target.isMain
-        status.label.stringValue = target.isMain ? "uncommitted changes" : project.note(for: target)
+        stats.attributedStringValue = counts.value
+        stats.isHidden = store.files.isEmpty && !store.isTargetMerged
+        let ahead = ReviewNaming.plural(store.commitsAhead, "commit", "commits")
+        commits.isHidden = store.comparison != .sinceBase || store.commitsAhead == 0
+        commits.label.stringValue =
+            store.comparesWithOwnRemote ? "\(ahead) not pushed" : "\(ahead) ahead of \(base ?? "")"
+        commits.needsDisplay = true
+        // The switch says what your branch shows; a workspace links to its agent.
+        status.isHidden = target.isMain
+        status.label.stringValue = project.note(for: target)
         status.label.color =
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody
         status.needsDisplay = true
@@ -554,16 +619,14 @@ private final class ReviewHeader: Surface {
         }
         place(name, x: x, height: height, width: name.fittingWidth)
         x += name.fittingWidth + gap
-        place(arrow, x: x, height: height, width: arrow.fittingWidth)
-        x += arrow.fittingWidth + gap
-        place(base, x: x, height: height)
-        x += base.fittingSize.width + gap
-        if !pullRequest.isHidden {
-            place(pullRequest, x: x, height: height)
-            x += pullRequest.fittingSize.width + gap
+        for view in [compare, pullRequest] as [NSView] where !view.isHidden {
+            place(view, x: x, height: height)
+            x += view.fittingSize.width + gap
         }
-        place(stats, x: x, height: height, width: stats.fittingWidth)
-        x += stats.fittingWidth + gap
+        if !stats.isHidden {
+            place(stats, x: x, height: height, width: stats.fittingWidth)
+            x += stats.fittingWidth + gap
+        }
         let modesSize = modes.fittingSize
         let modesX = bounds.width - DesignTokens.Space.s16 - modesSize.width
         modes.frame = NSRect(
@@ -572,37 +635,16 @@ private final class ReviewHeader: Surface {
             width: modesSize.width,
             height: modesSize.height
         )
-        let statusSize = status.fittingSize
-        status.frame = NSRect(
-            x: x,
-            y: (height - statusSize.height) / 2 + 1,
-            width: min(statusSize.width, max(0, modesX - gap - x)),
-            height: statusSize.height
-        )
-    }
-}
-
-/// The mono chip of the base branch: `main`, `HEAD`.
-private final class BaseChip: Surface {
-    let label = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textBody)
-
-    init() {
-        super.init(background: Theme.Color.surfaceSelected, cornerRadius: DesignTokens.Radius.xs)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(width: label.fittingWidth + ReviewMetrics.baseChipPadding * 2, height: ReviewMetrics.baseChipHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: ReviewMetrics.baseChipPadding, height: bounds.height, width: label.fittingWidth)
+        for link in [commits, status] where !link.isHidden {
+            let size = link.fittingSize
+            link.frame = NSRect(
+                x: x,
+                y: (height - size.height) / 2 + 1,
+                width: min(size.width, max(0, modesX - gap - x)),
+                height: size.height
+            )
+            x += size.width + gap
+        }
     }
 }
 
