@@ -17,7 +17,8 @@ struct ReviewResizeBenchmarks {
     func fileList() {
         let list = ReviewFileList()
         let host = Self.window(with: list, size: NSSize(width: 240, height: 900))
-        list.show(laravelChanges(), selected: laravelChanges()[3].path, notes: [:])
+        let files = laravelChanges()
+        list.show(files, tracked: files.count, selected: files[3].path, notes: [:], unversionedOpen: false)
         Self.settle(host)
         Self.measure("CHANGED FILES width step", steps: 200) { index in
             list.frame.size.width = 240 + CGFloat(index)

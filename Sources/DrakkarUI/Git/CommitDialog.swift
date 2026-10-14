@@ -188,6 +188,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         list.inset = CommitMetrics.listInset
         list.onToggle = { [weak store] paths in store?.toggle(paths) }
         list.onSelect = { [weak store] path in store?.select(path) }
+        list.onFoldSection = { [weak store] _, isOpen in store?.setUnversionedOpen(isOpen) }
         if let last = store.lastCommit {
             amend = Checkbox(
                 "Amend last commit",
@@ -288,7 +289,11 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         list.show(
             [
                 CheckTree.Section(title: "CHANGES", files: store.changes.map(ReviewFile.init)),
-                CheckTree.Section(title: "UNVERSIONED", files: store.unversioned.map(ReviewFile.init)),
+                CheckTree.Section(
+                    title: "UNVERSIONED",
+                    files: store.unversioned.map(ReviewFile.init),
+                    isOpen: store.isUnversionedOpen
+                ),
             ],
             checked: store.checked,
             selected: store.selectedPath

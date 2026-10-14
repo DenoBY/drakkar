@@ -15,7 +15,9 @@ import os
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
 /// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
-/// with an added, an untracked, a deleted and a renamed file); the ReviewNavigation board: linetree
+/// with an added, an untracked, a deleted and a renamed file); the UnversionedGroup board: unversioned
+/// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open); the
+/// ReviewNavigation board: linetree
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the ReviewMode board:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
@@ -129,7 +131,7 @@ final class ReviewHarness {
             [
                 "main", "mainnotes", "mainnoclaude", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
                 "treefolder",
-                "statuses", "empty", "hunkhover", "hunkdone",
+                "statuses", "empty", "hunkhover", "hunkdone", "unversioned", "unversionedmenu",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)
@@ -169,9 +171,10 @@ final class ReviewHarness {
         switch state {
         case "rollback":
             await reviewStore.beginRollback(.folder("daemon"))
-        case "rollbackmenu":
+        case "rollbackmenu", "unversionedmenu":
+            let row = state == "rollbackmenu" ? "daemon/helper.py" : ReviewTreeRow.unversionedKey
             if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
-                views(of: ReviewFileList.self, in: window.contentView).first?.showMenu(forRow: "daemon/helper.py")
+                views(of: ReviewFileList.self, in: window.contentView).first?.showMenu(forRow: row)
             }
         default:
             return await runBlockRollback(state, store: reviewStore)
@@ -585,6 +588,13 @@ final class ReviewHarness {
         s = s.replace("    def attach(self, session_id: str) -> Session:\n", "    def attach(self, session_id: str) -> Session:\n        if session_id in self._attached:\n            return self._attached[session_id]\n")
         open(p, 'w').write(s)
         EOF
+        fi
+        if [ "$STATE" = unversioned ] || [ "$STATE" = unversionedmenu ]; then
+          mkdir -p fixtures notes
+          echo '{}' > fixtures/session.json
+          echo '{}' > fixtures/hooks.json
+          echo '# notes' > notes/todo.md
+          echo 'print("scratch")' > scratch.py
         fi
         if [ "$STATE" = statuses ]; then
           printf 'def staged():\n    return 3\n' > daemon/staged.py

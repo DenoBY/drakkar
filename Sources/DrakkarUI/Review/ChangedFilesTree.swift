@@ -5,7 +5,7 @@ import DrakkarState
 /// A tree of changed files, shared by Review's CHANGED FILES and the files of a commit in the Git log.
 ///
 /// Folders are nested and compacted, file names in the colour of their change, with note counts and
-/// `+a −d`.
+/// `+a −d`. Untracked files sit in the UNVERSIONED group, the last row; its owner keeps whether it is open.
 ///
 /// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
 /// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
@@ -33,22 +33,26 @@ package final class ChangedFilesTree: FlippedView {
     var onResize: (() -> Void)?
     /// The rows were built again: what Expand all and Collapse all can do may have changed.
     var onFoldsChange: ((TreeFolds) -> Void)?
+    /// The UNVERSIONED group was opened or closed here; the owner keeps it and shows it back.
+    var onUnversionedFold: ((Bool) -> Void)?
+    /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
-    /// Path of the highlighted row when the keyboard or a click left it on a folder or on a file not
+    /// Key of the highlighted row when the keyboard or a click left it on a folder or on a file not
     /// selected yet; `nil` follows the selected file.
     private var cursor: String?
     /// The file this tree asked to select and the owner has not selected yet: when it arrives the cursor
     /// stays where the keyboard took it since; any other selection brings the cursor to the selected file.
     private var picked: String?
-    /// Path of the row whose menu is open: it stays lit until the menu closes.
+    /// Key of the row whose menu is open: it stays lit until the menu closes.
     private var menuPath: String?
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
         var selected: String?
         var notes: [String: Int]
+        var unversionedOpen: Bool
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
@@ -57,10 +61,17 @@ package final class ChangedFilesTree: FlippedView {
     ///   - files: The changed files.
     ///   - selected: The file shown next to the tree.
     ///   - notes: Notes per path.
+    ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
     ///   - resetFolds: Opens every folder again, as for another commit.
-    func show(_ files: [ReviewFile], selected: String?, notes: [String: Int] = [:], resetFolds: Bool = false) {
+    func show(
+        _ files: [ReviewFile],
+        selected: String?,
+        notes: [String: Int] = [:],
+        unversionedOpen: Bool = false,
+        resetFolds: Bool = false
+    ) {
         if resetFolds { collapsed = [] }
-        let wanted = Shown(files: files, selected: selected, notes: notes)
+        let wanted = Shown(files: files, selected: selected, notes: notes, unversionedOpen: unversionedOpen)
         if shown == wanted, !resetFolds { return }
         if selected != shown?.selected {
             if selected == picked { picked = nil } else { cursor = nil }
@@ -82,39 +93,37 @@ package final class ChangedFilesTree: FlippedView {
         let width = frame.width
         let current = cursor ?? shown.selected
         let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome
-        rows = ReviewTree.rows(shown.files, collapsed: collapsed)
+        rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
         for row in rows {
             let view: NSView
+            let key = row.key
+            let lit = key == menuPath ? Theme.Color.surfaceSelected : (key == current ? highlight : nil)
             switch row {
-            case .folder(let path, let name, let depth, let fileCount):
-                let inside = shown.files.filter { $0.path.hasPrefix(path + "/") }
+            case .folder(let path, let name, let depth, let fileCount, _):
+                let inside = row.scope.files(in: shown.files)
                 let folder = FolderRow(
                     path: path,
                     name: name,
                     depth: depth,
                     count: fileCount,
                     notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
-                    open: !collapsed.contains(path),
-                    highlight: path == menuPath ? Theme.Color.surfaceSelected : (path == current ? highlight : nil)
+                    open: !collapsed.contains(key),
+                    highlight: lit
                 )
-                folder.onToggle = { [weak self] in
-                    self?.cursor = path
-                    self?.toggle(path)
-                    self?.takeFocus()
-                }
-                folder.onSelect = { [weak self] in
-                    self?.cursor = path
-                    self?.rebuild()
-                    self?.takeFocus()
-                }
+                folder.onToggle = { [weak self] in self?.clickToggle(key) }
+                folder.onSelect = { [weak self] in self?.clickSelect(key) }
                 view = folder
+            case .unversioned(let fileCount):
+                let group = GroupRow(count: fileCount, open: shown.unversionedOpen, highlight: lit)
+                group.onToggle = { [weak self] in self?.clickToggle(key) }
+                group.onSelect = { [weak self] in self?.clickSelect(key) }
+                view = group
             case .file(let file, let depth):
                 let fileRow = FileRow(
                     file,
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
-                    highlight: file.path == menuPath
-                        ? Theme.Color.surfaceSelected : (file.path == current ? highlight : nil)
+                    highlight: lit
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row, select: true) }
                 view = fileRow
@@ -129,27 +138,54 @@ package final class ChangedFilesTree: FlippedView {
         let grew = frame.height != height
         setFrameSize(NSSize(width: width, height: height))
         if grew { onResize?() }
-        onFoldsChange?(TreeFolds(rows.map { $0.node(collapsed: collapsed) }))
+        onFoldsChange?(ReviewTree.folds(rows, collapsed: collapsed, unversionedOpen: shown.unversionedOpen))
     }
 
-    private func toggle(_ folder: String) {
-        if collapsed.contains(folder) { collapsed.remove(folder) } else { collapsed.insert(folder) }
+    private func clickToggle(_ key: String) {
+        cursor = key
+        toggle(key)
+        takeFocus()
+    }
+
+    private func clickSelect(_ key: String) {
+        cursor = key
+        rebuild()
+        takeFocus()
+    }
+
+    /// Opens or closes the folder or the group keyed `key`.
+    private func toggle(_ key: String) {
+        if key == ReviewTreeRow.unversionedKey {
+            setUnversionedOpen(!(shown?.unversionedOpen ?? false))
+        } else if collapsed.contains(key) {
+            collapsed.remove(key)
+        } else {
+            collapsed.insert(key)
+        }
         rebuild()
     }
 
-    /// Opens every folder.
+    /// Shows the group open or closed at once and tells the owner, which shows the same back.
+    private func setUnversionedOpen(_ isOpen: Bool) {
+        guard shown?.unversionedOpen != isOpen else { return }
+        shown?.unversionedOpen = isOpen
+        onUnversionedFold?(isOpen)
+    }
+
+    /// Opens every folder; the UNVERSIONED group stays as it is.
     func expandAll() {
         guard !collapsed.isEmpty else { return }
         collapsed = []
         rebuild()
     }
 
-    /// Closes every folder.
+    /// Closes every folder and the UNVERSIONED group.
     func collapseAll() {
         guard let shown else { return }
         let folders = ReviewTree.folders(shown.files)
-        guard collapsed != folders else { return }
+        guard collapsed != folders || shown.unversionedOpen else { return }
         collapsed = folders
+        setUnversionedOpen(false)
         rebuild()
     }
 
@@ -207,33 +243,26 @@ package final class ChangedFilesTree: FlippedView {
         let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
         let index = Int((point.y / step).rounded(.down))
         guard point.y >= 0, rows.indices.contains(index) else { return }
-        showMenu(Self.scope(of: rows[index]), row: rows[index].path, at: event.locationInWindow)
+        showMenu(rows[index].scope, row: rows[index].key, at: event.locationInWindow)
     }
 
-    /// Opens the menu of the row at `path` under it.
-    package func showMenu(forRow path: String) {
-        guard let index = rows.firstIndex(where: { $0.path == path }) else { return }
+    /// Opens the menu of the row keyed `key` (``ReviewTreeRow/key``, a path for a file or a tracked folder) under it.
+    package func showMenu(forRow key: String) {
+        guard let index = rows.firstIndex(where: { $0.key == key }) else { return }
         let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
         let bottom = NSPoint(x: DesignTokens.Space.s24, y: CGFloat(index) * step + ReviewMetrics.fileRowHeight)
-        showMenu(Self.scope(of: rows[index]), row: path, at: convert(bottom, to: nil))
+        showMenu(rows[index].scope, row: key, at: convert(bottom, to: nil))
     }
 
-    /// Opens the menu of `scope` at `point` in the window; `path` is the row that stays lit meanwhile.
-    func showMenu(_ scope: ReviewScope, row path: String?, at point: NSPoint) {
+    /// Opens the menu of `scope` at `point` in the window; `key` is the row that stays lit meanwhile.
+    func showMenu(_ scope: ReviewScope, row key: String?, at point: NSPoint) {
         guard let window, let entries = menuEntries?(scope), !entries.isEmpty else { return }
         let menu = PopupMenu(entries, width: ReviewMetrics.treeMenuWidth)
-        menuPath = path
+        menuPath = key
         rebuild()
         menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in
             self?.menuPath = nil
             self?.rebuild()
-        }
-    }
-
-    private static func scope(of row: ReviewTreeRow) -> ReviewScope {
-        switch row {
-        case .folder(let path, _, _, _): .folder(path)
-        case .file(let file, _): .file(file.path)
         }
     }
 
@@ -259,14 +288,14 @@ package final class ChangedFilesTree: FlippedView {
         guard let command = Keymap.treeCommand(pressedBy: event, in: keymap()), command != .rename else {
             return false
         }
-        if let currentRow { onTreeCommand?(command, Self.scope(of: currentRow)) }
+        if let currentRow { onTreeCommand?(command, currentRow.scope) }
         return true
     }
 
     override package func keyDown(with event: NSEvent) {
         if handleTreeCommand(event) { return }
         if let onRollback, Self.isRollbackKey(event) {
-            if let currentRow { onRollback(Self.scope(of: currentRow)) }
+            if let currentRow { onRollback(currentRow.scope) }
             return
         }
         if handleReturnOrTab(event) { return }
@@ -275,29 +304,31 @@ package final class ChangedFilesTree: FlippedView {
             if onOtherKey?(event) != true { super.keyDown(with: event) }
             return
         }
-        let index = rows.firstIndex { $0.path == currentPath }
+        let index = rows.firstIndex { $0.key == currentKey }
+        let open = shown?.unversionedOpen ?? false
+        let nodes = rows.map { $0.node(collapsed: collapsed, unversionedOpen: open) }
         // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
-        switch TreeNavigation.step(key, from: index, in: rows.map { $0.node(collapsed: collapsed) }) {
+        switch TreeNavigation.step(key, from: index, in: nodes) {
         case .move(let target):
             pick(rows[target], select: selectsOnMove)
             scrollToCursor()
         case .expand(let folder), .collapse(let folder):
-            toggle(rows[folder].path)
+            toggle(rows[folder].key)
         case nil:
             if key == .right, case .file? = currentRow { onEnterDiff?() }
         }
     }
 
-    private var currentPath: String? {
+    private var currentKey: String? {
         cursor ?? shown?.selected
     }
 
     private var currentRow: ReviewTreeRow? {
-        rows.first { $0.path == currentPath }
+        rows.first { $0.key == currentKey }
     }
 
-    /// Tab and ⇧Tab go into the diff; Return folds or unfolds a folder, and on a file goes into the diff
-    /// or, where moves do not select, selects it.
+    /// Tab and ⇧Tab go into the diff; Return folds or unfolds a folder or the group, and on a file goes into
+    /// the diff or, where moves do not select, selects it.
     private func handleReturnOrTab(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         guard modifiers.isEmpty else { return false }
@@ -307,14 +338,14 @@ package final class ChangedFilesTree: FlippedView {
             onEnterDiff()
         case .carriageReturn?, .enter?:
             switch currentRow {
-            case .folder(let path, _, _, _)?: toggle(path)
+            case let row? where row.folds: toggle(row.key)
             case .file?:
                 if selectsOnMove {
                     onEnterDiff?()
                 } else if let currentRow {
                     pick(currentRow, select: true)
                 }
-            case nil: return false
+            default: return false
             }
         default:
             return false
@@ -330,7 +361,7 @@ package final class ChangedFilesTree: FlippedView {
 
     /// Puts the cursor on `row`; with `select`, a file is selected.
     private func pick(_ row: ReviewTreeRow, select: Bool) {
-        cursor = row.path
+        cursor = row.key
         if select, case .file(let file, _) = row {
             picked = file.path
             onSelect?(file.path)
@@ -341,7 +372,7 @@ package final class ChangedFilesTree: FlippedView {
     }
 
     private func scrollToCursor() {
-        guard let index = rows.firstIndex(where: { $0.path == cursor }) else { return }
+        guard let index = rows.firstIndex(where: { $0.key == cursor }) else { return }
         let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
         scrollToVisible(NSRect(x: 0, y: CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight))
     }
@@ -443,6 +474,65 @@ private final class FolderRow: TreeRow {
         let start = rowStart(depth)
         let slop = DesignTokens.Space.s6
         return x >= start - slop && x <= start + ReviewMetrics.chevron + slop
+    }
+}
+
+/// The UNVERSIONED group row, as the Commit window's root row without a check box: chevron, caps title and
+/// how many files are in it.
+private final class GroupRow: TreeRow {
+    var onToggle: (() -> Void)?
+    var onSelect: (() -> Void)?
+    private let chevron: IconView
+    private let title = DialogParts.caps("UNVERSIONED")
+    private let count: TextLabel
+
+    init(count: Int, open: Bool, highlight: RGBA?) {
+        chevron = IconView(
+            open ? .chevronDown : .chevronRight,
+            size: ReviewMetrics.chevron,
+            color: Theme.Color.textMuted
+        )
+        self.count = TextLabel(
+            ReviewNaming.plural(count, "file", "files"),
+            style: DesignTokens.Text.monoSmall,
+            color: Theme.Color.textMuted
+        )
+        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
+        [chevron, title, self.count].forEach(addSubview)
+        showsPointingHand = true
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Unversioned files")
+        setAccessibilityValue(open ? "open" : "closed")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let gap = DesignTokens.Space.s6
+        var x = rowStart(0)
+        place(chevron, x: x, height: bounds.height)
+        x += ReviewMetrics.chevron + gap
+        let right = bounds.width - ReviewMetrics.fileRowPadding
+        let countWidth = measured(count).width
+        let titleWidth = min(measured(title).width, max(0, right - x - DesignTokens.Space.s8 - countWidth))
+        place(title, x: x, width: titleWidth)
+        place(count, x: x + titleWidth + DesignTokens.Space.s8)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
+        // As a folder row: a click selects, the chevron or a double click toggles.
+        let x = convert(event.locationInWindow, from: nil).x
+        let start = rowStart(0)
+        let onChevron = x >= start - DesignTokens.Space.s6 && x <= start + ReviewMetrics.chevron + DesignTokens.Space.s6
+        if event.clickCount >= 2 || onChevron { onToggle?() } else { onSelect?() }
     }
 }
 

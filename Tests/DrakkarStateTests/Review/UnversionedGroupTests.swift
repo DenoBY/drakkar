@@ -1,0 +1,204 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("UNVERSIONED group of CHANGED FILES")
+struct UnversionedGroupTests {
+    private func file(_ path: String, _ kind: FileChangeKind = .modified, additions: Int = 1) -> ReviewFile {
+        ReviewFile(path: path, kind: kind, additions: additions, deletions: 1)
+    }
+
+    private var files: [ReviewFile] {
+        [
+            file("src/new.py", .untracked, additions: 7),
+            file("src/conn.py"),
+            file("notes/a.md", .untracked, additions: 3),
+            file("README.md"),
+            file("scratch.py", .untracked, additions: 2),
+        ]
+    }
+
+    @Test("Untracked files go into the group, the last row; closed, it shows no files")
+    func closedGroup() {
+        let rows = ReviewTree.groupedRows(files, unversionedOpen: false)
+        #expect(
+            rows == [
+                .folder(path: "src", name: "src", depth: 0, fileCount: 1),
+                .file(file("src/conn.py"), depth: 1),
+                .file(file("README.md"), depth: 0),
+                .unversioned(fileCount: 3),
+            ]
+        )
+    }
+
+    @Test("Open, the group shows its own tree one level down; a folder in it has its own key")
+    func openGroup() {
+        let rows = ReviewTree.groupedRows(files, unversionedOpen: true)
+        let inside = Array(rows.drop { $0 != .unversioned(fileCount: 3) }.dropFirst())
+        #expect(
+            inside == [
+                .folder(path: "notes", name: "notes", depth: 1, fileCount: 1, isUnversioned: true),
+                .file(file("notes/a.md", .untracked, additions: 3), depth: 2),
+                .folder(path: "src", name: "src", depth: 1, fileCount: 1, isUnversioned: true),
+                .file(file("src/new.py", .untracked, additions: 7), depth: 2),
+                .file(file("scratch.py", .untracked, additions: 2), depth: 1),
+            ]
+        )
+        let keys = rows.map(\.key)
+        #expect(Set(keys).count == keys.count)
+        #expect(inside[2].scope == .unversionedFolder("src"))
+        #expect(rows[0].scope == .folder("src"))
+        #expect(rows[3].scope == .unversioned)
+    }
+
+    @Test("Without untracked files there is no group; files order tracked ones first")
+    func noGroupAndOrder() {
+        let tracked = files.filter { $0.kind != .untracked }
+        #expect(!ReviewTree.groupedRows(tracked, unversionedOpen: false).contains(.unversioned(fileCount: 0)))
+        #expect(ReviewTree.groupedRows(tracked, unversionedOpen: true) == ReviewTree.rows(tracked))
+        #expect(
+            ReviewTree.ordered(files).map(\.path) == [
+                "src/conn.py", "README.md", "notes/a.md", "src/new.py", "scratch.py",
+            ]
+        )
+    }
+
+    @Test("A folder key in `collapsed` closes the tracked folder or the group's, not both")
+    func foldersFoldApart() {
+        let groupSrc = ReviewTree.groupedRows(files, unversionedOpen: true)
+            .first { $0.scope == .unversionedFolder("src") }
+        let key = try? #require(groupSrc?.key)
+        let rows = ReviewTree.groupedRows(files, collapsed: [key ?? ""], unversionedOpen: true)
+        #expect(rows.contains(.file(file("src/conn.py"), depth: 1)))
+        #expect(!rows.contains { $0.path == "src/new.py" })
+        #expect(ReviewTree.folders(files).count == 3)
+    }
+
+    @Test("Counts, Add to git and Delete… of a scope: folders cover their own group only")
+    func scopes() {
+        let groups = ReviewFileGroups(files)
+        #expect(groups.tracked.count == 2)
+        #expect(groups.unversioned.count == 3)
+        #expect(groups.additions == 2)
+        #expect(groups.deletions == 2)
+        #expect(ReviewScope.folder("src").files(in: files).map(\.path) == ["src/conn.py"])
+        #expect(ReviewScope.unversionedFolder("src").files(in: files).map(\.path) == ["src/new.py"])
+        #expect(ReviewScope.unversioned.files(in: files).count == 3)
+        #expect(ReviewScope.unversioned.path == nil)
+    }
+
+    @Test("Expand all leaves a closed group closed; Collapse all has the group to close while it is open")
+    func folds() {
+        let closed = ReviewTree.groupedRows(files, unversionedOpen: false)
+        #expect(
+            ReviewTree.folds(closed, collapsed: [], unversionedOpen: false)
+                == TreeFolds(canExpand: false, canCollapse: true)
+        )
+        let all = ReviewTree.folders(files)
+        let folded = ReviewTree.groupedRows(files, collapsed: all, unversionedOpen: false)
+        #expect(
+            ReviewTree.folds(folded, collapsed: all, unversionedOpen: false)
+                == TreeFolds(canExpand: true, canCollapse: false)
+        )
+        let open = ReviewTree.groupedRows(files, collapsed: ["src"], unversionedOpen: true)
+        let onlyGroup = Set(all.filter { $0 != "src" })
+        let openFolded = ReviewTree.groupedRows(files, collapsed: all, unversionedOpen: true)
+        #expect(ReviewTree.folds(openFolded, collapsed: all, unversionedOpen: true).canCollapse)
+        #expect(ReviewTree.folds(open, collapsed: ["src"], unversionedOpen: true).canExpand)
+        #expect(!onlyGroup.isEmpty)
+    }
+
+    @Test("← walks from a file in the group to its folder, to the group, then closes it; → opens it")
+    func keys() {
+        let rows = ReviewTree.groupedRows(files, unversionedOpen: true)
+        let nodes = rows.map { $0.node(collapsed: [], unversionedOpen: true) }
+        let group = rows.firstIndex(of: .unversioned(fileCount: 3)) ?? -1
+        let newFile = rows.firstIndex { $0.path == "src/new.py" } ?? -1
+        let srcFolder = newFile - 1
+        #expect(TreeNavigation.step(.left, from: newFile, in: nodes) == .move(to: srcFolder))
+        #expect(TreeNavigation.step(.left, from: srcFolder, in: nodes) == .collapse(srcFolder))
+        let notes = group + 1
+        #expect(TreeNavigation.step(.left, from: notes, in: nodes) == .collapse(notes))
+        let foldedNotes = rows.map { $0.node(collapsed: [rows[notes].key], unversionedOpen: true) }
+        #expect(TreeNavigation.step(.left, from: notes, in: foldedNotes) == .move(to: group))
+        #expect(TreeNavigation.step(.left, from: group, in: nodes) == .collapse(group))
+        let closed = ReviewTree.groupedRows(files, unversionedOpen: false)
+            .map { $0.node(collapsed: [], unversionedOpen: false) }
+        #expect(TreeNavigation.step(.right, from: closed.count - 1, in: closed) == .expand(closed.count - 1))
+    }
+
+    @Test("The fold is kept per copy and starts closed")
+    func perCopy() {
+        var folds = UnversionedFolds()
+        #expect(!folds.isOpen(in: "/p"))
+        folds.set(true, in: "/p")
+        #expect(folds.isOpen(in: "/p"))
+        #expect(!folds.isOpen(in: "/p/.worktrees/ws-1"))
+    }
+}
+
+@MainActor
+@Suite("UNVERSIONED group in the Review store")
+struct UnversionedReviewTests {
+    private func open(_ repository: ReviewRepository) async -> (ReviewStore, ProjectStore)? {
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        review.review(project.main)
+        _ = await eventually { !review.isLoading && (review.selection != nil || review.files.isEmpty) }
+        return (review, project)
+    }
+
+    @Test("With tracked changes the group starts closed, the first tracked file shown, next file stops before it")
+    func startsClosed() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
+        repository.untracked = ["new.py"]
+        let (review, _) = try #require(await open(repository))
+        #expect(!review.isUnversionedOpen)
+        #expect(review.selection?.file.path == "a.py")
+        #expect(review.groups.tracked.count == 2)
+        #expect(review.shownFiles.map(\.path) == ["a.py", "b.py"])
+        #expect(review.file(1, from: "a.py") == "b.py")
+        #expect(review.file(1, from: "b.py") == nil)
+        review.select("new.py")
+        _ = await eventually { review.selection?.file.path == "new.py" }
+        #expect(review.isUnversionedOpen)
+        #expect(review.file(-1, from: "new.py") == "b.py")
+    }
+
+    @Test("With only untracked files the group starts open on its first file")
+    func onlyUntracked() async throws {
+        var repository = ReviewRepository()
+        repository.untracked = ["b.py", "a.py"]
+        let (review, _) = try #require(await open(repository))
+        #expect(review.isUnversionedOpen)
+        #expect(review.selection?.file.path == "a.py")
+    }
+
+    @Test("A group closed over a shown untracked file stays closed when the changes are read again")
+    func reloadKeepsFold() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py")]
+        repository.untracked = ["new.py"]
+        let (review, project) = try #require(await open(repository))
+        review.select("new.py")
+        _ = await eventually { review.selection?.file.path == "new.py" }
+        review.setUnversionedOpen(false)
+        review.reload()
+        _ = await eventually { !review.isLoading }
+        #expect(review.selection?.file.path == "new.py")
+        #expect(!review.isUnversionedOpen)
+        let workspace = try #require(project.workspaces.first)
+        review.pick(workspace)
+        _ = await eventually { !review.isLoading }
+        #expect(!review.isUnversionedOpen)
+        review.setUnversionedOpen(true)
+        review.pick(project.main)
+        _ = await eventually { !review.isLoading }
+        #expect(!review.isUnversionedOpen)
+        review.pick(workspace)
+        #expect(review.isUnversionedOpen)
+    }
+}

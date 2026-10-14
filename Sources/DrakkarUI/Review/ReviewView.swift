@@ -81,6 +81,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             guard let store else { return }
             Task { await store.beginRollback(scope) }
         }
+        fileList.onUnversionedFold = { [weak store] isOpen in store?.setUnversionedOpen(isOpen) }
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
             self.diffView.mode = Self.modes[index]
@@ -111,7 +112,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.modes.isHidden = selection == nil
         var counts: [String: Int] = [:]
         for note in notes { counts[note.note.path, default: 0] += 1 }
-        fileList.show(files, selected: selection?.file.path, notes: counts, isLoading: store.isLoading)
+        fileList.show(
+            files,
+            tracked: store.groups.tracked.count,
+            selected: selection?.file.path,
+            notes: counts,
+            unversionedOpen: store.isUnversionedOpen,
+            isLoading: store.isLoading
+        )
         footer.show(store: store, project: project, target: target, notes: notes)
         footer.isHidden = !store.showsFooter
         if selection != shownSelection {
@@ -311,12 +319,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
-        let files = store.files
-        guard let current = shownSelection?.file.path, let index = files.firstIndex(where: { $0.path == current }),
-            files.indices.contains(index + offset)
-        else { return }
+        guard let current = shownSelection?.file.path, let path = store.file(offset, from: current) else { return }
         closeEditor()
-        store.select(files[index + offset].path)
+        store.select(path)
     }
 
     func diffViewWantsToLeave(_ diffView: DiffView) -> Bool {
@@ -506,13 +511,17 @@ private final class ReviewHeader: Surface {
         name.stringValue = store.name(of: target)
         base.label.stringValue = target.isMain ? "HEAD" : store.mainBranch
         let files = store.files
-        let additions = files.reduce(0) { $0 + $1.additions }
-        let deletions = files.reduce(0) { $0 + $1.deletions }
+        // As CHANGED FILES and the target chip count: untracked files left out.
+        let groups = store.groups
         let counts =
             store.isTargetMerged
             ? RichText.counts(0, 0, font: ReviewType.mono12)
-            : RichText.counts(additions, deletions, font: ReviewType.mono12)
-        counts.add(" · " + ReviewNaming.plural(files.count, "file", "files"), ReviewType.mono12, Theme.Color.textMuted)
+            : RichText.counts(groups.additions, groups.deletions, font: ReviewType.mono12)
+        counts.add(
+            " · " + ReviewNaming.plural(groups.tracked.count, "file", "files"),
+            ReviewType.mono12,
+            Theme.Color.textMuted
+        )
         let isClean = files.isEmpty && !store.isLoading && store.loadError == nil && !store.isTargetMerged
         stats.attributedStringValue =
             isClean ? RichText().add("no changes", ReviewType.mono12, Theme.Color.textMuted).value : counts.value

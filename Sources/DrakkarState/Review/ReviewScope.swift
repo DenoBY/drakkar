@@ -1,10 +1,16 @@
 import DrakkarCore
 import Foundation
 
-/// What a CHANGED FILES action works on: a file, every changed file in a folder, or the whole list.
+/// What a CHANGED FILES action works on: a file, the files of a folder row, the UNVERSIONED group, or the
+/// whole list.
 package nonisolated enum ReviewScope: Sendable, Hashable {
     case file(String)
+    /// A folder of the tracked tree: its tracked files at any depth.
     case folder(String)
+    /// The UNVERSIONED group: every untracked file.
+    case unversioned
+    /// A folder inside the UNVERSIONED group: its untracked files at any depth.
+    case unversionedFolder(String)
     /// The CHANGED FILES header.
     case all
 
@@ -12,8 +18,18 @@ package nonisolated enum ReviewScope: Sendable, Hashable {
     package func files(in files: [ReviewFile]) -> [ReviewFile] {
         switch self {
         case .file(let path): files.filter { $0.path == path }
-        case .folder(let folder): files.filter { $0.path.hasPrefix(folder + "/") }
+        case .folder(let folder): files.filter { $0.kind != .untracked && $0.path.hasPrefix(folder + "/") }
+        case .unversioned: files.filter { $0.kind == .untracked }
+        case .unversionedFolder(let folder): files.filter { $0.kind == .untracked && $0.path.hasPrefix(folder + "/") }
         case .all: files
+        }
+    }
+
+    /// The path of the file or folder on disk the scope names, `nil` for the group and the header.
+    package var path: String? {
+        switch self {
+        case .file(let path), .folder(let path), .unversionedFolder(let path): path
+        case .unversioned, .all: nil
         }
     }
 }

@@ -204,4 +204,36 @@ struct CommitCopyTests {
         #expect(try await repo.git("log", "-1", "--format=%s", "worktree-ws-1") == "keep me")
         #expect(try await repo.git("status", "--porcelain") == "?? main.txt")
     }
+
+    @Test("UNVERSIONED starts closed beside tracked changes, open with only untracked files; each copy keeps it")
+    func unversionedFold() async throws {
+        let repo = try await DiskRepository()
+        let (project, workspace) = try await repo.open()
+        try repo.write("main.txt", "m\n")
+        try repo.write("shared.txt", "workspace edit\n", in: workspace.path)
+        try repo.write("new.txt", "new\n", in: workspace.path)
+
+        let store = CommitStore(project: project, services: repo.services, allFiles: false, message: nil)
+        await store.load()
+        #expect(store.selectedPath == "main.txt")
+        #expect(store.isUnversionedOpen)
+        await store.pick(workspace)
+        #expect(store.selectedPath == "shared.txt")
+        #expect(!store.isUnversionedOpen)
+        #expect(!store.checked.contains("new.txt"))
+        store.setUnversionedOpen(true)
+
+        let again = CommitStore(
+            project: project,
+            copy: workspace,
+            services: repo.services,
+            allFiles: false,
+            message: nil
+        )
+        await again.load()
+        #expect(again.isUnversionedOpen)
+        again.setUnversionedOpen(false)
+        await again.pick(project.main)
+        #expect(again.isUnversionedOpen)
+    }
 }

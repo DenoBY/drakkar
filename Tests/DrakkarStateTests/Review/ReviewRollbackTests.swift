@@ -21,10 +21,11 @@ struct ReviewFileActionsTests {
         ),
     ]
 
-    @Test("A folder covers the files inside it and not a file named like it")
+    @Test("A folder covers the files inside it and not a file named like it; its untracked ones are the group's")
     func folderScope() {
         let paths = ReviewScope.folder("daemon").files(in: files).map(\.path)
-        #expect(paths == ["daemon/conn.py", "daemon/session.py", "daemon/scratch.py"])
+        #expect(paths == ["daemon/conn.py", "daemon/session.py"])
+        #expect(ReviewScope.unversionedFolder("daemon").files(in: files).map(\.path) == ["daemon/scratch.py"])
         #expect(ReviewScope.file("daemon.py").files(in: files).map(\.path) == ["daemon.py"])
         #expect(ReviewScope.all.files(in: files).count == files.count)
     }
@@ -127,14 +128,16 @@ struct ReviewRollbackTests {
         #expect(rollbacks.first?.folder == setup.project.workspaces.first?.path)
     }
 
-    @Test("Add to git adds only the untracked files of the scope")
+    @Test("Add to git adds only the untracked files of the scope: a tracked folder has none")
     func addToGit() async throws {
         let setup = try #require(await reviewed("main"))
         await setup.review.addToGit(.folder("daemon"))
+        #expect(setup.harness.git.state.withLock { $0.added }.isEmpty)
+        await setup.review.addToGit(.unversionedFolder("daemon"))
         #expect(setup.harness.git.state.withLock { $0.added } == ["daemon/scratch.py"])
     }
 
-    @Test("Delete moves the files of a folder to the Trash after the confirmation")
+    @Test("Delete moves the files of a folder row to the Trash after the confirmation; the group's are its own")
     func trash() async throws {
         let setup = try #require(await reviewed("main"))
         setup.review.beginTrash(.folder("daemon"))
@@ -143,10 +146,17 @@ struct ReviewRollbackTests {
             return
         }
         #expect(facts.folder == "daemon")
-        #expect(facts.files.count == 3)
+        #expect(facts.files.count == 2)
         await setup.review.runTrash()
         let trashed = setup.harness.git.state.withLock { $0.trashed }
-        #expect(trashed.map(\.lastPathComponent) == ["conn.py", "scratch.py", "session.py"])
+        #expect(trashed.map(\.lastPathComponent) == ["conn.py", "session.py"])
+        setup.review.beginTrash(.unversioned)
+        guard case .trash(let group) = setup.review.dialog else {
+            Issue.record("expected the delete confirmation of the group")
+            return
+        }
+        #expect(group.folder == nil)
+        #expect(group.files.allSatisfy { $0.kind == .untracked })
         #expect(trashed.allSatisfy { $0.path().hasPrefix(setup.project.main.path.path()) })
     }
 
