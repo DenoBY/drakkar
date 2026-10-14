@@ -205,7 +205,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
-        listScroll.scrollerStyle = .overlay
         listScroll.documentView = list
         diffHeader.dividers = [.bottom]
         diffPath.font = DesignTokens.Text.monoSmall.resized(to: CommitMetrics.diffHeaderFont)
@@ -269,7 +268,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         messageScroll.drawsBackground = false
         messageScroll.hasVerticalScroller = true
         messageScroll.autohidesScrollers = true
-        messageScroll.scrollerStyle = .overlay
         messageScroll.documentView = messageView
     }
 

@@ -51,7 +51,6 @@ package final class FirstRunView: FlippedView {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = content
         addSubview(scroll)
         let note = NSMutableAttributedString(

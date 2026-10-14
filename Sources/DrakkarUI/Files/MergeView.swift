@@ -24,7 +24,6 @@ final class MergeView: FlippedView {
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = canvas
         canvas.onChoose = { [weak self] index, side in
             guard let self else { return }

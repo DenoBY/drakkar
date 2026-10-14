@@ -94,7 +94,6 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
-        listScroll.scrollerStyle = .overlay
         listScroll.documentView = listContent
         list.addSubview(listScroll)
         [nameLabel, field, message, fromLabel, picker, list, checkout, error].forEach(addSubview)

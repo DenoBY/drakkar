@@ -122,7 +122,6 @@ final class GitLogPanel: FlippedView {
             scroll.drawsBackground = false
             scroll.hasVerticalScroller = true
             scroll.autohidesScrollers = true
-            scroll.scrollerStyle = .overlay
         }
         tableScroll.hasHorizontalScroller = true
         treeScroll.documentView = tree

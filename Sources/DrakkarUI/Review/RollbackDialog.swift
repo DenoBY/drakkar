@@ -185,7 +185,6 @@ final class RollbackTree: Surface, DialogBody {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = list
         addSubview(scrollView)
         list.onToggle = { [weak self] paths in

@@ -108,7 +108,6 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = content
         scrollView.onScroll = { [weak self] in self?.updateSticky() }
         listArea.clipsToBounds = true
@@ -441,7 +440,7 @@ private protocol PickerHighlightable: NSView {
 extension MenuRowView: PickerHighlightable {}
 
 /// Reports every scroll, so the sticky header follows the list.
-private final class PickerScrollView: NSScrollView {
+private final class PickerScrollView: ChromeScrollView {
     var onScroll: (() -> Void)?
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {

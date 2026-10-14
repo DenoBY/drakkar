@@ -43,7 +43,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
         scroll.documentView = codeView
         gutter = CodeGutter(scrollView: scroll, codeView: codeView)

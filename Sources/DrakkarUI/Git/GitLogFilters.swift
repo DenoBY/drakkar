@@ -172,7 +172,6 @@ package final class FilterPopover: Surface, NSTextFieldDelegate {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = content
         addSubview(scroll)
         searchField.font = Typography.row

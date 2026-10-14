@@ -54,7 +54,6 @@ package final class SidebarView: Surface {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = workspaces
         addSubview(divider)
         addSubview(scroll)

@@ -1,9 +1,57 @@
 import AppKit
 
-/// A scroller that shows the pointing hand over its track and knob.
+/// A scroller in the quiet overlay look in every scroller style: a thin rounded knob, no track.
+///
+/// Shows the pointing hand over itself. With the system setting "Show scroll bars: Always" it stays
+/// visible (legacy style) but is drawn the same subtle way.
 final class ChromeScroller: NSScroller {
+    private var isHovered = false
+
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        let options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        guard isHovered else { return }
+        NSColor.white.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: thin(slotRect, width: 9), xRadius: 4.5, yRadius: 4.5).fill()
+    }
+
+    override func drawKnob() {
+        let width: CGFloat = isHovered ? 8 : 6
+        let rect = thin(self.rect(for: .knob), width: width)
+        NSColor.white.withAlphaComponent(isHovered ? 0.45 : 0.27).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
+    }
+
+    /// `rect` narrowed to `width` across the scroller, kept 2 pt off the trailing/bottom edge.
+    private func thin(_ rect: NSRect, width: CGFloat) -> NSRect {
+        var result = rect
+        if bounds.height >= bounds.width {
+            result.origin.x = bounds.maxX - width - 2
+            result.size.width = width
+        } else {
+            result.origin.y = bounds.minY + 2
+            result.size.height = width
+        }
+        return result
     }
 }
 
@@ -13,6 +61,7 @@ package class ChromeScrollView: NSScrollView {
         super.init(frame: frame)
         verticalScroller = ChromeScroller()
         horizontalScroller = ChromeScroller()
+        autohidesScrollers = true
     }
 
     @available(*, unavailable)

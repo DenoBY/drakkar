@@ -130,7 +130,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private var entries: [MenuEntry]
     private let menuWidth: CGFloat
     private let searchField: NSTextField?
-    private let scrollView = NSScrollView()
+    private let scrollView = ChromeScrollView()
     private let list = FlippedView()
     private var rows: [MenuRowView] = []
     /// Views made so far, by entry index.
@@ -175,7 +175,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = list
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(

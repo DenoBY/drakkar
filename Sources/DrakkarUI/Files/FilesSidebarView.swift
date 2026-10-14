@@ -52,7 +52,6 @@ package final class FilesSidebarView: FlippedView {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = table
         [copyButton, filter, controls, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
