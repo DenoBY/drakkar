@@ -31,6 +31,8 @@ package final class ChangedFilesTree: FlippedView {
     var onOtherKey: ((NSEvent) -> Bool)?
     /// The height of the rows changed, as when a folder folds.
     var onResize: (() -> Void)?
+    /// The rows were built again: what Expand all and Collapse all can do may have changed.
+    var onFoldsChange: ((TreeFolds) -> Void)?
     private var collapsed: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
@@ -127,10 +129,27 @@ package final class ChangedFilesTree: FlippedView {
         let grew = frame.height != height
         setFrameSize(NSSize(width: width, height: height))
         if grew { onResize?() }
+        onFoldsChange?(TreeFolds(rows.map { $0.node(collapsed: collapsed) }))
     }
 
     private func toggle(_ folder: String) {
         if collapsed.contains(folder) { collapsed.remove(folder) } else { collapsed.insert(folder) }
+        rebuild()
+    }
+
+    /// Opens every folder.
+    func expandAll() {
+        guard !collapsed.isEmpty else { return }
+        collapsed = []
+        rebuild()
+    }
+
+    /// Closes every folder.
+    func collapseAll() {
+        guard let shown else { return }
+        let folders = ReviewTree.folders(shown.files)
+        guard collapsed != folders else { return }
+        collapsed = folders
         rebuild()
     }
 
@@ -227,6 +246,16 @@ package final class ChangedFilesTree: FlippedView {
     }
 
     private func handleTreeCommand(_ event: NSEvent) -> Bool {
+        switch Keymap.foldCommand(pressedBy: event, in: keymap()) {
+        case .expandAll?:
+            expandAll()
+            return true
+        case .collapseAll?:
+            collapseAll()
+            return true
+        case nil:
+            break
+        }
         guard let command = Keymap.treeCommand(pressedBy: event, in: keymap()), command != .rename else {
             return false
         }

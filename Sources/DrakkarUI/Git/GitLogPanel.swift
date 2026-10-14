@@ -864,6 +864,8 @@ private final class CommitDetails: FlippedView {
     .wraps()
     private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
     private let filesLabel = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    /// Expand all and Collapse all at the end of the FILES line.
+    private let controls = TreeControls(locates: false)
     private var width: CGFloat = 0
     private var shown: Shown?
 
@@ -875,7 +877,10 @@ private final class CommitDetails: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [subject, meta, filesLabel, tree].forEach(addSubview)
+        [subject, meta, filesLabel, controls, tree].forEach(addSubview)
+        controls.onExpandAll = { [weak tree] in tree?.expandAll() }
+        controls.onCollapseAll = { [weak tree] in tree?.collapseAll() }
+        tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
         tree.onResize = { [weak self] in
             guard let self else { return }
             self.resize(width: self.width)
@@ -919,7 +924,16 @@ private final class CommitDetails: FlippedView {
         let metaHeight = max(Dims.metaLine, meta.fittingHeight(width: inner))
         meta.frame = NSRect(x: x, y: y, width: inner, height: metaHeight)
         y += metaHeight + Dims.detailsGap + Dims.filesLabelTop
-        place(filesLabel, x: x, top: y, height: Dims.metaLine, width: inner)
+        let controlsWidth = controls.width
+        place(filesLabel, x: x, top: y, height: Dims.metaLine, width: max(0, inner - controlsWidth))
+        // The 24-point buttons centre on the 16-point FILES line and reach into the gaps around it.
+        let controlsHeight = TreeControlsMetrics.button
+        controls.frame = NSRect(
+            x: x + inner - controlsWidth,
+            y: y + (Dims.metaLine - controlsHeight) / 2,
+            width: controlsWidth,
+            height: controlsHeight
+        )
         y += Dims.metaLine + Dims.detailsGap
         // The rows pad themselves: their chevrons line up with FILES above, as under CHANGED FILES.
         let rowPadding = ReviewMetrics.fileRowPadding

@@ -45,11 +45,15 @@ package final class ReviewFileList: Surface {
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let controls = TreeControls(locates: false)
     private let scrollView = ChromeScrollView()
     private let tree = ChangedFilesTree()
 
     init() {
         super.init()
+        controls.onExpandAll = { [weak tree] in tree?.expandAll() }
+        controls.onCollapseAll = { [weak tree] in tree?.collapseAll() }
+        tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
         header.attributedStringValue = NSAttributedString(
             string: "CHANGED FILES",
             attributes: [
@@ -64,7 +68,8 @@ package final class ReviewFileList: Surface {
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = tree
         noFiles.isHidden = true
-        [header, count, noFiles, scrollView].forEach(addSubview)
+        controls.update(TreeFolds(canExpand: false, canCollapse: false))
+        [header, count, controls, noFiles, scrollView].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -128,9 +133,17 @@ package final class ReviewFileList: Surface {
         let inner = bounds.width - padding * 2
         let textInset = padding + ReviewMetrics.fileRowPadding
         let headerTop = ReviewMetrics.filesTop
-        place(header, x: textInset, top: headerTop, height: rowHeight, width: inner - textInset)
-        let countWidth = count.fittingWidth
-        place(count, x: bounds.width - textInset - countWidth, top: headerTop, height: rowHeight, width: countWidth)
+        let headerWidth = header.fittingWidth
+        place(header, x: textInset, top: headerTop, height: rowHeight, width: headerWidth)
+        let countX = textInset + headerWidth + ReviewMetrics.filesCountGap
+        place(count, x: countX, top: headerTop, height: rowHeight, width: count.fittingWidth)
+        let controlsWidth = controls.width
+        controls.frame = NSRect(
+            x: padding + inner - controlsWidth,
+            y: headerTop,
+            width: controlsWidth,
+            height: rowHeight
+        )
         let top = headerTop + rowHeight + ReviewMetrics.filesHeaderBottom
         place(noFiles, x: textInset, top: top, height: ReviewMetrics.noFilesHeight, width: inner - textInset)
         scrollView.frame = NSRect(x: padding, y: top, width: inner, height: max(0, bounds.height - top - padding))

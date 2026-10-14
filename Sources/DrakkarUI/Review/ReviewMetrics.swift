@@ -37,6 +37,8 @@ enum ReviewMetrics {
     static let chevron: CGFloat = 10
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
+    /// The count right after CHANGED FILES, `margin-left: 8px` (`TreeControls.dc.html`).
+    static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26
 

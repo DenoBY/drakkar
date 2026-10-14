@@ -9,6 +9,9 @@ enum FilesMetrics {
     /// Copy picker and `All | Changes`: `height: 28px; margin-bottom: 4px`.
     static let treeHeaderHeight: CGFloat = 28
     static let treeHeaderGap: CGFloat = 4
+    /// The copy picker's own row above `All | Changes`, only with workspaces (`TreeControls.dc.html`,
+    /// variant E): 28 high, `margin-bottom: 2px`.
+    static let pickerRowGap: CGFloat = 2
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
     static let treeRowHeight: CGFloat = 26
     static let treeRowSpacing: CGFloat = 2
