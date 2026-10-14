@@ -186,7 +186,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
         descriptionScroll.drawsBackground = false
         descriptionScroll.hasVerticalScroller = true
         descriptionScroll.autohidesScrollers = true
-        descriptionScroll.scrollerStyle = .overlay
         descriptionScroll.documentView = descriptionView
         descriptionBox.addSubview(descriptionScroll)
         draft.toolTip = "Reviewers are not asked until you mark it ready on GitHub"

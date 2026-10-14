@@ -65,7 +65,6 @@ package final class ReviewFileList: Surface {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.documentView = tree
         noFiles.isHidden = true
         controls.update(TreeFolds(canExpand: false, canCollapse: false))

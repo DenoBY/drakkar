@@ -238,7 +238,6 @@ package final class DiffView: NSView {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.documentView = content
         scrollView.contentView.postsBoundsChangedNotifications = true

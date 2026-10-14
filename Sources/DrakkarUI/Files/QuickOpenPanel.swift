@@ -45,7 +45,6 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate {
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
-        listScroll.scrollerStyle = .overlay
         listScroll.documentView = list
         list.onPick = { [weak self] index in
             self?.selected = index

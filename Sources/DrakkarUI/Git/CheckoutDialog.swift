@@ -89,7 +89,6 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = content
         noteBar.dividers = [.top, .bottom]
         noteBar.addSubview(note)

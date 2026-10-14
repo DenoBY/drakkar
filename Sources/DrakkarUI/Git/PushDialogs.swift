@@ -148,7 +148,6 @@ private final class PushBody: FlippedView, DialogBody {
         fileScroll.drawsBackground = false
         fileScroll.hasVerticalScroller = true
         fileScroll.autohidesScrollers = true
-        fileScroll.scrollerStyle = .overlay
         fileScroll.documentView = fileList
         files.addSubview(filesHeader)
         files.addSubview(fileScroll)

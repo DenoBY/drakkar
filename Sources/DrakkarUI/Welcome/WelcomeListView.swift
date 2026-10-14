@@ -27,7 +27,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = list
         list.addSubview(noMatch)
         [scroll, bar].forEach(addSubview)

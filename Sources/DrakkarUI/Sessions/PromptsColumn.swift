@@ -50,7 +50,6 @@ final class PromptsColumn: Panel {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.documentView = rows
         rows.onPick = { [weak self] index in self?.onPick?(index) }
         rows.onOpen = { [weak self] index in self?.onOpen?(index) }

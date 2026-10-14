@@ -78,7 +78,6 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         resultsScroll.drawsBackground = false
         resultsScroll.hasVerticalScroller = true
         resultsScroll.autohidesScrollers = true
-        resultsScroll.scrollerStyle = .overlay
         resultsScroll.documentView = results
         results.onPick = { [weak self] index, open in
             self?.select(index)
