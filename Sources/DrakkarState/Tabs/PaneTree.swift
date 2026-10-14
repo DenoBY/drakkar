@@ -72,6 +72,11 @@ package indirect enum PaneTree: Sendable, Hashable {
         }
     }
 
+    /// The tree on the left and `newPane` in the right half, full height.
+    package func addingRight(_ newPane: UUID) -> PaneTree {
+        .split(.sideBySide, ratio: 0.5, self, .pane(newPane))
+    }
+
     /// The tree without pane `target`, its sibling taking the space; `nil` when nothing is left.
     package func removing(_ target: UUID) -> PaneTree? {
         switch self {

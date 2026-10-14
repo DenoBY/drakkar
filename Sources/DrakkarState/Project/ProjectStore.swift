@@ -48,7 +48,8 @@ package final class ProjectStore: Identifiable {
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
     @ObservationIgnored let services: StoreServices
-    @ObservationIgnored var lastMainTabID: UUID?
+    /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
+    @ObservationIgnored var lastTabIDs: [URL: UUID] = [:]
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored var focusCount = 0
     @ObservationIgnored var watchTask: Task<Void, Never>?
@@ -108,9 +109,17 @@ package final class ProjectStore: Identifiable {
         tabs.first { $0.id == id }
     }
 
-    /// The tab of a workspace; a workspace has at most one.
+    /// The terminal tab of a workspace that was shown last, or its first one.
+    ///
+    /// A workspace has one tab until a pane moves out of it into a tab of its own.
     package func tab(for workspace: WorkspaceModel) -> TabModel? {
-        tabs.first { $0.workspacePath == workspace.path && $0.content == .panes }
+        let own = tabs(for: workspace)
+        return own.first { $0.id == lastTabIDs[workspace.path] } ?? own.first
+    }
+
+    /// The terminal tabs of a copy in strip order, open or in the background.
+    package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
+        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
     }
 
     /// The working copy a tab runs in.
@@ -130,7 +139,7 @@ package final class ProjectStore: Identifiable {
 
     /// The most important status among the workspaces, for the Workspaces mode item.
     package var workspacesStatus: AgentStatus {
-        AgentStatus.rollup(workspaces.compactMap { tab(for: $0)?.status })
+        AgentStatus.rollup(workspaces.flatMap(tabs(for:)).map(\.status))
     }
 
     /// The most important status of the main checkout's tabs.
@@ -167,7 +176,9 @@ package final class ProjectStore: Identifiable {
     /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
     package func note(for workspace: WorkspaceModel) -> String {
         if let creating = creatingWorkspace, creating.name == workspace.folderName { return "creating…" }
-        guard let tab = tab(for: workspace) else {
+        let own = tabs(for: workspace)
+        if own.count > 1 { return note(forTabs: own, of: workspace) }
+        guard let tab = own.first else {
             if let stopped = workspace.stoppedAgent { return "\(stopped.rawValue) · stopped" }
             return "No tab open · click to open"
         }
@@ -179,9 +190,23 @@ package final class ProjectStore: Identifiable {
         return pane.displayStatus.isBusy ? "claude · \(pane.statusWord) · merged" : "claude · merged"
     }
 
-    /// The status of a workspace row.
+    /// The second line of a workspace row with several tabs: `needs you · 2 tabs`.
+    private func note(forTabs own: [TabModel], of workspace: WorkspaceModel) -> String {
+        let agents = own.compactMap(\.agentPane)
+        var parts: [String] = []
+        if !agents.isEmpty {
+            let status = AgentStatus.rollup(agents.map(\.displayStatus))
+            let starting = status == .working && agents.contains { $0.isStarting && $0.claudeMissing == nil }
+            parts.append(starting ? "starting" : status.word)
+        }
+        if workspace.isMerged { parts.append("merged") }
+        parts.append("\(own.count) tabs")
+        return parts.joined(separator: " · ")
+    }
+
+    /// The status of a workspace row: the most important of its tabs.
     package func status(of workspace: WorkspaceModel) -> AgentStatus {
-        tab(for: workspace)?.status ?? .idle
+        AgentStatus.rollup(tabs(for: workspace).map(\.status))
     }
 
     /// The second line of the main row: `uncommitted · 2 tabs`.

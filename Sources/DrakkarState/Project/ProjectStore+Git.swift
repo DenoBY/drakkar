@@ -108,10 +108,10 @@ extension ProjectStore {
             result.append(model)
         }
         if result.map(\.path) != workspaces.map(\.path) {
-            // A workspace removed elsewhere loses its tab too.
+            // A workspace removed elsewhere loses its tabs too.
             let removed = workspaces.filter { old in !result.contains { $0 === old } }
             for workspace in removed {
-                if let tab = tab(for: workspace) { removeTab(tab) }
+                tabs(for: workspace).forEach(removeTab)
             }
             workspaces = result
             restartSessionCount()

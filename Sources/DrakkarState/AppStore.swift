@@ -560,12 +560,22 @@ package final class AppStore {
     }
 
     /// Brings a tab forward, as after a click on its notification.
+    ///
+    /// A pane moved to another tab since it was notified is followed to the tab it is in now.
     package func showTab(id: String) {
+        if let paneID = notifiedPanes[id] {
+            for project in projects {
+                guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }
+                select(project)
+                project.activate(tab)
+                tab.focusedPaneID = paneID
+                return
+            }
+        }
         for project in projects {
             guard let tab = project.tabs.first(where: { $0.id.uuidString == id }) else { continue }
             select(project)
             project.activate(tab)
-            if let paneID = notifiedPanes[id], tab.panes[paneID] != nil { tab.focusedPaneID = paneID }
             return
         }
     }
