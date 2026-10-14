@@ -223,9 +223,23 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // A panel below the menu (Find in files) keeps its field editor's and list's cursor rects, and
+        // AppKit applies them after the tracking areas ran; set the cursor again once it is done.
+        if let moveMonitor {
+            NSEvent.removeMonitor(moveMonitor)
+            self.moveMonitor = nil
+        }
+        if window != nil {
+            moveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                DispatchQueue.main.async { self?.updateCursor() }
+                return event
+            }
+        }
         // A menu opened under a resting mouse gets no mouse event; ask once it is on screen.
         DispatchQueue.main.async { [weak self] in self?.updateCursor() }
     }
+
+    private var moveMonitor: Any?
 
     override package func cursorUpdate(with event: NSEvent) { updateCursor() }
     override package func mouseEntered(with event: NSEvent) { updateCursor() }

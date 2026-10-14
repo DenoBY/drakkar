@@ -240,7 +240,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
         let common = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(6).map(\.key)
         var entries: [MenuEntry] = []
         var all = MenuItem("All files") { [weak self] in self?.setMask(nil) }
-        all.isSelected = search.mask == nil
+        Self.markCurrent(&all, isCurrent: search.mask == nil)
         entries.append(.item(all))
         for ext in common {
             let pattern = "*.\(ext)"
@@ -248,11 +248,22 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
                 self?.setMask(pattern)
             }
             item.note = pattern
-            item.isSelected = search.mask == pattern
+            Self.markCurrent(&item, isCurrent: search.mask == pattern)
             entries.append(.item(item))
         }
         let menu = PopupMenu(entries, width: FilesMetrics.maskMenuWidth)
         menu.show(in: window, anchor: mask.convert(mask.bounds, to: nil), placement: .belowTrailing)
+    }
+
+    /// Marks the current choice with a ✓, leaving the fill to the hovered row.
+    ///
+    /// Other rows get a blank glyph so the titles stay aligned.
+    private static func markCurrent(_ item: inout MenuItem, isCurrent: Bool) {
+        if isCurrent {
+            item.icon = .check
+        } else {
+            item.glyph = " "
+        }
     }
 
     /// Display names of the file types in the mask menu; unknown extensions are shown in capitals.
