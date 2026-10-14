@@ -365,12 +365,16 @@ final class FilesWorkArea: FlippedView {
         let matches = matches(of: outcome)
         matchedText = text
         pane.codeView.matches = matches
+        let selection = pane.codeView.selectedRange()
         var current = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
         if moveToNearest || current == nil {
-            let caret = pane.codeView.selectedRange().location
-            current = matches.firstIndex { $0.location >= caret } ?? (matches.isEmpty ? nil : 0)
+            current = FindCaret.nearest(in: matches, selection: selection, current: pane.codeView.currentMatch)
         }
-        pane.markCurrentMatch(current.map { matches[$0] })
+        let match = current.map { matches[$0] }
+        pane.markCurrentMatch(match)
+        if let caret = FindCaret.selection(selection, over: matches, current: match) {
+            pane.codeView.setSelectedRange(caret)
+        }
         findBar.showCount(current: current, total: matches.count)
         if let current {
             pane.scrollToCenter(matches[current])
@@ -462,7 +466,7 @@ extension FilesWorkArea: EditorPaneOwner {
         let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1
         let next = (index + (backwards ? -1 : 1) + matches.count) % matches.count
         pane.markCurrentMatch(matches[next])
-        pane.codeView.setSelectedRange(matches[next])
+        pane.codeView.setSelectedRange(FindCaret.caret(after: matches[next]))
         findBar.showCount(current: next, total: matches.count)
         pane.scrollToCenter(matches[next])
     }

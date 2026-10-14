@@ -301,17 +301,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         return true
     }
 
-    /// Lights the find bar's match in focus: dark text on the bright fill, as the board draws it.
+    /// Lights the find bar's match in focus.
+    ///
+    /// Only the view's pill changes: the text keeps its syntax colours, so nothing has to be put back
+    /// when the match moves or find closes.
     func markCurrentMatch(_ range: NSRange?) {
-        let old = codeView.currentMatch
         codeView.currentMatch = range
-        guard old != range, let storage = codeView.textStorage else { return }
-        if let old, NSMaxRange(old) <= storage.length {
-            coloring.apply(to: storage, language: document.language, edited: old)
-        }
-        if let range, NSMaxRange(range) <= storage.length {
-            storage.addAttribute(.foregroundColor, value: Theme.Color.backdrop.nsColor, range: range)
-        }
     }
 
     /// Position of the caret: line and column, both zero-based.

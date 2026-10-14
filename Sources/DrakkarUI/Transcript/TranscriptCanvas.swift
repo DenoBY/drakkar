@@ -264,18 +264,12 @@ final class TranscriptCanvas: NSView {
     ) {
         let range = slice.range
         let line = document.blocks[slice.block].content.lines[slice.line]
-        let currentRange = hits.first { $0.0 == currentMatch }.map { $0.1.range.clamped(to: range) }
         let ctLine: CTLine
-        if let currentRange {
-            // The current hit changes the text colour, so this slice is not cached.
-            ctLine = CTLineCreateWithAttributedString(attributedSlice(range, of: line, current: currentRange))
+        if let cached = lineCache[slice] {
+            ctLine = cached
         } else {
-            if let cached = lineCache[slice] {
-                ctLine = cached
-            } else {
-                ctLine = CTLineCreateWithAttributedString(attributedSlice(range, of: line, current: nil))
-                lineCache[slice] = ctLine
-            }
+            ctLine = CTLineCreateWithAttributedString(attributedSlice(range, of: line))
+            lineCache[slice] = ctLine
         }
         drawMarks(of: line, slice: range, line: ctLine, origin: origin)
         for (hitIndex, match) in hits {
@@ -359,10 +353,8 @@ final class TranscriptCanvas: NSView {
         CTLineDraw(line, context)
     }
 
-    /// The `slice` of a line's runs, with the current search hit in backdrop colour.
-    private func attributedSlice(_ slice: Range<Int>, of line: TranscriptLine, current: Range<Int>?)
-        -> NSAttributedString
-    {
+    /// The `slice` of a line's runs; a search hit keeps the text colour, so the slice can be cached.
+    private func attributedSlice(_ slice: Range<Int>, of line: TranscriptLine) -> NSAttributedString {
         let result = NSMutableAttributedString()
         var offset = 0
         for run in line.runs {
@@ -381,10 +373,6 @@ final class TranscriptCanvas: NSView {
                     attributes: [.font: style.font(for: run), .foregroundColor: style.color(run.ink)]
                 )
             )
-        }
-        if let current, !current.isEmpty {
-            let local = NSRange(location: current.lowerBound - slice.lowerBound, length: current.count)
-            result.addAttribute(.foregroundColor, value: Theme.Color.backdrop.nsColor, range: local)
         }
         return result
     }
