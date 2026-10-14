@@ -464,33 +464,35 @@ extension WorkspacesArea: PaneHeaderDelegate {
         guard let project, let target = shownTabView?.paneView(at: windowPoint) else { return .none }
         if target.pane === pane { return .own }
         let frame = dropOverlay.convert(target.bounds, from: target)
-        guard let zone = PaneDropZone.at(dropOverlay.convert(windowPoint, from: nil), in: frame) else { return .none }
+        guard var zone = PaneDropZone.at(dropOverlay.convert(windowPoint, from: nil), in: frame) else { return .none }
         if let edge = zone.edge, project.isNoOp(pane, to: .pane(target.pane.id, edge)) { return .own }
+        // An edge that only trades the two places duplicates the middle.
+        if let edge = zone.edge, project.isSwap(pane, to: .pane(target.pane.id, edge)) {
+            zone = .middle
+        }
         let allowed =
             zone.edge.map { project.canMove(pane, to: .pane(target.pane.id, $0)) }
             ?? project.canSwap(pane, with: target.pane)
         return allowed ? .pane(target.pane.id, zone) : .none
     }
 
-    /// Lights the zone of `drop` over the panes; a swap and the pane itself also frame its own place.
+    /// Lights the zone of `drop` over the panes; the dragged pane's own place keeps a dashed frame
+    /// through the whole drag while its tab is shown.
     private func showZone(of drop: PaneDrop, moving pane: PaneModel) {
         let own = paneView(of: pane).flatMap { view -> NSRect? in
             guard !view.isHiddenOrHasHiddenAncestor else { return nil }
             return dropOverlay.convert(view.bounds, from: view)
         }
         switch drop {
-        case .own:
-            dropOverlay.show(zone: nil, swap: false, own: own)
         case .pane(let id, let zone):
             guard let target = shownTabView?.existingPaneView(id) else {
                 dropOverlay.clear()
                 return
             }
             let frame = dropOverlay.convert(target.bounds, from: target)
-            let swap = zone == .middle
-            dropOverlay.show(zone: zone.highlight(in: frame), swap: swap, own: swap ? own : nil)
-        case .none, .newTab, .tab, .refused:
-            dropOverlay.clear()
+            dropOverlay.show(zone: zone.highlight(in: frame), swap: zone == .middle, own: own)
+        case .none, .own, .newTab, .tab, .refused:
+            dropOverlay.show(zone: nil, swap: false, own: own)
         }
     }
 

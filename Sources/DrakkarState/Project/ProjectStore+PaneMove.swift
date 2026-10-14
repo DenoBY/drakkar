@@ -58,6 +58,18 @@ extension ProjectStore {
         return rest.inserting(pane.id, at: edge, of: targetID).hasSameShape(as: tree)
     }
 
+    /// True when moving `pane` to `destination` would lay its tab out as swapping it with the target
+    /// pane does, split sizes aside.
+    ///
+    /// Two panes side by side: the target's far edge. The drag treats such an edge like the
+    /// target's middle and swaps, so the sizes stay with the places.
+    package func isSwap(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
+        guard case .pane(let targetID, let edge) = destination, let source = tab(of: pane),
+            source.panes[targetID] != nil, let tree = source.tree, let rest = tree.removing(pane.id)
+        else { return false }
+        return rest.inserting(pane.id, at: edge, of: targetID).hasSameShape(as: tree.swapping(pane.id, targetID))
+    }
+
     /// Moves a pane out of its split, keeping its terminal, process and session; the pane gets
     /// focus and its new tab becomes active.
     ///
