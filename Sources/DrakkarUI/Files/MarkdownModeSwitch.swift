@@ -106,22 +106,16 @@ final class MarkdownModeSwitch: Surface {
             )
         }
 
-        // The segments float over the editor's text view, whose I-beam rect overlaps theirs and
-        // leaves the winner undefined; a cursor update goes to the view on top.
         override func updateTrackingAreas() {
             trackingAreas.forEach(removeTrackingArea)
             addTrackingArea(
                 NSTrackingArea(
                     rect: .zero,
-                    options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                     owner: self
                 )
             )
             super.updateTrackingAreas()
-        }
-
-        override func cursorUpdate(with event: NSEvent) {
-            NSCursor.pointingHand.set()
         }
 
         override func mouseEntered(with event: NSEvent) {
