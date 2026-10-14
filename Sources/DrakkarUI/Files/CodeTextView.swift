@@ -106,6 +106,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// The caret of a non-empty selection, which AppKit hides: it stays at the end that moves, as in
     /// the editor's, in the colour and blink of AppKit's own.
     private let selectionCaret = NSTextInsertionIndicator()
+    // The layout manager holds its delegate weakly.
+    private let layoutDelegate = CodeLayoutDelegate(centredBaseline: CodeTextView.centredBaseline)
     /// Where the caret of the selection stands, one of its ends.
     private(set) var selectionCaretOffset = 0
     /// The selection changes by ⇧ and an arrow or by the mouse, which keep its anchor.
@@ -122,6 +124,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     private func configure() {
         let font = FilesFonts.code
         isRichText = false
+        textLayoutManager?.delegate = layoutDelegate
         textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
             self?.validateLinkColor(in: fragment, layout: layout)
         }
@@ -172,16 +175,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
     }
 
-    /// Plain code: font, colour, the 22-point line with the glyphs centred in it.
+    /// Plain code: font, colour, the 22-point line; `CodeLayoutFragment` centres the glyphs in it.
     static var baseAttributes: [NSAttributedString.Key: Any] {
         let font = FilesFonts.code
-        let natural = font.ascender - font.descender
-        // TextKit 2 takes the baseline offset out of the line height, so the line asks for that
-        // much more to stay 22 points with the glyphs centred.
-        let offset = ((FilesMetrics.codeLineHeight - natural) / 2).rounded()
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = FilesMetrics.codeLineHeight + offset
-        paragraph.maximumLineHeight = FilesMetrics.codeLineHeight + offset
+        paragraph.minimumLineHeight = FilesMetrics.codeLineHeight
+        paragraph.maximumLineHeight = FilesMetrics.codeLineHeight
         let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         paragraph.defaultTabInterval = advance * 4
         paragraph.tabStops = []
@@ -189,8 +188,14 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             .font: font,
             .foregroundColor: Theme.Color.textTerminal.nsColor,
             .paragraphStyle: paragraph,
-            .baselineOffset: offset,
         ]
+    }
+
+    /// Distance from a line's top to the baseline of glyphs centred in the 22-point line,
+    /// as the gutter's numbers sit.
+    static var centredBaseline: CGFloat {
+        let font = FilesFonts.code
+        return (FilesMetrics.codeLineHeight - (font.ascender - font.descender)) / 2 + font.ascender
     }
 
     // MARK: - Geometry
@@ -293,9 +298,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     /// Just under the glyphs' baseline in a line rectangle (flipped coordinates).
     private static func baseline(in rect: NSRect) -> CGFloat {
-        let font = FilesFonts.code
-        let natural = font.ascender - font.descender
-        return rect.minY + (rect.height - natural) / 2 + font.ascender + 1
+        rect.minY + centredBaseline + 1
     }
 
     /// Paints a link's text in the link colour over its syntax colour, or gives the colour back.
