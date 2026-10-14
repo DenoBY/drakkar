@@ -13,7 +13,8 @@ import Foundation
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwadvanced,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother.
+/// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
+/// dropswap, drophover, dropopened.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -195,7 +196,10 @@ final class WindowHarness {
         controller: ProjectWindowController,
         window: NSWindow
     ) async -> Bool {
-        let states = ["ctxpane", "movetab", "moveto", "dragstart", "dragnew", "dragtab", "dragother"]
+        let states = [
+            "ctxpane", "movetab", "moveto", "dragstart", "dragnew", "dragtab", "dragother", "dropleft", "dropswap",
+            "drophover", "dropopened",
+        ]
         guard states.contains(state),
             let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
             let tab = project.tab(for: fix), tab.orderedPanes.count > 2,
@@ -208,17 +212,13 @@ final class WindowHarness {
         switch state {
         case "ctxpane":
             area.showHeaderMenu(of: pane)
-        case "movetab", "moveto", "dragtab":
+        case "movetab", "moveto", "dragtab", "drophover", "dropopened":
             project.move(pane, to: .newTabAfter(tab.id))
             await settle()
-            if state == "moveto", let last = tab.orderedPanes.last {
-                project.activate(tab)
-                tab.focusedPaneID = last.id
-                await settle()
-                controller.movePaneToTab(nil)
-            } else if state == "dragtab" {
-                area.previewHeaderDrag(of: pane, over: tab)
-            }
+            await showMoved(state, pane: pane, from: tab, project: project, area: area)
+        case "dropleft", "dropswap":
+            await settle()
+            area.previewHeaderDrop(of: pane, onto: tab.orderedPanes[0], zone: state == "dropleft" ? .left : .middle)
         case "dragstart":
             area.previewHeaderDrag(of: pane, over: nil)
         case "dragnew":
@@ -228,6 +228,35 @@ final class WindowHarness {
             area.previewHeaderDrag(of: pane, over: ring.flatMap(project.tab(for:)))
         }
         return true
+    }
+
+    /// After ⌃⌘T moved `pane` out of `tab`: the Move to list of the shell left there, or a drag of
+    /// the pane resting on `tab` or dropping on its last pane once it opened.
+    private func showMoved(
+        _ state: String,
+        pane: PaneModel,
+        from tab: TabModel,
+        project: ProjectStore,
+        area: WorkspacesArea
+    ) async {
+        guard let last = tab.orderedPanes.last else { return }
+        switch state {
+        case "moveto":
+            project.activate(tab)
+            tab.focusedPaneID = last.id
+            await settle()
+            (area.window?.windowController as? ProjectWindowController)?.movePaneToTab(nil)
+        case "dragtab":
+            area.previewHeaderDrag(of: pane, over: tab)
+        case "drophover":
+            area.previewHeaderDrag(of: pane, over: tab, rest: 0.62)
+        case "dropopened":
+            project.activate(tab)
+            await settle()
+            area.previewHeaderDrop(of: pane, onto: last, zone: .top)
+        default:
+            break
+        }
     }
 
     /// Opens the menu a state shows; false when the state is not a menu.

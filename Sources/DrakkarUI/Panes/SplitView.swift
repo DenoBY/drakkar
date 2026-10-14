@@ -121,15 +121,20 @@ package final class SplitView: NSView {
 
     /// Moves focus to the pane adjacent on `side`; nothing happens at the edge.
     package func focusNeighbour(on side: PaneSide) {
+        if let target = focusedPane.flatMap({ neighbour(of: $0, on: side) }) { focus(target) }
+    }
+
+    /// The pane adjacent to `pane` on `side`, as ``focusNeighbour(on:)`` finds it; `nil` at the edge.
+    package func neighbour(of pane: NSView, on side: PaneSide) -> NSView? {
         let panes = self.panes
-        guard let focused = focusedPane, let current = panes.firstIndex(where: { $0 === focused }) else { return }
+        guard let current = panes.firstIndex(where: { $0 === pane }) else { return nil }
         // Frames in this view's space, y growing downward whatever the flipping of the views.
         let frames = panes.map { pane -> CGRect in
             let frame = convert(pane.bounds, from: pane)
             if isFlipped { return frame }
             return CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
         }
-        if let target = PaneNavigation.neighbour(of: current, on: side, in: frames) { focus(panes[target]) }
+        return PaneNavigation.neighbour(of: current, on: side, in: frames).map { panes[$0] }
     }
 
     private func moveFocus(by offset: Int) {

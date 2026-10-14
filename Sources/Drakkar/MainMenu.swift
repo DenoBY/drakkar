@@ -140,6 +140,30 @@ enum MainMenu {
                         arrow(NSDownArrowFunctionKey),
                         [.command, .shift]
                     ),
+                    item(
+                        "Swap Pane Left",
+                        #selector(ProjectWindowController.swapPaneLeft(_:)),
+                        arrow(NSLeftArrowFunctionKey),
+                        [.command, .shift, .control]
+                    ),
+                    item(
+                        "Swap Pane Right",
+                        #selector(ProjectWindowController.swapPaneRight(_:)),
+                        arrow(NSRightArrowFunctionKey),
+                        [.command, .shift, .control]
+                    ),
+                    item(
+                        "Swap Pane Up",
+                        #selector(ProjectWindowController.swapPaneUp(_:)),
+                        arrow(NSUpArrowFunctionKey),
+                        [.command, .shift, .control]
+                    ),
+                    item(
+                        "Swap Pane Down",
+                        #selector(ProjectWindowController.swapPaneDown(_:)),
+                        arrow(NSDownArrowFunctionKey),
+                        [.command, .shift, .control]
+                    ),
                     item("Next Tab", #selector(ProjectWindowController.nextTab(_:)), "}"),
                     item("Previous Tab", #selector(ProjectWindowController.previousTab(_:)), "{"),
                 ]

@@ -6,7 +6,7 @@ package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
-    case locate, expandAll, collapseAll, moveToNewTab, moveToTab
+    case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -58,13 +58,14 @@ package enum Icon: Sendable, CaseIterable {
         case .moveToNewTab: "M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"
         case .moveToTab:
             "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" + "M4 9h16M9 15h6M13 12l3 3-3 3"
+        case .swap: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"
         }
     }
 
     /// Stroke width on the 24-point grid, as the boards draw each icon.
     package var strokeWidth: CGFloat {
         switch self {
-        case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll: 2
+        case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap: 2
         case .chevronDown, .chevronRight: 2.4
         case .more: 3
         default: Metrics.iconStroke
