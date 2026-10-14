@@ -52,6 +52,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSObservationTrackingEnabled</key><true/>
+  <!-- Programs in the terminals (claude's voice mode, scripts) ask through Drakkar: without
+       these strings macOS denies them without a prompt. -->
+  <key>NSMicrophoneUsageDescription</key><string>A program running in Drakkar would like to use your microphone.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>A program running in Drakkar would like to use speech recognition.</string>
+  <key>NSCameraUsageDescription</key><string>A program running in Drakkar would like to use the camera.</string>
+  <key>NSAppleEventsUsageDescription</key><string>A program running in Drakkar would like to use AppleScript.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>A program running in Drakkar would like to access the local network.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>A program running in Drakkar would like to use Bluetooth.</string>
+  <key>NSLocationUsageDescription</key><string>A program running in Drakkar would like to access your location.</string>
+  <key>NSContactsUsageDescription</key><string>A program running in Drakkar would like to access your Contacts.</string>
+  <key>NSCalendarsUsageDescription</key><string>A program running in Drakkar would like to access your Calendar.</string>
+  <key>NSRemindersUsageDescription</key><string>A program running in Drakkar would like to access your reminders.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>A program running in Drakkar would like to access your Photo Library.</string>
 </dict>
 </plist>
 PLIST
