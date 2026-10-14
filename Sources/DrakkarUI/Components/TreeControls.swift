@@ -26,7 +26,7 @@ final class TreeControls: FlippedView {
     /// Creates the buttons; `locates` adds Select opened file in front, `togglesIgnored` the eye at the end.
     init(locates: Bool, togglesIgnored: Bool = false) {
         locate = locates ? ChromeButton(icon: .locate, style: .statusIcon) : nil
-        eye = togglesIgnored ? ChromeButton(icon: .eye, style: .statusIcon) : nil
+        eye = togglesIgnored ? ChromeButton(icon: .eyeOff, style: .statusIcon) : nil
         super.init(frame: .zero)
         locate?.onPress = { [weak self] in self?.onLocate?() }
         expand.onPress = { [weak self] in self?.onExpandAll?() }
@@ -57,13 +57,13 @@ final class TreeControls: FlippedView {
         return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
     }
 
-    /// Dims the buttons with nothing to do; the eye is crossed out and pressed while ignored files are hidden.
+    /// Dims the buttons with nothing to do; the eye is crossed out while ignored files are hidden (default) and pressed while they are shown.
     func update(_ folds: TreeFolds, canLocate: Bool = false, hidesIgnored: Bool = false) {
         if locate?.isEnabled != canLocate { locate?.isEnabled = canLocate }
         if expand.isEnabled != folds.canExpand { expand.isEnabled = folds.canExpand }
         if collapse.isEnabled != folds.canCollapse { collapse.isEnabled = folds.canCollapse }
-        guard let eye, eye.isOn != hidesIgnored else { return }
-        eye.isOn = hidesIgnored
+        guard let eye, eye.isOn == hidesIgnored else { return }
+        eye.isOn = !hidesIgnored
         eye.icon = hidesIgnored ? .eyeOff : .eye
     }
 
