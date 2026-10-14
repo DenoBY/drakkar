@@ -200,12 +200,19 @@ package final class MarkView: NSView {
         transform: nil
     )
 
+    /// Draws every stroke and the cursor in this one colour instead of accent and primary text.
+    package var tint: RGBA? {
+        didSet { needsDisplay = true }
+    }
+
     override package var isFlipped: Bool { true }
 
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override package func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let hullColor = (tint ?? Theme.Color.accent).nsColor.cgColor
+        let promptColor = (tint ?? Theme.Color.textPrimary).nsColor.cgColor
         let box = Self.box
         let scale = min(bounds.width / box.width, bounds.height / box.height)
         context.translateBy(x: (bounds.width - box.width * scale) / 2, y: (bounds.height - box.height * scale) / 2)
@@ -215,13 +222,13 @@ package final class MarkView: NSView {
         context.setLineCap(.round)
         context.setLineJoin(.round)
         context.addPath(Self.hull)
-        context.setStrokeColor(Theme.Color.accent.nsColor.cgColor)
+        context.setStrokeColor(hullColor)
         context.strokePath()
         context.addPath(Self.prompt)
-        context.setStrokeColor(Theme.Color.textPrimary.nsColor.cgColor)
+        context.setStrokeColor(promptColor)
         context.strokePath()
         context.addPath(Self.cursor)
-        context.setFillColor(Theme.Color.textPrimary.nsColor.cgColor)
+        context.setFillColor(promptColor)
         context.fillPath()
     }
 }
