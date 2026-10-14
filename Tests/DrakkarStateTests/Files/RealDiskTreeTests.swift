@@ -1,0 +1,68 @@
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The Files tree on the real loader: git and the disk of a temporary repository, nothing faked.
+@MainActor
+@Suite("Files tree on a real repository", .serialized)
+struct RealDiskTreeTests {
+    /// Without the user's config: hooks and signing on the Mac do not change what the tests see.
+    private static let runner: SystemProcessRunner = {
+        var environment = ProcessInfo.processInfo.environment
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        environment["GIT_CONFIG_NOSYSTEM"] = "1"
+        return SystemProcessRunner(environment: environment)
+    }()
+
+    /// A git repository in a temporary folder with a commit, a change, a new file and an ignored folder.
+    private static func makeRepository() async throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-tree-\(UUID().uuidString)/my project", directoryHint: .isDirectory)
+        let manager = FileManager.default
+        for folder in ["app/Http", "vendor/laravel"] {
+            try manager.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        let files = [
+            "app/Http/Kernel.php": "<?php\n", "composer.json": "{}\n", "README.md": "# x\n",
+            ".gitignore": "/vendor\n", "vendor/laravel/x.php": "<?php\n",
+        ]
+        for (path, text) in files { try Data(text.utf8).write(to: root.appending(path: path)) }
+        for arguments in [
+            ["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+        ] {
+            let request = ProcessRequest(executable: "git", arguments: arguments, currentDirectory: root)
+            let result = try await runner.run(request)
+            #expect(result.succeeded, "\(result.stderrText)")
+        }
+        try Data("{\"a\":1}\n".utf8).write(to: root.appending(path: "composer.json"))
+        try Data("new\n".utf8).write(to: root.appending(path: "NEW.md"))
+        return root
+    }
+
+    @Test("Opening Files on a repository lists the root at once, and Changes lists the changes")
+    func rootRowsOnOpen() async throws {
+        let root = try await Self.makeRepository()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let git = CLIGitClient(runner: Self.runner)
+        let harness = Harness(root: root, client: git)
+        let project = await harness.open()
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: Self.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let store = FilesStore(project: project, services: services)
+        store.start()
+        #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true && !store.rows.isEmpty })
+        #expect(store.rows.map(\.name) == ["app", "vendor", ".gitignore", "composer.json", "NEW.md", "README.md"])
+        #expect(store.rows.first { $0.name == "vendor" }?.mark == .ignored)
+
+        // Expand all reads several folders in one go; each of them must come back.
+        store.expandAll()
+        #expect(await eventually { store.rows.contains { $0.path == "app/Http/Kernel.php" } })
+
+        store.filter = .changes
+        #expect(store.rows.map(\.name) == ["composer.json", "NEW.md"])
+    }
+}

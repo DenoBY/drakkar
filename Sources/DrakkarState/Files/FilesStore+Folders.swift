@@ -75,21 +75,19 @@ extension FilesStore {
         in copy: URL,
         files: any ProjectFiles
     ) async -> [String: FolderRead] {
-        await withTaskGroup(of: (String, FolderRead).self) { group in
-            for folder in folders {
-                let url = folder.isEmpty ? copy : copy.appending(path: folder, directoryHint: .isDirectory)
-                group.addTask {
-                    do {
-                        return (folder, .entries(try await files.entries(of: url)))
-                    } catch {
-                        return (folder, .unreadable)
-                    }
-                }
+        // One folder after another, not in a task group: Swift 6.3's optimizer (release builds only)
+        // made a group here, in this main-actor-by-default module, return no results, so the tree
+        // stayed empty. A folder reads in well under a millisecond.
+        var results: [String: FolderRead] = [:]
+        for folder in folders {
+            let url = folder.isEmpty ? copy : copy.appending(path: folder, directoryHint: .isDirectory)
+            do {
+                results[folder] = .entries(try await files.entries(of: url))
+            } catch {
+                results[folder] = .unreadable
             }
-            var results: [String: FolderRead] = [:]
-            for await (folder, read) in group { results[folder] = read }
-            return results
         }
+        return results
     }
 
     /// An open folder that turns out to hold one folder only opens it too: the row shows both, `Sources/Drakkar`.
