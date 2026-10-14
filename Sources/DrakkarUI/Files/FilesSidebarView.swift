@@ -552,7 +552,8 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
                     item,
                     isActive: !item.isFolder && item.path == renderState.active,
                     highlight: isCurrent
-                        ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome) : nil,
+                        ? (renderState.hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive)
+                        : nil,
                     menuOpen: item.id == menuRow
                 )
                 cell.onMenu = { [weak self] point in

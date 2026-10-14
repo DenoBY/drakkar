@@ -117,7 +117,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var y: CGFloat = 0
         let width = frame.width
         let current = cursor ?? shown.selected
-        let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceChrome
+        let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
         rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
         for row in rows {
             let view: NSView
