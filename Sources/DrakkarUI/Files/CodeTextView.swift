@@ -244,12 +244,18 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         }
         for match in matches where match != currentMatch {
             Theme.Color.searchMatch.nsColor.setFill()
-            rects(for: match).forEach { $0.fill() }
+            rects(for: match).forEach(fillMatch)
         }
         if let currentMatch {
             Theme.Color.searchMatchCurrent.nsColor.setFill()
-            rects(for: currentMatch).forEach { $0.fill() }
+            rects(for: currentMatch).forEach(fillMatch)
         }
+    }
+
+    /// A match is a rounded pill inset from the line box and a point wider than the glyphs,
+    /// so neighbouring characters are not butted against its edges.
+    private func fillMatch(_ rect: NSRect) {
+        NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1.5), xRadius: 3, yRadius: 3).fill()
     }
 
     override func draw(_ dirtyRect: NSRect) {
