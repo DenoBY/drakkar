@@ -56,6 +56,39 @@ struct FileTreeTests {
         #expect(rows.prefix(2).map(\.name) == [".venv", "pyvenv.cfg"])
         #expect(rows[1].mark == .ignored)
     }
+
+    @Test("An open root vendor folder shows its contents with noise hidden, a level at a time")
+    func ignoredVendor() {
+        let php = FileTree(
+            files: ["composer.json", "_ide_helper_models.php"],
+            ignored: ["vendor/"],
+            ignoredContents: [
+                // Keys in any order: a subfolder's contents still land under its parent's.
+                "vendor/laravel": [FolderEntry(name: "framework", isFolder: true)],
+                "vendor": [
+                    FolderEntry(name: "autoload.php", isFolder: false),
+                    FolderEntry(name: "laravel", isFolder: true),
+                    FolderEntry(name: "node_modules", isFolder: true),
+                ],
+                "vendor/laravel/framework": [],
+            ]
+        )
+        let rows = php.rows(
+            filter: .all,
+            expanded: ["vendor", "vendor/laravel", "vendor/laravel/framework"],
+            hideNoise: true
+        )
+        #expect(
+            rows.map(\.name) == [
+                "vendor", "laravel", "framework", "autoload.php", "_ide_helper_models.php", "composer.json",
+            ]
+        )
+        #expect(rows.filter { $0.path.hasPrefix("vendor") }.allSatisfy { $0.mark == .ignored })
+        #expect(rows.first { $0.name == "framework" }?.depth == 2)
+        // Read and empty: nothing to open, no chevron.
+        #expect(rows.first { $0.name == "framework" }?.isEmpty == true)
+        #expect(rows.first { $0.name == "laravel" }?.isEmpty == false)
+    }
 }
 
 @Suite("Comparing your buffer with the agent's file")

@@ -56,6 +56,8 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var isExpanded: Bool
     /// The entry's own mark; a folder only ever carries `.ignored`, never its files' changes.
     package var mark: GitMark?
+    /// An ignored folder read from disk and found empty: it has nothing to open, so no chevron.
+    package var isEmpty = false
 
     /// The path without the folder's trailing `/`.
     package var path: String {
@@ -122,9 +124,15 @@ package struct FileTree: Sendable {
                 if hideNoise, NoisePaths.isNoise(path) { continue }
                 root.insert(path, mark: .ignored, ignored: true, isFolder: entry.hasSuffix("/"))
             }
-            for (folder, entries) in ignoredContents {
-                guard let node = root.find(folder) else { continue }
-                for entry in entries where !(hideNoise && NoisePaths.isNoise(folder + "/" + entry.name)) {
+            // Parents first: a subfolder's contents go under the node its parent's contents made.
+            for folder in ignoredContents.keys.sorted() {
+                guard let node = root.find(folder), node.isFolder, node.isIgnored else { continue }
+                node.isRead = true
+                // The folder was shown, so it was not noise; only tool folders nested in it are
+                // (`vendor/x/node_modules`). A root-only name such as `vendor` is noise for everything
+                // below it, which would empty the very folder the user opened.
+                for entry in ignoredContents[folder] ?? []
+                where !(hideNoise && NoisePaths.anywhere.contains(entry.name)) {
                     node.insert(entry.name, mark: .ignored, ignored: true, isFolder: entry.isFolder)
                 }
             }
@@ -159,6 +167,8 @@ private final class Node {
     var isFolder = true
     var mark: GitMark?
     var isIgnored = false
+    /// An ignored folder whose contents were read from disk.
+    var isRead = false
     var children: [String: Node] = [:]
 
     init(name: String, path: String) {
@@ -227,7 +237,8 @@ private final class Node {
                     depth: depth,
                     isFolder: true,
                     isExpanded: open,
-                    mark: shown.isIgnored ? .ignored : nil
+                    mark: shown.isIgnored ? .ignored : nil,
+                    isEmpty: shown.isRead && shown.children.isEmpty
                 )
             )
             if open { shown.flatten(into: &rows, depth: depth + 1, isOpen: isOpen) }
