@@ -11,19 +11,19 @@ extension FilesStore {
         isRepository ? filter : .project
     }
 
-    /// True when the shown copy's tree lists ignored files (the eye button not pressed).
+    /// True when the shown copy's tree lists ignored files (the eye button released).
     package var showsIgnored: Bool {
         showsIgnored(in: copyPath)
     }
 
     func showsIgnored(in copy: URL) -> Bool {
-        !ignoredHidden.contains(copy)
+        ignoredShown.contains(copy)
     }
 
-    /// The eye button: hides or shows ignored files in the shown copy's tree, until Drakkar quits.
+    /// The eye button: shows or hides ignored files in the shown copy's tree, until Drakkar quits; hidden by default.
     package func toggleIgnoredShown() {
         let copy = copyPath
-        if ignoredHidden.remove(copy) == nil { ignoredHidden.insert(copy) }
+        if ignoredShown.remove(copy) == nil { ignoredShown.insert(copy) }
     }
 
     /// Rows of the tree for the shown copy.
@@ -137,7 +137,7 @@ extension FilesStore {
         if document.copy != copyPath { showCopy(document.copy) }
         if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .project }
         if !showsIgnored, tree(of: document.copy)?.ignored.contains(document.path) == true {
-            ignoredHidden.remove(document.copy)
+            ignoredShown.insert(document.copy)
         }
         expandParents(of: document.path)
         treeReveal = TreeReveal(copy: copyPath, path: document.path)

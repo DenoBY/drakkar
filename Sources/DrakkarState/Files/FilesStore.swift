@@ -34,8 +34,8 @@ package final class FilesStore {
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
-    /// Copies whose tree leaves ignored files out (the eye button); ignored files show by default.
-    package internal(set) var ignoredHidden: Set<URL> = []
+    /// Copies whose tree lists ignored files (the eye button); ignored files are hidden by default.
+    package internal(set) var ignoredShown: Set<URL> = []
     /// Open file's Include ignored box, kept while Drakkar runs.
     package var quickOpenIncludesIgnored = false
     /// Files inside ignored folders per copy, read from disk for Open file's Include ignored.
