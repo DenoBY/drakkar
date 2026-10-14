@@ -128,7 +128,7 @@ final class SessionsHarness {
         window.center()
         // The board selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
-            for _ in 0..<4 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
+            for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
         // The row's buttons appear on the next turn of the run loop.
         try? await Task.sleep(for: .milliseconds(200))

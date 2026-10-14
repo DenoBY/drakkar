@@ -20,7 +20,7 @@ struct SessionRowActions {
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
 final class SessionListView: NSView {
-    /// Keys the list does not handle itself: ↑ ↓ ↵ Esc go to the screen.
+    /// Keys the list does not handle itself: ↑ ↓ → ↵ Esc go to the screen.
     var onKey: ((NSEvent) -> Bool)?
     private let scroll = ChromeScrollView()
     private let canvas: SessionListCanvas

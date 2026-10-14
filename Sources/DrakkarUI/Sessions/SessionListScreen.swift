@@ -94,6 +94,9 @@ final class SessionListScreen: Panel {
             store.moveSelection(by: 1, in: rows)
         case SessionKey.returnKey, SessionKey.enter:
             store.selectedRow(in: rows).map(store.open)
+        case SessionKey.rightArrow where !SessionKey.hasModifiers(event):
+            // Always the transcript, even for a session live in a tab: → reads, ↵ goes to the tab.
+            store.selectedRow(in: rows).map { store.view($0.summary) }
         case SessionKey.escape:
             if store.renamingID != nil {
                 store.cancelRename()
@@ -123,6 +126,13 @@ enum SessionKey {
     static let escape: UInt16 = 53
     static let upArrow: UInt16 = 126
     static let downArrow: UInt16 = 125
+    static let leftArrow: UInt16 = 123
+    static let rightArrow: UInt16 = 124
+
+    /// Whether ⌘, ⌃ or ⌥ is held: ← and → alone move between the list and a session.
+    static func hasModifiers(_ event: NSEvent) -> Bool {
+        !event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+    }
 }
 
 /// Nothing left after the filters: what was searched, and Clear filters; or, with Favourites on
