@@ -68,7 +68,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         border: Theme.Color.borderControl,
         cornerRadius: DesignTokens.Radius.md
     )
-    private let listScroll = NSScrollView()
+    private let listScroll = ChromeScrollView()
     private let listContent = FlippedView()
     private var listRows: [BaseRow] = []
     private let checkout = Checkbox("Checkout branch", isOn: true, font: DesignTokens.Text.small.nsFont)

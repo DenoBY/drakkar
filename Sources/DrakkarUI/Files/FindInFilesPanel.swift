@@ -37,7 +37,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate {
     private let mask = ChromeButton("Files", style: .secondary)
     private let scopeLine = Surface(background: Theme.Color.borderDivider)
     private let results = HitList()
-    private let resultsScroll = NSScrollView()
+    private let resultsScroll = ChromeScrollView()
     private let resultsLine = Surface(background: Theme.Color.borderDivider)
     private let preview = HitPreview()
     private let empty = FindEmptyState()

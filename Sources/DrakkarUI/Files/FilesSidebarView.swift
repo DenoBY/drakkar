@@ -12,7 +12,7 @@ package final class FilesSidebarView: FlippedView {
         selectedIndex: 0,
         compact: true
     )
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
     private var menuRow: String?

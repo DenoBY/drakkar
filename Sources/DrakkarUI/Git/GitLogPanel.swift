@@ -37,7 +37,7 @@ final class GitLogPanel: FlippedView {
     private let diff: CommitDiffStore
     private weak var feature: GitFeature?
     private let tree = BranchTree()
-    private let treeScroll = NSScrollView()
+    private let treeScroll = ChromeScrollView()
     private let bar = Surface()
     private let search = SearchBox(
         placeholder: "Text or hash",
@@ -51,7 +51,7 @@ final class GitLogPanel: FlippedView {
     private let pathsChip = FilterChip(name: "Paths", hint: "Commits that touch these files or folders")
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let table = GitLogTable()
-    private let tableScroll = NSScrollView()
+    private let tableScroll = ChromeScrollView()
     private let noMatch = FlippedView()
     private let noMatchText = TextLabel(
         "No commits match these filters",
@@ -60,7 +60,7 @@ final class GitLogPanel: FlippedView {
     )
     private let clearFilters = ChromeButton("Clear filters", style: .link)
     private let details = CommitDetails()
-    private let detailsScroll = NSScrollView()
+    private let detailsScroll = ChromeScrollView()
     private let empty: EmptyStateView
     private var openChip: FilterChip?
     private var popover: FilterPopover?

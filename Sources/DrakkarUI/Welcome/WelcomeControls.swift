@@ -80,6 +80,16 @@ final class WelcomeOpenButton: NSControl {
         addPointingHand()
     }
 
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.invalidateCursorRects(for: self)
+    }
+
     override package func mouseDown(with event: NSEvent) {
         pressing = true
         needsDisplay = true

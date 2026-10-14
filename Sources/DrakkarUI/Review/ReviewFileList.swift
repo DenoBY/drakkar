@@ -45,7 +45,7 @@ package final class ReviewFileList: Surface {
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let scrollView = NSScrollView()
+    private let scrollView = ChromeScrollView()
     private let tree = ChangedFilesTree()
 
     init() {

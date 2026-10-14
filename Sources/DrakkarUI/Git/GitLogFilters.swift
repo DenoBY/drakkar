@@ -149,7 +149,7 @@ enum PopoverRow {
 package final class FilterPopover: Surface, NSTextFieldDelegate {
     private let rowsFor: (String) -> [PopoverRow]
     private let width: CGFloat
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private var views: [(NSView, CGFloat)] = []
     private var query = ""

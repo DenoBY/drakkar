@@ -23,7 +23,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     let store: FilesStore
     weak var owner: (any EditorPaneOwner)?
     let codeView = CodeTextView.make()
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let gutter: CodeGutter
     private let changeMap = ChangeMapView()
     private var coloring = SyntaxColoring()

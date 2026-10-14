@@ -26,7 +26,7 @@ package final class FirstRunView: FlippedView {
     var onOpenFolder: (() -> Void)?
     var onChooseClaude: (() -> Void)?
     private let welcome: WelcomeStore
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private let mark = MarkView()
     private let warning = ClaudeWarning()

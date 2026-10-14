@@ -74,7 +74,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         iconSize: CheckoutMetrics.searchIcon,
         padding: DesignTokens.Space.s10
     )
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private var rows: [NSView] = []
     private let noteBar = Surface(background: Theme.Color.surfaceSidebar)
