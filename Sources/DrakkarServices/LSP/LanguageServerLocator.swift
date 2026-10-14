@@ -84,7 +84,8 @@ package struct LanguageServerLocator: Sendable {
     }
 
     /// Finds the project root for a file: the nearest ancestor with a root marker, never above
-    /// the repository root.
+    /// the repository root; a file of an installed dependency (`vendor/`, `node_modules/`) belongs
+    /// to the project that installed it.
     ///
     /// - Parameters:
     ///   - file: Absolute path of the file.
@@ -93,20 +94,11 @@ package struct LanguageServerLocator: Sendable {
     /// - Returns: The absolute project root.
     package func projectRoot(for file: String, spec: LanguageServerSpec, repositoryRoot: String) -> String {
         guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return repositoryRoot }
-        let stop = Self.standardized(repositoryRoot)
-        var current = Self.standardized(isDirectory(file) ? file : (file as NSString).deletingLastPathComponent)
-        // A jump to a definition can lead outside the repository (stdlib, node_modules); climbing
-        // from there would find a marker in a foreign tree and start a needless server.
-        guard current == stop || current.hasPrefix(stop.hasSuffix("/") ? stop : stop + "/") else {
-            return repositoryRoot
-        }
-        while true {
-            if spec.roots.contains(where: { FileManager.default.fileExists(atPath: current + "/" + $0) }) {
-                return current
-            }
-            let parent = (current as NSString).deletingLastPathComponent
-            if current == stop || parent == current { return repositoryRoot }
-            current = parent
+        return ProjectRoot.resolve(
+            directory: Self.standardized(isDirectory(file) ? file : (file as NSString).deletingLastPathComponent),
+            repositoryRoot: Self.standardized(repositoryRoot)
+        ) { folder in
+            spec.roots.contains { FileManager.default.fileExists(atPath: folder + "/" + $0) }
         }
     }
 

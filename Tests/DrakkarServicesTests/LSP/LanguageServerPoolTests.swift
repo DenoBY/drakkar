@@ -296,11 +296,14 @@ struct LanguageServerLifecycleTests {
 }
 
 struct LanguageServerLocatorTests {
-    @Test("The project root is the nearest marker, never above the repository")
+    @Test("The project root is the nearest marker outside dependency folders, never above the repository")
     func projectRoot() throws {
         let sandbox = try Sandbox(
             command: ["python3"],
-            extraFiles: ["packages/api/fake.project": "", "packages/api/src/main.fake": "", "fake.project": ""]
+            extraFiles: [
+                "packages/api/fake.project": "", "packages/api/src/main.fake": "", "fake.project": "",
+                "vendor/acme/lib/fake.project": "", "vendor/acme/lib/src/Lib.fake": "",
+            ]
         )
         defer { sandbox.remove() }
         let spec = try #require(
@@ -317,6 +320,12 @@ struct LanguageServerLocatorTests {
             repositoryRoot: sandbox.root
         )
         #expect(nested == sandbox.root + "/packages/api")
+        let vendored = locator.projectRoot(
+            for: sandbox.root + "/vendor/acme/lib/src/Lib.fake",
+            spec: spec,
+            repositoryRoot: sandbox.root
+        )
+        #expect(vendored == sandbox.root)
         let outside = locator.projectRoot(for: "/usr/lib/thing.fake", spec: spec, repositoryRoot: sandbox.root)
         #expect(outside == sandbox.root)
         var gitMode = spec
