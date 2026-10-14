@@ -203,6 +203,9 @@ package final class StatusBarView: Surface {
     private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// Review: the file shown in the diff, relative to the copy; read-only, so no tooltip or cursor.
+    private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private var filePath = ""
     private var loop: ObservationLoop?
     /// The pane and grid last rendered: a change of the same pane's grid is a resize.
     private var lastGrid: (pane: ObjectIdentifier, grid: TerminalGrid)?
@@ -214,7 +217,7 @@ package final class StatusBarView: Surface {
         self.project = project
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, counts, panesLabel, gridLabel, shellLabel].forEach(addSubview)
+        [location, branch, counts, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -251,6 +254,10 @@ package final class StatusBarView: Surface {
         } else {
             gridLabel.stringValue = ""
         }
+        // An untracked nested repository is listed as `folder/`.
+        var shown = inReview ? (project.reviewPosition?.file ?? "") : ""
+        if shown.hasSuffix("/") { shown.removeLast() }
+        filePath = shown
         needsLayout = true
     }
 
@@ -338,5 +345,15 @@ package final class StatusBarView: Surface {
             place(label, x: right - width, height: height, width: width)
             right -= width + Dims.statusGap - Dims.labelSlack
         }
+        fileLabel.isHidden = filePath.isEmpty
+        guard !filePath.isEmpty else { return }
+        let font = DesignTokens.Text.monoSmall.nsFont
+        let room = max(0, right - x + Dims.statusGap - Dims.labelSlack)
+        let text = StatusPathElision.fit(filePath, width: room) {
+            ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
+        }
+        if fileLabel.stringValue != text { fileLabel.stringValue = text }
+        let width = min(fileLabel.fittingWidth, room)
+        place(fileLabel, x: right - width, height: height, width: width)
     }
 }
