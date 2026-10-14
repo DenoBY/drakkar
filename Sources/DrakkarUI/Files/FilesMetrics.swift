@@ -6,10 +6,9 @@ import DrakkarCore
 enum FilesMetrics {
     // MARK: - Tree (Editor board, sidebar)
 
-    /// Copy picker, `All | Changes` and the search button: `height: 28px; margin-bottom: 4px`.
+    /// Copy picker and `All | Changes`: `height: 28px; margin-bottom: 4px`.
     static let treeHeaderHeight: CGFloat = 28
     static let treeHeaderGap: CGFloat = 4
-    static let treeSearchButton: CGFloat = 26
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
     static let treeRowHeight: CGFloat = 26
     static let treeRowSpacing: CGFloat = 2

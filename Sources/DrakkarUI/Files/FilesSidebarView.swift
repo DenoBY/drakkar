@@ -12,7 +12,6 @@ package final class FilesSidebarView: FlippedView {
         selectedIndex: 0,
         compact: true
     )
-    private let searchButton = ChromeButton(icon: .search, style: .toolbar)
     private let scroll = NSScrollView()
     private let table = TreeTableView()
     private var items: [TreeItem] = []
@@ -28,12 +27,6 @@ package final class FilesSidebarView: FlippedView {
         super.init(frame: .zero)
         copyButton.onPress = { [weak self] in self?.showCopyMenu() }
         filter.onChange = { [weak store] index in store?.filter = index == 0 ? .all : .changes }
-        searchButton.iconSize = FilesMetrics.pickerIcon
-        searchButton.toolTip = "Open file (⌘P)"
-        searchButton.onPress = { [weak self] in
-            guard let self, let project = self.store.project else { return }
-            self.actions.openQuickly(project)
-        }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
         table.addTableColumn(column)
         table.headerView = nil
@@ -54,7 +47,7 @@ package final class FilesSidebarView: FlippedView {
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = table
-        [copyButton, filter, searchButton, scroll].forEach(addSubview)
+        [copyButton, filter, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -176,17 +169,10 @@ package final class FilesSidebarView: FlippedView {
     override package func layout() {
         super.layout()
         typealias Dims = FilesMetrics
-        let searchSize = Dims.treeSearchButton
         let filterSize = filter.fittingSize
         let gap = DesignTokens.Space.s4
-        searchButton.frame = NSRect(
-            x: bounds.width - searchSize,
-            y: (Dims.treeHeaderHeight - searchSize) / 2,
-            width: searchSize,
-            height: searchSize
-        )
         filter.frame = NSRect(
-            x: searchButton.frame.minX - gap - filterSize.width,
+            x: bounds.width - filterSize.width,
             y: (Dims.treeHeaderHeight - filterSize.height) / 2,
             width: filterSize.width,
             height: filterSize.height
