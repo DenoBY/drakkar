@@ -13,7 +13,7 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewFindNext(backwards: Bool)
     /// Esc when no popup of the view is open.
     func codeViewCancel()
-    /// ⌘B at a text offset.
+    /// The context menu's "Go to definition" at a text offset.
     func codeViewGoToDefinition(at offset: Int)
     /// The mouse moved over the text or ⌘ changed: the character under the mouse, `nil` off the text.
     func codeViewHover(at offset: Int?, isCommandDown: Bool)
@@ -345,8 +345,6 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             commands?.codeViewFindNext(backwards: false)
         case ("g", [.command, .shift]):
             commands?.codeViewFindNext(backwards: true)
-        case ("b", .command):
-            commands?.codeViewGoToDefinition(at: selectedRange().location)
         case ("[", .command):
             commands?.codeViewNavigate(back: true)
         case ("]", .command):
@@ -598,7 +596,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         ]
         if context?.hasDefinition == true {
             entries.append(
-                menuItem("Go to definition", key: "⌘B") {
+                menuItem("Go to definition") {
                     $0.commands?.codeViewGoToDefinition(at: $0.selectedRange().location)
                 }
             )

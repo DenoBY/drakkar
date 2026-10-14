@@ -301,7 +301,7 @@ private final class ServerStatus: FlippedView {
         case .ready(let name):
             dot.color = Theme.Color.statusDone
             label.stringValue = name
-            hint = "Language server: completion ⌃Space, go to definition ⌘B or ⌘-click"
+            hint = "Language server: completion ⌃Space, go to definition ⌘-click"
         case .notInstalled(let name, let message):
             dot.color = Theme.Color.statusWaiting
             label.stringValue = "\(name) not installed"

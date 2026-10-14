@@ -224,7 +224,7 @@ extension FilesStore {
         }
     }
 
-    /// Opens the definition of the symbol at a position (⌘B, ⌘-click); ⌘[ comes back.
+    /// Opens the definition of the symbol at a position (⌘-click, the context menu); ⌘[ comes back.
     ///
     /// `quietly` posts no notice when the server finds nothing, as for a ⌘-click on a word the
     /// hover link has not asked about yet.
