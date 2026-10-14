@@ -29,7 +29,7 @@ struct MarkdownHTMLTests {
         #expect(page.html.contains("<p data-line=\"3\">A native app.</p>"))
         #expect(page.html.contains("<ul data-line=\"5\">"))
         #expect(page.html.contains("<li data-line=\"6\">two"))
-        #expect(page.html.contains("<pre data-line=\"8\"><code>code</code></pre>"))
+        #expect(page.html.contains("<pre data-line=\"8\"><code>code</code></pre><button"))
         #expect(page.html.contains("<hr data-line=\"12\">"))
         #expect(page.lineCount == 12)
         #expect(!page.isEmpty)
@@ -134,5 +134,18 @@ struct MarkdownHTMLTests {
         #expect(css.contains("font-size: 24px; line-height: 32px; font-weight: 600;"))
         #expect(css.contains(".sx-keyword { color: \(DesignTokens.Color.syntaxKeyword.hexString); }"))
         #expect(css.contains("rgba(255, 255, 255, 0.07)"))
+    }
+
+    @Test("A fenced block carries its exact source for the copy button, escaped")
+    func copyButton() {
+        let page = render("```swift\nlet a = \"<b>\" & 'x'\n    indented\n```")
+        #expect(page.html.contains("<div class=\"md-code\">"))
+        #expect(page.html.contains("class=\"md-copy\""))
+        #expect(
+            page.html.contains(
+                "data-md-copy=\"let a = &quot;&lt;b&gt;&quot; &amp; &#39;x&#39;\n    indented\""
+            )
+        )
+        #expect(page.html.contains("<svg"))
     }
 }

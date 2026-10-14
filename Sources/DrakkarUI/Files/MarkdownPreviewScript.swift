@@ -237,6 +237,17 @@ enum MarkdownPreviewScript {
                 expectedTop = null;
                 post({ kind: 'scroll', line: lineAt(window.scrollY) });
               }, { passive: true });
+              // The pasteboard is written by the app: the page has no clipboard access of its own.
+              let copiedTimer = null;
+              document.addEventListener('click', (event) => {
+                const button = event.target.closest && event.target.closest('button.md-copy');
+                if (!button) return;
+                post({ kind: 'copy', text: button.dataset.mdCopy });
+                for (const other of root().querySelectorAll('.md-copy[data-state]')) delete other.dataset.state;
+                button.dataset.state = 'copied';
+                clearTimeout(copiedTimer);
+                copiedTimer = setTimeout(() => delete button.dataset.state, 1500);
+              }, true);
               document.addEventListener('click', (event) => {
                 const link = event.target.closest && event.target.closest('a[href]');
                 if (!link) return;

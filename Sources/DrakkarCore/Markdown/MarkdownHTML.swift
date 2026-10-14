@@ -174,13 +174,16 @@ private struct MarkdownHTMLWriter {
         var source = code.code
         if source.hasSuffix("\n") { source.removeLast() }
         let tag = code.language?.split(separator: " ").first.map(String.init)
-        html += "<pre\(line)><code>"
+        html += "<div class=\"md-code\"><pre\(line)><code>"
         if let tag, let language = SyntaxLanguage.forFenceTag(tag) {
             html += Self.highlighted(source, language: language)
         } else {
             html += MarkdownHTML.escape(source)
         }
-        html += "</code></pre>\n"
+        html += "</code></pre>"
+        // The source travels in the button so a click copies it exactly, not the coloured markup.
+        html += "<button class=\"md-copy\" type=\"button\" aria-label=\"Copy code\" title=\"Copy\" "
+        html += "data-md-copy=\"\(MarkdownHTML.escape(source))\">\(MarkdownStylesheet.copyIcon)</button></div>\n"
     }
 
     /// The code with each token in a `span` of its role's class.
