@@ -72,7 +72,6 @@ package final class FilesSidebarView: FlippedView {
     private func render() {
         let shownPath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         let revealing = shownPath != nil && shownPath != renderState.active
-        if revealing, let shownPath { store.expandParents(of: shownPath) }
         copyButton.title = store.name(of: store.copyPath)
         copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.filter == .all ? 0 : 1

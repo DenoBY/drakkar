@@ -34,7 +34,13 @@ package final class FilesStore {
     package internal(set) var collapsedChanges: [URL: Set<String>] = [:]
     /// Editor tabs, left to right.
     package internal(set) var tabs: [EditorDocument] = []
-    package internal(set) var activeID: UUID?
+    /// Showing another tab opens the folders above its file in the tree.
+    package internal(set) var activeID: UUID? {
+        didSet {
+            guard activeID != oldValue, let document = active, document.copy == copyPath else { return }
+            expandParents(of: document.path)
+        }
+    }
     /// The tree row being renamed: a path in the shown copy.
     package internal(set) var renaming: String?
     /// The folder of the New file row in the shown copy, `""` for the root.
@@ -412,8 +418,8 @@ package final class FilesStore {
 
     /// Shows a tab; the tree follows its copy.
     package func activate(_ document: EditorDocument) {
-        activeID = document.id
         if copyPath != document.copy { showCopy(document.copy) }
+        activeID = document.id
     }
 
     /// Closes a tab (⌘W) once its edits are on disk.
@@ -460,8 +466,8 @@ package final class FilesStore {
         tabs.remove(at: index)
         if activeID == document.id {
             let next = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]
-            activeID = next?.id
             if let next, next.copy != copyPath { showCopy(next.copy) }
+            activeID = next?.id
         }
         close(document)
     }

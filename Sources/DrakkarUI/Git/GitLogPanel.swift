@@ -105,8 +105,8 @@ final class GitLogPanel: FlippedView {
         // Apart from `render`: the widths change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedTreeWidth = project.app?.gitTreeWidth
-            wantedDetailsWidth = project.app?.gitDetailsWidth
+            wantedTreeWidth = self.project?.app?.gitTreeWidth
+            wantedDetailsWidth = self.project?.app?.gitDetailsWidth
             needsLayout = true
         }
         Task { await store.reload() }
