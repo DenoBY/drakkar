@@ -77,7 +77,7 @@ final class CodeGutter: NSRulerView {
         // Since macOS 14 views draw outside their bounds unless told not to; the gutter must not
         // paint over the code.
         clipsToBounds = true
-        ruleThickness = FilesMetrics.numberColumn + FilesMetrics.changeBarWidth + FilesMetrics.changeBarGap
+        ruleThickness = FilesMetrics.numberColumn + FilesMetrics.changeBarWidth + FilesMetrics.gutterDivider
     }
 
     @available(*, unavailable)
@@ -133,6 +133,10 @@ final class CodeGutter: NSRulerView {
                 change: nil
             )
         }
+        // The divider goes over the caret line's band too: it marks where the text starts on every line.
+        Theme.Color.borderDivider.nsColor.setFill()
+        let divider = FilesMetrics.gutterDivider
+        NSRect(x: bounds.maxX - divider, y: rect.minY, width: divider, height: rect.height).fill()
     }
 
     private func draw(
@@ -165,7 +169,9 @@ final class CodeGutter: NSRulerView {
         case .removed:
             Theme.Color.statusError.nsColor.setFill()
             let tick = FilesMetrics.removedTick
-            NSRect(x: barX, y: y - tick / 2, width: FilesMetrics.changeBarWidth * 2, height: tick).fill()
+            // As wide as before, ending at the bar's right edge so it stays inside the gutter.
+            let width = FilesMetrics.changeBarWidth * 2
+            NSRect(x: barX + FilesMetrics.changeBarWidth - width, y: y - tick / 2, width: width, height: tick).fill()
         }
     }
 

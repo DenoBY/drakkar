@@ -107,7 +107,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// the editor's, in the colour and blink of AppKit's own.
     private let selectionCaret = NSTextInsertionIndicator()
     // The layout manager holds its delegate weakly.
-    private let layoutDelegate = CodeLayoutDelegate(centredBaseline: CodeTextView.centredBaseline)
+    private let fragmentSource = CodeLayoutDelegate(centredBaseline: CodeTextView.centredBaseline)
     /// Where the caret of the selection stands, one of its ends.
     private(set) var selectionCaretOffset = 0
     /// The selection changes by ⇧ and an arrow or by the mouse, which keep its anchor.
@@ -124,7 +124,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     private func configure() {
         let font = FilesFonts.code
         isRichText = false
-        textLayoutManager?.delegate = layoutDelegate
+        textLayoutManager?.delegate = fragmentSource
         textLayoutManager?.renderingAttributesValidator = { [weak self] layout, fragment in
             self?.validateLinkColor(in: fragment, layout: layout)
         }
@@ -147,7 +147,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         backgroundColor = Theme.Color.surfaceTerminal.nsColor
         insertionPointColor = Theme.Color.accent.nsColor
         selectedTextAttributes = [.backgroundColor: Theme.Color.termSelection.nsColor]
-        textContainerInset = NSSize(width: 0, height: 0)
+        textContainerInset = NSSize(width: FilesMetrics.codePadding, height: 0)
         textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = false
         textContainer?.containerSize = NSSize(width: FilesMetrics.maximumLineWidth, height: .greatestFiniteMagnitude)
