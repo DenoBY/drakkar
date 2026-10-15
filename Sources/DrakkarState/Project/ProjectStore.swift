@@ -18,6 +18,10 @@ package final class ProjectStore: Identifiable {
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
     /// order; a missing one stays while it has tabs.
     package internal(set) var workspaces: [WorkspaceModel] = []
+    /// Child workspaces by the path of their parent, one of ``workspaces``; ``workspaces`` holds them too.
+    ///
+    /// A child whose parent is not listed is not here: it is a top-level workspace.
+    package internal(set) var childWorkspaces: [URL: [WorkspaceModel]] = [:]
     /// Agents' copies by the path of the copy they are shown under: ``main`` or one of ``workspaces``.
     package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
     /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
@@ -91,6 +95,11 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
+    /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet.
+    @ObservationIgnored var reservedChildNames: Set<String> = []
+    /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
+    /// the agent starts, after the setup.
+    @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     @ObservationIgnored var closedMainTabs: [PaneLayout] = []
     /// Changes when a workspace is created, so a git refresh started before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0

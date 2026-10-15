@@ -206,6 +206,29 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         return .steps(steps)
     }
 
+    /// Returns the workspaces made from `target` that stay when it goes, in the order given.
+    ///
+    /// A child workspace lives in its own folder and is not removed with its parent; it becomes a
+    /// top-level workspace. One inside the target's folder goes with the folder and is not listed.
+    ///
+    /// - Parameters:
+    ///   - target: The worktree the user deletes.
+    ///   - worktrees: All classified worktrees of the repository.
+    /// - Returns: The children whose marker names `target` as their parent.
+    package static func keptChildren(of target: URL, in worktrees: [ClassifiedWorktree]) -> [ClassifiedWorktree] {
+        let targetPath = WorktreeClassifier.directoryPath(target)
+        return worktrees.filter { worktree in
+            guard isWorkspace(worktree), let parent = worktree.marker?.parent else { return false }
+            let own = path(worktree)
+            return own != targetPath && !own.hasPrefix(targetPath)
+                && WorktreeClassifier.directoryPath(URL(filePath: parent, directoryHint: .isDirectory)) == targetPath
+        }
+    }
+
+    private static func isWorkspace(_ worktree: ClassifiedWorktree) -> Bool {
+        worktree.kind == .workspace || worktree.kind == .legacyWorkspace
+    }
+
     /// Returns the worktrees of the removal, children before their parents, the target last.
     private static func removalOrder(targetPath: String, worktrees: [ClassifiedWorktree]) -> [ClassifiedWorktree] {
         let candidates = worktrees.filter { worktree in
@@ -220,8 +243,10 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         while grew {
             grew = false
             for worktree in candidates where !members.contains(path(worktree)) {
+                // A child workspace outlives its parent: it has its own branch, task and agent.
                 let parentInSet =
-                    worktree.parent.map { members.contains(WorktreeClassifier.directoryPath($0)) } ?? false
+                    !isWorkspace(worktree)
+                    && (worktree.parent.map { members.contains(WorktreeClassifier.directoryPath($0)) } ?? false)
                 // An external worktree inside a removed folder has no parent but goes with the folder.
                 let insideMember = members.contains { path(worktree).hasPrefix($0) }
                 if parentInSet || insideMember {

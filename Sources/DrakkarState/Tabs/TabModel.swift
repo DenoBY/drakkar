@@ -160,6 +160,30 @@ package enum WorkspaceAvailability: Sendable, Hashable {
     case missing
 }
 
+/// Where a workspace came from: its parent, the parent's branch, its task and who asked for it.
+struct WorkspaceOrigin: Equatable {
+    var parent: URL?
+    var parentBranch: String?
+    var task: String?
+    var createdBy: WorkspaceCreator = .user
+
+    init(parent: URL?, parentBranch: String?, task: String?, createdBy: WorkspaceCreator) {
+        self.parent = parent
+        self.parentBranch = parentBranch
+        self.task = task
+        self.createdBy = createdBy
+    }
+
+    init(marker: DrakkarWorktreeMarker) {
+        self.init(
+            parent: marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) },
+            parentBranch: marker.parentBranch,
+            task: marker.task,
+            createdBy: marker.createdBy
+        )
+    }
+}
+
 /// A working copy shown in the sidebar: the project's own checkout, a workspace, an agent's copy or
 /// another worktree of the repository.
 @Observable
@@ -171,8 +195,18 @@ package final class WorkspaceModel: Identifiable {
     /// What the worktree is to Drakkar; `.main` for the project's own checkout.
     package internal(set) var kind: WorktreeKind
     package internal(set) var availability: WorkspaceAvailability = .present
-    /// The copy an agent's copy is shown under: the main checkout or a workspace; `nil` for the others.
+    /// The copy this one is shown under: for an agent's copy the main checkout or a workspace, for a
+    /// child workspace its parent workspace while that is listed; `nil` for the others.
     package internal(set) var parentPath: URL?
+    /// The workspace its marker says it was made from, listed or gone; `nil` for one made from the
+    /// main checkout.
+    package internal(set) var markerParent: URL?
+    /// The branch of the parent when the workspace was made, from its marker.
+    package internal(set) var parentBranch: String?
+    /// What the workspace was made to do, from its marker.
+    package internal(set) var task: String?
+    /// Who asked for the workspace; the user for any other copy.
+    package internal(set) var createdBy: WorkspaceCreator = .user
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
@@ -269,13 +303,30 @@ package final class WorkspaceModel: Identifiable {
     }
 
     /// Takes what a fresh inventory says about the worktree.
+    ///
+    /// A workspace's ``parentPath`` is left to ``ProjectStore``, which knows whether its parent is listed.
     func update(from entry: ClassifiedWorktree, parent: URL?, availability: WorkspaceAvailability) {
         update(branch: entry.worktree.branch)
         if kind != entry.kind { kind = entry.kind }
-        if parentPath != parent { parentPath = parent }
+        if !isWorkspace, parentPath != parent { parentPath = parent }
         if lock != entry.lock { lock = entry.lock }
         if self.availability != availability { self.availability = availability }
-        if let marker = entry.marker, linkID != marker.linkID { linkID = marker.linkID }
+        if let marker = entry.marker {
+            if linkID != marker.linkID { linkID = marker.linkID }
+            update(origin: WorkspaceOrigin(marker: marker))
+        }
+    }
+
+    /// Takes where the workspace came from, as its marker or its creation says.
+    func update(origin: WorkspaceOrigin) {
+        if markerParent != origin.parent { markerParent = origin.parent }
+        if parentBranch != origin.parentBranch { parentBranch = origin.parentBranch }
+        if task != origin.task { task = origin.task }
+        if createdBy != origin.createdBy { createdBy = origin.createdBy }
+    }
+
+    func update(parentPath: URL?) {
+        if self.parentPath != parentPath { self.parentPath = parentPath }
     }
 
     func markMissing() {

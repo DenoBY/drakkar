@@ -140,7 +140,9 @@ extension ProjectStore {
         if !agentRuns, shellPane(shellPaneID) == nil {
             let key = PathKey.normalized(path)
             guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
-            shellPaneID = addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.id
+            // A child workspace's tabs open in the background, this one too.
+            let tab = addTab(in: workspace.path, kind: .shell, start: nil, activating: agentTasks[key] == nil)
+            shellPaneID = tab.orderedPanes.first?.id
         }
         let failure = SetupFailure(
             code: code,
@@ -167,7 +169,12 @@ extension ProjectStore {
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     private func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
         if agent == .claude, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
-            restart(pane)
+            if let task = agentTasks.removeValue(forKey: PathKey.normalized(path)) {
+                pane.kind = .claude
+                launch(pane, start: task.start)
+            } else {
+                restart(pane)
+            }
             activate(tab)
             workspace(of: tab).lastAgent = agent
         } else {

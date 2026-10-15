@@ -47,6 +47,8 @@ package struct Settings: Sendable, Hashable, Codable {
     package var branchTypes = BranchName.defaultTypes
     /// Whether Delete removes a merged workspace branch unless the user picks otherwise.
     package var deleteBranchWhenMerged = true
+    /// Whether agents may create workspaces through Drakkar's tools, such as child workspaces for a task.
+    package var agentsCanCreateWorkspaces = true
     package var fetchIntervalMinutes = 10
     package var reviewOpenMode: ReviewOpenMode = .diff
     /// Edits in the Files editor go to disk by themselves after a pause in typing.

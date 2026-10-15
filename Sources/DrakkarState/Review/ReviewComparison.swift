@@ -77,7 +77,7 @@ nonisolated struct ReviewBaseLookup {
     var branch: String?
     /// True for the main checkout, your branch.
     var isMain: Bool
-    /// The copy an agent's copy was made from, `nil` for any other copy.
+    /// The copy an agent's copy or a child workspace was made from, `nil` for any other copy.
     var parent: Parent?
     /// The target of the branch's open pull request, as GitHub names it.
     var pullRequest: ReviewBase?
@@ -90,8 +90,8 @@ nonisolated struct ReviewBaseLookup {
     /// Local and remote branch names of the repository.
     var branches: Set<String>
 
-    /// Finds the base: an agent's copy takes its parent's branch; any other copy the target of its pull
-    /// request first.
+    /// Finds the base: an agent's copy or a child workspace takes its parent's branch; any other copy
+    /// the target of its pull request first.
     ///
     /// A workspace then takes the main checkout's branch, where Merge goes, and the repository's default
     /// branch last; your branch takes the default branch before the main checkout's. On the base itself,

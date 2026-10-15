@@ -42,12 +42,7 @@ extension ProjectStore {
     /// The workspace `workspace` was made from, while it is there; `nil` for one made from the main
     /// checkout or whose parent is gone.
     package func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel? {
-        guard workspace.isWorkspace, let parent = workspaceMarker(of: workspace)?.parent else { return nil }
-        let key = PathKey.normalized(URL(filePath: parent, directoryHint: .isDirectory))
-        return copies.first { copy in
-            copy !== workspace && copy.isWorkspace && copy.availability == .present
-                && PathKey.normalized(copy.path) == key
-        }
+        workspace.isWorkspace ? parentWorkspace(of: workspace) : nil
     }
 
     /// Where Merge of `workspace` goes.
