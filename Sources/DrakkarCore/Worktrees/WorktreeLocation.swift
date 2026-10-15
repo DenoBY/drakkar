@@ -1,0 +1,69 @@
+import Foundation
+
+/// Where Drakkar puts workspace folders outside the repository.
+///
+/// `<root>/<repo key>/<name>` for a workspace, `<root>/links/<link>/<repo>` for one repository of a
+/// linked workspace.
+package enum WorktreeLocation {
+    /// The default of the Location setting.
+    package static let defaultRoot = "~/.drakkar/worktrees"
+    /// The folder under the root that holds linked workspaces.
+    package static let linksFolder = "links"
+
+    /// Returns the workspace root a Location setting names.
+    ///
+    /// - Parameters:
+    ///   - setting: An absolute path or one starting with `~/`.
+    ///   - home: The user's home folder.
+    /// - Returns: `nil` for a relative path: workspaces then stay in that folder of the repository.
+    package static func root(setting: String, home: URL) -> URL? {
+        let path = setting.trimmingCharacters(in: .whitespaces)
+        if path == "~" {
+            return home
+        }
+        if path.hasPrefix("~/") {
+            return home.appending(path: String(path.dropFirst(2)), directoryHint: .isDirectory).standardizedFileURL
+        }
+        if path.hasPrefix("/") {
+            return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
+        }
+        return nil
+    }
+
+    /// Returns the folder name that keeps one repository's workspaces apart from another's.
+    ///
+    /// Two clones named alike differ by the hash, and the same repository keeps its key wherever it is
+    /// opened from, because every worktree shares one common dir.
+    ///
+    /// - Parameters:
+    ///   - name: The repository folder name, shown first so the folder is easy to find.
+    ///   - commonDir: The repository's `git rev-parse --git-common-dir`, with symlinks resolved.
+    /// - Returns: The sanitized name, a dash and 8 hex digits of FNV-1a of the common dir path.
+    package static func repoKey(name: String, commonDir: URL) -> String {
+        var path = commonDir.standardizedFileURL.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") {
+            path.removeLast()
+        }
+        return sanitized(name) + "-" + FNV1a.hex32(path)
+    }
+
+    /// Returns the folder of a workspace.
+    package static func workspacePath(root: URL, key: String, name: String) -> URL {
+        root.appending(path: key, directoryHint: .isDirectory).appending(path: name, directoryHint: .isDirectory)
+    }
+
+    /// Returns the folder of one repository of a linked workspace.
+    package static func linkPath(root: URL, linkName: String, repoName: String) -> URL {
+        root.appending(path: linksFolder, directoryHint: .isDirectory)
+            .appending(path: linkName, directoryHint: .isDirectory)
+            .appending(path: repoName, directoryHint: .isDirectory)
+    }
+
+    /// Keeps letters, digits, `.`, `_` and `-`; anything else becomes `-`, and a leading dot is dropped
+    /// so the folder is not hidden.
+    private static func sanitized(_ name: String) -> String {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+        let mapped = String(name.map { allowed.contains($0) ? $0 : "-" }).trimmingPrefix { $0 == "." }
+        return mapped.isEmpty ? "repo" : String(mapped)
+    }
+}

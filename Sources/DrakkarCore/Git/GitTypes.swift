@@ -183,23 +183,31 @@ package struct Worktree: Sendable, Hashable {
     /// Short branch name, `nil` when detached.
     package var branch: String?
     package var isBare: Bool
-    package var isLocked: Bool
-    package var isPrunable: Bool
+    package var isDetached: Bool
+    /// Why the worktree is locked: empty for a bare `locked`, `nil` when it is not locked.
+    package var lockReason: String?
+    /// Why git may prune the entry, such as a missing folder; `nil` while the entry is valid.
+    package var prunableReason: String?
+
+    package var isLocked: Bool { lockReason != nil }
+    package var isPrunable: Bool { prunableReason != nil }
 
     package init(
         path: URL,
         head: String?,
         branch: String?,
         isBare: Bool = false,
-        isLocked: Bool = false,
-        isPrunable: Bool = false
+        isDetached: Bool = false,
+        lockReason: String? = nil,
+        prunableReason: String? = nil
     ) {
         self.path = path
         self.head = head
         self.branch = branch
         self.isBare = isBare
-        self.isLocked = isLocked
-        self.isPrunable = isPrunable
+        self.isDetached = isDetached
+        self.lockReason = lockReason
+        self.prunableReason = prunableReason
     }
 }
 
