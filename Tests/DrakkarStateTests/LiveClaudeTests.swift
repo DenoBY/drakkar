@@ -458,7 +458,12 @@ struct LiveClaudeTests {
             agent: fixture.agent,
             fixture: fixture
         )
-        #expect(run.calls(of: DrakkarMCPTools.createWorkspaces).count == 1)
+        // Drakkar's instructions state facts and leave the choice to claude: it may also do the work with its
+        // own subagents. Only a create_workspaces run is checked.
+        let creates = run.calls(of: DrakkarMCPTools.createWorkspaces).count
+        LiveClaude.report("4: create_workspaces calls \(creates)")
+        guard creates > 0 else { return }
+        #expect(creates == 1)
         let backendHead = try await disk.git("rev-parse", "HEAD", in: parent.path)
         let frontendHead = try await disk.git("rev-parse", "HEAD", in: parentHalf.path)
         let backendChildren = backend.children(of: parent)
