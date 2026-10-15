@@ -74,6 +74,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
             return Inventory(entries: [])
         }
         let gitdirs = Self.gitdirs(commonDir: Self.canonical(try await git.commonDir(in: repository)))
+        // A worktree in the trash is deleted as far as the user knows: not missing, not someone else's.
+        let kept = listed.dropFirst().filter { entry in
+            gitdirs[entry.path].map { !WorktreeTrash.isTrashed(gitdir: $0) } ?? true
+        }
+        listed = [main] + kept
         var facts: [URL: GitdirFacts] = [:]
         let markerNames = Set(AgentWorktreeConventions.all.flatMap(\.gitdirMarkers))
         for entry in listed.dropFirst() {

@@ -365,6 +365,10 @@ package struct CLIGitClient: GitClient {
         try await git(["worktree", "unlock", path.path(percentEncoded: false)], in: repository)
     }
 
+    package func repairWorktree(at path: URL, in repository: URL) async throws {
+        try await git(["worktree", "repair", path.path(percentEncoded: false)], in: repository)
+    }
+
     package func commonDir(in repository: URL) async throws -> URL {
         let printed = Self.trimmed(try await git(["rev-parse", "--git-common-dir"], in: repository))
         // Printed relative to the working directory when the git directory is inside it.

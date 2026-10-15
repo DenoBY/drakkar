@@ -180,6 +180,7 @@ final class ReviewGit: GitClient, Sendable {
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
+    func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { root.appending(path: ".git") }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {
         state.withLock { state in
@@ -252,7 +253,18 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
             }
     }
 
-    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+    func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] { [] }
+
+    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] { [] }
+
+    func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] { [] }
+
+    func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences,
+        trash: TrashRequest?
+    ) async -> RemovalResult {
         var branch = BranchChoice.keep
         for case .deleteBranch(_, let force) in steps {
             branch = force ? .force : .ifMerged

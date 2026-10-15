@@ -117,7 +117,7 @@ struct ReviewFinishTests {
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
         #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
         #expect(removedFolders(opened) == ["agent-1", "fix"])
-        guard case .deleted(let title, let detail, let teardownFailed) = opened.review.notice else {
+        guard case .deleted(let title, let detail, let teardownFailed, _) = opened.review.notice else {
             Issue.record("expected a teardown notice")
             return
         }
@@ -152,7 +152,7 @@ struct ReviewFinishTests {
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
         #expect(steps.contains(.keepBranch("worktree-fix", uniqueCommits: 2)))
         #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
-        guard case .deleted(let title, _, let teardownFailed) = opened.review.notice else {
+        guard case .deleted(let title, _, let teardownFailed, _) = opened.review.notice else {
             Issue.record("expected a kept-branch notice")
             return
         }

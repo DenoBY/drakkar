@@ -169,10 +169,13 @@ package struct RemovalResult: Sendable, Hashable {
     package var steps: [RemovalStepResult]
     /// The steps left out because an earlier one failed and the plan stopped there.
     package var skipped: [RemovalStep]
+    /// The worktrees moved into the trash, in the order they went; the others were erased.
+    package var trashed: [TrashedWorktree]
 
-    package init(steps: [RemovalStepResult] = [], skipped: [RemovalStep] = []) {
+    package init(steps: [RemovalStepResult] = [], skipped: [RemovalStep] = [], trashed: [TrashedWorktree] = []) {
         self.steps = steps
         self.skipped = skipped
+        self.trashed = trashed
     }
 
     /// True when every step ran and none failed.
@@ -183,6 +186,41 @@ package struct RemovalResult: Sendable, Hashable {
     /// True when the plan stopped before its end.
     package var stopped: Bool {
         !skipped.isEmpty
+    }
+}
+
+/// Where a removal moves worktree folders instead of erasing them.
+package struct TrashRequest: Sendable, Hashable {
+    /// The workspace root, `nil` while workspaces live in the repository.
+    package var root: URL?
+    /// Groups everything one Delete trashes, so one Undo brings it all back.
+    package var batch: UUID
+
+    package init(root: URL?, batch: UUID) {
+        self.root = root
+        self.batch = batch
+    }
+}
+
+/// A trashed worktree Undo could not bring back.
+package struct RestoreFailure: Sendable, Hashable {
+    package var record: TrashedWorktree
+    package var reason: String
+
+    package init(record: TrashedWorktree, reason: String) {
+        self.record = record
+        self.reason = reason
+    }
+}
+
+/// A trashed worktree the purge left, wholly or partly.
+package struct PurgeFailure: Sendable, Hashable {
+    package var record: TrashedWorktree
+    package var reason: String
+
+    package init(record: TrashedWorktree, reason: String) {
+        self.record = record
+        self.reason = reason
     }
 }
 
@@ -250,12 +288,42 @@ package protocol WorktreeManager: Sendable {
     /// A failed step whose `continuesOnFailure` is false stops the rest. Teardown uses the same
     /// command source and approval as setup.
     ///
+    /// With `trash`, each removed folder is renamed into the trash on its volume and its git entry
+    /// stays, marked; the deletion of its branch waits for ``purge(_:)``. A folder that cannot be
+    /// renamed, such as one on another volume, is erased as without `trash`.
+    ///
     /// - Parameters:
     ///   - steps: The plan's steps, in order.
     ///   - project: Root of the main checkout.
     ///   - preferences: The project's teardown command and approvals.
-    /// - Returns: What each step did and what was skipped.
-    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult
+    ///   - trash: Where folders go instead of being erased, `nil` to erase them.
+    /// - Returns: What each step did, what was skipped and what went to the trash.
+    func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences,
+        trash: TrashRequest?
+    ) async -> RemovalResult
+
+    /// Moves trashed worktrees back to their paths, parents before the copies inside them, and
+    /// reconnects them with `git worktree repair`.
+    ///
+    /// A worktree whose path is taken again stays in the trash.
+    ///
+    /// - Returns: The worktrees that did not come back, with why.
+    func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure]
+
+    /// Erases trashed worktrees for good: the folder, git's entry, then the branch as the Delete
+    /// dialog chose (`-d` or `-D`), unless it got new commits since.
+    ///
+    /// A worktree whose path holds a worktree again is left alone.
+    ///
+    /// - Returns: What stayed, with why.
+    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure]
+
+    /// Returns the trashed worktrees under the workspace root `settings` name and in the given
+    /// repositories' own trash.
+    func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree]
 
     // MARK: - Linked workspaces
 

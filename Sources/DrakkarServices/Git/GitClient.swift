@@ -150,6 +150,9 @@ package protocol GitClient: Sendable {
     /// Clears the lock of a worktree (`git worktree unlock`).
     func unlockWorktree(at path: URL, in repository: URL) async throws
 
+    /// Reconnects a worktree folder that moved back to where git expects it (`git worktree repair`).
+    func repairWorktree(at path: URL, in repository: URL) async throws
+
     /// Returns the git directory shared by all worktrees of the repository, as an absolute path.
     func commonDir(in repository: URL) async throws -> URL
 }

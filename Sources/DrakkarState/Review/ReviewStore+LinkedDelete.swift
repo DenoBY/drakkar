@@ -104,15 +104,22 @@ extension ReviewStore {
         // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
         await app.unlink(link.id)
         var memberNotice: ReviewNotice?
+        // One batch for every member: one Undo brings the whole linked workspace back.
+        let batch = UUID()
         for (member, steps) in zip(fresh.linkedMembers, plans.dropLast()) {
-            let result = await removeMember(member, steps: steps, app: app)
+            let result = await removeMember(member, steps: steps, app: app, batch: batch)
+            app.trash.keep(result.trashed, batch: batch, link: link)
             notice = nil
-            _ = report(result, name: "\(workspace.name) in \(member.repository)")
+            _ = report(
+                result,
+                name: "\(workspace.name) in \(member.repository)",
+                undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
+            )
             memberNotice = memberNotice ?? notice
         }
         notice = nil
         if let own = plans.last {
-            await executeRemoval(own, of: workspace, snapshot: fresh.snapshot)
+            await executeRemoval(own, of: workspace, snapshot: fresh.snapshot, batch: batch, link: link)
         }
         if notice == nil { notice = memberNotice }
     }
@@ -131,10 +138,21 @@ extension ReviewStore {
     }
 
     /// Runs the plan of a member whose tabs are already closed.
-    private func removeMember(_ member: LinkedRemoval, steps: [RemovalStep], app: AppStore) async -> RemovalResult {
+    private func removeMember(
+        _ member: LinkedRemoval,
+        steps: [RemovalStep],
+        app: AppStore,
+        batch: UUID
+    ) async -> RemovalResult {
         let root = member.projectRoot
         guard let services = project?.services else { return RemovalResult(skipped: steps) }
-        let result = await services.worktrees.remove(plan: steps, in: root, preferences: app.preferences(for: root))
+        let result = await services.worktrees.remove(
+            plan: steps,
+            in: root,
+            preferences: app.preferences(for: root),
+            // The workspace root is one setting for every project.
+            trash: TrashRequest(root: project?.worktreeLayout?.root, batch: batch)
+        )
         await app.project(at: root)?.refreshGit()
         return result
     }

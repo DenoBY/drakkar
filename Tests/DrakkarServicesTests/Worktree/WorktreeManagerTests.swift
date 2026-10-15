@@ -323,7 +323,8 @@ struct WorktreeManagerTests {
         let result = await manager.remove(
             plan: [.teardown(path), .remove(path, force: .none), .keepBranch("ws-1", uniqueCommits: 2)],
             in: project.url,
-            preferences: project.preferences
+            preferences: project.preferences,
+            trash: nil
         )
         #expect(result.steps.map(\.failed) == [true, false, false])
         #expect(result.steps.last?.outcome == .keptBranch(uniqueCommits: 2))
@@ -341,7 +342,7 @@ struct WorktreeManagerTests {
         try project.repo.write("dirty.txt", "x", in: path)
 
         let steps: [RemovalStep] = [.remove(path, force: .none), .deleteBranch("ws-1", force: true)]
-        let result = await manager.remove(plan: steps, in: project.url, preferences: project.preferences)
+        let result = await manager.remove(plan: steps, in: project.url, preferences: project.preferences, trash: nil)
         #expect(result.steps.count == 1)
         #expect(result.steps.first?.failed == true)
         #expect(result.skipped == [.deleteBranch("ws-1", force: true)])
@@ -364,7 +365,8 @@ struct WorktreeManagerTests {
                 .deleteBranch("ws-1", force: false), .deleteBranch("ws-2", force: false),
             ],
             in: project.url,
-            preferences: project.preferences
+            preferences: project.preferences,
+            trash: nil
         )
         #expect(result.completed)
         let list = try await TempRepository.client.worktrees(in: project.url)

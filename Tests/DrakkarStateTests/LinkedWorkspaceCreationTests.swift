@@ -53,9 +53,26 @@ private final class RemovalSpy: WorktreeManager {
         try await inner.workspaces(in: project)
     }
 
-    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+    func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences,
+        trash: TrashRequest?
+    ) async -> RemovalResult {
         if let hook = beforeRemove.withLock({ $0 }) { await hook(project) }
-        return await inner.remove(plan: steps, in: project, preferences: preferences)
+        return await inner.remove(plan: steps, in: project, preferences: preferences, trash: trash)
+    }
+
+    func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
+        await inner.restore(trashed)
+    }
+
+    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] {
+        await inner.purge(trashed)
+    }
+
+    func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {
+        await inner.trashedWorktrees(settings: settings, projects: projects)
     }
 
     func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
@@ -417,8 +434,44 @@ struct LinkedWorkspaceCreationTests {
         await review.runLinkedDelete(.deleteBoth, choice: choice)
         #expect(!repos.exists(backendFolder))
         #expect(!repos.exists(frontendFolder))
+        await repos.app.trash.purgeWaiting()
         #expect(try await repos.git("branch", "--list", "feature/login", in: repos.backend).isEmpty)
         #expect(try await repos.git("branch", "--list", "feature/login", in: repos.frontend).contains("feature/login"))
+    }
+
+    @Test("One Undo of Delete both brings both members back, linked again, with their ignored files")
+    func undoDeleteBoth() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        let backendFolder = repos.linkFolder("ws-1", "backend")
+        let frontendFolder = repos.linkFolder("ws-1", "frontend")
+        try "SECRET=1\n".write(to: frontendFolder.appending(path: ".env"), atomically: true, encoding: .utf8)
+        let linkID = try #require(repos.app.links.first?.id)
+        let primary = try #require(linkedModel(in: backend))
+
+        let review = repos.center.store(for: backend)
+        await review.beginDelete(primary)
+        var choice = try deleteFacts(review).defaultChoice
+        // The untracked `.env` is work the dialog asks about.
+        choice.confirmedLosingWork = true
+        await review.runLinkedDelete(.deleteBoth, choice: choice)
+        #expect(!repos.exists(backendFolder) && !repos.exists(frontendFolder))
+        #expect(repos.app.links.isEmpty)
+        #expect(!frontend.copies.contains { $0.path.lastPathComponent == "frontend" })
+        guard case .deleted(_, _, _, let undo?) = review.notice else {
+            Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+
+        await review.undoDelete(undo)
+        #expect(repos.exists(backendFolder) && repos.exists(frontendFolder))
+        #expect(repos.exists(frontendFolder.appending(path: ".env")))
+        #expect(repos.app.links.map(\.id) == [linkID])
+        #expect(frontend.copies.contains { $0.linkID == linkID })
+        #expect(try await repos.git("branch", "--list", "feature/login", in: repos.frontend).contains("feature/login"))
+        await review.undoDelete(undo)
+        #expect(review.notice.map { if case .failure = $0 { true } else { false } } == true)
     }
 
     @Test("Each project watches its own member folder of a linked workspace, not the other's")
