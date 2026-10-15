@@ -14,7 +14,8 @@ nonisolated enum DemoWorktreeCopies {
 
     /// The copies of the demo `drakkar` project, after its main checkout and workspaces.
     static func entries(project: URL, root: URL) -> [ClassifiedWorktree] {
-        func copy(_ name: String, in parent: URL, owner: AgentWorktreeOwner, lock: String? = nil) -> ClassifiedWorktree {
+        func copy(_ name: String, in parent: URL, owner: AgentWorktreeOwner, lock: String? = nil) -> ClassifiedWorktree
+        {
             let path = parent.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
             return ClassifiedWorktree(
                 worktree: Worktree(path: path, head: nil, branch: "worktree-\(name)", lockReason: lock),
@@ -37,7 +38,10 @@ nonisolated enum DemoWorktreeCopies {
             copy("agent-7c02", in: fix, owner: claude),
             copy("agent-e9b1", in: fix, owner: claude, lock: "claude agent agent-e9b1 (pid 4243)"),
             copy("agent-0f3d", in: fix, owner: codex),
-            external(root.appending(path: ".codex/worktrees/a1f/fix-typo", directoryHint: .isDirectory), branch: "codex/fix-typo"),
+            external(
+                root.appending(path: ".codex/worktrees/a1f/fix-typo", directoryHint: .isDirectory),
+                branch: "codex/fix-typo"
+            ),
             external(root.appending(path: "wip-auth", directoryHint: .isDirectory), branch: "wip-auth", lock: "cursor"),
             external(root.appending(path: "tmp/spike-old", directoryHint: .isDirectory), branch: "spike-old"),
         ]

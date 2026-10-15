@@ -24,8 +24,9 @@ enum WorkspacesSidebarMetrics {
 }
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
-/// "+ New workspace", EXTERNAL, or the Initialize git note in a plain folder. Agents' copies are
-/// listed under the copy they came from (`WorkspacesSidebar+Worktrees.swift`).
+/// "+ New workspace", EXTERNAL, or the Initialize git note in a plain folder.
+///
+/// Agents' copies are listed under the copy they came from (`WorkspacesSidebar+Worktrees.swift`).
 package final class WorkspacesSidebar: FlippedView {
     weak var project: ProjectStore?
     let hooks: WindowHooks
@@ -153,7 +154,9 @@ package final class WorkspacesSidebar: FlippedView {
         into order: inout [Slot],
         tabRows shownTabRows: inout Set<UUID>
     ) {
-        let views: [NSView] = [workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, externalHeader]
+        let views: [NSView] = [
+            workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, externalHeader,
+        ]
         views.forEach { $0.isHidden = !isGit }
         guard isGit else {
             rows.values.forEach { $0.removeFromSuperview() }
@@ -197,7 +200,13 @@ package final class WorkspacesSidebar: FlippedView {
             appendTabRows(of: workspace, project: project, into: &order, shown: &shownTabRows)
             appendAgentCopies(of: workspace, project: project, into: &order)
         }
+        appendPending(project, into: &order)
+        order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
+        appendExternal(project: project, activeTab: activeTab, into: &order)
+    }
 
+    /// The workspace being created and the card of one that could not be.
+    private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
         // The name is not known until the next free ws-N comes back.
         creatingRow.isHidden = project.creatingWorkspace?.name.isEmpty ?? true
         if let pending = project.creatingWorkspace, !pending.name.isEmpty {
@@ -221,13 +230,13 @@ package final class WorkspacesSidebar: FlippedView {
         if let card = errorCard?.1 {
             order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
         }
-        order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
-        appendExternal(project: project, activeTab: activeTab, into: &order)
     }
 
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
-    /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2). Under a missing workspace
-    /// even one tab is listed: its agent keeps running there (`Main.dc.html`, "Proposal — worktrees").
+    /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
+    ///
+    /// Under a missing workspace even one tab is listed: its agent keeps running there (`Main.dc.html`,
+    /// "Proposal — worktrees").
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,

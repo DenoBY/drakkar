@@ -127,6 +127,10 @@ extension WorkspacesSidebar {
         let hooks = self.hooks
         let target = claudePane(in: parent, project: project)
         let parentName = parent.isMain ? project.mainName : parent.name
+        let delete: () -> Void = { [weak project, weak copy] in
+            guard let project, let copy else { return }
+            hooks.deleteWorkspace?(project, copy)
+        }
         row.show([
             RowAction(title: "Review", hint: "What the copy holds against \(parentName)") { [weak project, weak copy] in
                 guard let project, let copy else { return }
@@ -142,11 +146,7 @@ extension WorkspacesSidebar {
                 guard let self, let copy, let parent else { return }
                 self.sendToClaude(copy, parent: parent)
             },
-            RowAction(title: "Delete…", hint: "Remove the copy; the dialog lists the work it holds") {
-                [weak project, weak copy] in
-                guard let project, let copy else { return }
-                hooks.deleteWorkspace?(project, copy)
-            },
+            RowAction(title: "Delete…", hint: "Remove the copy; the dialog lists the work it holds", run: delete),
         ])
         return Slot(row, row.height(forWidth: bounds.width), 0)
     }
@@ -303,48 +303,56 @@ extension WorkspacesSidebar {
         let against =
             copy.parentPath.flatMap(project.workspace(at:)).map { $0.isMain ? project.mainName : $0.name }
             ?? project.mainName
-        var terminal = MenuItem("Open terminal here", icon: .terminal, hint: "A shell tab in this folder") {
-            [weak project, weak copy] in
-            guard let project, let copy else { return }
-            project.openShell(in: copy)
+        // Menu actions hold the project and the copy weakly: the menu may outlive a refresh.
+        func act(_ run: @escaping (ProjectStore, WorkspaceModel) -> Void) -> () -> Void {
+            { [weak project, weak copy] in
+                guard let project, let copy else { return }
+                run(project, copy)
+            }
         }
+        var terminal = MenuItem(
+            "Open terminal here",
+            icon: .terminal,
+            hint: "A shell tab in this folder",
+            action: act { project, copy in project.openShell(in: copy) }
+        )
         terminal.isEnabled = !isMissing
         var entries: [MenuEntry] = [
             .item(
-                MenuItem("Review", icon: .review, hint: "Changes against \(against)") { [weak project, weak copy] in
-                    guard let project, let copy else { return }
-                    hooks.review?(project, copy)
-                }
+                MenuItem(
+                    "Review",
+                    icon: .review,
+                    hint: "Changes against \(against)",
+                    action: act { project, copy in hooks.review?(project, copy) }
+                )
             ),
             .item(terminal),
         ]
         entries += revealItems(for: copy.path, revealing: isMissing ? project.folderToReveal(of: copy) : nil)
         entries.append(.divider)
         if copy.lock != nil, !isMissing {
+            let unlock: () -> Void = { [weak self, weak copy] in
+                guard let self, let copy else { return }
+                self.confirmUnlock(copy)
+            }
             entries.append(
-                .item(
-                    MenuItem("Unlock…", icon: .unlock, hint: "Remove the lock git keeps on it") {
-                        [weak self, weak copy] in
-                        guard let self, let copy else { return }
-                        self.confirmUnlock(copy)
-                    }
-                )
+                .item(MenuItem("Unlock…", icon: .unlock, hint: "Remove the lock git keeps on it", action: unlock))
             )
         }
-        var last: MenuItem
-        if isMissing {
-            last = MenuItem("Forget…", icon: .trash, hint: "Close its tabs and remove the row") {
-                [weak project, weak copy] in
-                guard let project, let copy else { return }
-                project.requestForget(copy)
-            }
-        } else {
-            last = MenuItem("Delete…", icon: .trash, hint: "Remove it; the dialog lists the work it holds") {
-                [weak project, weak copy] in
-                guard let project, let copy else { return }
-                hooks.deleteWorkspace?(project, copy)
-            }
-        }
+        var last =
+            isMissing
+            ? MenuItem(
+                "Forget…",
+                icon: .trash,
+                hint: "Close its tabs and remove the row",
+                action: act { project, copy in project.requestForget(copy) }
+            )
+            : MenuItem(
+                "Delete…",
+                icon: .trash,
+                hint: "Remove it; the dialog lists the work it holds",
+                action: act { project, copy in hooks.deleteWorkspace?(project, copy) }
+            )
         last.isDestructive = true
         entries.append(.item(last))
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
