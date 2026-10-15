@@ -41,9 +41,11 @@ final class DiskWorkspaces {
     let settings = FakeSettings()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
-    /// The services' hook server and process runner; a silent fake and the harness's runner unless a test passes its own.
+    /// The services' hook server, process runner and file watcher; a silent fake, the harness's runner
+    /// and a watcher that never reports unless a test passes its own.
     private let hookServer: any HookServer
     private let serviceRunner: any ProcessRunner
+    private let fileWatcher: any FileWatcher
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Creates the repositories, each with one commit on `main`.
@@ -52,11 +54,14 @@ final class DiskWorkspaces {
     ///   - repositories: Folder names; a name may hold `/` for a repository deeper down.
     ///   - hookServer: The app's hook server; a fake that never reports by default.
     ///   - serviceRunner: The runner of the app's services; the harness's own by default.
+    ///   - fileWatcher: The app's file watcher; one that never reports by default, so tests refresh
+    ///     themselves.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
         hookServer: any HookServer = FakeHookServer(),
-        serviceRunner: (any ProcessRunner)? = nil
+        serviceRunner: (any ProcessRunner)? = nil,
+        fileWatcher: any FileWatcher = FakeWatcher()
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -66,6 +71,7 @@ final class DiskWorkspaces {
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.hookServer = hookServer
         self.serviceRunner = serviceRunner ?? runner
+        self.fileWatcher = fileWatcher
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -73,7 +79,7 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            )
+            ).watching(with: fileWatcher)
         )
         center = Self.reviewCenter()
         for name in repositories {
@@ -138,7 +144,7 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            )
+            ).watching(with: fileWatcher)
         )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
@@ -324,6 +330,15 @@ final class DiskWorkspaces {
         }
         await project.refreshGit()
         return try #require(project.workspaces.first { !before.contains($0.path) })
+    }
+}
+
+extension StoreServices {
+    /// The services with `watcher` in place of theirs.
+    fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
+        var services = self
+        services.fileWatcher = watcher
+        return services
     }
 }
 

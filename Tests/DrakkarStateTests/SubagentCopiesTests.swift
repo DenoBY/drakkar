@@ -59,11 +59,18 @@ struct SubagentCopiesTests {
         )
     }
 
-    /// Runs the hook as Claude Code does for the main checkout's agent and returns the copy's path.
-    private func makeCopy(_ fixture: Fixture, name: String, session: String = session) async throws -> String {
-        let environment = fixture.project.workspaceEnvironment(of: fixture.tab)
+    /// Runs the hook as Claude Code does for the agent of `tab` in `folder` (the main checkout's by
+    /// default) and returns the copy's path.
+    private func makeCopy(
+        _ fixture: Fixture,
+        name: String,
+        session: String = session,
+        in folder: URL? = nil,
+        tab: TabModel? = nil
+    ) async throws -> String {
+        let environment = fixture.project.workspaceEnvironment(of: tab ?? fixture.tab)
         let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": session, "cwd": fixture.disk.repo().path(percentEncoded: false),
+            "session_id": session, "cwd": (folder ?? fixture.disk.repo()).path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
         let result = try await fixture.disk.runner.run(
@@ -159,6 +166,43 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a2"))
+    }
+
+    @Test("A workspace's copies with commits stay until the workspace merges them, then go with their branches")
+    func workspaceCopiesGoAfterMerge() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
+        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        var paths: [String] = []
+        for (id, file) in [("b1", "alpha.txt"), ("b2", "beta.txt")] {
+            send(fixture, .subagentStart, subagent: id)
+            let path = try await makeCopy(fixture, name: "agent-\(id)", in: workspace.path, tab: tab)
+            try disk.write(file, "\(file)\n", in: URL(filePath: path))
+            try await disk.commitAll("Add \(file)", in: URL(filePath: path))
+            paths.append(path)
+        }
+        await project.refreshGit()
+        for id in ["b1", "b2"] { send(fixture, .subagentStop, subagent: id) }
+        #expect(await settled(fixture))
+        for path in paths {
+            let model = try #require(copy(fixture, at: path))
+            #expect(model.parentPath.map(PathKey.normalized) == PathKey.normalized(workspace.path))
+            guard case .unmerged = model.copyState else {
+                Issue.record("expected unmerged, got \(String(describing: model.copyState))")
+                continue
+            }
+        }
+
+        for id in ["b1", "b2"] {
+            try await disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-\(id)", in: workspace.path)
+        }
+        await project.refreshGit()
+        for path in paths {
+            #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: path)) })
+        }
+        #expect(await settled(fixture))
+        #expect(try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo()).isEmpty)
     }
 
     @Test("PostToolUse of a completed Agent call frees the copy it names when SubagentStop never came")

@@ -12,6 +12,8 @@ final class RecordingHookServer: HookServer {
     /// Every event delivered so far.
     final class Log: Sendable {
         let events = Mutex<[HookEvent]>([])
+        /// Every event delivered so far with the time it arrived.
+        let arrivals = Mutex<[(event: HookEvent, at: Date)]>([])
     }
 
     let received = Log()
@@ -26,6 +28,7 @@ final class RecordingHookServer: HookServer {
         forwarding = Task {
             for await event in source {
                 received.events.withLock { $0.append(event) }
+                received.arrivals.withLock { $0.append((event, Date())) }
                 continuation.yield(event)
             }
             continuation.finish()
@@ -57,6 +60,8 @@ final class RecordingHookServer: HookServer {
 final class RecordingRunner: ProcessRunner {
     let inner: SystemProcessRunner
     let gitFolders = Mutex<[String]>([])
+    /// The arguments of every git command it runs, from the subcommand on.
+    let gitCommands = Mutex<[[String]]>([])
 
     init(inner: SystemProcessRunner) {
         self.inner = inner
@@ -66,6 +71,10 @@ final class RecordingRunner: ProcessRunner {
         if request.executable == "git" {
             let folder = request.currentDirectory.map { $0.resolvingSymlinksInPath().path(percentEncoded: false) } ?? ""
             gitFolders.withLock { $0.append(folder) }
+            // Without the `-c name=value` options the git client puts first.
+            var arguments = request.arguments[...]
+            while arguments.first == "-c", arguments.count >= 2 { arguments = arguments.dropFirst(2) }
+            gitCommands.withLock { $0.append(Array(arguments)) }
         }
         return inner.stream(request)
     }
@@ -143,10 +152,17 @@ struct LiveClaudeTests {
 
     private func fixture(
         repositories: [String] = ["repo"],
+        serviceRunner: (any ProcessRunner)? = nil,
+        fileWatcher: any FileWatcher = FakeWatcher(),
         prepare: (DiskWorkspaces) async throws -> Void = { _ in }
     ) async throws -> Fixture {
         let hooks = RecordingHookServer()
-        let disk = try await DiskWorkspaces(repositories: repositories, hookServer: hooks)
+        let disk = try await DiskWorkspaces(
+            repositories: repositories,
+            hookServer: hooks,
+            serviceRunner: serviceRunner,
+            fileWatcher: fileWatcher
+        )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await hooks.start()
@@ -610,6 +626,205 @@ struct LiveClaudeTests {
         #expect(!listed.contains { $0.hasPrefix(folder) })
         let branches = try await fixture.disk.git("branch", "--list", "drakkar/agent-*", in: fixture.disk.repo())
         #expect(branches.isEmpty)
+    }
+
+    // MARK: - 12: two subagents commit, the main agent merges them
+
+    /// What the test saw of one subagent's copy while `claude` ran.
+    @MainActor
+    private final class Watch {
+        /// By subagent id.
+        var copies: [String: WatchedCopy] = [:]
+    }
+
+    @MainActor
+    private final class WatchedCopy {
+        let path: URL
+        let agentID: String
+        var marker: [String: Any]?
+        var head: String?
+        var commits = 0
+        /// When the workspace's HEAD first held the copy's commits.
+        var mergedAt: Date?
+        /// When the copy was seen after its SubagentStop with commits the workspace lacked.
+        var keptUnmergedAt: Date?
+        /// The sidebar's state of the copy at that time, and the workspace it was listed under.
+        var sidebar: String?
+        var goneAt: Date?
+        /// Whether the workspace held the copy's last commit when the folder went.
+        var mergedWhenGone: Bool?
+
+        init(path: URL, agentID: String) {
+            self.path = path
+            self.agentID = agentID
+        }
+    }
+
+    @Test("12: isolated subagents commit, the main agent merges them, copies go away")
+    func subagentsMerged() async throws {
+        let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
+        // The real watcher: nothing but its refreshes tells Drakkar about the copies and the merge.
+        let fixture = try await fixture(serviceRunner: runner, fileWatcher: SystemFileWatcher())
+        let (disk, workspace) = (fixture.disk, fixture.parent)
+        let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
+        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
+        let base = try await disk.git("rev-parse", "HEAD", in: workspace.path)
+        // Claude Code may call the WorktreeRemove script itself: it logs each call before it acts.
+        let removeScript = WorktreeHooks.paths(in: AppSupportFolder(url: fixture.support)).remove
+        let scriptLog = disk.base.appending(path: "worktree-remove.log")
+        let script = try String(contentsOf: removeScript, encoding: .utf8)
+        try script.replacingOccurrences(
+            of: "input=$(cat)\n",
+            with: "input=$(cat)\nprintf '%s\\n' \"$input\" >> '\(scriptLog.path(percentEncoded: false))'\n"
+        ).write(to: removeScript, atomically: false, encoding: .utf8)
+        fixture.hooks.received.events.withLock { $0 = [] }
+        fixture.hooks.received.arrivals.withLock { $0 = [] }
+        runner.gitCommands.withLock { $0 = [] }
+        let started = Date()
+        let watch = Watch()
+        let poller = Task { @MainActor in
+            while !Task.isCancelled {
+                await observe(watch, fixture: fixture)
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+        let run = try await claude(
+            "Start two subagents in parallel — two Agent tool calls in one message, each with isolation "
+                + "\"worktree\" and subagent_type \"general-purpose\". The first must create the file alpha.txt "
+                + "with the line `alpha` and commit it with `git add alpha.txt && git commit -m 'Add alpha'`; "
+                + "the second the same with beta.txt, the line `beta` and the message 'Add beta'. Each subagent "
+                + "reports its branch (`git branch --show-current`) and stops. When both have finished, merge "
+                + "both subagent branches into the current branch here with `git merge --no-edit <branch>`, "
+                + "one after the other. Then answer with the output of `git log --oneline -5`.",
+            in: workspace.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--allowedTools", "Bash,Agent,Write,Edit,Read"],
+            environment: environment
+        )
+        // The run's SessionEnd checks every copy; the folder watcher's refresh after the merge may come later.
+        for _ in 0..<200 where watch.copies.count < 2 || watch.copies.values.contains(where: { $0.goneAt == nil }) {
+            await observe(watch, fixture: fixture)
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        poller.cancel()
+        await poller.value
+
+        let arrivals = fixture.hooks.received.arrivals.withLock { $0 }
+        let timeline = arrivals.compactMap { arrival -> String? in
+            let event = arrival.event
+            switch event.name {
+            case .subagentStart, .subagentStop, .sessionEnd, .stop:
+                break
+            case .postToolUse where event.toolName == "Agent":
+                break
+            default:
+                return nil
+            }
+            let who = event.subagentID ?? event.toolAgentID ?? event.toolStatus ?? ""
+            return String(format: "%.1fs %@ %@", arrival.at.timeIntervalSince(started), "\(event.name)", who)
+        }
+        LiveClaude.report("12: hook timeline \(timeline)")
+        let shell = run.calls.filter { $0.name == "Bash" }.compactMap { $0.input["command"] as? String }
+        LiveClaude.report("12: main agent's shell commands \(shell)")
+        #expect(run.calls.filter { $0.name == "Agent" }.count == 2)
+
+        #expect(watch.copies.count == 2)
+        let removals = runner.gitCommands.withLock { commands in
+            commands.filter { $0.starts(with: ["worktree", "remove"]) || $0.starts(with: ["branch", "-d"]) }
+        }
+        LiveClaude.report("12: Drakkar's removals \(removals)")
+        let scriptCalls = (try? String(contentsOf: scriptLog, encoding: .utf8)) ?? ""
+        LiveClaude.report("12: WorktreeRemove script calls \(scriptCalls.split(separator: "\n"))")
+        let normalized = { (path: String) in PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory)) }
+        let folderKey = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
+        for copy in watch.copies.values.sorted(by: { $0.agentID < $1.agentID }) {
+            let since = { (date: Date?) in date.map { String(format: "%.1fs", $0.timeIntervalSince(started)) } ?? "-" }
+            LiveClaude.report(
+                "12: copy \(copy.path.lastPathComponent) commits \(copy.commits), marker "
+                    + "\(LiveClaude.json(copy.marker ?? [:])); kept unmerged after stop \(since(copy.keptUnmergedAt)) "
+                    + "sidebar \(copy.sidebar ?? "-"); merged \(since(copy.mergedAt)); gone \(since(copy.goneAt)) "
+                    + "merged when gone \(String(describing: copy.mergedWhenGone))"
+            )
+            #expect(PathKey.normalized(copy.path).hasPrefix(folderKey + "/agent-"))
+            #expect(copy.marker?["createdBy"] as? String == "subagent")
+            #expect(copy.marker?["agentName"] as? String == SubagentCopy.name(agentID: copy.agentID))
+            #expect(copy.marker?["base"] as? String == base)
+            #expect(copy.path.lastPathComponent == SubagentCopy.name(agentID: copy.agentID))
+            #expect(copy.commits >= 1)
+            #expect(copy.keptUnmergedAt != nil)
+            #expect(copy.sidebar?.hasPrefix("unmerged") == true)
+            #expect(copy.sidebar?.hasSuffix(" under \(workspace.path.lastPathComponent)") == true)
+            #expect(copy.goneAt != nil)
+            #expect(copy.mergedWhenGone == true)
+            // Drakkar's own git, not Claude Code's WorktreeRemove hook, removed the copy and its branch.
+            let key = PathKey.normalized(copy.path)
+            #expect(removals.contains { $0.starts(with: ["worktree", "remove"]) && $0.last.map(normalized) == key })
+            #expect(removals.contains(["branch", "-d", "drakkar/" + SubagentCopy.name(agentID: copy.agentID)]))
+        }
+
+        let files = try await disk.git("ls-tree", "--name-only", "HEAD", in: workspace.path)
+        #expect(files.contains("alpha.txt") && files.contains("beta.txt"))
+        let listed = try await disk.listedWorktrees(in: disk.repo())
+        LiveClaude.report("12: worktrees after \(listed.map { URL(filePath: $0).lastPathComponent })")
+        #expect(!listed.contains { $0.hasPrefix(folder) || $0.contains("/.claude/worktrees/") })
+        #expect(!disk.exists(disk.repo().appending(path: ".claude/worktrees")))
+        let branches = try await disk.git("branch", "--format=%(refname:short)", in: disk.repo())
+        LiveClaude.report("12: branches after \(branches.split(separator: "\n"))")
+        #expect(Set(branches.split(separator: "\n").map(String.init)) == ["main", "feature/login-redirect"])
+    }
+
+    /// Takes one look at the subagents' copies: their markers and commits, the sidebar's row while one
+    /// waits to be merged, and whether the workspace held a copy's work when its folder went.
+    private func observe(_ watch: Watch, fixture: Fixture) async {
+        let events = fixture.hooks.received.events.withLock { $0 }
+        for event in events where event.name == .subagentStart {
+            guard let id = event.subagentID, let path = event.cwd, watch.copies[id] == nil else { continue }
+            watch.copies[id] = WatchedCopy(path: path, agentID: id)
+        }
+        let stopped = Set(events.filter { $0.name == .subagentStop }.compactMap(\.subagentID))
+        guard let target = try? await fixture.disk.git("rev-parse", "HEAD", in: fixture.parent.path) else { return }
+        for copy in watch.copies.values where copy.goneAt == nil {
+            await look(at: copy, target: target, stopped: stopped.contains(copy.agentID), fixture: fixture)
+        }
+    }
+
+    /// One look at a copy against the workspace's HEAD `target`.
+    private func look(at copy: WatchedCopy, target: String, stopped: Bool, fixture: Fixture) async {
+        let disk = fixture.disk
+        guard disk.exists(copy.path.appending(path: ".git")) else {
+            guard let head = copy.head else { return }
+            copy.goneAt = Date()
+            let merged = try? await disk.git("merge-base", "--is-ancestor", head, target, in: disk.repo())
+            copy.mergedWhenGone = merged != nil
+            return
+        }
+        if copy.marker == nil, let gitdir = try? await disk.git("rev-parse", "--absolute-git-dir", in: copy.path),
+            let data = FileManager.default.contents(atPath: gitdir + "/drakkar.json")
+        {
+            copy.marker = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        guard let head = try? await disk.git("rev-parse", "HEAD", in: copy.path),
+            let count = try? await disk.git("rev-list", "--count", "\(target)..\(head)", in: copy.path),
+            let missing = Int(count)
+        else { return }
+        copy.head = head
+        copy.commits = max(copy.commits, missing)
+        if missing == 0 {
+            if copy.commits > 0, copy.mergedAt == nil { copy.mergedAt = Date() }
+            return
+        }
+        // Kept after its subagent stopped, with work the workspace lacks: what does the sidebar show?
+        guard stopped, copy.sidebar?.hasPrefix("unmerged") != true else { return }
+        copy.keptUnmergedAt = copy.keptUnmergedAt ?? Date()
+        let key = PathKey.normalized(copy.path)
+        if let model = fixture.project.agentWorktrees.values.joined().first(where: {
+            PathKey.normalized($0.path) == key
+        }) {
+            let parent = model.parentPath?.lastPathComponent ?? "-"
+            copy.sidebar = "\(model.copyState.map { "\($0)" } ?? "nil") under \(parent)"
+        }
     }
 }
 
