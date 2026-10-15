@@ -47,7 +47,8 @@ enum ProjectDialogs {
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
         let settingsNote = SettingsNote(hooks: hooks)
 
-        let canKeep = request.paneID == nil
+        // Forget removes the row, so an agent kept running would have nowhere to show.
+        let canKeep = request.paneID == nil && request.forgetting == nil
         var parts: [NSView] = [line]
         if canKeep { parts += [hint, dontAsk, settingsNote] }
         let body = TextDialogBody(parts, spacing: DesignTokens.Space.s12)
@@ -59,7 +60,7 @@ enum ProjectDialogs {
         keep.toolTip = "The tab closes; the session keeps running. Click the row in the sidebar to open it again"
         let accessory = TitleName(glyph: "✻", name: name + "?")
         let dialog = DialogView(
-            title: "Close",
+            title: request.forgetting == nil ? "Close" : "Forget",
             accessory: accessory,
             width: ProjectDialogMetrics.closeWidth,
             body: body,

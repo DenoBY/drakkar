@@ -112,6 +112,10 @@ package final class WindowHooks {
     package var openSettings: ((String?) -> Void)?
     /// Install in terminal: types an install command, not run, in a new shell pane of the project.
     package var installInTerminal: ((ProjectStore, String) -> Void)?
+    /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.
+    package var typeInAgent: ((ProjectStore, PaneModel, String) -> Void)?
+    /// Workspace settings… of a project: setup, teardown and the files copied into new workspaces.
+    package var openWorkspaceSettings: ((ProjectStore) -> Void)?
 
     /// Creates hooks that do nothing until they are set.
     package init() {}

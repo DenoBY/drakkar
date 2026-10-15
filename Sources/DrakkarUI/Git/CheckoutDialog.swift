@@ -115,7 +115,12 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             label.attributedStringValue = GitFormat.caps(group.title)
             rows.append(label)
             for target in group.targets {
-                let row = TargetRow(target: target, isSelected: target.id == store.selectedID, needle: needle)
+                let row = TargetRow(
+                    target: target,
+                    isSelected: target.id == store.selectedID,
+                    needle: needle,
+                    project: store.project
+                )
                 row.onClick = { [weak self] in
                     self?.store.select(target)
                 }
@@ -157,7 +162,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             let remote = store.remoteBranch(of: target)
             return "Checks out a new local \(remote.branch) that tracks \(remote.remote)."
         case .inWorkspace(let workspace):
-            return "\(target.name) is checked out in workspace \(workspace)."
+            return "\(target.name) is checked out \(store.project.checkedOutNote(holder: workspace))."
         }
     }
 
@@ -250,7 +255,7 @@ private final class TargetRow: ClickableSurface {
     private let subject = TextLabel("", font: Typography.row, color: Theme.Color.textMuted)
     private let meta: TextLabel
 
-    init(target: CheckoutTarget, isSelected: Bool, needle: String) {
+    init(target: CheckoutTarget, isSelected: Bool, needle: String, project: ProjectStore) {
         targetID = target.id
         let busy = !target.isAvailable
         let isRef = target.kind != .tag && target.kind != .commit
@@ -263,7 +268,7 @@ private final class TargetRow: ClickableSurface {
             case .tag: target.hash.map(GitText.short) ?? ""
             case .local: "local"
             case .remote: "remote"
-            case .inWorkspace(let workspace): "in workspace \(workspace)"
+            case .inWorkspace(let holder): project.checkedOutNote(holder: holder)
             case .commit: target.date.map { GitFormat.date($0) } ?? ""
             }
         meta = TextLabel(
@@ -324,5 +329,13 @@ private final class TargetRow: ClickableSurface {
         place(name, x: x, height: bounds.height, width: nameWidth)
         x += nameWidth + gap
         place(subject, x: x, height: bounds.height, width: max(0, right - metaWidth - gap - x))
+    }
+}
+
+extension ProjectStore {
+    /// The note of a branch another worktree holds: `in workspace ring-buffer`, or `in agent-31c0` for a
+    /// worktree that is not a workspace.
+    func checkedOutNote(holder: String) -> String {
+        workspaces.contains { $0.name == holder } ? "in workspace \(holder)" : "in \(holder)"
     }
 }

@@ -311,6 +311,49 @@ extension ProjectStore {
         scheduleRefresh()
     }
 
+    /// Forgets a missing copy, asking first with the close dialog when one of its tabs is busy.
+    package func requestForget(_ copy: WorkspaceModel) {
+        let busy = tabs.filter { $0.workspacePath == copy.path && $0.isBusy }
+        guard !busy.isEmpty, app?.settings.askBeforeClosingRunningPane ?? true else {
+            forgetMissing(copy)
+            return
+        }
+        dialog = .close(CloseRequest(tabIDs: busy.map(\.id), forgetting: copy.path))
+    }
+
+    /// The folder Show in Finder reveals for a copy: its own, or the nearest one above it that is
+    /// still there when the copy's folder is gone.
+    package func folderToReveal(of copy: WorkspaceModel) -> URL {
+        var folder = copy.path
+        // Bounded by the depth of the path; `/` always exists.
+        for _ in copy.path.pathComponents {
+            if services.files.kind(of: folder) == .folder { return folder }
+            folder = folder.deletingLastPathComponent()
+        }
+        return folder
+    }
+
+    // MARK: - External actions
+
+    /// Opens a shell tab in a copy's folder: Open terminal here on an agent's copy or external worktree.
+    package func openShell(in copy: WorkspaceModel) {
+        addTab(in: copy.path, kind: .shell, start: nil)
+    }
+
+    /// Removes git's lock from a worktree (Unlock…), then lists the copies again.
+    ///
+    /// The sidebar asks first, showing the lock's reason.
+    package func unlock(_ copy: WorkspaceModel) async {
+        guard copy.lock != nil, !copy.isMain else { return }
+        do {
+            try await services.git.unlockWorktree(at: copy.path, in: project.root)
+        } catch {
+            notice = .failure(title: "\(copy.name) not unlocked", detail: String(describing: error))
+            return
+        }
+        scheduleRefresh()
+    }
+
     // MARK: - Watching
 
     /// Returns the filter that leaves out agents' copies and external worktrees but keeps git's records

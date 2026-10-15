@@ -216,6 +216,10 @@ extension ProjectStore {
         dialog = nil
         guard answer != .cancel else { return }
         if dontAskAgain { app?.stopAskingBeforeClose() }
+        if let path = request.forgetting {
+            if let copy = workspace(at: path) { forgetMissing(copy) }
+            return
+        }
         for id in request.tabIDs {
             guard let tab = tab(id: id) else { continue }
             if let paneID = request.paneID, let pane = tab.panes[paneID] {

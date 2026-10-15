@@ -48,6 +48,10 @@ package final class StatusDotView: NSView {
     package var showsHalo = false {
         didSet { needsDisplay = true }
     }
+    /// Colour of the idle ring: muted, or yellow and red for an abandoned copy and a missing folder.
+    package var ringColor = Theme.Color.statusIdle {
+        didSet { needsDisplay = true }
+    }
     private let diameter: CGFloat
 
     /// Creates a dot `diameter` points wide.
@@ -88,7 +92,7 @@ package final class StatusDotView: NSView {
             let inset = Metrics.idleRingWidth / 2
             let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
             ring.lineWidth = Metrics.idleRingWidth
-            Theme.Color.statusIdle.nsColor.setStroke()
+            ringColor.nsColor.setStroke()
             ring.stroke()
         }
     }

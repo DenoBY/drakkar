@@ -1,0 +1,377 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Sizes of the worktree rows, from the "Proposal — worktrees" block of `Main.dc.html`.
+enum WorktreeRowMetrics {
+    /// `⑂ N agent worktrees`: `padding-left: 30px`, the chevron hangs 14 to the left of it.
+    static let groupIndent: CGFloat = 30
+    static let chevronX: CGFloat = 16
+    static let chevronSize: CGFloat = 10
+    /// The chevron's `margin-right: 4px`.
+    static let chevronGap: CGFloat = 4
+    /// A copy's row: `padding-left: 44px`.
+    static let copyIndent: CGFloat = 44
+    /// The `⑂` icon: 13 points in a 14-point column.
+    static let iconColumn: CGFloat = 14
+    static let iconSize: CGFloat = 13
+    /// Gap between the icon, the name and the state (`gap: 8px`), and the right padding.
+    static let gap: CGFloat = 8
+    static let rightPadding: CGFloat = 10
+    /// The copy's folder name, mono 12.
+    static let nameFont: Double = 12
+    /// Dot and word of a state: 7-point dot, `gap: 6px`.
+    static let stateGap: CGFloat = 6
+    /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
+    static let actionFont: Double = 11.5
+    static let actionLine: CGFloat = 18
+    static let actionGapX: CGFloat = 10
+    static let actionGapY: CGFloat = 2
+    static let actionBottom: CGFloat = 4
+    /// Left edge of the links: under a copy's name, or under a workspace's name.
+    static let copyActionIndent: CGFloat = 70
+    static let workspaceActionIndent: CGFloat = 30
+    /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
+    /// to stay inside the sidebar's clip.
+    static let externalChevronX: CGFloat = -2
+    static let labelPadding: CGFloat = 10
+    static let countWidth: CGFloat = 30
+    /// The lock after an external worktree's name.
+    static let lockSize: CGFloat = 12
+    static let lockGap: CGFloat = 6
+}
+
+/// What the right end of a copy's row shows: its state, or `missing`.
+enum CopyStateDisplay: Equatable {
+    case state(AgentCopyState)
+    case missing
+
+    init(_ copy: WorkspaceModel) {
+        if copy.availability == .missing {
+            self = .missing
+        } else {
+            self = .state(copy.copyState ?? .clean)
+        }
+    }
+}
+
+/// A copy's state at the end of its row: `● working`, `+24 −3 unmerged`, `○ abandoned`,
+/// `no agent running`, `○ clean`, `○ missing`.
+final class CopyStateView: FlippedView {
+    private let dot = StatusDotView(diameter: Metrics.dotMedium)
+    private let word = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private var display: CopyStateDisplay?
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(dot)
+        addSubview(word)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ display: CopyStateDisplay) {
+        guard display != self.display else { return }
+        self.display = display
+        dot.isHidden = false
+        dot.ringColor = Theme.Color.statusIdle
+        word.use(DesignTokens.Text.caption)
+        word.color = Theme.Color.textMuted
+        switch display {
+        case .missing:
+            dot.style = .idle
+            dot.ringColor = Theme.Color.statusError
+            word.color = Theme.Color.statusError
+            word.stringValue = "missing"
+        case .state(.working):
+            dot.style = .working
+            word.stringValue = "working"
+        case .state(.abandoned):
+            dot.style = .idle
+            dot.ringColor = Theme.Color.statusWaiting
+            word.color = Theme.Color.statusWaiting
+            word.stringValue = "abandoned"
+        case .state(.unmerged(let additions, let deletions)):
+            dot.isHidden = true
+            word.attributedStringValue = Self.unmerged(additions: additions, deletions: deletions)
+        case .state(.noAgentRunning):
+            dot.isHidden = true
+            word.stringValue = "no agent running"
+        case .state(.clean):
+            dot.style = .idle
+            word.stringValue = "clean"
+        }
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    /// `+24 −3 unmerged` in mono: the counts green and red, the word muted.
+    private static func unmerged(additions: Int, deletions: Int) -> NSAttributedString {
+        let font = DesignTokens.Text.monoSmall.nsFont
+        let text = NSMutableAttributedString()
+        func append(_ string: String, _ color: RGBA) {
+            text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color.nsColor]))
+        }
+        if additions > 0 { append("+\(additions)", Theme.Color.statusDone) }
+        if deletions > 0 { append((additions > 0 ? " " : "") + "−\(deletions)", Theme.Color.statusError) }
+        // The board's `gap: 6px` between the counts and the word, as two spaces of mono 11.
+        append(text.length > 0 ? "  unmerged" : "unmerged", Theme.Color.textMuted)
+        return text
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let dotWidth = dot.isHidden ? 0 : Metrics.dotMedium + WorktreeRowMetrics.stateGap
+        return NSSize(width: dotWidth + word.fittingWidth, height: word.fittingSize.height)
+    }
+
+    override var fittingSize: NSSize { intrinsicContentSize }
+
+    override func layout() {
+        super.layout()
+        let size = Metrics.dotMedium
+        dot.frame = NSRect(x: 0, y: (bounds.height - size) / 2, width: size, height: size)
+        let x = dot.isHidden ? 0 : size + WorktreeRowMetrics.stateGap
+        place(word, x: x, height: bounds.height, width: bounds.width - x)
+    }
+}
+
+/// `⑂ N agent worktrees` under a workspace or YOUR BRANCH: a chevron, the count and, while closed,
+/// the most important state of the copies.
+final class WorktreeGroupRow: Surface {
+    var onToggle: (() -> Void)?
+    private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
+    private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
+    private let title = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
+    private let state = CopyStateView()
+
+    init() {
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        showsPointingHand = true
+        [chevron, icon, title, state].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the count of copies; `rollup` is the state the closed row shows, `nil` while open.
+    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?) {
+        chevron.icon = isOpen ? .chevronDown : .chevronRight
+        title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
+        state.isHidden = rollup == nil
+        if let rollup { state.show(rollup) }
+        toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = WorktreeRowMetrics
+        let height = bounds.height
+        let chevronTop = (height - Dims.chevronSize) / 2
+        chevron.frame = NSRect(x: Dims.chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
+        let iconX = Dims.chevronX + Dims.chevronSize + Dims.chevronGap + Dims.gap
+        let iconTop = (height - Dims.iconSize) / 2
+        let iconInset = (Dims.iconColumn - Dims.iconSize) / 2
+        icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
+        var right = bounds.width - Dims.rightPadding
+        if !state.isHidden {
+            let width = state.intrinsicContentSize.width
+            state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+            right -= width + Dims.gap
+        }
+        let titleX = iconX + Dims.iconColumn + Dims.gap
+        place(title, x: titleX, height: height, width: max(0, right - titleX))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onToggle?() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+}
+
+/// One agent's copy under an open `⑂` row: icon, folder name in mono, state.
+final class AgentCopyRow: Surface {
+    var onOpen: (() -> Void)?
+    /// Opens the row menu at a point in window coordinates.
+    var onMenu: ((NSPoint) -> Void)?
+    private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
+    private let name: TextLabel
+    private let state = CopyStateView()
+
+    init() {
+        let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
+        name = TextLabel("", font: font, color: Theme.Color.textBody)
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        showsPointingHand = true
+        [icon, name, state].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(name: String, state display: CopyStateDisplay, hint: String) {
+        self.name.stringValue = name
+        state.show(display)
+        toolTip = hint
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = WorktreeRowMetrics
+        let height = bounds.height
+        let inset = (Dims.iconColumn - Dims.iconSize) / 2
+        icon.frame = NSRect(
+            x: Dims.copyIndent + inset,
+            y: (height - Dims.iconSize) / 2,
+            width: Dims.iconSize,
+            height: Dims.iconSize
+        )
+        let width = state.intrinsicContentSize.width
+        let right = bounds.width - Dims.rightPadding
+        state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+        let nameX = Dims.copyIndent + Dims.iconColumn + Dims.gap
+        place(name, x: nameX, height: height, width: max(0, right - width - Dims.gap - nameX))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpen?() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMenu?(event.locationInWindow)
+    }
+}
+
+/// An action link under a row, such as Review or Forget.
+struct RowAction {
+    var title: String
+    var hint: String
+    var isEnabled = true
+    var run: () -> Void
+}
+
+/// Accent links under a row, wrapping onto a second line in a narrow sidebar:
+/// `Review  Send to claude  Delete…`, `Forget  Show in Finder`.
+final class RowActionsView: FlippedView {
+    private let indent: CGFloat
+    private var buttons: [ChromeButton] = []
+
+    init(indent: CGFloat) {
+        self.indent = indent
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ actions: [RowAction]) {
+        if buttons.map(\.title) != actions.map(\.title) {
+            buttons.forEach { $0.removeFromSuperview() }
+            buttons = actions.map { action in
+                let button = ChromeButton(action.title, style: .link)
+                button.textFont = DesignTokens.Text.body.resized(to: WorktreeRowMetrics.actionFont)
+                addSubview(button)
+                return button
+            }
+        }
+        for (button, action) in zip(buttons, actions) {
+            button.onPress = action.run
+            button.toolTip = action.hint
+            button.isEnabled = action.isEnabled
+        }
+        needsLayout = true
+    }
+
+    /// The links' frames from the left edge, wrapped at `width`.
+    private func frames(forWidth width: CGFloat) -> [NSRect] {
+        typealias Dims = WorktreeRowMetrics
+        var x = indent
+        var y: CGFloat = 0
+        return buttons.map { button in
+            let buttonWidth = button.intrinsicContentSize.width
+            if x > indent, x + buttonWidth > width - Dims.rightPadding {
+                x = indent
+                y += Dims.actionLine + Dims.actionGapY
+            }
+            defer { x += buttonWidth + Dims.actionGapX }
+            return NSRect(x: x, y: y, width: buttonWidth, height: Dims.actionLine)
+        }
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        (frames(forWidth: width).last?.maxY ?? 0) + WorktreeRowMetrics.actionBottom
+    }
+
+    override func layout() {
+        super.layout()
+        for (button, frame) in zip(buttons, frames(forWidth: bounds.width)) { button.frame = frame }
+    }
+}
+
+/// `› EXTERNAL  3`: the closed group of worktrees Drakkar did not make, at the bottom of the list.
+final class ExternalHeader: Surface {
+    var onToggle: (() -> Void)?
+    private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
+    private let label = SectionLabel()
+    private let count = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+
+    init() {
+        super.init()
+        showsPointingHand = true
+        label.text = "EXTERNAL"
+        count.alignment = .right
+        [chevron, label, count].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(count: Int, isOpen: Bool) {
+        chevron.icon = isOpen ? .chevronDown : .chevronRight
+        self.count.stringValue = "\(count)"
+        toolTip =
+            isOpen
+            ? "Hide the worktrees of this repository that Drakkar did not make"
+            : "Worktrees of this repository that Drakkar did not make"
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = WorktreeRowMetrics
+        let height = bounds.height
+        chevron.frame = NSRect(
+            x: Dims.externalChevronX,
+            y: (height - Dims.chevronSize) / 2,
+            width: Dims.chevronSize,
+            height: Dims.chevronSize
+        )
+        label.frame = bounds
+        place(
+            count,
+            x: bounds.width - Dims.labelPadding - Dims.countWidth,
+            height: height,
+            width: Dims.countWidth
+        )
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onToggle?() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+}

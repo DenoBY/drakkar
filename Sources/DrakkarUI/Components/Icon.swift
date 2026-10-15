@@ -7,7 +7,7 @@ package enum Icon: Sendable, CaseIterable {
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
-    case eye, eyeOff, lock, symlink, gear
+    case eye, eyeOff, lock, symlink, gear, worktree, unlock
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -77,6 +77,10 @@ package enum Icon: Sendable, CaseIterable {
         case .gear:
             "M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM12 2v3M12 19v3M2 12h3M19 12h3"
                 + "M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"
+        case .worktree:
+            "M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0"
+                + "M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5"
+        case .unlock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 5.8-1"
         }
     }
 
