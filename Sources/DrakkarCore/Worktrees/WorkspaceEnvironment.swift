@@ -2,7 +2,7 @@ import Foundation
 
 /// Variables that setup, teardown and a workspace's panes get on top of the user's.
 ///
-/// The name and the `ws-N` number keep ports and databases of workspaces apart; a linked
+/// The name keeps databases of workspaces apart and the block of ports their servers; a linked
 /// workspace also names the other repositories' worktrees, so scripts can reach them.
 package enum WorkspaceEnvironment {
     /// The workspace name, such as `ws-3`.
@@ -13,6 +13,12 @@ package enum WorkspaceEnvironment {
     package static let key = "DRAKKAR_WORKSPACE_KEY"
     /// Prefix of `DRAKKAR_LINKED_<PROJECT>`, the path of another member of a linked workspace.
     package static let linkedPrefix = "DRAKKAR_LINKED_"
+    /// The first port of the workspace's block, the one a single server listens on.
+    package static let port = "PORT"
+    /// The first port of the workspace's block, for scripts that need more than one.
+    package static let portBase = "DRAKKAR_PORT_BASE"
+    /// How many ports the block holds.
+    package static let portCount = "DRAKKAR_PORT_COUNT"
     /// Prefix of the names Drakkar gives workspaces.
     package static let namePrefix = "ws-"
 
@@ -45,6 +51,13 @@ package enum WorkspaceEnvironment {
             variables[key] = path(of: member.worktree)
         }
         return variables
+    }
+
+    /// Returns `PORT`, `DRAKKAR_PORT_BASE` and `DRAKKAR_PORT_COUNT` of a block; empty without one,
+    /// as for the main checkout.
+    package static func variables(ports: PortBlock?) -> [String: String] {
+        guard let ports else { return [:] }
+        return [port: String(ports.base), portBase: String(ports.base), portCount: String(ports.count)]
     }
 
     /// `name` lower-cased with everything but ASCII letters and digits turned into `_`.

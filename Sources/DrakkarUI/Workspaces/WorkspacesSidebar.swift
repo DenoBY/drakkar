@@ -197,7 +197,11 @@ package final class WorkspacesSidebar: FlippedView {
             row.isHidden = false
             let content = rowContent(workspace, status: status, project: project, activeTab: activeTab)
             let isMissing = workspace.availability == .missing
-            row.show(isMissing ? missingContent(content) : linkedContent(content, of: workspace, project: project))
+            row.show(
+                isMissing
+                    ? missingContent(content)
+                    : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
+            )
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
             if isMissing {
                 order.append(missingActions(for: workspace, project: project))
@@ -289,6 +293,14 @@ package final class WorkspacesSidebar: FlippedView {
             content.note = "setup failed"
             content.noteColor = Theme.Color.statusError
         }
+        return content
+    }
+
+    /// Adds the workspace's block of ports, `ports 41010–41019`, as the last line of the row's hint.
+    private func withPorts(_ content: WorkspaceRowContent, of workspace: WorkspaceModel) -> WorkspaceRowContent {
+        guard let ports = workspace.ports else { return content }
+        var content = content
+        content.hint = [content.hint, "ports \(ports.label)"].compactMap(\.self).joined(separator: "\n")
         return content
     }
 

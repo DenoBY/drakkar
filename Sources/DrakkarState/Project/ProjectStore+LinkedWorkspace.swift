@@ -222,7 +222,7 @@ extension ProjectStore {
                     task: options.task,
                     createdBy: options.createdBy
                 )
-                store.adoptCreated(made.workspace, linkID: link.id, origin: origin)
+                store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
                 store.reportProblems(of: made)
                 // The agent runs here; the other project only answers for its own setup.
                 store.finishSetup(made.setup, in: made.workspace.path, agent: agent, agentRuns: true)
@@ -233,7 +233,12 @@ extension ProjectStore {
         }
         guard let primary = created.members.first else { return nil }
         workspaceGeneration += 1
-        let model = adoptCreated(primary.workspace, linkID: link.id, origin: Self.origin(of: request))
+        let model = adoptCreated(
+            primary.workspace,
+            linkID: link.id,
+            origin: Self.origin(of: request),
+            ports: primary.ports
+        )
         creatingWorkspaces.removeAll { $0.id == pending }
         if !problems.isEmpty {
             notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))

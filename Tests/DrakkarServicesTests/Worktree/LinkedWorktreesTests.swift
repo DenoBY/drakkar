@@ -68,6 +68,10 @@ struct LinkedWorktreesTests {
             #expect(marker?.linkID == pair.options.id)
             #expect(marker?.name == "ws-1")
         }
+        // Each half runs its own servers, so each gets its own block of ports.
+        let blocks = created.members.compactMap(\.ports)
+        #expect(blocks.count == 2 && blocks[0] != blocks[1])
+        #expect(try await manager.markers.read(in: folders[1])?.ports == blocks[1])
     }
 
     @Test("When the second repository refuses, the first one's worktree and branch are removed again")

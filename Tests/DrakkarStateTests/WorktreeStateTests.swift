@@ -314,6 +314,36 @@ struct WorkspaceEnvironmentTests {
         let main = project.newTab(.shell).orderedPanes.first
         #expect(main?.command?.environment["DRAKKAR_WORKSPACE"] == nil)
     }
+
+    @Test("Panes in a workspace get its block of ports; panes of the main checkout do not")
+    func portEnvironment() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+        let project = await harness.open()
+        #expect(await eventually { project.workspaces.first?.ports != nil })
+        let shell = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        #expect(shell?.command?.environment["PORT"] == "41010")
+        #expect(shell?.command?.environment["DRAKKAR_PORT_BASE"] == "41010")
+        #expect(shell?.command?.environment["DRAKKAR_PORT_COUNT"] == "10")
+
+        let main = project.newTab(.shell).orderedPanes.first
+        #expect(main?.command?.environment["PORT"] == nil)
+        #expect(main?.command?.environment["DRAKKAR_PORT_BASE"] == nil)
+    }
+
+    @Test("A workspace made before ports is given a block once, on refresh; the main checkout never")
+    func lazyPorts() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        #expect(await eventually { project.workspaces.allSatisfy { $0.ports != nil } })
+        #expect(project.workspaces.map(\.ports?.base) == [41010, 41020])
+        #expect(project.main.ports == nil)
+        let asked = harness.worktrees.portRuns.withLock { $0 }
+        #expect(asked == [project.workspaces.map(\.path)])
+
+        await project.refreshGit()
+        #expect(harness.worktrees.portRuns.withLock { $0.count } == 1)
+        #expect(project.workspaces.map(\.ports?.base) == [41010, 41020])
+    }
 }
 
 @Suite("Ask claude to set up")

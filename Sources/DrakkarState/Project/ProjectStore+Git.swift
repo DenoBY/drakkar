@@ -42,6 +42,7 @@ extension ProjectStore {
                 adopt(inventory)
             }
             updateFolderWatches()
+            await assignMissingPorts()
             await app?.verifyLinks(touching: project.root)
             await refreshCounts()
         } catch {

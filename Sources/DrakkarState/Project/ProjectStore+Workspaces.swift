@@ -160,7 +160,7 @@ extension ProjectStore {
     ) -> WorkspaceModel {
         let agent = request.agent
         workspaceGeneration += 1
-        let model = adoptCreated(created.workspace, origin: Self.origin(of: request))
+        let model = adoptCreated(created.workspace, origin: Self.origin(of: request), ports: created.ports)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
         holdTask(of: request, for: model)
