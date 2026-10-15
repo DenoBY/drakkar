@@ -16,7 +16,7 @@ struct ChildMergeMessageTests {
         #expect(
             message.text
                 == "Merge feature/login-form into feature/login-redirect\n\n"
-                + "Task: Build the login form\nCreated by claude in ws-3 via Drakkar"
+                + "Task: Build the login form\n\nCreated by claude in ws-3 via Drakkar"
         )
     }
 

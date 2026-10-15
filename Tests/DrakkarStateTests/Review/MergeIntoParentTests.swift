@@ -68,7 +68,7 @@ struct MergeIntoParentTests {
         #expect(facts.commits.map(\.subject) == ["child work"])
         #expect(facts.refusal == nil)
         let expected =
-            "Merge feature/child into feature/parent\n\nTask: Build the login form\n"
+            "Merge feature/child into feature/parent\n\nTask: Build the login form\n\n"
             + "Created by claude in \(family.parent.folderName) via Drakkar"
         #expect(review.mergeMessage == expected)
 
@@ -136,6 +136,27 @@ struct MergeIntoParentTests {
         #expect(try await disk.git("rev-parse", "HEAD", in: family.parent.path) == parentHead)
         #expect(try await disk.git("stash", "list", in: family.repo).isEmpty)
         #expect(try await disk.git("diff", "--name-only", in: family.parent.path) == "parent.txt")
+    }
+
+    @Test("A parent switched to another branch after the dialog opened gets nothing merged")
+    func parentSwitchedMeanwhile() async throws {
+        let family = try await family(task: nil, createdBy: .agent)
+        let disk = family.disk
+        let review = family.review
+        let parentHead = try await disk.git("rev-parse", "HEAD", in: family.parent.path)
+        await review.beginMerge(family.child)
+        #expect(try mergeDialog(review).refusal == nil)
+        try await disk.git("switch", "--quiet", "-c", "experiment", in: family.parent.path)
+
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(review.dialog == nil)
+        guard case .failure(let title, _) = review.notice else {
+            Issue.record("expected a failure notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "Nothing merged")
+        #expect(try await disk.git("rev-parse", "HEAD", in: family.parent.path) == parentHead)
+        #expect(try await disk.git("rev-parse", "feature/parent", in: family.repo) == parentHead)
     }
 
     @Test("Without its parent the child merges into main")

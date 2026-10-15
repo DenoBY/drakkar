@@ -198,12 +198,29 @@ struct AgentWorkspaceToolsTests {
             return
         }
         #expect(title == "form merged into login-redirect · removed")
-        // The branch goes only at the purge, with -d.
+        // The branch goes only at the purge.
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) != "")
 
         await project.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(path))
         #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
+    }
+
+    @Test("The purge deletes the branch of a removed merged child, though main does not hold it")
+    func purgesMergedChildBranch() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let child = try await child(fixture)
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        guard case .removedMerged = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        await fixture.disk.app.trash.purgeWaiting()
+        #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) == "")
+        #expect(try await fixture.disk.git("branch", "--list", "feature/login-redirect", in: fixture.disk.repo()) != "")
     }
 
     @Test("A merged child with uncommitted changes stays and shows merged")

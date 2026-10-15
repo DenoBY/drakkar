@@ -1,0 +1,628 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// The real hook server, keeping every event it delivers so a test can tell who reported.
+final class RecordingHookServer: HookServer {
+    let server = LocalHookServer()
+    /// Every event delivered so far.
+    final class Log: Sendable {
+        let events = Mutex<[HookEvent]>([])
+    }
+
+    let received = Log()
+    let events: AsyncStream<HookEvent>
+    private let forwarding: Task<Void, Never>
+
+    init() {
+        let (stream, continuation) = AsyncStream.makeStream(of: HookEvent.self)
+        events = stream
+        let source = server.events
+        let received = received
+        forwarding = Task {
+            for await event in source {
+                received.events.withLock { $0.append(event) }
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
+    }
+
+    deinit {
+        forwarding.cancel()
+    }
+
+    func start() async throws(HookServerError) -> HookEndpoint {
+        try await server.start()
+    }
+
+    func stop() async {
+        await server.stop()
+    }
+
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {
+        await server.provideSessionContext(provider)
+    }
+
+    func provideMCPTools(_ handler: any MCPToolHandler) async {
+        await server.provideMCPTools(handler)
+    }
+}
+
+/// A process runner that keeps the folder of every git command it runs.
+final class RecordingRunner: ProcessRunner {
+    let inner: SystemProcessRunner
+    let gitFolders = Mutex<[String]>([])
+
+    init(inner: SystemProcessRunner) {
+        self.inner = inner
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        if request.executable == "git" {
+            let folder = request.currentDirectory.map { $0.resolvingSymlinksInPath().path(percentEncoded: false) } ?? ""
+            gitFolders.withLock { $0.append(folder) }
+        }
+        return inner.stream(request)
+    }
+}
+
+/// One `claude -p` run: the tools it called and its last answer.
+struct ClaudeRun {
+    struct ToolCall {
+        let name: String
+        let input: [String: Any]
+    }
+
+    let sessionID: String
+    var calls: [ToolCall] = []
+    var toolResults: [String] = []
+    var result = ""
+    var status: Int32 = 0
+    var stderr = ""
+
+    /// Reads `--output-format stream-json` lines.
+    init(sessionID: String, output: String) {
+        self.sessionID = sessionID
+        for line in output.split(separator: "\n") {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+                continue
+            }
+            if object["type"] as? String == "result" {
+                result = object["result"] as? String ?? ""
+            }
+            let message = object["message"] as? [String: Any]
+            for part in message?["content"] as? [[String: Any]] ?? [] {
+                switch part["type"] as? String {
+                case "tool_use":
+                    calls.append(
+                        ToolCall(name: part["name"] as? String ?? "", input: part["input"] as? [String: Any] ?? [:])
+                    )
+                case "tool_result":
+                    if let text = part["content"] as? String {
+                        toolResults.append(text)
+                    } else if let parts = part["content"] as? [[String: Any]] {
+                        toolResults.append(parts.compactMap { $0["text"] as? String }.joined(separator: "\n"))
+                    }
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    func calls(of tool: String) -> [ToolCall] {
+        calls.filter { $0.name == "mcp__drakkar__\(tool)" }
+    }
+}
+
+/// Drakkar with its real hook and MCP server, driven by a real `claude -p` the way a pane runs it.
+///
+/// Off by default: it needs a signed-in `claude` and spends tokens. Run with
+/// `DRAKKAR_LIVE_CLAUDE=<path to claude> swift test --filter LiveClaude`; `DRAKKAR_LIVE_REPORT=<file>`
+/// collects the evidence lines, `DRAKKAR_LIVE_MODEL` picks the model of the runs.
+@Suite("Live claude end to end", .serialized, .enabled(if: LiveClaude.binary != nil))
+@MainActor
+struct LiveClaudeTests {
+    /// The parent's agent: a pane in `feature/login-redirect` holding a commit.
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let hooks: RecordingHookServer
+        let endpoint: HookEndpoint
+        let project: ProjectStore
+        let parent: WorkspaceModel
+        let agent: String
+        let support: URL
+        let settingsFile: URL
+        let mcpFile: URL
+    }
+
+    private func fixture(
+        repositories: [String] = ["repo"],
+        prepare: (DiskWorkspaces) async throws -> Void = { _ in }
+    ) async throws -> Fixture {
+        let hooks = RecordingHookServer()
+        let disk = try await DiskWorkspaces(repositories: repositories, hookServer: hooks)
+        try await prepare(disk)
+        await disk.app.start(launchDirectory: nil)
+        let endpoint = try await hooks.start()
+        let support = disk.base.appending(path: "support", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let folder = AppSupportFolder(url: support)
+        let project = await disk.open(disk.repo(repositories[0]))
+        let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
+        try disk.write("redirect.txt", "parent work\n", in: parent.path)
+        try await disk.commitAll("parent work", in: parent.path)
+        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        return Fixture(
+            disk: disk,
+            hooks: hooks,
+            endpoint: endpoint,
+            project: project,
+            parent: parent,
+            agent: pane.agentID,
+            support: support,
+            settingsFile: try HookSettings.write(for: endpoint, in: folder),
+            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+        )
+    }
+
+    /// Runs `claude -p` in `folder` as the pane `agent` runs it: `--mcp-config`, `--settings` and the
+    /// pane's variables, nothing else.
+    private func claude(
+        _ prompt: String,
+        in folder: URL,
+        agent: String,
+        fixture: Fixture,
+        extra: [String] = [],
+        environment: [String: String] = [:]
+    ) async throws -> ClaudeRun {
+        let session = UUID().uuidString.lowercased()
+        let model = ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MODEL"].map { ["--model", $0] } ?? []
+        let arguments =
+            ["--session-id", session, "--mcp-config", fixture.mcpFile.path(percentEncoded: false)]
+            + ["--settings", fixture.settingsFile.path(percentEncoded: false)]
+            + model + extra + ["--no-session-persistence", "--output-format", "stream-json", "--verbose", "-p", prompt]
+        var variables = [
+            ClaudeEnvironment.agentID: agent,
+            ClaudeEnvironment.token: fixture.endpoint.token,
+            ClaudeEnvironment.hookURL: fixture.endpoint.url.absoluteString,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+            "CLAUDECODE": "",
+        ]
+        variables.merge(environment) { _, new in new }
+        let started = ContinuousClock.now
+        let output = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: LiveClaude.binary ?? "claude",
+                arguments: arguments,
+                currentDirectory: folder,
+                environment: variables,
+                timeout: .seconds(600)
+            )
+        )
+        var run = ClaudeRun(sessionID: session, output: output.stdoutText)
+        run.status = output.status
+        run.stderr = output.stderrText
+        LiveClaude.report("claude run \(session.prefix(8)) took \(ContinuousClock.now - started), status \(run.status)")
+        LiveClaude.report("  tools \(run.calls.map(\.name))")
+        for call in run.calls where call.name.hasPrefix("mcp__drakkar__") {
+            LiveClaude.report("  tool \(call.name) \(LiveClaude.json(call.input))")
+        }
+        if run.result.isEmpty {
+            LiveClaude.report("  stderr \(run.stderr.suffix(800))")
+            LiveClaude.report("  stdout tail \(output.stdoutText.suffix(1500))")
+        }
+        for text in run.toolResults where text.contains("\"branch\"") || text.contains("Drakkar") {
+            LiveClaude.report("  result \(text.prefix(600))")
+        }
+        LiveClaude.report("  answer \(run.result.prefix(400).replacingOccurrences(of: "\n", with: " "))")
+        return run
+    }
+
+    // MARK: - 1, 3: three tasks, one setup question
+
+    @Test("1, 3: \"split into three tasks\" makes three nested type/name children in one call, one setup question")
+    func threeTasks() async throws {
+        let fixture = try await fixture()
+        // After the parent is made, so the question is the children's alone; the mark goes next to each
+        // folder, out of the branches the test merges.
+        let setup = #"{"setup": "touch \"$PWD.setup-ran\""}"#
+        try fixture.disk.write(".drakkar/workspace.json", setup, in: fixture.disk.repo())
+        let (project, parent) = (fixture.project, fixture.parent)
+        let activeBefore = project.activeTabID
+        let run = try await claude(
+            "Раздели на три задачи и сделай параллельно: форма логина (email, пароль, валидация), исправить гонку "
+                + "при обновлении токена (повтор один раз на 401), и документация API для /login. Сам код не пиши.",
+            in: parent.path,
+            agent: fixture.agent,
+            fixture: fixture
+        )
+        let creates = run.calls(of: DrakkarMCPTools.createWorkspaces)
+        #expect(creates.count == 1)
+        #expect((creates.first?.input["tasks"] as? [Any])?.count == 3)
+        let children = project.children(of: parent)
+        #expect(children.count == 3)
+        let branches = children.compactMap(\.branch)
+        LiveClaude.report("1: children \(branches) under \(parent.branch ?? "?")")
+        #expect(
+            branches.allSatisfy { branch in
+                let parts = branch.split(separator: "/")
+                return parts.count == 2 && BranchName.defaultTypes.contains(String(parts[0]))
+            }
+        )
+        #expect(children.allSatisfy { $0.createdBy == .agent && $0.parentBranch == "feature/login-redirect" })
+        #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
+
+        // 3: one question covers the batch; the agents wait for it.
+        LiveClaude.report(
+            "3: questions \(project.setupApprovals.count), waiting with it \(project.setupApproval.map { 1 + $0.alsoWaiting.count } ?? 0)"
+        )
+        #expect(project.setupApprovals.count == 1)
+        #expect(project.setupApproval.map { 1 + $0.alsoWaiting.count } == 3)
+        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(project.activeTabID == activeBefore)
+        for child in children {
+            let tab = try #require(project.tab(for: child))
+            let task = child.task ?? ""
+            #expect(!task.isEmpty)
+            #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
+            #expect(await eventually { tab.agentPane?.command?.command?.contains(" -- ") == true })
+            let mark = URL(filePath: DiskWorkspaces.realPath(child.path) + ".setup-ran")
+            #expect(await eventuallyOnDisk { fixture.disk.exists(mark) })
+            LiveClaude.report("1: tab \(tab.customTitle ?? "?") task \(task.prefix(80))")
+        }
+
+        // 9: the parent's agent merges one child with git; Drakkar removes it once its agent stops.
+        let merged = children[0]
+        try fixture.disk.write("form.txt", "form\n", in: merged.path)
+        try await fixture.disk.commitAll("form", in: merged.path)
+        try await fixture.disk.git(
+            "merge",
+            "--no-ff",
+            "--quiet",
+            "-m",
+            "merge",
+            try #require(merged.branch),
+            in: parent.path
+        )
+        let childAgent = try #require(project.tab(for: merged)?.agentPane?.agentID)
+        #expect(
+            try await LiveClaude.hook(
+                ["hook_event_name": "Stop", "session_id": "child"],
+                agent: childAgent,
+                fixture.endpoint
+            ) == 200
+        )
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        guard case .removedMerged(let title, let undo) = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        LiveClaude.report("9: notice \"\(title)\", folder gone \(!fixture.disk.exists(merged.path))")
+        #expect(!fixture.disk.exists(merged.path))
+        await project.undoMergedRemoval(undo)
+        #expect(fixture.disk.exists(merged.path))
+        LiveClaude.report("9: Undo brought the folder back \(fixture.disk.exists(merged.path))")
+
+        // 5: Merge of another child into the parent from Review.
+        try await mergeIntoParent(children[1], fixture: fixture)
+    }
+
+    /// 5: a dirty parent refuses without a stash; a clean one takes the merge with the task in the message.
+    private func mergeIntoParent(_ child: WorkspaceModel, fixture: Fixture) async throws {
+        let (disk, parent) = (fixture.disk, fixture.parent)
+        try disk.write("token.txt", "token\n", in: child.path)
+        try await disk.commitAll("token", in: child.path)
+        await fixture.project.refreshGit()
+        let review = disk.center.store(for: fixture.project)
+        try disk.write("wip.txt", "parent agent at work\n", in: parent.path)
+        await review.beginMerge(child)
+        guard case .merge(let dirty) = review.dialog else {
+            Issue.record("no merge dialog")
+            return
+        }
+        #expect(dirty.target == "feature/login-redirect")
+        #expect(dirty.refusal == .parentHasUncommittedChanges)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        let stashes = try await disk.git("stash", "list", in: disk.repo())
+        LiveClaude.report(
+            "5: dirty parent refusal \(String(describing: dirty.refusal)), stash list empty \(stashes.isEmpty)"
+        )
+        #expect(stashes.isEmpty)
+        #expect(disk.exists(parent.path.appending(path: "wip.txt")))
+
+        try FileManager.default.removeItem(at: parent.path.appending(path: "wip.txt"))
+        review.dialog = nil
+        await review.beginMerge(child)
+        let message = review.mergeMessage
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        let body = try await disk.git("log", "-1", "--format=%B", in: parent.path)
+        LiveClaude.report("5: merge commit message: \(body.replacingOccurrences(of: "\n", with: "⏎"))")
+        #expect(body == message)
+        #expect(body.hasPrefix("Merge \(child.branch ?? "") into feature/login-redirect\n\nTask: "))
+        #expect(body.hasSuffix("\n\nCreated by claude in \(parent.folderName) via Drakkar"))
+    }
+
+    // MARK: - 2, 6, 7: five tasks, a taken name, the switch, strangers
+
+    @Test("2, 6, 7: five tasks make five, a taken name comes back -2; switch off, no token and strangers fail")
+    func fiveTasks() async throws {
+        let fixture = try await fixture()
+        try await fixture.disk.git("branch", "feature/login-form", in: fixture.disk.repo())
+        let run = try await claude(
+            "Create five Drakkar workspaces in parallel, exactly these (type/name): feature/login-form — build the "
+                + "login form; fix/token-refresh — retry the token refresh once on 401; docs/api-docs — document the "
+                + "login API; test/auth-tests — tests for auth; refactor/server-cleanup — tidy the server module. "
+                + "Then tell me the exact branch names Drakkar gave them.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture
+        )
+        #expect(run.calls(of: DrakkarMCPTools.createWorkspaces).count == 1)
+        let branches = Set(fixture.project.children(of: fixture.parent).compactMap(\.branch))
+        LiveClaude.report("2: \(branches.count) children \(branches.sorted())")
+        #expect(branches.count == 5)
+        #expect(branches.contains("feature/login-form-2"))
+        #expect(run.result.contains("login-form-2"))
+        LiveClaude.report(
+            "6: taken feature/login-form came back as login-form-2; the agent says so: \(run.result.contains("login-form-2"))"
+        )
+
+        // 7: what reaches /mcp without the token, without a pane and from an unknown one.
+        let call = LiveClaude.toolCall(DrakkarMCPTools.listWorkspaces)
+        let noToken = try await LiveClaude.mcp(call, token: nil, agent: fixture.agent, fixture.endpoint)
+        let noAgent = try await LiveClaude.mcp(call, token: fixture.endpoint.token, agent: nil, fixture.endpoint)
+        let stranger = try await LiveClaude.mcp(
+            call,
+            token: fixture.endpoint.token,
+            agent: "stranger",
+            fixture.endpoint
+        )
+        LiveClaude.report(
+            "7: no token → \(noToken.status); no agent → \(noAgent.text); unknown agent → \(stranger.text)"
+        )
+        #expect(noToken.status == 401)
+        #expect(noAgent.isError && stranger.isError)
+
+        // 2: the switch off in Settings gives the agent an error and makes nothing.
+        var settings = fixture.disk.app.settings
+        settings.agentsCanCreateWorkspaces = false
+        await fixture.disk.app.saveSettings(settings)
+        let create = LiveClaude.toolCall(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [["task": "More", "name": "more", "type": "feature"]]]
+        )
+        let off = try await LiveClaude.mcp(
+            create,
+            token: fixture.endpoint.token,
+            agent: fixture.agent,
+            fixture.endpoint
+        )
+        LiveClaude.report("2: switch off → isError \(off.isError): \(off.text)")
+        #expect(off.isError)
+        #expect(fixture.project.children(of: fixture.parent).count == 5)
+    }
+
+    // MARK: - 4: a linked parent
+
+    @Test("4: a linked parent's tasks become a pair only where they touch both repositories, from the right halves")
+    func linkedParent() async throws {
+        let hooks = RecordingHookServer()
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"], hookServer: hooks)
+        await disk.app.start(launchDirectory: nil)
+        let endpoint = try await hooks.start()
+        let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+        try FileManager.default.createDirectory(at: support.url, withIntermediateDirectories: true)
+        let backend = await disk.open(disk.repo("backend"))
+        let frontend = await disk.open(disk.repo("frontend"))
+        await backend.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
+            )
+        )
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let parent = try #require(backend.workspaces.first)
+        let parentHalf = try #require(frontend.workspaces.first)
+        try disk.write("api.txt", "api\n", in: parent.path)
+        try await disk.commitAll("backend half", in: parent.path)
+        try disk.write("ui.txt", "ui\n", in: parentHalf.path)
+        try await disk.commitAll("frontend half", in: parentHalf.path)
+        let pane = try #require(backend.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let fixture = Fixture(
+            disk: disk,
+            hooks: hooks,
+            endpoint: endpoint,
+            project: backend,
+            parent: parent,
+            agent: pane.agentID,
+            support: support.url,
+            settingsFile: try HookSettings.write(for: endpoint, in: support),
+            mcpFile: try MCPConfig.write(for: endpoint, in: support)
+        )
+        let run = try await claude(
+            "Split this into three tasks and do them in parallel: add a /health endpoint (backend only); restyle the "
+                + "login button (frontend only); add a 'remember me' option to login, end to end in backend and "
+                + "frontend. Don't write the code yourself.",
+            in: parent.path,
+            agent: fixture.agent,
+            fixture: fixture
+        )
+        #expect(run.calls(of: DrakkarMCPTools.createWorkspaces).count == 1)
+        let backendHead = try await disk.git("rev-parse", "HEAD", in: parent.path)
+        let frontendHead = try await disk.git("rev-parse", "HEAD", in: parentHalf.path)
+        let backendChildren = backend.children(of: parent)
+        let frontendChildren = frontend.children(of: parentHalf)
+        for child in backendChildren + frontendChildren {
+            let head = try await disk.git("rev-parse", "HEAD", in: child.path)
+            let inBackend = backendChildren.contains { $0 === child }
+            let linked = disk.app.link(of: child) != nil
+            LiveClaude.report(
+                "4: \(inBackend ? "backend" : "frontend") \(child.branch ?? "?") linked \(linked), "
+                    + "from its parent half \(head == (inBackend ? backendHead : frontendHead))"
+            )
+            #expect(head == (inBackend ? backendHead : frontendHead))
+        }
+        let pairs = backendChildren.filter { disk.app.link(of: $0) != nil }
+        #expect(pairs.count == 1)
+        #expect(backendChildren.count == 2)
+        #expect(frontendChildren.count == 2)
+    }
+
+    // MARK: - 8: targeted refresh
+
+    @Test("8: ten workspaces, a file changed in one: only that one is read again")
+    func targetedRefresh() async throws {
+        let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
+        let disk = try await DiskWorkspaces(serviceRunner: runner)
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        var workspaces: [WorkspaceModel] = []
+        for index in 1...10 {
+            workspaces.append(try await disk.newWorkspace(in: project, type: "feature", name: "w\(index)"))
+        }
+        let changed = workspaces[4]
+        try disk.write("edit.txt", "edit\n", in: changed.path)
+
+        runner.gitFolders.withLock { $0 = [] }
+        var clock = ContinuousClock.now
+        await project.refreshGit()
+        let full = ContinuousClock.now - clock
+        let fullFolders = runner.gitFolders.withLock { $0 }
+
+        runner.gitFolders.withLock { $0 = [] }
+        clock = ContinuousClock.now
+        await project.refreshGit(.paths([changed.path.appending(path: "edit.txt").path(percentEncoded: false)]))
+        let targeted = ContinuousClock.now - clock
+        let targetedFolders = runner.gitFolders.withLock { $0 }
+        let changedPath = DiskWorkspaces.realPath(changed.path)
+        LiveClaude.report(
+            "8: full pass \(full), \(fullFolders.count) git runs in \(Set(fullFolders).count) folders; one file → "
+                + "\(targeted), \(targetedFolders.count) git runs, folders \(Set(targetedFolders).map { URL(filePath: $0).lastPathComponent })"
+        )
+        #expect(!targetedFolders.isEmpty)
+        #expect(Set(targetedFolders.map { DiskWorkspaces.realPath(URL(filePath: $0)) }) == [changedPath])
+    }
+
+    // MARK: - 10: a claude that claude runs
+
+    @Test("10: a claude -p that the pane's claude runs through the shim leaves the pane's status alone")
+    func nestedClaude() async throws {
+        let fixture = try await fixture()
+        let integration = ShellIntegration(folder: AppSupportFolder(url: fixture.support))
+        try integration.installShellFiles()
+        try integration.writeShim(
+            endpoint: fixture.endpoint,
+            settingsFile: fixture.settingsFile,
+            mcpConfigFile: fixture.mcpFile
+        )
+        let shim = fixture.support.appending(path: "bin/claude").path(percentEncoded: false)
+        #expect(FileManager.default.isExecutableFile(atPath: shim))
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        fixture.hooks.received.events.withLock { $0 = [] }
+        let run = try await claude(
+            "Run exactly this shell command with the Bash tool and show me its output verbatim: "
+                + "'\(shim)' -p 'Reply with the single word PONG' --model haiku",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--allowedTools", "Bash"],
+            environment: [
+                "PATH": URL(filePath: shim).deletingLastPathComponent().path(percentEncoded: false) + ":" + path,
+                "DRAKKAR_PANE_ID": fixture.agent,
+            ]
+        )
+        #expect(run.calls.contains { $0.name == "Bash" })
+        #expect(run.toolResults.contains { $0.contains("PONG") })
+        let events = fixture.hooks.received.events.withLock { $0 }
+        let sessions = Set(events.map(\.sessionID))
+        let pane = try #require(fixture.disk.app.place(ofAgent: fixture.agent)?.pane)
+        let names = events.map { "\($0.name)" }
+        LiveClaude.report(
+            "10: hook events \(names) all from sessions \(sessions.map { $0.prefix(8) }) "
+                + "(outer \(run.sessionID.prefix(8))); pane after the outer's SessionEnd: \(pane.status)"
+        )
+        // The nested run happened between the outer Bash's PreToolUse and PostToolUse; none of its
+        // events reached the pane.
+        #expect(sessions == [run.sessionID])
+        #expect(events.contains { $0.name == .stop })
+        #expect(events.last?.name == .sessionEnd)
+    }
+}
+
+/// Helpers of the live suite.
+enum LiveClaude {
+    nonisolated static let binary = ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CLAUDE"]
+
+    /// Appends a line of evidence to `DRAKKAR_LIVE_REPORT`.
+    static func report(_ line: String) {
+        guard let path = ProcessInfo.processInfo.environment["DRAKKAR_LIVE_REPORT"] else { return }
+        let data = Data((line + "\n").utf8)
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: data)
+        }
+    }
+
+    static func json(_ value: Any) -> String {
+        guard JSONSerialization.isValidJSONObject(value),
+            let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        else { return String(describing: value) }
+        return String(bytes: data, encoding: .utf8) ?? ""
+    }
+
+    static func toolCall(_ name: String, _ arguments: [String: Any] = [:]) -> [String: Any] {
+        ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
+    }
+
+    struct MCPReply {
+        let status: Int
+        let isError: Bool
+        let text: String
+    }
+
+    /// Posts a JSON-RPC message to `/mcp` with the headers a pane's claude sends.
+    static func mcp(_ message: [String: Any], token: String?, agent: String?, _ endpoint: HookEndpoint) async throws
+        -> MCPReply
+    {
+        let (data, status) = try await post(message, to: endpoint.mcpURL, token: token, agent: agent)
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let result = object?["result"] as? [String: Any]
+        let text = (result?["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? ""
+        return MCPReply(status: status, isError: result?["isError"] as? Bool ?? false, text: text)
+    }
+
+    /// Posts a hook event to `/hook` as Claude Code does; returns the HTTP status.
+    static func hook(_ event: [String: Any], agent: String, _ endpoint: HookEndpoint) async throws -> Int {
+        try await post(event, to: endpoint.url, token: endpoint.token, agent: agent).1
+    }
+
+    private static func post(_ body: [String: Any], to url: URL, token: String?, agent: String?) async throws
+        -> (Data, Int)
+    {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if let token { request.setValue(token, forHTTPHeaderField: HookSettings.tokenHeader) }
+        if let agent { request.setValue(agent, forHTTPHeaderField: HookSettings.agentHeader) }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        let (data, response) = try await URLSession(configuration: configuration).data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+}

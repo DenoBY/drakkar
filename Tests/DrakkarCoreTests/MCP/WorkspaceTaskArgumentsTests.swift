@@ -29,6 +29,10 @@ struct WorkspaceTaskArgumentsTests {
         #expect(message(of: ["tasks": [["task": "x", "name": " "]]])?.hasPrefix("tasks[0].name") == true)
         #expect(message(of: ["tasks": [["task": "x", "name": "y", "type": 3]]]) == "tasks[0].type must be a string.")
         #expect(
+            message(of: ["tasks": [["task": "x", "name": "y", "base": " --no-checkout"]]])
+                == "tasks[0].base must be a branch or commit, not an option."
+        )
+        #expect(
             message(of: ["tasks": [["task": "x", "name": "y", "repos": "a"]]])?.hasPrefix("tasks[0].repos") == true
         )
     }

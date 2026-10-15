@@ -83,6 +83,10 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
             }
             repos = items.compactMap { text($0) }
         }
+        // The worktree command would read a word starting with `-` as an option, even after the path.
+        if text(object["base"])?.hasPrefix("-") == true {
+            return .failure(ParseError("\(place).base must be a branch or commit, not an option."))
+        }
         return .success(
             WorkspaceTaskArguments(
                 task: task,

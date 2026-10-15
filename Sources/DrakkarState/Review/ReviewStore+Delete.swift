@@ -335,7 +335,13 @@ extension ReviewStore {
         let generation = dialogGeneration
         let workspace = facts.workspace
         isRunning = true
-        defer { isRunning = false }
+        let key = PathKey.normalized(workspace.path)
+        let project = project
+        project?.finishingByUser.insert(key)
+        defer {
+            isRunning = false
+            project?.finishingByUser.remove(key)
+        }
         let fresh: DeleteFacts
         do {
             fresh = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
