@@ -16,6 +16,7 @@ package struct HookEvent: Sendable, Hashable {
         case elicitationResult
         case stop
         case stopFailure
+        case subagentStart
         case subagentStop
         case other(String)
 
@@ -32,6 +33,7 @@ package struct HookEvent: Sendable, Hashable {
             "ElicitationResult": .elicitationResult,
             "Stop": .stop,
             "StopFailure": .stopFailure,
+            "SubagentStart": .subagentStart,
             "SubagentStop": .subagentStop,
         ]
 
@@ -69,6 +71,13 @@ package struct HookEvent: Sendable, Hashable {
     package var prompt: String?
     /// MCP server of an `Elicitation`.
     package var mcpServerName: String?
+    /// The copy a subagent worked in, from `tool_response.worktreePath` of `PostToolUse` for `Agent`.
+    package var toolWorktreePath: URL?
+    /// The subagent an `Agent` call ran, from `tool_response.agentId` of its `PostToolUse`.
+    package var toolAgentID: String?
+    /// `tool_response.status`: `completed` once an `Agent` call's subagent finished; a background
+    /// one is still running when its call returns.
+    package var toolStatus: String?
 
     package init(
         name: Name,
@@ -86,7 +95,10 @@ package struct HookEvent: Sendable, Hashable {
         reason: String? = nil,
         sessionTitle: String? = nil,
         prompt: String? = nil,
-        mcpServerName: String? = nil
+        mcpServerName: String? = nil,
+        toolWorktreePath: URL? = nil,
+        toolAgentID: String? = nil,
+        toolStatus: String? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -104,6 +116,9 @@ package struct HookEvent: Sendable, Hashable {
         self.sessionTitle = sessionTitle
         self.prompt = prompt
         self.mcpServerName = mcpServerName
+        self.toolWorktreePath = toolWorktreePath
+        self.toolAgentID = toolAgentID
+        self.toolStatus = toolStatus
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -134,7 +149,10 @@ package struct HookEvent: Sendable, Hashable {
             reason: raw.string("reason"),
             sessionTitle: raw.string("session_title"),
             prompt: raw.string("prompt"),
-            mcpServerName: raw.string("mcp_server_name")
+            mcpServerName: raw.string("mcp_server_name"),
+            toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
+            toolAgentID: raw.response["agentId"],
+            toolStatus: raw.response["status"]
         )
     }
 
@@ -153,20 +171,31 @@ package struct HookEvent: Sendable, Hashable {
             .done
         case .stopFailure:
             .error
-        case .sessionStart, .sessionEnd, .notification, .subagentStop, .other:
+        case .sessionStart, .sessionEnd, .notification, .subagentStart, .subagentStop, .other:
             nil
         }
     }
 
-    /// Top-level string fields of the hook input; objects such as `tool_input` are not needed.
+    /// Top-level string fields of the hook input, and those of `tool_response`; other objects such as
+    /// `tool_input` are not needed.
     private struct Raw: Decodable {
         var fields: [String: String] = [:]
+        /// String fields of `tool_response`; empty when it is absent or not an object.
+        var response: [String: String] = [:]
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
             for key in input.allKeys {
                 if let value = input.lenient(String.self, key.stringValue) {
                     fields[key.stringValue] = value
+                }
+            }
+            // A `tool_response` of another shape, such as a string, only costs these fields.
+            if let output = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_response")) {
+                for key in output.allKeys {
+                    if let value = output.lenient(String.self, key.stringValue) {
+                        response[key.stringValue] = value
+                    }
                 }
             }
         }

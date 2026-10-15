@@ -3,12 +3,29 @@ import Foundation
 /// Where Drakkar puts workspace folders outside the repository.
 ///
 /// `<root>/<repo key>/<name>` for a workspace, `<root>/links/<link>/<repo>` for one repository of a
-/// linked workspace.
+/// linked workspace, `<root>/<repo key>/agents/<workspace>/<name>` for a subagent's copy.
 package enum WorktreeLocation {
     /// The default of the Location setting.
     package static let defaultRoot = "~/.drakkar/worktrees"
     /// The folder under the root that holds linked workspaces.
     package static let linksFolder = "links"
+    /// The folder under a repository's key that holds subagents' copies; no workspace may take its name.
+    package static let agentsFolder = "agents"
+    /// The workspace folder name under ``agentsFolder`` for copies made from the main checkout.
+    package static let mainAgentsName = "main"
+
+    /// Returns the folder that holds the subagents' copies made from one workspace.
+    ///
+    /// - Parameters:
+    ///   - root: The workspace root.
+    ///   - key: The repository's key, `repoKey(name:commonDir:)`.
+    ///   - workspace: The workspace name, ``mainAgentsName`` for the main checkout.
+    /// - Returns: `<root>/<key>/agents/<workspace>`.
+    package static func agentsPath(root: URL, key: String, workspace: String) -> URL {
+        root.appending(path: key, directoryHint: .isDirectory)
+            .appending(path: agentsFolder, directoryHint: .isDirectory)
+            .appending(path: workspace, directoryHint: .isDirectory)
+    }
 
     /// Returns the workspace root a Location setting names.
     ///
