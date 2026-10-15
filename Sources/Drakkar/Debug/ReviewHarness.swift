@@ -700,13 +700,13 @@ final class ReviewHarness {
 
 // MARK: - Stand-in services
 
-private struct HarnessLocator: ClaudeLocator {
+struct HarnessLocator: ClaudeLocator {
     let claude: URL
     func locate(configuredPath: String?) async -> ClaudeLocation { .found(claude) }
     func forget() async {}
 }
 
-private struct HarnessHookServer: HookServer {
+struct HarnessHookServer: HookServer {
     var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
@@ -717,7 +717,7 @@ private struct HarnessHookServer: HookServer {
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
 }
 
-private struct HarnessSessions: SessionStore {
+struct HarnessSessions: SessionStore {
     func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
@@ -729,7 +729,7 @@ private struct HarnessSessions: SessionStore {
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 }
 
-private actor HarnessSettings: SettingsStore {
+actor HarnessSettings: SettingsStore {
     private var settings: Settings
 
     init(_ settings: Settings) {
@@ -741,12 +741,12 @@ private actor HarnessSettings: SettingsStore {
     func changes() async -> AsyncStream<Settings> { AsyncStream { _ in } }
 }
 
-private struct HarnessAppState: AppStateStore {
+struct HarnessAppState: AppStateStore {
     func load() async throws(PersistenceError) -> AppState? { nil }
     func save(_ state: AppState) async throws(PersistenceError) {}
 }
 
-private struct HarnessNotifier: Notifier {
+struct HarnessNotifier: Notifier {
     var activations: AsyncStream<String> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
     func post(_ notification: AgentNotification) async {}
@@ -756,7 +756,7 @@ private struct HarnessNotifier: Notifier {
 }
 
 /// `gh` without the network: ready, signed out or missing, and pull request #12 on create.
-private struct HarnessGitHub: GitHubClient {
+struct HarnessGitHub: GitHubClient {
     let mode: String
 
     func availability(in repository: URL) async throws -> GitHubAvailability {

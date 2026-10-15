@@ -102,9 +102,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         let selected = model.selectedProject
         for project in projects where projectViews[project.id] == nil {
-            let view = ProjectView(project: project, pool: pool, hooks: hooks) { [weak self, weak project] in
+            let view = ProjectView(project: project, pool: pool, hooks: hooks) { [weak self, weak project] request in
                 guard let project else { return }
-                self?.showNewWorkspaceDialog(for: project)
+                self?.showNewWorkspaceDialog(for: project, filledWith: request)
             }
             root.addSubview(view, positioned: .below, relativeTo: titleBar)
             projectViews[project.id] = view
@@ -193,7 +193,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         )
     }
 
-    private func showNewWorkspaceDialog(for project: ProjectStore) {
+    private func showNewWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest? = nil) {
         guard project.repository.isGit else { return }
         if case .git(hasCommits: false) = project.repository {
             Task { await project.newWorkspace(agent: .claude) }
@@ -203,7 +203,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
             guard let self, let window = self.window else { return }
-            let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs)
+            let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs, filledWith: request)
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }
                 self.showWorkspaceSettings(for: project)
@@ -295,6 +295,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func newWorkspaceWithOptions(_ sender: Any?) {
         guard let project else { return }
         showNewWorkspaceDialog(for: project)
+    }
+
+    /// Opens the New workspace form with the fields of `request`, as Try again… on a rolled back card does.
+    package func newWorkspace(filledWith request: NewWorkspaceRequest) {
+        guard let project else { return }
+        showNewWorkspaceDialog(for: project, filledWith: request)
     }
 
     /// Closes the focused pane, or its tab when it is the last (⌘W).

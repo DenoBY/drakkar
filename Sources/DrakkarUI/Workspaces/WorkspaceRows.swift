@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the sidebar rows, from the YOUR BRANCH and WORKSPACES rows of `Main.dc.html` and the
-/// error card of `Errors.dc.html`.
+/// Sizes of the sidebar rows, from the YOUR BRANCH and WORKSPACES rows of `Main.dc.html`.
 private enum RowMetrics {
     /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
     static let padding: CGFloat = 10
@@ -20,21 +19,6 @@ private enum RowMetrics {
     static let renameBottom: CGFloat = 8
     static let renameDotTop: CGFloat = 8
     static let renameFieldPull: CGFloat = 7
-    /// The error card: padding `8px 6px 10px 10px`, × 22 points, message box with 6/8 padding.
-    static let cardTop: CGFloat = 8
-    static let cardRight: CGFloat = 6
-    static let cardBottom: CGFloat = 10
-    static let cardDotTop: CGFloat = 5
-    static let cardClose: CGFloat = 22
-    static let cardCloseIcon: CGFloat = 12
-    static let cardTitleHeight: CGFloat = 18
-    static let cardGap: CGFloat = 8
-    static let cardBoxInsetX: CGFloat = 8
-    static let cardBoxInsetY: CGFloat = 6
-    static let cardBoxRight: CGFloat = 4
-    static let cardButtonHeight: CGFloat = 26
-    /// Font size of the card's primary button.
-    static let cardButtonFont: Double = 12
 }
 
 /// What a workspace row shows.
@@ -51,12 +35,14 @@ struct WorkspaceRowContent: Equatable {
     var ringColor = Theme.Color.statusIdle
     /// A lock after the name: git keeps a lock on the worktree.
     var isLocked = false
+    /// The `⇄ frontend` chip after the name: the other project of a linked workspace.
+    var link: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
-            && lhs.isLocked == rhs.isLocked
+            && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link
     }
 }
 
@@ -66,11 +52,16 @@ package final class WorkspaceRowView: Surface {
     var onReview: (() -> Void)?
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
+    /// Opens the other project of a linked workspace, from the `⇄` chip.
+    var onLink: (() -> Void)? {
+        didSet { linkChip.onPress = onLink }
+    }
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let chip = DiffStatChip()
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
+    private let linkChip = LinkChip()
     private var content: WorkspaceRowContent?
 
     init() {
@@ -78,7 +69,8 @@ package final class WorkspaceRowView: Surface {
         showsPointingHand = true
         chip.onPress = { [weak self] in self?.onReview?() }
         lock.isHidden = true
-        [dot, name, note, chip, lock].forEach(addSubview)
+        linkChip.isHidden = true
+        [dot, name, note, chip, lock, linkChip].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -92,6 +84,8 @@ package final class WorkspaceRowView: Surface {
         dot.style = content.status
         dot.ringColor = content.ringColor
         lock.isHidden = !content.isLocked
+        linkChip.isHidden = content.link == nil
+        if let link = content.link { linkChip.show(project: link) }
         name.stringValue = content.name
         name.color = content.isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
         note.stringValue = content.note
@@ -136,6 +130,17 @@ package final class WorkspaceRowView: Surface {
                 y: top + (nameHeight - Worktree.lockSize) / 2,
                 width: Worktree.lockSize,
                 height: Worktree.lockSize
+            )
+        }
+        if !linkChip.isHidden {
+            typealias Chip = LinkChipMetrics
+            let chipWidth = linkChip.fittingWidth
+            nameWidth = min(name.fittingWidth, max(0, textWidth - Chip.nameGap - chipWidth))
+            linkChip.frame = NSRect(
+                x: textX + nameWidth + Chip.nameGap,
+                y: top + (nameHeight - Chip.height) / 2,
+                width: min(chipWidth, max(0, textWidth - nameWidth - Chip.nameGap)),
+                height: Chip.height
             )
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
@@ -293,133 +298,6 @@ package final class WorkspaceRenameRow: Surface {
             y: Dims.renameTop,
             width: bounds.width - textX - Dims.padding + Dims.renameFieldPull,
             height: bounds.height - Dims.renameTop - Dims.renameBottom
-        )
-    }
-}
-
-/// The card that replaces a workspace that could not be created.
-package final class WorkspaceErrorCard: Surface {
-    var onRetry: (() -> Void)?
-    var onShowFolder: (() -> Void)?
-    var onDismiss: (() -> Void)?
-    private let dot = StatusDotView(.error, diameter: Metrics.dotLarge)
-    private let title: TextLabel
-    private let explanation: TextLabel
-    private let message: Surface?
-    private let messageLabel: TextLabel?
-    private let close = ChromeButton(icon: .close, style: .toolbar)
-    private let retry: ChromeButton
-    private let showFolder = ChromeButton("Show folder", style: .secondary)
-
-    init(_ error: WorkspaceCreationError) {
-        title = TextLabel(
-            "\(error.name) not created",
-            style: DesignTokens.Text.bodyStrong,
-            color: Theme.Color.textPrimary
-        )
-        explanation = TextLabel(error.explanation, style: DesignTokens.Text.caption, color: Theme.Color.textBody)
-            .wraps()
-        if let gitMessage = error.gitMessage {
-            let box = Surface(
-                background: Theme.Color.surfaceTerminal,
-                border: Theme.Color.borderDivider,
-                cornerRadius: DesignTokens.Radius.sm
-            )
-            let label = TextLabel(gitMessage, style: DesignTokens.Text.monoSmall, color: Theme.Color.textTerminal)
-                .wraps()
-            box.addSubview(label)
-            message = box
-            messageLabel = label
-        } else {
-            message = nil
-            messageLabel = nil
-        }
-        retry = ChromeButton("Use \(error.suggestedName)", style: .primary)
-        super.init(
-            background: Theme.Color.surfaceChrome,
-            border: Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.sm
-        )
-        close.iconSize = RowMetrics.cardCloseIcon
-        close.toolTip = "Dismiss"
-        retry.textFont = DesignTokens.Text.title.resized(to: RowMetrics.cardButtonFont)
-        showFolder.textFont = DesignTokens.Text.small.nsFont
-        retry.toolTip = "Create it as \(error.suggestedName) instead"
-        showFolder.toolTip = "Reveal the folder of the workspaces in Finder"
-        close.onPress = { [weak self] in self?.onDismiss?() }
-        retry.onPress = { [weak self] in self?.onRetry?() }
-        showFolder.onPress = { [weak self] in self?.onShowFolder?() }
-        [dot, title, explanation, close, retry, showFolder].forEach(addSubview)
-        if let message { addSubview(message) }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    private var textX: CGFloat { RowMetrics.padding + Metrics.dotLarge + RowMetrics.dotGap }
-
-    private func textWidth(_ width: CGFloat) -> CGFloat {
-        width - textX - RowMetrics.cardRight - RowMetrics.cardClose - RowMetrics.padding
-    }
-
-    private func boxTextWidth(_ width: CGFloat) -> CGFloat {
-        width - textX - RowMetrics.cardBoxRight - RowMetrics.cardBoxInsetX * 2
-    }
-
-    func height(forWidth width: CGFloat) -> CGFloat {
-        typealias Dims = RowMetrics
-        var height =
-            Dims.cardTop + Dims.cardTitleHeight + explanation.fittingHeight(width: textWidth(width)) + Dims.cardGap
-        if let messageLabel {
-            height += messageLabel.fittingHeight(width: boxTextWidth(width)) + Dims.cardBoxInsetY * 2 + Dims.cardGap
-        }
-        return height + Dims.cardButtonHeight + Dims.cardBottom
-    }
-
-    override package func layout() {
-        super.layout()
-        typealias Dims = RowMetrics
-        let width = bounds.width
-        let dotSize = Metrics.dotLarge
-        dot.frame = NSRect(x: Dims.padding, y: Dims.cardTop + Dims.cardDotTop, width: dotSize, height: dotSize)
-        close.frame = NSRect(
-            x: width - Dims.cardRight - Dims.cardClose,
-            y: Dims.cardTop,
-            width: Dims.cardClose,
-            height: Dims.cardClose
-        )
-        let textWidth = textWidth(width)
-        title.frame = NSRect(x: textX, y: Dims.cardTop, width: textWidth, height: Dims.cardTitleHeight)
-        let explanationHeight = explanation.fittingHeight(width: textWidth)
-        let explanationTop = Dims.cardTop + Dims.cardTitleHeight
-        explanation.frame = NSRect(x: textX, y: explanationTop, width: textWidth, height: explanationHeight)
-        var y = explanationTop + explanationHeight + Dims.cardGap
-        if let message, let messageLabel {
-            let innerWidth = boxTextWidth(width)
-            let labelHeight = messageLabel.fittingHeight(width: innerWidth)
-            message.frame = NSRect(
-                x: textX,
-                y: y,
-                width: width - textX - Dims.cardBoxInsetX,
-                height: labelHeight + Dims.cardBoxInsetY * 2
-            )
-            messageLabel.frame = NSRect(
-                x: Dims.cardBoxInsetX,
-                y: Dims.cardBoxInsetY,
-                width: innerWidth,
-                height: labelHeight
-            )
-            y += labelHeight + Dims.cardBoxInsetY * 2 + Dims.cardGap
-        }
-        let retryWidth = retry.intrinsicContentSize.width
-        retry.frame = NSRect(x: textX, y: y, width: retryWidth, height: Dims.cardButtonHeight)
-        showFolder.frame = NSRect(
-            x: textX + retryWidth + DesignTokens.Space.s6,
-            y: y,
-            width: showFolder.intrinsicContentSize.width,
-            height: Dims.cardButtonHeight
         )
     }
 }

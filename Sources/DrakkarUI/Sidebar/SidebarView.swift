@@ -34,7 +34,11 @@ package final class SidebarView: Surface {
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
-    package init(project: ProjectStore, hooks: WindowHooks, onNewWorkspaceWithOptions: @escaping () -> Void) {
+    package init(
+        project: ProjectStore,
+        hooks: WindowHooks,
+        onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
+    ) {
         self.project = project
         self.hooks = hooks
         modeItems = [

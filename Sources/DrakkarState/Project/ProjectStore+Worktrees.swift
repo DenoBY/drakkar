@@ -234,7 +234,7 @@ extension ProjectStore {
         }
         // Re-check after await: the copy may have been removed meanwhile.
         guard copies.contains(where: { $0 === copy }) else { return false }
-        copy.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal)
+        copy.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal, files: stats.count)
         return true
     }
 
@@ -334,9 +334,15 @@ extension ProjectStore {
     /// The folder Show in Finder reveals for a copy: its own, or the nearest one above it that is
     /// still there when the copy's folder is gone.
     package func folderToReveal(of copy: WorkspaceModel) -> URL {
-        var folder = copy.path
+        nearestFolder(to: copy.path)
+    }
+
+    /// The folder at `path`, or the nearest one above it that is still there: Show where it was of a
+    /// linked workspace whose other copy is gone.
+    package func nearestFolder(to path: URL) -> URL {
+        var folder = path
         // Bounded by the depth of the path; `/` always exists.
-        for _ in copy.path.pathComponents {
+        for _ in path.pathComponents {
             if services.files.kind(of: folder) == .folder { return folder }
             folder = folder.deletingLastPathComponent()
         }

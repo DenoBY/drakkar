@@ -7,6 +7,11 @@ import DrakkarState
 ///
 /// Nothing that loses work goes without a tick: Delete stays off until "Delete this work too" is
 /// checked, and an unmerged branch goes only with "Delete the branch too and lose N commits".
+///
+/// A linked workspace offers Delete both and Unlink instead (`ReviewRollback.dc.html`, block 5): each
+/// member is listed under its project, by the rules of its own repository, and the confirmations of all
+/// of them are one. It always goes through ``ReviewStore/runLinkedDelete(_:choice:)``: the ordinary
+/// Delete would remove one half.
 @MainActor
 final class DeleteDialog {
     let view: DialogView
@@ -19,11 +24,13 @@ final class DeleteDialog {
     private var losesBranch = false
     private let body = StackBody()
     private let run: FilledButton
+    private let unlink = ChromeButton("Unlink", style: .secondary)
 
     init(_ facts: DeleteFacts, store: ReviewStore) {
         self.facts = facts
         self.store = store
-        switch facts.outcome {
+        let isLinked = facts.link != nil
+        switch isLinked ? facts.outcomeDeletingBoth(for: facts.defaultChoice) : facts.outcome {
         case .ready:
             summary = nil
             blocked = nil
@@ -35,20 +42,25 @@ final class DeleteDialog {
             blocked = reason
         }
         let kind = Self.kind(of: facts.removed.kind)
-        run = FilledButton(
-            summary?.isBusy == true ? "Delete anyway" : "Delete \(kind.noun)",
-            fill: Theme.Color.statusError
-        )
+        let runTitle =
+            isLinked
+            ? "Delete both" : (summary?.isBusy == true ? "Delete anyway" : "Delete \(kind.noun)")
+        run = FilledButton(runTitle, fill: Theme.Color.statusError)
+        let cancel = DialogParts.cancel { store.closeDialog() }
         view = DialogView(
             title: "Delete \(kind.noun)",
-            accessory: Self.accessory(kind, name: facts.workspace.name),
+            accessory: Self.accessory(kind, name: facts.workspace.name, link: Self.otherProject(of: facts)),
             width: ReviewMetrics.dialogWidth,
             body: body,
-            hint: "⌘↵ delete · Esc cancel",
-            buttons: [DialogParts.cancel { store.closeDialog() }, run]
+            hint: isLinked ? "Esc cancel" : "⌘↵ delete · Esc cancel",
+            buttons: isLinked ? [cancel, unlink, run] : [cancel, run]
         )
+        run.toolTip = isLinked ? "Delete every copy, each by the rules of its repository, and the link" : nil
+        unlink.toolTip = "Keep every copy as an ordinary workspace; only the link goes"
+        unlink.onPress = { [weak self] in self?.unlinkWorkspaces() }
         run.onPress = { [weak self] in self?.delete() }
-        view.onDefault = { [weak self] in self?.delete() }
+        // Two ways out of a linked workspace, so neither is the default (the board's hint has no ⌘↵).
+        if !isLinked { view.onDefault = { [weak self] in self?.delete() } }
         view.onCancel = { store.closeDialog() }
         view.requiresCommandForDefault = true
         update()
@@ -61,13 +73,35 @@ final class DeleteDialog {
         summary?.entries.filter { $0.uncommittedFiles > 0 || $0.lostCommits > 0 } ?? []
     }
 
+    private var isLinked: Bool { facts.link != nil }
+
     /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
     private var isBranchMerged: Bool {
         facts.removed.mergedIntoBase || facts.defaultChoice.deleteBranch == .force
     }
 
+    /// The other members of a linked workspace whose branch is not in their base.
+    private var unmergedMembers: [LinkedRemoval] {
+        facts.linkedMembers.filter { $0.removed.branch != nil && !$0.removed.mergedIntoBase }
+    }
+
     private var offersBranchTick: Bool {
-        facts.removed.branch != nil && !isBranchMerged
+        (facts.removed.branch != nil && !isBranchMerged) || !unmergedMembers.isEmpty
+    }
+
+    /// Commits the branch tick loses, every member's together.
+    private var lostWithBranches: Int {
+        (facts.removed.branch != nil && !isBranchMerged ? facts.lostWithBranch : 0)
+            + unmergedMembers.reduce(0) { $0 + $1.removed.uniqueCommits }
+    }
+
+    /// The branch the tick names: this workspace's, or the first unmerged member's.
+    private var tickBranch: String? {
+        facts.removed.branch != nil && !isBranchMerged ? facts.removed.branch : unmergedMembers.first?.removed.branch
+    }
+
+    private func outcome(for choice: RemovalChoice) -> DeleteOutcome {
+        isLinked ? facts.outcomeDeletingBoth(for: choice) : facts.outcome(for: choice)
     }
 
     private var choice: RemovalChoice {
@@ -82,7 +116,7 @@ final class DeleteDialog {
 
     private var canDelete: Bool {
         guard blocked == nil, lostEntries.isEmpty || losesWork else { return false }
-        return facts.outcome(for: choice) == .ready
+        return outcome(for: choice) == .ready
     }
 
     // MARK: - Body
@@ -99,7 +133,16 @@ final class DeleteDialog {
             add(banner)
         }
         let kind = Self.kind(of: facts.removed.kind)
-        if facts.children.isEmpty {
+        if let link = facts.link {
+            add(DialogParts.note(linkIntro(link), color: Theme.Color.textBody))
+            let here = store?.project.map { LinkNames.repository($0.project.root) } ?? ""
+            add(DialogParts.caps("IN \(here.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
+            add(box(facts.children.map(childRow) + targetRows()), gap: DesignTokens.Space.s6)
+            for member in facts.linkedMembers {
+                add(DialogParts.caps("IN \(member.repository.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
+                add(box(member.children.map(childRow) + memberRows(member)), gap: DesignTokens.Space.s6)
+            }
+        } else if facts.children.isEmpty {
             add(DialogParts.caps("REMOVED"), height: ReviewMetrics.sectionTitleHeight)
         } else {
             let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
@@ -113,7 +156,7 @@ final class DeleteDialog {
             add(box(facts.children.map(childRow)), gap: DesignTokens.Space.s6)
             add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
         }
-        add(box(targetRows()), gap: DesignTokens.Space.s6)
+        if !isLinked { add(box(targetRows()), gap: DesignTokens.Space.s6) }
         let lost = lostRows()
         if !lost.isEmpty {
             add(DialogParts.caps("LOST WITH IT"), height: ReviewMetrics.sectionTitleHeight)
@@ -136,8 +179,8 @@ final class DeleteDialog {
                 indent: ReviewMetrics.checkboxHint
             )
         }
-        if offersBranchTick, let branch = facts.removed.branch {
-            let commits = facts.lostWithBranch
+        if offersBranchTick, let branch = tickBranch {
+            let commits = lostWithBranches
             let title =
                 commits > 0
                 ? "Delete the branch too and lose " + ReviewNaming.plural(commits, "commit", "commits")
@@ -159,6 +202,7 @@ final class DeleteDialog {
         }
         body.set(items)
         run.isEnabled = canDelete && store?.isRunning != true
+        unlink.isEnabled = store?.isRunning != true
         view.bodyDidResize()
     }
 
@@ -273,7 +317,8 @@ final class DeleteDialog {
             row(
                 IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
                 Self.shown(folder: facts.folder),
-                facts.removed.isMissing ? "already gone · git's entry" : "folder, all files in it",
+                facts.removed.isMissing
+                    ? "already gone · git's entry" : (isLinked ? "folder" : "folder, all files in it"),
                 color: Theme.Color.textMuted
             )
         )
@@ -308,13 +353,83 @@ final class DeleteDialog {
 
     /// What happens to the branch with the current ticks.
     private func branchState() -> (String, RGBA) {
-        if losesBranch { return ("deleted with its commits", Theme.Color.statusError) }
-        if isBranchMerged {
+        branchState(merged: isBranchMerged, base: facts.target)
+    }
+
+    /// What happens to a branch measured against `base`; a linked workspace names the base of each.
+    private func branchState(merged: Bool, base: String) -> (String, RGBA) {
+        if merged {
             return facts.defaultChoice.deleteBranch == .keep
-                ? ("merged into \(facts.target) · kept", Theme.Color.textMuted)
-                : ("merged into \(facts.target) · deleted", Theme.Color.statusDone)
+                ? ("merged into \(base) · kept", Theme.Color.textMuted)
+                : ("merged into \(base) · deleted", Theme.Color.statusDone)
         }
-        return ("not merged · kept", Theme.Color.statusWaiting)
+        if losesBranch { return ("deleted with its commits", Theme.Color.statusError) }
+        return (isLinked ? "not merged into \(base) · kept" : "not merged · kept", Theme.Color.statusWaiting)
+    }
+
+    /// Another project's member of a linked workspace: teardown, folder, branch, tab.
+    private func memberRows(_ member: LinkedRemoval) -> [NSView] {
+        var rows: [NSView] = []
+        if let teardown = member.teardown {
+            rows.append(
+                row(
+                    IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
+                    teardown,
+                    "teardown runs first",
+                    color: Theme.Color.textMuted
+                )
+            )
+        }
+        let folder = (member.removed.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        rows.append(
+            row(
+                IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
+                folder,
+                member.removed.isMissing ? "already gone · git's entry" : "folder",
+                color: Theme.Color.textMuted
+            )
+        )
+        if let branch = member.removed.branch {
+            let (detail, color) = branchState(merged: member.removed.mergedIntoBase, base: member.base)
+            rows.append(
+                row(
+                    IconView(.branch, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusRemote),
+                    branch,
+                    detail,
+                    color: color
+                )
+            )
+        }
+        if let agent = member.agent {
+            let claude = agent == .claude
+            rows.append(
+                row(
+                    TextLabel(
+                        claude ? "✻" : "❯",
+                        font: Typography.glyph,
+                        color: claude ? Theme.Color.accent : Theme.Color.textMuted
+                    ),
+                    member.removed.name,
+                    member.agentBusy ? "tab closes, \(claude ? "claude" : "shell") stops" : "tab closes",
+                    color: member.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
+                )
+            )
+        }
+        return rows
+    }
+
+    /// The sentence over a linked workspace's lists.
+    private func linkIntro(_ link: WorkspaceLink) -> String {
+        let name = facts.workspace.name
+        guard !facts.linkedMembers.isEmpty else {
+            return "The other copies of \(name) are gone. Delete this one and the link, "
+                + "or unlink it and keep it as an ordinary workspace."
+        }
+        let count = facts.linkedMembers.count + 1
+        let projects = count == 2 ? "two projects" : "\(count) projects"
+        let copies = count == 2 ? "both copies" : "every copy"
+        let kept = count == 2 ? "both" : "all of them"
+        return "\(name) lives in \(projects). Delete \(copies), or unlink them and keep \(kept) as ordinary workspaces."
     }
 
     /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first.
@@ -394,13 +509,29 @@ final class DeleteDialog {
         guard let store, !store.isRunning, canDelete else { return }
         run.isEnabled = false
         let choice = choice
-        Task { await store.runDelete(choice: choice) }
+        if isLinked {
+            Task { await store.runLinkedDelete(.deleteBoth, choice: choice) }
+        } else {
+            Task { await store.runDelete(choice: choice) }
+        }
+    }
+
+    private func unlinkWorkspaces() {
+        guard let store, !store.isRunning, isLinked else { return }
+        let choice = choice
+        Task { await store.runLinkedDelete(.unlink, choice: choice) }
     }
 
     // MARK: - Lookups
 
     private func removedWorktree(at path: URL) -> RemovedWorktree? {
-        ([facts.removed] + facts.children).first { Self.same($0.path, path) }
+        let members = facts.linkedMembers.flatMap { [$0.removed] + $0.children }
+        return ([facts.removed] + facts.children + members).first { Self.same($0.path, path) }
+    }
+
+    /// The project the `⇄` chip names: the first other member's.
+    private static func otherProject(of facts: DeleteFacts) -> String? {
+        facts.link.flatMap { LinkNames.otherProject(of: $0, besides: facts.workspace) }
     }
 
     private func copy(at path: URL) -> WorkspaceModel? {
@@ -457,15 +588,22 @@ final class DeleteDialog {
         }
     }
 
-    /// `✻ ws-4` for a workspace, `⑂ agent-7c02` for an agent's copy, the name alone otherwise.
-    private static func accessory(_ kind: Kind, name: String) -> NSView {
+    /// `✻ ws-4` for a workspace (`✻ ws-3 ⇄ frontend` when linked), `⑂ agent-7c02` for an agent's copy,
+    /// the name alone otherwise.
+    private static func accessory(_ kind: Kind, name: String, link: String?) -> NSView {
         let label = TextLabel(name, font: Typography.monoRow, color: Theme.Color.textPrimary)
         switch kind {
         case .workspace:
-            return InlineRow([
+            var parts: [(NSView, CGFloat)] = [
                 (TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent), 0),
                 (label, DesignTokens.Space.s6),
-            ])
+            ]
+            if let link {
+                let chip = LinkChip()
+                chip.show(project: link, pressable: false)
+                parts.append((chip, LinkChipMetrics.nameGap))
+            }
+            return InlineRow(parts)
         case .agent:
             return InlineRow([
                 (PathIcon(PathIcon.fork, size: ReviewMetrics.forkIcon, color: Theme.Color.textMuted), 0),

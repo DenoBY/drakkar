@@ -13,6 +13,8 @@ struct ReviewActions {
     var openURL: (URL) -> Void
     /// Opens the Git log (⌘9) on a branch.
     var showLog: (String?) -> Void
+    /// Brings another project forward in Review on one of its workspaces: the other half of a linked one.
+    var openReview: (ProjectStore, WorkspaceModel) -> Void
 }
 
 /// The work area of the Review mode: header, the diff with notes, and the footer actions.
@@ -93,7 +95,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             self.diffView.mode = Self.modes[index]
             self.updateNoteInsets()
         }
-        header.status.onPress = { [weak store] in store?.openAgentTab() }
+        header.status.onPress = { [weak self] in self?.openAgent() }
+        header.alsoIn.onPress = { [weak self] in self?.openLinkedReview() }
+        header.linkChip.onPress = { [weak self] in self?.openLinkedReview() }
         header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
         header.compare.onBase = { [weak self] anchor in
             guard let self else { return }
@@ -118,6 +122,43 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     private static let modes: [DiffMode] = [.wholeFile, .changes, .final]
+
+    // MARK: - Linked workspace
+
+    /// The status link: the agent's tab, which for the member `claude` does not run in is the primary's.
+    private func openAgent() {
+        guard let target = store.target, let app = project?.app, let place = Self.primaryPlace(of: target, app: app)
+        else {
+            store.openAgentTab()
+            return
+        }
+        app.select(place.project)
+        place.project.open(place.workspace)
+    }
+
+    /// `Also in frontend: N files →` and the `⇄` chip: Review of the other member, in its project.
+    private func openLinkedReview() {
+        guard let target = store.target, let app = project?.app, let link = app.link(of: target),
+            let other = link.others(than: target.path).first
+        else { return }
+        let open = actions.openReview
+        LinkNames.withProject(at: other.projectRoot, app: app) { [weak app] store in
+            // Re-check after a project opened: the member may be gone meanwhile.
+            guard let model = LinkNames.workspace(at: other.worktree, in: store) else {
+                app?.select(store)
+                return
+            }
+            open(store, model)
+        }
+    }
+
+    /// Returns where `claude` of a linked member other than the primary runs; `nil` for any other target.
+    fileprivate static func primaryPlace(of target: WorkspaceModel, app: AppStore) -> LinkedWorkspacePlace? {
+        guard let link = app.link(of: target), app.state(of: link) == .linked, !app.isLinkPrimary(target) else {
+            return nil
+        }
+        return app.primaryWorkspace(of: target)
+    }
 
     // MARK: - Render
 
@@ -537,6 +578,9 @@ private final class ReviewHeader: Surface {
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     /// `2 commits ahead of main`: opens the Git log.
     let commits = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
+    /// `⇄ frontend` after the name of a linked workspace, and `Also in frontend: 5 files →`.
+    let linkChip = LinkChip()
+    let alsoIn = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.accentText)
     var onPullRequest: ((URL) -> Void)?
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
@@ -555,7 +599,7 @@ private final class ReviewHeader: Surface {
             guard let self, let url = self.pullRequestURL else { return }
             self.onPullRequest?(url)
         }
-        [dot, name, parent, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
+        [dot, name, linkChip, parent, compare, pullRequest, stats, commits, alsoIn, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -604,6 +648,7 @@ private final class ReviewHeader: Surface {
         status.label.stringValue = project.note(for: target)
         status.label.color =
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody
+        showLink(of: target, project: project)
         status.needsDisplay = true
         if let request = store.targetPullRequest {
             pullRequest.isHidden = false
@@ -617,6 +662,40 @@ private final class ReviewHeader: Surface {
         needsLayout = true
     }
 
+    /// The chip, `Also in frontend: N files →`, and for the member `claude` does not run in, the primary's
+    /// agent in the dot and the status (`Git.dc.html`, block 2 of "Proposal — worktrees").
+    private func showLink(of target: WorkspaceModel, project: ProjectStore) {
+        guard let app = project.app, let link = app.link(of: target), app.state(of: link) == .linked,
+            let other = link.others(than: target.path).first
+        else {
+            linkChip.isHidden = true
+            alsoIn.isHidden = true
+            return
+        }
+        let otherName = LinkNames.repository(other.projectRoot)
+        linkChip.isHidden = false
+        linkChip.show(project: otherName)
+        linkChip.toolTip = "Open \(otherName) at this workspace"
+        alsoIn.isHidden = false
+        let files =
+            app.project(at: other.projectRoot).flatMap { LinkNames.workspace(at: other.worktree, in: $0) }
+            .map { ": " + ReviewNaming.plural($0.changedFiles, "file", "files") } ?? ""
+        alsoIn.label.stringValue = "Also in \(otherName)\(files) →"
+        alsoIn.toolTip = "Review of \(otherName) on this workspace"
+        alsoIn.needsDisplay = true
+        guard let place = ReviewView.primaryPlace(of: target, app: app) else { return }
+        let primaryStatus = place.project.status(of: place.workspace)
+        let hasTab = place.project.tab(for: place.workspace) != nil
+        dot.style = hasTab ? primaryStatus.dotStyle : .idle
+        dot.isHidden = dot.style == .idle || dot.style == .hidden
+        dot.showsHalo = dot.style == .working
+        status.label.stringValue = LinkNames.secondaryNote(
+            place.project.note(for: place.workspace),
+            primary: LinkNames.repository(place.project.project.root)
+        )
+        status.label.color = primaryStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
+    }
+
     override func layout() {
         super.layout()
         let gap = ReviewMetrics.headerGap
@@ -628,6 +707,17 @@ private final class ReviewHeader: Surface {
         }
         place(name, x: x, height: height, width: name.fittingWidth)
         x += name.fittingWidth + gap
+        if !linkChip.isHidden {
+            x -= gap - LinkChipMetrics.nameGap
+            let chipWidth = linkChip.fittingWidth
+            linkChip.frame = NSRect(
+                x: x,
+                y: (height - LinkChipMetrics.height) / 2,
+                width: chipWidth,
+                height: LinkChipMetrics.height
+            )
+            x += chipWidth + gap
+        }
         if !parent.isHidden {
             x -= gap - DesignTokens.Space.s6
             place(parent, x: x, height: height, width: parent.fittingWidth)
@@ -649,7 +739,7 @@ private final class ReviewHeader: Surface {
             width: modesSize.width,
             height: modesSize.height
         )
-        for link in [commits, status] where !link.isHidden {
+        for link in [commits, alsoIn, status] where !link.isHidden {
             let size = link.fittingSize
             link.frame = NSRect(
                 x: x,

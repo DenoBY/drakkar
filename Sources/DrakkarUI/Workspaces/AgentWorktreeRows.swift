@@ -258,6 +258,8 @@ struct RowAction {
     var title: String
     var hint: String
     var isEnabled = true
+    /// A muted link, such as Dismiss next to an accent one.
+    var isMuted = false
     var run: () -> Void
 }
 
@@ -291,6 +293,7 @@ final class RowActionsView: FlippedView {
             button.onPress = action.run
             button.toolTip = action.hint
             button.isEnabled = action.isEnabled
+            button.textColor = action.isMuted ? Theme.Color.textMuted : nil
         }
         needsLayout = true
     }
