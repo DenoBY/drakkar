@@ -87,11 +87,18 @@ package struct ClaudeHome: Sendable, Hashable {
     /// The path with symlinks resolved by `realpath(3)`.
     ///
     /// `URL.resolvingSymlinksInPath()` turns `/private/var` back into `/var`, the opposite of what
-    /// Claude Code (and git) print.
+    /// Claude Code (and git) print. A path that does not exist, such as a session's working directory
+    /// deleted since, resolves through the nearest folder above it that does, so both spellings of it
+    /// still compare equal.
     static func realPath(of directory: URL) -> String {
         let path = plainPath(of: directory)
-        guard let resolved = realpath(path, nil) else { return path }
-        defer { free(resolved) }
-        return String(cString: resolved)
+        if let resolved = realpath(path, nil) {
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        let parent = (path as NSString).deletingLastPathComponent
+        guard !parent.isEmpty, parent != path else { return path }
+        return (realPath(of: URL(filePath: parent, directoryHint: .isDirectory)) as NSString)
+            .appendingPathComponent((path as NSString).lastPathComponent)
     }
 }
