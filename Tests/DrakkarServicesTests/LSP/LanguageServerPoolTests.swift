@@ -115,7 +115,7 @@ struct LanguageServerPoolTests {
 
         try await session.synchronize(path: file, text: "one\ntwo\n")
         let diagnostics = try await waitFor(events) { event in
-            if case .diagnostics(_, let params) = event { params } else { nil }
+            if case .diagnostics(_, let params, _) = event { params } else { nil }
         }
         #expect(diagnostics.uri.path == file)
         #expect(diagnostics.diagnostics.first?.message == "opened")

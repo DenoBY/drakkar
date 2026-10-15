@@ -191,7 +191,8 @@ package actor LanguageServer: LanguageServerSession {
             try notify("textDocument/didOpen", params)
             return
         }
-        guard known.text != text else { return }
+        // Byte for byte: `String` equality would let a canonically equivalent edit go unsent.
+        guard !known.text.utf8.elementsEqual(text.utf8) else { return }
         let version = known.version + 1
         // Recorded before sending: a concurrent caller must diff against this text, not the old one.
         documents[uri] = (version, text)
@@ -344,8 +345,11 @@ package actor LanguageServer: LanguageServerSession {
             }
             handleProgress(progress)
         case "textDocument/publishDiagnostics":
-            guard let params = try? notification.params?.decode(PublishDiagnosticsParams.self) else { return }
-            report(.diagnostics(key, params))
+            guard let params = try? notification.params?.decode(PublishDiagnosticsParams.self),
+                let document = documents[params.uri],
+                !params.isStale(sent: document.version)
+            else { return }
+            report(.diagnostics(key, params, text: document.text))
         case let method where method == spec.busyNotification:
             serverSaysIndexing = true
             setState(.indexing(percent: nil, message: ""))
