@@ -184,6 +184,15 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             view = NoticeView(dot: .error, title: title, detail: detail)
         case .done(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
+        case .removedMerged(let title, let undo):
+            let undoLink = NoticeLink("Undo") { [weak project] in
+                Task { await project?.undoMergedRemoval(undo) }
+            }
+            view = NoticeView(dot: .done, title: title, detail: nil, links: [undoLink])
+            view.pausesOnHover = true
+            // It lasts as long as Undo does, as a Delete's notice.
+            view.show(in: window, width: ReviewMetrics.wideNotice, lifetime: ReviewMetrics.undoNoticeLifetime)
+            return
         }
         view.show(in: window)
     }

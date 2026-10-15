@@ -459,6 +459,8 @@ package final class AppStore {
             recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
         }
         let after = pane.displayStatus
+        // An agent's child that stopped working may be merged into its parent already.
+        if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
         if wasInShell != pane.isInShell { scheduleSave() }
         guard before != after else { return }
         if after == .needsYou, settings.notifyWhenNeedsYou {

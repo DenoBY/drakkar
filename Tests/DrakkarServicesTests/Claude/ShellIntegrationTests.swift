@@ -23,6 +23,7 @@ struct ShellIntegrationTests {
         #expect(zsh["GHOSTTY_ZSH_ZDOTDIR"] == "/Users/dev/.config/zsh")
         #expect(zsh["BASH_FUNC_claude%%"]?.hasPrefix("() {") == true)
         #expect(zsh["DRAKKAR_AGENT_ID"] == "")
+        #expect(zsh["CLAUDECODE"] == "")
 
         let bash = integration.environment(
             paneID: "pane-2",
@@ -86,6 +87,30 @@ struct ShellIntegrationTests {
         #expect(nested.environment["DRAKKAR_AGENT_ID"] == "outer")
         let outside = try await setup.run(["x"], environment: ["DRAKKAR_PANE_ID": ""])
         #expect(outside.arguments == ["x"])
+    }
+
+    @Test("A claude that Claude Code runs gets only the user's arguments and no pane id")
+    func insideClaude() async throws {
+        let setup = try ShimSetup(mcpConfig: "/support/mcp.json")
+        let linked = ["CLAUDECODE": "1", "DRAKKAR_ADD_DIRS": "/l/ws-3/front"]
+        for environment in [linked, linked.merging(["DRAKKAR_AGENT_ID": "outer"]) { $1 }] {
+            let run = try await setup.run(["--model", "opus", "fix it"], environment: environment)
+            #expect(run.arguments == ["--model", "opus", "fix it"])
+            #expect(run.environment["DRAKKAR_AGENT_ID"] == nil)
+            #expect(run.environment["DRAKKAR_TOKEN"] == nil)
+            #expect(run.status == 0)
+        }
+        let typed = try await setup.run(
+            ["--model", "opus", "fix it"],
+            environment: ["DRAKKAR_ADD_DIRS": "/l/ws-3/front"]
+        )
+        #expect(
+            typed.arguments == [
+                "--add-dir", "/l/ws-3/front", "--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile,
+                "--model", "opus", "fix it",
+            ]
+        )
+        #expect(typed.environment["DRAKKAR_AGENT_ID"] == "pane-7")
     }
 
     @Test("A shell pane of a linked workspace lists the other worktrees one per line; any other pane empties the list")
@@ -268,6 +293,7 @@ private struct ShimSetup {
             "DRAKKAR_PANE_ID": "pane-7",
             "DRAKKAR_AGENT_ID": "",
             "DRAKKAR_SHIMS": "",
+            "CLAUDECODE": "",
             "NO_PROXY": "corp.example",
             "no_proxy": "",
         ]

@@ -206,6 +206,8 @@ final class ReviewGit: GitClient, Sendable {
     func uniqueCommits(branch: String, in repository: URL) async throws -> Int {
         state.withLock { $0.uniqueCommits[branch] ?? 0 }
     }
+
+    func branchMoved(_ name: String, in repository: URL) async throws -> Bool { false }
 }
 
 /// Workspaces of the ``ReviewGit`` project; removing one drops it from the list.

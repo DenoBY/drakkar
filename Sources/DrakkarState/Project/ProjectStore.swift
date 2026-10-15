@@ -93,6 +93,11 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     /// What the next git refresh reads, gathered from the requests since the last one started.
     @ObservationIgnored var pendingRefresh: GitRefreshScope?
+    /// Agents' child workspaces to check for a merge into their parent, by normalized path.
+    @ObservationIgnored var pendingMergeChecks: Set<String> = []
+    @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
+    /// Merged children being removed, by normalized path, so two checks never remove one twice.
+    @ObservationIgnored var removingMergedChildren: Set<String> = []
     /// `ws-N` names promised to workspaces being created, before their folders exist.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// Branches promised to workspaces being created, before git has made them.
