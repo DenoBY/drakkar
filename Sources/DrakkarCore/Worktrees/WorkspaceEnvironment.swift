@@ -9,6 +9,8 @@ package enum WorkspaceEnvironment {
     package static let workspace = "DRAKKAR_WORKSPACE"
     /// The number of a `ws-N` workspace.
     package static let index = "DRAKKAR_WORKSPACE_INDEX"
+    /// The name made safe for database and schema names, such as `ws_3`.
+    package static let key = "DRAKKAR_WORKSPACE_KEY"
     /// Prefix of `DRAKKAR_LINKED_<PROJECT>`, the path of another member of a linked workspace.
     package static let linkedPrefix = "DRAKKAR_LINKED_"
     /// Prefix of the names Drakkar gives workspaces.
@@ -24,11 +26,11 @@ package enum WorkspaceEnvironment {
     /// - Parameters:
     ///   - name: Workspace name; for a linked workspace the link's, not the member folder's.
     ///   - linked: The other members of a linked workspace, empty otherwise.
-    /// - Returns: `DRAKKAR_WORKSPACE`, `DRAKKAR_WORKSPACE_INDEX` for `ws-N`, and one
+    /// - Returns: `DRAKKAR_WORKSPACE`, `DRAKKAR_WORKSPACE_KEY`, `DRAKKAR_WORKSPACE_INDEX` for `ws-N`, and one
     ///   `DRAKKAR_LINKED_<PROJECT>` per member: the project folder name upper-cased, every character
     ///   but ASCII letters and digits turned into `_`, a repeated name suffixed `_2`, `_3`…
     package static func variables(name: String, linked: [WorkspaceLink.Member]) -> [String: String] {
-        var variables = [workspace: name]
+        var variables = [workspace: name, key: databaseKey(name)]
         if name.hasPrefix(namePrefix), let number = Int(name.dropFirst(namePrefix.count)) {
             variables[index] = String(number)
         }
@@ -43,6 +45,11 @@ package enum WorkspaceEnvironment {
             variables[key] = path(of: member.worktree)
         }
         return variables
+    }
+
+    /// `name` lower-cased with everything but ASCII letters and digits turned into `_`.
+    static func databaseKey(_ name: String) -> String {
+        variableName(name).lowercased()
     }
 
     /// `name` upper-cased with everything but ASCII letters and digits turned into `_`.
