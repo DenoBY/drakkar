@@ -82,6 +82,46 @@ struct DrakkarWorktreeMarkerTests {
         #expect(DrakkarWorktreeMarker.decode(try marker.encoded()) == marker)
     }
 
+    @Test("The marker the worktree-create hook writes reads as a subagent's copy")
+    func subagentMarker() throws {
+        // As the script prints it: keys sorted, an uppercase uuidgen id.
+        let json = """
+            {
+              "agentName" : "agent-a69a147c9ee25803e",
+              "base" : "5e0a397a27276e752911a3450d8544be769c1cc1",
+              "branch" : "drakkar/agent-a69a147c9ee25803e",
+              "createdBy" : "subagent",
+              "id" : "0F5E3A52-6C0B-4E7A-9C61-1D2B3C4D5E6F",
+              "name" : "agent-a69a147c9ee25803e",
+              "parent" : "/Users/me/.drakkar/worktrees/repo-1/ws-3",
+              "parentBranch" : "feature/x",
+              "projectRoot" : "/Users/me/repo \\"q\\"",
+              "sessionID" : "3a651bcb-7015-4a40-884c-756d61ef59d2",
+              "version" : 1
+            }
+            """
+        let marker = try #require(DrakkarWorktreeMarker.decode(Data(json.utf8)))
+        #expect(marker.createdBy == .subagent)
+        #expect(marker.agentName == "agent-a69a147c9ee25803e")
+        #expect(marker.sessionID == "3a651bcb-7015-4a40-884c-756d61ef59d2")
+        #expect(marker.projectRoot == #"/Users/me/repo "q""#)
+        #expect(marker.ports == nil)
+        #expect(DrakkarWorktreeMarker.decode(try marker.encoded()) == marker)
+    }
+
+    @Test("A subagent's copy is removable only when clean and holding nothing its parent lacks")
+    func subagentCopyRemovable() {
+        #expect(SubagentCopy.isRemovable(uncommitted: 0, head: "a", base: "a", commitsBeyondParent: nil))
+        #expect(!SubagentCopy.isRemovable(uncommitted: 1, head: "a", base: "a", commitsBeyondParent: nil))
+        #expect(!SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: 2))
+        #expect(SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: 0))
+        #expect(!SubagentCopy.isRemovable(uncommitted: 0, head: "b", base: "a", commitsBeyondParent: nil))
+        #expect(SubagentCopy.agentID(name: "agent-a69a147c9ee25803e") == "a69a147c9ee25803e")
+        #expect(SubagentCopy.agentID(name: "mywt") == nil)
+        #expect(SubagentCopy.agentID(name: "agent-") == nil)
+        #expect(SubagentCopy.name(agentID: "a1") == "agent-a1")
+    }
+
     @Test("Data that is not a marker decodes to nil")
     func notAMarker() {
         #expect(DrakkarWorktreeMarker.decode(Data("{\"name\": \"x\"}".utf8)) == nil)

@@ -95,6 +95,18 @@ package enum WorktreeClassifier {
         toplevels: [String],
         context: ClassifierContext
     ) -> WorktreeKind {
+        // A subagent's copy made by Drakkar's `WorktreeCreate` hook lies under the workspace root, so
+        // its marker decides before any folder rule.
+        if fact?.marker?.createdBy == .subagent {
+            let claude = AgentWorktreeConventions.claude
+            return .agent(
+                AgentWorktreeOwner(
+                    agent: claude.id,
+                    displayName: claude.displayName,
+                    isDisposable: claude.isDisposable(name: URL(filePath: path).lastPathComponent)
+                )
+            )
+        }
         if fact?.marker != nil || isWorkspaceFolder(path, root: context.drakkarRoot) {
             return .workspace
         }
@@ -165,6 +177,11 @@ package enum WorktreeClassifier {
             return nil
         case .workspace, .legacyWorkspace, .agent:
             break
+        }
+        // The hook's fallback puts a subagent's copy in the main checkout's `.claude/worktrees` even
+        // when a workspace asked for it: the marker knows better than the folder.
+        if marker?.createdBy == .subagent, let parent = marker?.parent {
+            return URL(filePath: parent, directoryHint: .isDirectory)
         }
         let path = paths[index]
         let containing = paths.indices

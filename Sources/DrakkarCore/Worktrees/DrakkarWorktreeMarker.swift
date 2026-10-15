@@ -1,9 +1,13 @@
 import Foundation
 
-/// Who asked for a workspace: the user in Drakkar, or an agent through Drakkar's tools.
+/// Who asked for a worktree: the user in Drakkar, an agent through Drakkar's tools, or Claude Code
+/// through Drakkar's `WorktreeCreate` hook.
 package enum WorkspaceCreator: String, Sendable, Hashable, Codable {
     case user
     case agent
+    /// A copy the `worktree-create` hook made for a subagent, `claude -w` or EnterWorktree: an
+    /// agent's copy, not a workspace.
+    case subagent
 }
 
 /// The note Drakkar leaves in a workspace's gitdir (`.git/worktrees/<id>/drakkar.json`).
@@ -29,6 +33,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var task: String?
     /// Who asked for it; markers written before the field read as the user's.
     package var createdBy: WorkspaceCreator
+    /// The name Claude Code gave a subagent's copy: `agent-<agent_id>` for a subagent.
+    package var agentName: String?
+    /// The Claude Code session whose agent asked for a subagent's copy.
+    package var sessionID: String?
     /// The first port of the workspace's block; markers written before ports have none.
     package var portBase: Int?
     /// How many ports the block holds.
@@ -51,6 +59,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         linkID: UUID? = nil,
         task: String? = nil,
         createdBy: WorkspaceCreator = .user,
+        agentName: String? = nil,
+        sessionID: String? = nil,
         ports: PortBlock? = nil
     ) {
         self.version = version
@@ -64,6 +74,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.linkID = linkID
         self.task = task
         self.createdBy = createdBy
+        self.agentName = agentName
+        self.sessionID = sessionID
         portBase = ports?.base
         portCount = ports?.count
     }
@@ -81,6 +93,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
+        agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
+        sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
         portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
     }

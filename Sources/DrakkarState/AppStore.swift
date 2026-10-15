@@ -98,6 +98,9 @@ package final class AppStore {
     @ObservationIgnored let sleepKeeper: SleepKeeper
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
+    /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
+    /// of a subagent that may still work in it.
+    @ObservationIgnored var subagentActivity = SubagentActivity()
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -461,6 +464,7 @@ package final class AppStore {
         let after = pane.displayStatus
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
+        followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         guard before != after else { return }
         if after == .needsYou, settings.notifyWhenNeedsYou {

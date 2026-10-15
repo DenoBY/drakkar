@@ -407,11 +407,13 @@ package struct GitWorktreeManager: WorktreeManager {
     // MARK: - Helpers
 
     /// Returns the names a new `ws-N` must not take: folders in the workspace folders and the linked
-    /// workspaces' folder, worktrees and local branches.
+    /// workspaces' folder, the subagents' copies folder, worktrees and local branches.
     func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
         var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
         if let root = layout.root {
+            // Subagents' copies live in `<root>/<repo key>/agents` even before the folder exists.
+            used.insert(WorktreeLocation.agentsFolder)
             folders.append(layout.workspacesFolder(project: project))
             // One number per task: `DRAKKAR_WORKSPACE_INDEX` keeps ports apart across linked workspaces too.
             folders.append(root.appending(path: WorktreeLocation.linksFolder, directoryHint: .isDirectory))

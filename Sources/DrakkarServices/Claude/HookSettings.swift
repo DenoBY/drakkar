@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Where Claude Code sends hook events, and the token that proves a request came from Drakkar.
 package struct HookEndpoint: Sendable, Hashable {
@@ -34,7 +35,8 @@ package enum HookSettings {
     /// Header carrying `DRAKKAR_AGENT_ID`.
     package static let agentHeader = "X-Drakkar-Agent"
 
-    /// Events sent over HTTP: everything `HookEvent.agentStatus` reads, plus `SessionEnd`.
+    /// Events sent over HTTP: everything `HookEvent.agentStatus` reads, plus `SessionEnd` and
+    /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.
     ///
     /// `Notification` is left out on purpose: it arrives 6–60 s late and would undo newer events.
     package static let httpEvents = [
@@ -48,6 +50,7 @@ package enum HookSettings {
         "Stop",
         "StopFailure",
         "SessionEnd",
+        "SubagentStop",
     ]
 
     /// Seconds Claude Code waits for Drakkar before going on; the default of 600 would freeze an
@@ -61,7 +64,15 @@ package enum HookSettings {
     /// in `allowedEnvVars`, `timeout` in seconds. The JSON input is the POST body; an empty 2xx
     /// reply changes nothing, and a failed request is a non-blocking error. `SessionStart`
     /// supports only `command` and `mcp_tool` hooks, so it posts the same body with `curl`.
-    package static func json(for endpoint: HookEndpoint) -> Data {
+    /// `WorktreeCreate` and `WorktreeRemove` run `WorktreeHooks` scripts: they work without Drakkar
+    /// and its hook server, and a failed create would fail the subagent.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The hook server.
+    ///   - worktreeHooks: The scripts `WorktreeHooks.write(in:)` wrote; `nil` leaves Claude Code's
+    ///     own worktrees.
+    /// - Returns: The JSON of the settings file.
+    package static func json(for endpoint: HookEndpoint, worktreeHooks: WorktreeHooks.Paths? = nil) -> Data {
         var hooks: [String: [Matcher]] = [:]
         let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
         for event in httpEvents {
@@ -72,6 +83,18 @@ package enum HookSettings {
         let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
         hooks["SessionStart"] = contextHook
         hooks["SubagentStart"] = contextHook
+        if let worktreeHooks {
+            let create = Handler.command(
+                WorktreeHooks.command(worktreeHooks.create),
+                timeout: WorktreeHooks.createTimeout
+            )
+            let remove = Handler.command(
+                WorktreeHooks.command(worktreeHooks.remove),
+                timeout: WorktreeHooks.removeTimeout
+            )
+            hooks["WorktreeCreate"] = [Matcher(hooks: [create])]
+            hooks["WorktreeRemove"] = [Matcher(hooks: [remove])]
+        }
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -103,15 +126,28 @@ package enum HookSettings {
         "exit 0",
     ].joined(separator: "\n")
 
-    /// Writes the settings for `endpoint` into `folder`, replacing the file of an earlier launch.
+    /// Writes the settings for `endpoint` and the worktree hook scripts into `folder`, replacing the
+    /// files of an earlier launch.
+    ///
+    /// When the scripts cannot be written the settings go without them, and Claude Code makes its
+    /// worktrees itself.
     ///
     /// - Returns: The path to pass to `claude --settings`.
     /// - Throws: `PersistenceError.writeFailed`.
     package static func write(for endpoint: HookEndpoint, in folder: AppSupportFolder) throws(PersistenceError) -> URL {
+        let scripts: WorktreeHooks.Paths?
+        do {
+            scripts = try WorktreeHooks.write(in: folder)
+        } catch {
+            scripts = nil
+            log.error("Worktree hooks not written: \(String(describing: error), privacy: .private)")
+        }
         let file = folder.file(fileName)
-        try JSONFile.write(json(for: endpoint), to: file)
+        try JSONFile.write(json(for: endpoint, worktreeHooks: scripts), to: file)
         return file
     }
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
 
     private struct File: Encodable {
         var hooks: [String: [Matcher]]

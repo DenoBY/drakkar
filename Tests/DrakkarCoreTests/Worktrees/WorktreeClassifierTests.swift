@@ -107,6 +107,28 @@ struct WorktreeClassifierTests {
         #expect(kinds == [.main, .external, .external, .external, .external])
     }
 
+    @Test("A subagent's copy from the WorktreeCreate hook is Claude's, under the workspace its marker names")
+    func subagentCopy() {
+        let workspace = "/Users/me/.drakkar/worktrees/repo-0011aabb/ws-1"
+        let copy = "/Users/me/.drakkar/worktrees/repo-0011aabb/agents/ws-1/agent-a69a147c9ee25803e"
+        // The hook's fallback place inside the main checkout, asked for from the workspace.
+        let fallback = "/Users/me/repo/.claude/worktrees/agent-b1"
+        var copyMarker = marker(parent: workspace)
+        copyMarker.createdBy = .subagent
+        copyMarker.agentName = "agent-a69a147c9ee25803e"
+        let entries = [entry("/Users/me/repo"), entry(workspace), entry(copy), entry(fallback)]
+        let facts = [
+            URL(filePath: workspace, directoryHint: .isDirectory): GitdirFacts(marker: marker()),
+            URL(filePath: copy, directoryHint: .isDirectory): GitdirFacts(marker: copyMarker),
+            URL(filePath: fallback, directoryHint: .isDirectory): GitdirFacts(marker: copyMarker),
+        ]
+        let classified = WorktreeClassifier.classify(entries: entries, gitdirFacts: facts, context: context)
+        #expect(classified.map(\.kind) == [.main, .workspace, claude(disposable: true), claude(disposable: false)])
+        #expect(classified[2].parent == URL(filePath: workspace, directoryHint: .isDirectory))
+        #expect(classified[3].parent == URL(filePath: workspace, directoryHint: .isDirectory))
+        #expect(classified[2].marker?.agentName == "agent-a69a147c9ee25803e")
+    }
+
     @Test("Without a workspace root, folders under it are not workspaces")
     func noDrakkarRoot() {
         var context = context

@@ -563,6 +563,43 @@ struct LiveClaudeTests {
         #expect(events.contains { $0.name == .stop })
         #expect(events.last?.name == .sessionEnd)
     }
+
+    // MARK: - 11: a subagent's copy
+
+    @Test(
+        "11: an Agent with isolation worktree works under Drakkar's agents folder; its clean copy goes after it stops"
+    )
+    func subagentCopy() async throws {
+        let fixture = try await fixture()
+        let tab = try #require(fixture.disk.app.place(ofAgent: fixture.agent)?.tab)
+        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
+        fixture.hooks.received.events.withLock { $0 = [] }
+        let run = try await claude(
+            "Use the Agent tool exactly once, with isolation \"worktree\" and subagent_type \"general-purpose\". "
+                + "The subagent must only run `pwd` with the Bash tool and report the path; it must not create, "
+                + "change or commit anything. Then answer with that path only.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--allowedTools", "Bash,Agent"],
+            environment: environment
+        )
+        #expect(run.calls.contains { $0.name == "Agent" })
+        let events = fixture.hooks.received.events.withLock { $0 }
+        // A background Agent call returns `async_launched` without `worktreePath`: the subagent's
+        // own events name its folder.
+        let copy = try #require(events.first { $0.name == .subagentStart }?.cwd)
+        LiveClaude.report("11: copy \(copy.path(percentEncoded: false)); events \(events.map { "\($0.name)" })")
+        #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
+        #expect(events.contains { $0.name == .subagentStop })
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(copy) })
+        #expect(await eventuallyOnDisk { fixture.project.subagentCheckTask == nil })
+        let listed = try await fixture.disk.listedWorktrees(in: fixture.disk.repo())
+        #expect(!listed.contains { $0.hasPrefix(folder) })
+        let branches = try await fixture.disk.git("branch", "--list", "drakkar/agent-*", in: fixture.disk.repo())
+        #expect(branches.isEmpty)
+    }
 }
 
 /// Helpers of the live suite.

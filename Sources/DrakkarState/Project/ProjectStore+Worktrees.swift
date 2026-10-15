@@ -296,6 +296,8 @@ extension ProjectStore {
             await forgetMergeIfMoved(copy)
         } else if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
             await updateCounts(of: copy, base: countBase(of: parentPath))
+            // A subagent's copy whose branch got merged into its parent is clean now.
+            scheduleSubagentCopyChecks(of: [copy])
         } else if externalWorktrees.contains(where: { $0 === copy }) {
             await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
@@ -547,20 +549,41 @@ extension ProjectStore {
 
     // MARK: - Environment
 
-    /// The variables a pane in `tab` gets on top of the inherited ones: in a workspace, its name, its
-    /// `ws-N` number and its block of ports, which keep databases and servers of workspaces apart; in a
-    /// linked workspace, also the paths of the other repositories' worktrees.
+    /// The variables a pane in `tab` gets on top of the inherited ones.
+    ///
+    /// In a workspace, its name, its `ws-N` number and its block of ports, which keep databases and
+    /// servers of workspaces apart; in a linked workspace, also the paths of the other repositories'
+    /// worktrees. In a workspace and the main checkout, also where the `worktree-create` hook puts its
+    /// subagents' copies.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
-        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [:] }
-        let own: [String: String]
-        if let link = app?.link(of: workspace) {
-            own = link.environment(at: workspace.path)
-        } else if workspace.isWorkspace {
-            own = WorkspaceEnvironment.variables(for: workspace.path)
+        var own: [String: String] = [:]
+        let agentsName: String?
+        if tab.workspacePath == main.path {
+            agentsName = WorktreeLocation.mainAgentsName
+        } else if let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) {
+            if let link = app?.link(of: workspace) {
+                own = link.environment(at: workspace.path)
+            } else if workspace.isWorkspace {
+                own = WorkspaceEnvironment.variables(for: workspace.path)
+            } else {
+                return [:]
+            }
+            own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
+            agentsName = own[WorkspaceEnvironment.workspace]
         } else {
             return [:]
         }
-        return own.merging(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
+        if let agentsName, let folder = agentWorktreesFolder(workspace: agentsName) {
+            own[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: folder)
+        }
+        return own
+    }
+
+    /// The folder the subagents' copies of the workspace `name` go to; `nil` while workspaces live
+    /// inside the repository, where the hook leaves them in Claude Code's own place.
+    func agentWorktreesFolder(workspace name: String) -> URL? {
+        guard let layout = worktreeLayout, let root = layout.root else { return nil }
+        return WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: name)
     }
 
     // MARK: - Ports

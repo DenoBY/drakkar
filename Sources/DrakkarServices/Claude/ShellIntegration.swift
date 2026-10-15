@@ -255,7 +255,9 @@ package struct ShellIntegration: Sendable, Hashable {
 
         """
 
-    private static func write(_ text: String, to file: URL, permissions: Int) throws(PersistenceError) {
+    /// Writes `text` through a temporary file renamed over `file`, created with `permissions` so a
+    /// script never exists with wider ones.
+    static func write(_ text: String, to file: URL, permissions: Int) throws(PersistenceError) {
         let path = file.path(percentEncoded: false)
         let temporary = path + ".tmp"
         do {

@@ -101,6 +101,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
     /// Merged children being removed, by normalized path, so two checks never remove one twice.
     @ObservationIgnored var removingMergedChildren: Set<String> = []
+    /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
+    @ObservationIgnored var pendingSubagentChecks: Set<String> = []
+    @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
     /// Workspaces the user merges or deletes from Review right now, by normalized path; Drakkar's own
     /// removal of merged children leaves them to that.
     @ObservationIgnored var finishingByUser: Set<String> = []
@@ -333,6 +336,8 @@ package final class ProjectStore: Identifiable {
     func load() async {
         await refreshRepository()
         startWatching()
+        // Subagents of an earlier run are gone: their clean copies have nothing left to give.
+        scheduleSubagentCopyChecks(of: subagentCopies().map(\.copy))
     }
 
     func stopWatching() {

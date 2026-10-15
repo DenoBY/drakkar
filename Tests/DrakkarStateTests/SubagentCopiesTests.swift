@@ -1,0 +1,208 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Subagents' copies made by the real `worktree-create` script in a repository on disk, followed
+/// through the hook events Claude Code sends (claude 2.1.301) and removed once they hold nothing.
+@Suite("Subagent copies", .serialized)
+@MainActor
+struct SubagentCopiesTests {
+    private static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
+
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let tab: TabModel
+        /// The main checkout's agent, which reports as a `claude` typed in its shell.
+        let agent: String
+        let scripts: WorktreeHooks.Paths
+    }
+
+    private func fixture() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        let scripts = try WorktreeHooks.write(
+            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+        )
+        let fixture = Fixture(disk: disk, project: project, tab: tab, agent: pane.agentID, scripts: scripts)
+        // The session starts: the pane now runs it.
+        send(fixture, .sessionStart)
+        return fixture
+    }
+
+    private func send(
+        _ fixture: Fixture,
+        _ name: HookEvent.Name,
+        session: String = session,
+        subagent: String? = nil,
+        tool: String? = nil,
+        worktreePath: String? = nil,
+        status: String? = nil
+    ) {
+        fixture.disk.app.handle(
+            HookEvent(
+                name: name,
+                sessionID: session,
+                agentID: fixture.agent,
+                subagentID: subagent,
+                toolName: tool,
+                toolWorktreePath: worktreePath.map { URL(filePath: $0, directoryHint: .isDirectory) },
+                toolAgentID: tool == nil ? nil : subagent,
+                toolStatus: status
+            )
+        )
+    }
+
+    /// Runs the hook as Claude Code does for the main checkout's agent and returns the copy's path.
+    private func makeCopy(_ fixture: Fixture, name: String, session: String = session) async throws -> String {
+        let environment = fixture.project.workspaceEnvironment(of: fixture.tab)
+        let input = try JSONSerialization.data(withJSONObject: [
+            "session_id": session, "cwd": fixture.disk.repo().path(percentEncoded: false),
+            "hook_event_name": "WorktreeCreate", "name": name,
+        ])
+        let result = try await fixture.disk.runner.run(
+            ProcessRequest(
+                executable: fixture.scripts.create.path(percentEncoded: false),
+                environment: environment,
+                input: input,
+                timeout: .seconds(30)
+            )
+        )
+        #expect(result.succeeded, "\(result.stderrText)")
+        return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func copy(_ fixture: Fixture, at path: String) -> WorkspaceModel? {
+        let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+        return fixture.project.agentWorktrees.values.joined().first { PathKey.normalized($0.path) == key }
+    }
+
+    private func branchExists(_ fixture: Fixture, _ branch: String) async throws -> Bool {
+        try await fixture.disk.git("branch", "--list", branch, in: fixture.disk.repo()) != ""
+    }
+
+    /// Waits until the store has no pending checks, so "kept" is a result and not a race.
+    private func settled(_ fixture: Fixture) async -> Bool {
+        await eventuallyOnDisk { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
+    }
+
+    // MARK: - Tests
+
+    @Test(
+        "The pane's copy goes under the agents folder, shows under its workspace, and goes when its subagent stops clean"
+    )
+    func cleanCopyRemovedOnStop() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let folder = try #require(
+            fixture.project.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
+        )
+        #expect(folder.hasSuffix("/agents/main"))
+        #expect(folder.hasPrefix(WorkspaceEnvironment.path(of: fixture.disk.workspacesRoot)))
+
+        send(fixture, .subagentStart, subagent: "a69a147c9ee25803e")
+        let path = try await makeCopy(fixture, name: "agent-a69a147c9ee25803e")
+        #expect(path == folder + "/agent-a69a147c9ee25803e")
+        await project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        #expect(model.parentPath == project.main.path)
+        guard case .agent(let owner) = model.kind else {
+            Issue.record("expected an agent's copy, got \(model.kind)")
+            return
+        }
+        #expect(owner.agent == "claude")
+        // Clean, but its subagent still works there.
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        send(fixture, .subagentStop, subagent: "a69a147c9ee25803e")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventuallyOnDisk { copy(fixture, at: path) == nil })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
+    }
+
+    @Test("A copy with uncommitted changes stays after its subagent stops")
+    func dirtyCopyStays() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a1")
+        let path = try await makeCopy(fixture, name: "agent-a1")
+        await fixture.project.refreshGit()
+        try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
+        send(fixture, .subagentStop, subagent: "a1")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(copy(fixture, at: path) != nil)
+    }
+
+    @Test("A copy with commits its parent lacks stays, and goes once they are merged into the parent")
+    func committedCopyStaysUntilMerged() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        send(fixture, .subagentStart, subagent: "a2")
+        let path = try await makeCopy(fixture, name: "agent-a2")
+        try fixture.disk.write("feature.txt", "done\n", in: URL(filePath: path))
+        try await fixture.disk.commitAll("subagent work", in: URL(filePath: path))
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a2")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        try await fixture.disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a2", in: repo)
+        await fixture.project.refreshGit()
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a2"))
+    }
+
+    @Test("PostToolUse of a completed Agent call frees the copy it names when SubagentStop never came")
+    func completedAgentCallFreesCopy() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a3")
+        let path = try await makeCopy(fixture, name: "agent-a3")
+        await fixture.project.refreshGit()
+        // A background agent's call returns while it works: its copy stays.
+        send(fixture, .postToolUse, subagent: "a3", tool: "Agent", worktreePath: path, status: "async_launched")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        send(fixture, .postToolUse, subagent: "a3", tool: "Agent", worktreePath: path, status: "completed")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    @Test("A clean copy whose session no pane runs is swept; one of a live session waits for SessionEnd")
+    func orphansSwept() async throws {
+        let fixture = try await fixture()
+        // Made before Drakkar heard of any subagent, by a session that no longer runs.
+        let orphan = try await makeCopy(fixture, name: "agent-a4", session: "0b7a9f1e-dead-4bee-8000-000000000000")
+        // `claude -w mywt` of the live session: no subagent id to follow.
+        let entered = try await makeCopy(fixture, name: "mywt")
+        await fixture.project.refreshGit()
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: orphan)) })
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+
+        send(fixture, .sessionEnd)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+    }
+
+    @Test("Opening the project sweeps the clean copies an earlier run left")
+    func sweptAtLoad() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a5")
+        let path = try await makeCopy(fixture, name: "agent-a5")
+        await fixture.disk.relaunch()
+        let reopened = try #require(fixture.disk.app.projects.first)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(
+            await eventuallyOnDisk {
+                reopened.agentWorktrees.values.joined().allSatisfy { $0.path.lastPathComponent != "agent-a5" }
+            }
+        )
+    }
+}
