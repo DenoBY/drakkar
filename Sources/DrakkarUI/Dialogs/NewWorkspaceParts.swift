@@ -1,0 +1,217 @@
+import AppKit
+import DrakkarCore
+
+/// Sizes of the New workspace form, from `NewWorkspace.dc.html` (block "Proposal — worktrees").
+enum NewWorkspaceMetrics {
+    static let dialogWidth: CGFloat = 600
+    /// Padding of the form inside the dialog.
+    static let inset: CGFloat = 16
+    /// Gap between the Agent and Based on columns.
+    static let columnGap: CGFloat = 12
+    /// Height of a label or hint line.
+    static let line: CGFloat = 16
+    /// Gap between a label and its field.
+    static let labelGap: CGFloat = 6
+    /// Gap between the groups of the form.
+    static let groupGap: CGFloat = 16
+    static let baseLabelWidth: CGFloat = 200
+    static let branchLabelWidth: CGFloat = 100
+    static let optionalWidth: CGFloat = 120
+    /// The branch row: `[feature ▾] / [name]`.
+    static let typeWidth: CGFloat = 112
+    static let slashGap: CGFloat = 6
+    /// Error dot of a branch that cannot be used, and the text after it.
+    static let errorDot: CGFloat = 7
+    static let errorDotTop: CGFloat = 5
+    static let errorTextOffset: CGFloat = 13
+    static let errorLinkGap: CGFloat = 12
+    /// The preview `⎇ feature/x  ▭ ~/.drakkar/worktrees/…`: gap between the two, and between wrapped lines.
+    static let previewGap: CGFloat = 16
+    static let previewLineGap: CGFloat = 4
+    /// The Setup, teardown, copy line.
+    static let settingsLine: CGFloat = 18
+    static let settingsIcon: CGFloat = 13
+    static let settingsGap: CGFloat = 8
+    /// The space between "project" and its link.
+    static let wordGap: CGFloat = 3
+    static let bottom: CGFloat = 4
+    static let menuMinWidth: CGFloat = 300
+    static let typeMenuWidth: CGFloat = 200
+    /// A select: padding, icon, text, chevron.
+    static let selectPadding: CGFloat = 10
+    static let selectIcon: CGFloat = 13
+    static let selectNameX: CGFloat = 31
+    static let selectGap: CGFloat = 8
+    static let selectChevron: CGFloat = 10
+    static let selectReserve: CGFloat = 60
+    /// `⎇ feature/login-redirect` under the name.
+    static let captionIcon: CGFloat = 12
+    static let captionTextX: CGFloat = 18
+}
+
+/// A select of the form: `⎇ main  a41c9e2  ▾`, or `feature ▾` without an icon.
+final class FormSelect: Surface {
+    var onPress: (() -> Void)?
+    var isOpen = false {
+        didSet { background = isOpen ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal }
+    }
+    private let icon: IconView?
+    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let extra = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let chevron = IconView(.chevronDown, size: NewWorkspaceMetrics.selectChevron, color: Theme.Color.textMuted)
+
+    init(icon: Icon? = nil, iconColor: RGBA = Theme.Color.textMuted) {
+        self.icon = icon.map { IconView($0, size: NewWorkspaceMetrics.selectIcon, color: iconColor) }
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.sm
+        )
+        [self.icon, name, extra, chevron].compactMap(\.self).forEach(addSubview)
+        showsPointingHand = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the chosen value; a muted value reads as "nothing chosen".
+    func show(name: String, extra: String = "", muted: Bool = false) {
+        self.name.stringValue = name
+        self.name.color = muted ? Theme.Color.textMuted : Theme.Color.textPrimary
+        self.extra.stringValue = extra
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = NewWorkspaceMetrics
+        let height = bounds.height
+        icon?.frame = NSRect(
+            x: Dims.selectPadding,
+            y: (height - Dims.selectIcon) / 2,
+            width: Dims.selectIcon,
+            height: Dims.selectIcon
+        )
+        let nameX = icon == nil ? Dims.selectPadding : Dims.selectNameX
+        chevron.frame = NSRect(
+            x: bounds.width - Dims.selectPadding - Dims.selectChevron,
+            y: (height - Dims.selectChevron) / 2,
+            width: Dims.selectChevron,
+            height: Dims.selectChevron
+        )
+        let room = chevron.frame.minX - Dims.selectGap - nameX
+        let nameWidth = min(name.fittingWidth, extra.stringValue.isEmpty ? room : bounds.width - Dims.selectReserve)
+        place(name, x: nameX, height: height, width: max(0, nameWidth))
+        let extraX = nameX + nameWidth + Dims.selectGap
+        place(extra, x: extraX, height: height, width: max(0, chevron.frame.minX - Dims.selectGap - extraX))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+}
+
+/// A mono caption with a small icon: `⎇ feature/login-redirect`.
+final class IconCaption: FlippedView {
+    private let icon: IconView
+    private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    var text: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue }
+    }
+
+    init(icon: Icon, color: RGBA) {
+        self.icon = IconView(icon, size: NewWorkspaceMetrics.captionIcon, color: color)
+        super.init(frame: .zero)
+        addSubview(self.icon)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat { NewWorkspaceMetrics.captionTextX + label.fittingWidth }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = NewWorkspaceMetrics
+        icon.frame = NSRect(
+            x: 0,
+            y: (bounds.height - Dims.captionIcon) / 2,
+            width: Dims.captionIcon,
+            height: Dims.captionIcon
+        )
+        place(label, x: Dims.captionTextX, height: bounds.height, width: bounds.width - Dims.captionTextX)
+    }
+}
+
+/// A text link whose words mix sans and mono: `Use feature/login-redirect-2`.
+final class RichLink: FlippedView {
+    var onPress: (() -> Void)?
+    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.accentText)
+    private var parts: [(text: String, mono: Bool)] = []
+    private var hovering = false {
+        didSet { render() }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(label)
+        showsPointingHand = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Sets the text: plain parts in the small sans face, mono parts in the small mono one.
+    func show(_ parts: [(text: String, mono: Bool)]) {
+        self.parts = parts
+        render()
+    }
+
+    var fittingWidth: CGFloat { label.fittingWidth }
+
+    private func render() {
+        let color = (hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).nsColor
+        let text = NSMutableAttributedString()
+        for part in parts {
+            let font = part.mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
+            text.append(NSAttributedString(string: part.text, attributes: [.font: font, .foregroundColor: color]))
+        }
+        label.attributedStringValue = text
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        place(label, x: 0, height: bounds.height, width: bounds.width)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self && $0.options.contains(.mouseEnteredAndExited) }
+            .forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        )
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
+    }
+}
