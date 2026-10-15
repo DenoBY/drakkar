@@ -286,8 +286,19 @@ package actor GitWorktreeInventory: WorktreeInventory {
     }
 
     /// Returns the path with symlinks resolved, as a folder URL ending with `/`.
+    ///
+    /// `resolvingSymlinksInPath()` drops git's `/private` of `/private/var/…` only from paths that exist;
+    /// a worktree whose folder is gone resolves through the nearest folder above it that exists, so it
+    /// still lies inside its parent's path.
     static func canonical(_ url: URL) -> URL {
-        URL(filePath: url.resolvingSymlinksInPath().path(percentEncoded: false), directoryHint: .isDirectory)
+        let path = url.standardizedFileURL.path(percentEncoded: false)
+        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        let parent = (trimmed as NSString).deletingLastPathComponent
+        guard !FileManager.default.fileExists(atPath: trimmed), !parent.isEmpty, parent != trimmed else {
+            return URL(filePath: url.resolvingSymlinksInPath().path(percentEncoded: false), directoryHint: .isDirectory)
+        }
+        return canonical(URL(filePath: parent, directoryHint: .isDirectory))
+            .appending(path: (trimmed as NSString).lastPathComponent, directoryHint: .isDirectory)
     }
 
     private static func directoryPath(_ url: URL) -> String {

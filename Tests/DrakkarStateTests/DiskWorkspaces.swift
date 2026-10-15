@@ -1,0 +1,294 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// `FileProbe` on the real disk.
+struct DiskFileProbe: FileProbe {
+    func kind(of url: URL) -> FileKind? {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
+            return nil
+        }
+        return isFolder.boolValue ? .folder : .file
+    }
+}
+
+/// Repositories on disk opened in one app store on the real git client, the real worktree manager,
+/// inventory and occupancy; workspaces go to `~/.drakkar/worktrees` of a home inside the temporary
+/// folder, and Claude Code's session registry is a folder there too.
+@MainActor
+final class DiskWorkspaces {
+    static let environment: [String: String] = {
+        var environment = ProcessInfo.processInfo.environment
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        environment["GIT_CONFIG_NOSYSTEM"] = "1"
+        environment["GIT_AUTHOR_NAME"] = "Test Author"
+        environment["GIT_AUTHOR_EMAIL"] = "author@example.com"
+        environment["GIT_COMMITTER_NAME"] = "Test Author"
+        environment["GIT_COMMITTER_EMAIL"] = "author@example.com"
+        return environment
+    }()
+
+    /// The temporary folder with symlinks resolved, as git prints it.
+    let base: URL
+    let runner = SystemProcessRunner(environment: DiskWorkspaces.environment)
+    let client: CLIGitClient
+    let claudeHome: ClaudeHome
+    let appState = FakeAppState()
+    let settings = FakeSettings()
+    private(set) var app: AppStore
+    private(set) var center: ReviewCenter
+    private nonisolated(unsafe) var processes: [Process] = []
+
+    /// Creates the repositories, each with one commit on `main`.
+    ///
+    /// - Parameter repositories: Folder names; a name may hold `/` for a repository deeper down.
+    /// - Throws: When a folder or a git command fails.
+    init(repositories: [String] = ["repo"]) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
+        client = CLIGitClient(runner: runner)
+        claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
+        app = AppStore(services: Self.services(base: base, runner: runner, settings: settings, appState: appState))
+        center = Self.reviewCenter()
+        for name in repositories {
+            let repo = base.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            try await git("init", "--quiet", "--initial-branch=main", in: repo)
+            try write("shared.txt", "one\n", in: repo)
+            try await commitAll("initial", in: repo)
+        }
+    }
+
+    deinit {
+        for process in processes where process.isRunning {
+            process.terminate()
+        }
+        try? FileManager.default.removeItem(at: base)
+    }
+
+    private static func services(
+        base: URL,
+        runner: SystemProcessRunner,
+        settings: FakeSettings,
+        appState: FakeAppState
+    ) -> StoreServices {
+        let client = CLIGitClient(runner: runner)
+        let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
+        return StoreServices(
+            git: client,
+            worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+            claudeLocator: FakeLocator(),
+            hookServer: FakeHookServer(),
+            sessions: FakeSessions(),
+            settings: settings,
+            appState: appState,
+            notifier: FakeNotifier(),
+            fileWatcher: FakeWatcher(),
+            files: DiskFileProbe(),
+            writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+            environment: [:],
+            inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
+            occupancy: SystemWorktreeOccupancy(runner: runner)
+        )
+    }
+
+    private static func reviewCenter() -> ReviewCenter {
+        ReviewCenter(
+            services: ReviewServices(
+                github: ReviewGitHub(),
+                trash: { _ in },
+                readFile: { _ in nil },
+                rollBackBlocks: { _ in .changedOnDisk }
+            )
+        )
+    }
+
+    /// Starts a new app store on what the current one saved, as a relaunch does.
+    func relaunch() async {
+        appState.saved.withLock { $0 = app.snapshot() }
+        app = AppStore(services: Self.services(base: base, runner: runner, settings: settings, appState: appState))
+        center = Self.reviewCenter()
+        await app.start(launchDirectory: nil)
+    }
+
+    static func realPath(_ url: URL) -> String {
+        realpath(url.path(percentEncoded: false), nil).map { path in
+            defer { free(path) }
+            return String(cString: path)
+        } ?? url.path(percentEncoded: false)
+    }
+
+    // MARK: - Folders
+
+    func repo(_ name: String = "repo") -> URL {
+        base.appending(path: name, directoryHint: .isDirectory)
+    }
+
+    var workspacesRoot: URL {
+        base.appending(path: ".drakkar/worktrees", directoryHint: .isDirectory)
+    }
+
+    func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    func write(_ path: String, _ text: String, in folder: URL) throws {
+        let file = folder.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+    }
+
+    // MARK: - Git
+
+    @discardableResult
+    func git(_ arguments: String..., in folder: URL) async throws -> String {
+        try await git(arguments, in: folder)
+    }
+
+    @discardableResult
+    func git(_ arguments: [String], in folder: URL) async throws -> String {
+        let result = try await runner.run(
+            ProcessRequest(executable: "git", arguments: arguments, currentDirectory: folder)
+        )
+        guard result.succeeded else {
+            throw GitError.commandFailed(
+                command: arguments.joined(separator: " "),
+                status: result.status,
+                message: result.stderrText
+            )
+        }
+        return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @discardableResult
+    func commitAll(_ message: String, in folder: URL) async throws -> String {
+        try await git("add", "--all", in: folder)
+        try await git("commit", "--quiet", "-m", message, in: folder)
+        return try await git("rev-parse", "HEAD", in: folder)
+    }
+
+    /// The paths `git worktree list` prints, the main checkout first.
+    func listedWorktrees(in repo: URL) async throws -> [String] {
+        try await git("worktree", "list", "--porcelain", in: repo)
+            .split(separator: "\n")
+            .filter { $0.hasPrefix("worktree ") }
+            .map { String($0.dropFirst("worktree ".count)) }
+    }
+
+    /// The gitdir entries under `.git/worktrees`.
+    func gitdirEntries(in repo: URL) -> [String] {
+        let folder = repo.appending(path: ".git/worktrees")
+        return ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
+            .sorted()
+    }
+
+    // MARK: - Claude copies
+
+    /// Adds a Claude subagent's copy the way Claude Code does: `<main>/.claude/worktrees/<name>` on
+    /// `worktree-<name>` from `base`, with `CLAUDE_BASE` in its gitdir.
+    @discardableResult
+    func addClaudeCopy(_ name: String, base: String, in repo: URL) async throws -> URL {
+        let copy = repo.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+        try await git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "worktree-\(name)",
+            copy.path(percentEncoded: false),
+            base,
+            in: repo
+        )
+        let gitdir = try await git("rev-parse", "--git-dir", in: copy)
+        try Data(base.utf8).write(to: URL(filePath: gitdir).appending(path: "CLAUDE_BASE"))
+        return copy
+    }
+
+    /// Locks a copy as Claude Code does for the process `pid` started at `start`.
+    func lockAsClaude(_ copy: URL, pid: Int32, start: String, in repo: URL) async throws {
+        let reason = "claude agent \(copy.lastPathComponent) (pid \(pid) start \(start))"
+        try await git("worktree", "lock", "--reason", reason, copy.path(percentEncoded: false), in: repo)
+    }
+
+    /// Leaves `sessions/<pid>.json` as a running Claude Code does.
+    func writeSession(pid: Int32, cwd: URL, start: String) throws {
+        try FileManager.default.createDirectory(at: claudeHome.sessions, withIntermediateDirectories: true)
+        let json =
+            #"{"pid":\#(pid),"sessionId":"s","cwd":"\#(cwd.path(percentEncoded: false))","procStart":"\#(start)"}"#
+        try Data(json.utf8).write(to: claudeHome.sessions.appending(path: "\(pid).json"))
+    }
+
+    // MARK: - Processes
+
+    /// Starts `sleep` with its working directory in `folder`; it is stopped by its pid when the test ends.
+    func startProcess(in folder: URL) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sleep")
+        process.arguments = ["300"]
+        process.currentDirectoryURL = folder
+        try process.run()
+        processes.append(process)
+        return process.processIdentifier
+    }
+
+    /// Stops a process this harness started.
+    func stopProcess(_ pid: Int32) {
+        for process in processes where process.processIdentifier == pid && process.isRunning {
+            process.terminate()
+            process.waitUntilExit()
+        }
+    }
+
+    /// The start time `ps` gives, as Claude Code writes it into its lock: C locale, UTC.
+    func startTime(of pid: Int32) async throws -> String {
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "/bin/ps",
+                arguments: ["-o", "lstart=", "-p", String(pid)],
+                environment: ["LC_ALL": "C", "TZ": "UTC"]
+            )
+        )
+        return result.stdoutText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    // MARK: - Projects
+
+    /// Opens a project and reads its worktrees.
+    func open(_ folder: URL) async -> ProjectStore {
+        let project = await app.open(folder)
+        await project.refreshGit()
+        return project
+    }
+
+    /// Creates a workspace from `project` with a shell tab and returns it.
+    func newWorkspace(
+        in project: ProjectStore,
+        type: String? = nil,
+        name: String? = nil,
+        base: String? = nil
+    ) async throws -> WorkspaceModel {
+        let before = Set(project.workspaces.map(\.path))
+        await project.newWorkspace(NewWorkspaceRequest(branchType: type, branchName: name, base: base, agent: .shell))
+        if let error = project.workspaceError {
+            Issue.record("workspace not created: \(error.explanation) \(error.gitMessage ?? "")")
+        }
+        await project.refreshGit()
+        return try #require(project.workspaces.first { !before.contains($0.path) })
+    }
+}
+
+extension ReviewStore {
+    /// The open Delete dialog's facts.
+    func deleteDialog() throws -> DeleteFacts {
+        guard case .delete(let facts) = dialog else {
+            throw CancellationError()
+        }
+        return facts
+    }
+}

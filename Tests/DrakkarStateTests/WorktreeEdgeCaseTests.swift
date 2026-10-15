@@ -1,0 +1,446 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Edge cases of Delete, paths and layouts on real repositories.
+@Suite("Worktree edge cases on disk", .serialized)
+@MainActor
+struct WorktreeEdgeCaseTests {
+    // MARK: - Delete
+
+    @Test("Work only in a nested copy's branch keeps that branch; a detached copy's commits need consent")
+    func nestedCopyCommits() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        try disk.write("ws.txt", "ws\n", in: workspace.path)
+        let head = try await disk.commitAll("ws", in: workspace.path)
+        let copy = try await disk.addClaudeCopy("agent-c1", base: head, in: repo)
+        try disk.write("c.txt", "c\n", in: copy)
+        try await disk.commitAll("copy work", in: copy)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-c1"])
+
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.children.first?.uniqueCommits == 1)
+        #expect(facts.outcome == .ready)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!disk.exists(copy) && !disk.exists(workspace.path))
+        #expect(!(try await disk.git("branch", "--list", "worktree-agent-c1", in: repo)).isEmpty)
+        guard case .deleted(let title, let detail, _) = review.notice else {
+            Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title.contains("a branch stays"))
+        #expect(detail.contains("worktree-agent-c1"))
+        // The workspace's own commit is not in main either: its branch stays too.
+        #expect(detail.contains(workspace.folderName))
+
+        // The same work on a detached HEAD has no branch to keep it.
+        let second = try await disk.newWorkspace(in: project)
+        let detached = second.path.appending(path: ".claude/worktrees/agent-c2", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            detached.path(percentEncoded: false),
+            in: second.path
+        )
+        try disk.write("c.txt", "c\n", in: detached)
+        try await disk.commitAll("detached work", in: detached)
+        await project.refreshGit()
+        await review.beginDelete(second)
+        let secondFacts = try review.deleteDialog()
+        guard case .needsConfirmation(let summary) = secondFacts.outcome else {
+            Issue.record("expected the detached copy's commit to need consent")
+            return
+        }
+        #expect(summary.entries.contains { $0.worktree.lastPathComponent == "agent-c2" && $0.lostCommits == 1 })
+    }
+
+    @Test("A squash-merged workspace goes with its branch at the squashed tip")
+    func squashMergeDeletes() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "squash")
+        try disk.write("a.txt", "a\n", in: workspace.path)
+        try await disk.commitAll("a", in: workspace.path)
+        try disk.write("b.txt", "b\n", in: workspace.path)
+        try await disk.commitAll("b", in: workspace.path)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.squash, deleteAfter: true)
+        #expect(!disk.exists(workspace.path))
+        #expect(try await disk.git("branch", "--list", "feature/squash", in: repo).isEmpty)
+        #expect(try await disk.git("log", "--format=%s", "-1", in: repo) != "initial")
+    }
+
+    @Test("A failing teardown is reported; the folder and the branch go anyway")
+    func teardownFails() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "echo broken >&2; exit 3", copy: []))
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(workspace.path))
+        guard case .deleted(_, let detail, let teardownFailed) = review.notice else {
+            Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(teardownFailed)
+        #expect(detail.contains("code 3"))
+        #expect(try await disk.git("branch", "--list", workspace.folderName, in: repo).isEmpty)
+    }
+
+    @Test("A process working in the folder needs a confirmation; then the folder goes")
+    func processInside() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        for tab in project.tabs(for: workspace) { project.removeTab(tab) }
+        let sleeper = try disk.startProcess(in: workspace.path)
+        defer { disk.stopProcess(sleeper) }
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == sleeper } else { false } })
+        guard case .needsConfirmation(let summary) = facts.outcome else {
+            Issue.record("expected a confirmation for the process")
+            return
+        }
+        #expect(summary.isBusy)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(disk.exists(workspace.path))
+        var choice = facts.defaultChoice
+        choice.confirmedBusy = true
+        await review.runDelete(choice: choice)
+        #expect(!disk.exists(workspace.path))
+        #expect(try await disk.listedWorktrees(in: repo).count == 1)
+    }
+
+    @Test("A process started outside Drakkar in a workspace with a Drakkar tab still needs a confirmation")
+    func outsideProcessWithTab() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(!project.tabs(for: workspace).isEmpty)
+        let server = try disk.startProcess(in: workspace.path)
+        defer { disk.stopProcess(server) }
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        withKnownIssue(
+            """
+            removalSnapshot (ReviewStore+Delete.swift:332) drops every process inside the target when it has \
+            a Drakkar tab, assuming they are the tab's shell and agent; a dev server started in another \
+            terminal goes without a question. Telling them apart needs the process tree (children of Drakkar).
+            """
+        ) {
+            #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == server } else { false } })
+        }
+    }
+
+    @Test("A nested copy whose folder is gone goes with the workspace, git's entry for it too")
+    func goneNestedCopy() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let nested = workspace.path.appending(path: ".claude/worktrees/agent-g", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "worktree-agent-g",
+            nested.path(percentEncoded: false),
+            in: workspace.path
+        )
+        try FileManager.default.removeItem(at: nested)
+        await project.refreshGit()
+        #expect(project.externalWorktrees.isEmpty)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.children.map(\.name) == ["agent-g"])
+        #expect(facts.children.first?.isMissing == true)
+        #expect(facts.outcome == .ready)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!disk.exists(workspace.path))
+        #expect(try await disk.listedWorktrees(in: repo).count == 1)
+        #expect(disk.gitdirEntries(in: repo).isEmpty)
+    }
+
+    @Test("New work between opening Delete and confirming it stops the removal and shows the new state")
+    func changedSinceDialog() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.outcome == .ready)
+        try disk.write("late.txt", "late\n", in: workspace.path)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(disk.exists(workspace.path.appending(path: "late.txt")))
+        #expect(try review.deleteDialog().uncommitted == ["late.txt"])
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a failure notice")
+            return
+        }
+        #expect(title.contains("it changed"))
+        #expect(detail.contains("late.txt"))
+    }
+
+    @Test("Copies nested two deep go deepest first; both are listed under the workspace")
+    func copyInsideCopy() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let outer = workspace.path.appending(path: ".claude/worktrees/agent-o", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "worktree-agent-o",
+            outer.path(percentEncoded: false),
+            in: workspace.path
+        )
+        let inner = outer.appending(path: ".claude/worktrees/agent-i", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "worktree-agent-i",
+            inner.path(percentEncoded: false),
+            in: outer
+        )
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: workspace).map(\.folderName).sorted() == ["agent-i", "agent-o"])
+        let innerModel = try #require(project.agentWorktrees(of: workspace).first { $0.folderName == "agent-i" })
+        // Shown under the workspace the outer copy belongs to.
+        #expect(PathKey.normalized(try #require(innerModel.parentPath)) == PathKey.normalized(workspace.path))
+        #expect(project.uncommittedCount == 0)
+
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.children.map(\.name) == ["agent-i", "agent-o"])
+        #expect(facts.removed.uncommitted.isEmpty)
+        #expect(facts.outcome == .ready)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!disk.exists(workspace.path))
+        #expect(try await disk.listedWorktrees(in: repo).count == 1)
+        #expect(disk.gitdirEntries(in: repo).isEmpty)
+    }
+
+    // MARK: - Claude copy parents
+
+    @Test("A Claude copy in main finds its workspace by the lock's session, keeps it, and falls back to main")
+    func claudeParentLearned() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let first = try await disk.newWorkspace(in: project)
+        let second = try await disk.newWorkspace(in: project)
+        let head = try await disk.git("rev-parse", "HEAD", in: first.path)
+        #expect(try await disk.git("rev-parse", "HEAD", in: second.path) == head)
+
+        // Both workspaces sit at the copy's base: CLAUDE_BASE alone cannot tell, so the copy stays under main.
+        let ambiguous = try await disk.addClaudeCopy("agent-p0", base: head, in: repo)
+        let copy = try await disk.addClaudeCopy("agent-p1", base: head, in: repo)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName).sorted() == ["agent-p0", "agent-p1"])
+
+        let claude = try disk.startProcess(in: disk.base)
+        let start = try await disk.startTime(of: claude)
+        try await disk.lockAsClaude(copy, pid: claude, start: start, in: repo)
+        try disk.writeSession(pid: claude, cwd: second.path.appending(path: "src"), start: start)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: second).map(\.folderName) == ["agent-p1"])
+
+        disk.stopProcess(claude)
+        try FileManager.default.removeItem(at: disk.claudeHome.sessions)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: second).map(\.folderName) == ["agent-p1"])
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-p0"])
+        await project.refreshBusy()
+        #expect(project.agentWorktrees(of: second).first?.copyState == .clean)
+        _ = ambiguous
+    }
+
+    // MARK: - Paths and layouts
+
+    @Test("Spaces and non-ASCII in the repository and the Location work through create, copies and delete")
+    func unusualPaths() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["My Repo é"])
+        let repo = disk.repo("My Repo é")
+        var settings = Settings()
+        settings.worktreesFolder = disk.base.appending(path: "Wörk trees/Тест").path(percentEncoded: false)
+        await disk.app.saveSettings(settings)
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "Ünïcode")
+        #expect(workspace.branch == "feature/unicode")
+        #expect(workspace.path.path(percentEncoded: false).contains("Wörk trees/Тест/My-Repo-"))
+        #expect(workspace.kind == .workspace)
+        try disk.write("é.txt", "é\n", in: workspace.path)
+        let head = try await disk.commitAll("é", in: workspace.path)
+        let copy = try await disk.addClaudeCopy("agent-ü", base: head, in: repo)
+        try disk.write("ü.txt", "ü\n", in: copy)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-ü"])
+        #expect(project.uncommittedCount == 0)
+
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!disk.exists(workspace.path) && !disk.exists(copy))
+        #expect(disk.gitdirEntries(in: repo).isEmpty)
+    }
+
+    @Test("A project opened through /var instead of /private/var sees and deletes its worktrees")
+    func symlinkedProjectPath() async throws {
+        let disk = try await DiskWorkspaces()
+        let real = disk.repo().path(percentEncoded: false)
+        try #require(real.hasPrefix("/private/"))
+        let linked = URL(filePath: String(real.dropFirst("/private".count)), directoryHint: .isDirectory)
+        let project = await disk.open(linked)
+        let workspace = try await disk.newWorkspace(in: project)
+        let head = try await disk.git("rev-parse", "HEAD", in: workspace.path)
+        let copy = try await disk.addClaudeCopy("agent-s", base: head, in: disk.repo())
+        try disk.write("s.txt", "s\n", in: copy)
+        let second = try await disk.newWorkspace(in: project)
+        await project.refreshGit()
+        #expect(project.workspaces.count == 2)
+        #expect(project.uncommittedCount == 0)
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-s"])
+        _ = second
+
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(workspace.path))
+        #expect(disk.exists(copy))
+        project.open(second)
+        try FileManager.default.removeItem(at: second.path)
+        await project.refreshGit()
+        #expect(second.availability == .missing)
+        project.forgetMissing(second)
+        #expect(disk.gitdirEntries(in: disk.repo()) == ["agent-s"])
+    }
+
+    @Test("Two repositories with the same folder name get different workspace folders")
+    func sameFolderName() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["a/app", "b/app"])
+        let first = await disk.open(disk.repo("a/app"))
+        let second = await disk.open(disk.repo("b/app"))
+        let one = try await disk.newWorkspace(in: first)
+        let two = try await disk.newWorkspace(in: second)
+        #expect(one.folderName == "ws-1" && two.folderName == "ws-1")
+        let keyOne = one.path.deletingLastPathComponent().lastPathComponent
+        let keyTwo = two.path.deletingLastPathComponent().lastPathComponent
+        #expect(keyOne.hasPrefix("app-") && keyTwo.hasPrefix("app-"))
+        #expect(keyOne != keyTwo)
+        #expect(first.workspaces.count == 1 && second.workspaces.count == 1)
+    }
+
+    @Test("A Location inside the repository keeps workspaces there, out of the main checkout's status")
+    func locationInsideRepository() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        var settings = Settings()
+        settings.worktreesFolder = ".worktrees"
+        await disk.app.saveSettings(settings)
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(PathKey.normalized(workspace.path) == PathKey.normalized(repo.appending(path: ".worktrees/ws-1")))
+        await project.refreshGit()
+        #expect(project.uncommittedCount == 0)
+        // Drakkar's marker makes it a workspace wherever it lies.
+        #expect(workspace.kind == .workspace)
+    }
+
+    @Test("Relative gitdir worktrees are read like absolute ones", .enabled(if: DiskGit.supportsRelativePaths))
+    func relativeWorktrees() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let elsewhere = disk.base.appending(path: "rel", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--relative-paths",
+            "--quiet",
+            "-b",
+            "rel",
+            elsewhere.path(percentEncoded: false),
+            in: repo
+        )
+        let project = await disk.open(repo)
+        #expect(project.externalWorktrees.map(\.folderName) == ["rel"])
+        let review = disk.center.store(for: project)
+        await review.beginDelete(try #require(project.externalWorktrees.first))
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(elsewhere))
+    }
+
+    // MARK: - Linked
+
+    @Test("A linked member's Review base is the base it was made from")
+    func linkedReviewBase() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
+        try await disk.git("branch", "develop", in: disk.repo("frontend"))
+        await disk.app.start(launchDirectory: nil)
+        let backend = await disk.open(disk.repo("backend"))
+        let frontend = await disk.open(disk.repo("frontend"))
+        await backend.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "pair",
+                agent: .shell,
+                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"), base: "develop")]
+            )
+        )
+        await frontend.refreshGit()
+        await backend.refreshGit()
+        let member = try #require(frontend.workspaces.first { $0.linkID != nil })
+        let primary = try #require(backend.workspaces.first { $0.linkID != nil })
+        #expect(disk.center.store(for: frontend).baseBranch(of: member) == "develop")
+        #expect(disk.center.store(for: backend).baseBranch(of: primary) == "main")
+    }
+}
+
+/// What the installed git can do.
+nonisolated enum DiskGit {
+    /// `git worktree add --relative-paths` came with git 2.48.
+    static let supportsRelativePaths: Bool = {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/env")
+        process.arguments = ["git", "--version"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        guard (try? process.run()) != nil else { return false }
+        process.waitUntilExit()
+        let text = String(bytes: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let numbers = text.split(separator: " ").last?.split(separator: ".").compactMap { Int($0) } ?? []
+        guard numbers.count >= 2 else { return false }
+        return numbers[0] > 2 || (numbers[0] == 2 && numbers[1] >= 48)
+    }()
+}
