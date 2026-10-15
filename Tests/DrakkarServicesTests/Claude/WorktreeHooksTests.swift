@@ -207,27 +207,66 @@ struct WorktreeHooksTests {
     }
 
     @Test(
-        "A name outside [A-Za-z0-9._-] is refused before git runs",
+        "Any name makes a copy: the folder and branch get a safe name, the marker keeps the original",
         arguments: [
-            "", "../escape", "a/b", "a b", "$(touch pwned)", ".hidden", "a..b", "x.lock", "-rf", "name\nother",
+            ("feature/x", "feature-x"),
+            ("my  new tree", "my-new-tree"),
+            ("фича-é", "wt"),
+            ("naïve", "na-ve"),
+            ("../escape", "escape"),
+            ("$(touch pwned)", "touch-pwned"),
+            (".hidden", "hidden"),
+            ("a..b", "a.b"),
+            ("x.lock", "x-lock"),
+            ("-rf", "rf"),
+            ("name\nother", "name-other"),
+            ("", "wt"),
+            (String(repeating: "a", count: 120), String(repeating: "a", count: 80)),
         ]
     )
-    func refusesBadNames(_ name: String) async throws {
+    func sanitizesNames(_ name: String, _ expected: String) async throws {
         let setup = try await Setup()
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let result = try await setup.create(name: name, agentWorktrees: folder)
-        #expect(!result.succeeded)
-        #expect(result.stdoutText.isEmpty)
-        #expect(try await setup.git("worktree", "list", "--porcelain").components(separatedBy: "worktree ").count == 2)
+        #expect(result.succeeded, "\(result.stderrText)")
+        let path = Self.lastLine(result)
+        let made = URL(filePath: path).lastPathComponent
+        if expected == "wt" {
+            #expect(made.hasPrefix("wt-") || made == "wt", "\(made)")
+        } else {
+            #expect(made == expected)
+        }
+        #expect(path == plainPath(folder) + "/" + made)
+        let branch = try await setup.git("symbolic-ref", "--short", "HEAD", in: URL(filePath: path))
+        #expect(branch == "drakkar/" + made)
+        let marker = try await setup.marker(of: path)
+        #expect(marker.name == made)
+        #expect(marker.agentName == (name.isEmpty ? made : name.replacingOccurrences(of: "\n", with: "")))
         #expect(!setup.exists(setup.repo.appending(path: "pwned").path(percentEncoded: false)))
     }
 
-    @Test("An existing copy at the path is reused, as for claude -w <name> again")
+    @Test("Names that meet in one safe name, or a folder in the way, get -2 and -3")
+    func collisions() async throws {
+        let setup = try await Setup()
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "a-b", directoryHint: .isDirectory),
+            withIntermediateDirectories: true
+        )
+        let first = try await setup.create(name: "a/b", agentWorktrees: folder)
+        let second = try await setup.create(name: "a b", agentWorktrees: folder)
+        #expect(Self.lastLine(first) == plainPath(folder) + "/a-b-2")
+        #expect(Self.lastLine(second) == plainPath(folder) + "/a-b-3")
+        #expect(try await setup.marker(of: Self.lastLine(second)).agentName == "a b")
+        #expect(try await setup.git("branch", "--list", "drakkar/a-b-3") != "")
+    }
+
+    @Test("The copy of the same original name is reused, as for claude -w <name> again")
     func reusesExistingCopy() async throws {
         let setup = try await Setup()
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let first = try await setup.create(name: "mywt", agentWorktrees: folder)
-        let second = try await setup.create(name: "mywt", agentWorktrees: folder)
+        let first = try await setup.create(name: "feature/x", agentWorktrees: folder)
+        let second = try await setup.create(name: "feature/x", agentWorktrees: folder)
         #expect(second.succeeded, "\(second.stderrText)")
         #expect(Self.lastLine(first) == Self.lastLine(second))
     }

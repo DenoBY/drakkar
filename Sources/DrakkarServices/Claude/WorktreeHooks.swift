@@ -57,8 +57,11 @@ package enum WorktreeHooks {
 
     /// `WorktreeCreate`: reads `name`, `cwd` and `session_id` and prints the new copy's path.
     ///
-    /// A name outside `[A-Za-z0-9._-]`, or one git would not take as a branch component, is refused.
-    /// An existing copy at the path is reused, as Claude Code does for `claude -w <name>`.
+    /// The name only names the folder and branch, so it never fails the hook: every character outside
+    /// `[A-Za-z0-9._-]` becomes `-`, runs of `-` or `.` collapse, leading and trailing `-`/`.` go, `.lock` at the end becomes `-lock`, and it is cut to 80; nothing left gives `wt-<time>`.
+    /// The marker keeps the original as `agentName`. A copy made earlier for the same original name is
+    /// reused, as Claude Code does for `claude -w <name>`; any other folder or branch in the way gets
+    /// `-2`, `-3`….
     static let createScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeCreate hook, written on every launch. Claude Code reads the copy's path from
@@ -82,9 +85,16 @@ package enum WorktreeHooks {
         name=$(field name)
         cwd=$(field cwd)
         session=$(field session_id)
-        case $name in
-          '' | *[!A-Za-z0-9._-]* | .* | *..* | *. | *.lock | -*) fail "unsupported worktree name" ;;
-        esac
+        # The original name, minus control characters, for the marker; the safe one for folder and branch.
+        original=$(printf '%s' "$name" | LC_ALL=C tr -d '\000-\037\177')
+        safe=$(printf '%s' "$name" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | LC_ALL=C tr -s '.-' \
+          | sed -e 's/^[.-]*//' | cut -c1-80 | sed -e 's/[.-]*$//' -e 's/\.lock$/-lock/')
+        if [ -z "$safe" ]; then
+          safe=wt-$(date +%s)
+        fi
+        if [ -z "$original" ]; then
+          original=$safe
+        fi
         case $session in
           *[!A-Za-z0-9-]*) session= ;;
         esac
@@ -102,33 +112,60 @@ package enum WorktreeHooks {
         main=$(dirname "$common")
         parent_branch=$(git -C "$top" symbolic-ref --short --quiet HEAD) || parent_branch=
 
-        # Adds the copy $1 on branch $2 from the workspace HEAD; an existing copy is reused, an
-        # existing branch checked out.
-        add() {
-          if [ -e "$1/.git" ]; then
-            return 0
-          fi
-          if git -C "$top" show-ref --verify --quiet "refs/heads/$2"; then
-            git -C "$top" worktree add "$1" "$2" >&2
-          else
-            git -C "$top" worktree add -b "$2" "$1" HEAD >&2
-          fi
+        # The original name the copy at $1 was made for, from its marker.
+        owner() {
+          owner_gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+          /usr/bin/plutil -extract agentName raw -o - "$owner_gitdir/drakkar.json" 2>/dev/null
         }
 
-        # Leaves Drakkar's marker in the gitdir of copy $1 on branch $2, unless it has one.
+        # Picks the folder in $1 and the branch with prefix $2: the copy of the same original name is
+        # reused; a folder or branch of anything else gets -2, -3...
+        place() {
+          n=1
+          while [ "$n" -le 100 ]; do
+            if [ "$n" -eq 1 ]; then
+              final=$safe
+            else
+              final=$safe-$n
+            fi
+            path=$1/$final
+            branch=$2$final
+            if [ -e "$path/.git" ]; then
+              if [ "$(owner "$path")" = "$original" ]; then
+                reuse=1
+                return 0
+              fi
+            elif [ ! -e "$path" ] && ! git -C "$top" show-ref --verify --quiet "refs/heads/$branch"; then
+              reuse=
+              return 0
+            fi
+            n=$((n + 1))
+          done
+          return 1
+        }
+
+        # Adds the copy at $path on $branch from the workspace HEAD, unless it is reused.
+        add() {
+          if [ -n "$reuse" ]; then
+            return 0
+          fi
+          git -C "$top" worktree add -b "$branch" "$path" HEAD >&2
+        }
+
+        # Leaves Drakkar's marker in the gitdir of the copy at $path, unless it has one.
         mark() {
-          gitdir=$(git -C "$1" rev-parse --absolute-git-dir) || return 1
+          gitdir=$(git -C "$path" rev-parse --absolute-git-dir) || return 1
           [ ! -e "$gitdir/drakkar.json" ] || return 0
-          start=$(git -C "$1" rev-parse --verify --quiet HEAD) || return 1
+          start=$(git -C "$path" rev-parse --verify --quiet HEAD) || return 1
           id=$(/usr/bin/uuidgen) || return 1
           {
             printf '{\n'
-            printf '  "agentName" : %s,\n' "$(json "$name")"
+            printf '  "agentName" : %s,\n' "$(json "$original")"
             printf '  "base" : %s,\n' "$(json "$start")"
-            printf '  "branch" : %s,\n' "$(json "$2")"
+            printf '  "branch" : %s,\n' "$(json "$branch")"
             printf '  "createdBy" : "subagent",\n'
             printf '  "id" : %s,\n' "$(json "$id")"
-            printf '  "name" : %s,\n' "$(json "$name")"
+            printf '  "name" : %s,\n' "$(json "$final")"
             printf '  "parent" : %s,\n' "$(json "$top")"
             if [ -n "$parent_branch" ]; then
               printf '  "parentBranch" : %s,\n' "$(json "$parent_branch")"
@@ -151,22 +188,17 @@ package enum WorktreeHooks {
         case $folder in
           *[[:cntrl:]]*) folder= ;;
         esac
-        if [ -n "$folder" ]; then
-          path=$folder/$name
-          branch=drakkar/$name
-          if mkdir -p "$folder"; then
-            # Spotlight would index thousands of duplicate files.
-            agents=$(dirname "$folder")
-            [ -e "$agents/.metadata_never_index" ] || : >"$agents/.metadata_never_index"
-            add "$path" "$branch" && made=1
-          fi
+        if [ -n "$folder" ] && mkdir -p "$folder"; then
+          # Spotlight would index thousands of duplicate files.
+          agents=$(dirname "$folder")
+          [ -e "$agents/.metadata_never_index" ] || : >"$agents/.metadata_never_index"
+          place "$folder" drakkar/ && add && made=1
         fi
         if [ -z "$made" ]; then
-          path=$main/.claude/worktrees/$name
-          branch=worktree-$name
-          add "$path" "$branch" || fail "git worktree add failed"
+          place "$main/.claude/worktrees" worktree- || fail "no free worktree name"
+          add || fail "git worktree add failed"
         fi
-        mark "$path" "$branch" || printf 'drakkar worktree-create: marker not written\n' >&2
+        mark || printf 'drakkar worktree-create: marker not written\n' >&2
         printf '%s\n' "$path"
 
         """#
