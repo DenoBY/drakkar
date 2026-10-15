@@ -387,6 +387,40 @@ struct LinkedWorkspaceCreationTests {
         #expect(!repos.exists(repos.linkFolder("ws-1", "backend")))
     }
 
+    @Test("After a squash only the verified member's branch goes with -D; the other keeps its unmerged branch")
+    func deleteBothAfterSquash() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        let backendFolder = repos.linkFolder("ws-1", "backend")
+        let frontendFolder = repos.linkFolder("ws-1", "frontend")
+        for (folder, file) in [(backendFolder, "api.txt"), (frontendFolder, "page.txt")] {
+            try "new\n".write(to: folder.appending(path: file), atomically: true, encoding: .utf8)
+            try await repos.git("add", ".", in: folder)
+            try await repos.git("commit", "--quiet", "-m", "work", in: folder)
+        }
+        try await repos.git("merge", "--squash", "feature/login", in: repos.backend)
+        try await repos.git("commit", "--quiet", "-m", "squash", in: repos.backend)
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let primary = try #require(linkedModel(in: backend))
+        primary.markMerged(tip: try await repos.git("rev-parse", "HEAD", in: backendFolder))
+
+        let review = repos.center.store(for: backend)
+        await review.beginDelete(primary)
+        let facts = try deleteFacts(review)
+        #expect(facts.isSquashedAtTip)
+        #expect(facts.defaultChoice.deleteBranch == .ifMerged)
+        var choice = facts.defaultChoice
+        choice.confirmedLosingWork = true
+        choice.confirmedBusy = true
+        await review.runLinkedDelete(.deleteBoth, choice: choice)
+        #expect(!repos.exists(backendFolder))
+        #expect(!repos.exists(frontendFolder))
+        #expect(try await repos.git("branch", "--list", "feature/login", in: repos.backend).isEmpty)
+        #expect(try await repos.git("branch", "--list", "feature/login", in: repos.frontend).contains("feature/login"))
+    }
+
     @Test("Unlink keeps both worktrees as ordinary workspaces and clears the link from their markers")
     func unlinkKeepsBoth() async throws {
         let repos = try await TwoRepositories()
