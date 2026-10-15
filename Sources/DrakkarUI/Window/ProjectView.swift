@@ -41,7 +41,7 @@ package final class ProjectView: FlippedView {
         project: ProjectStore,
         pool: TerminalPool,
         hooks: WindowHooks,
-        onNewWorkspaceWithOptions: @escaping () -> Void
+        onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         self.project = project
         self.hooks = hooks

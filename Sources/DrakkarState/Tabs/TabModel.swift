@@ -195,6 +195,8 @@ package final class WorkspaceModel: Identifiable {
     /// against the parent's branch for an agent's copy and against the main branch for an external one.
     package internal(set) var additions = 0
     package internal(set) var deletions = 0
+    /// Files changed, counted like ``additions``: the cross-link of a linked workspace's Review shows it.
+    package internal(set) var changedFiles = 0
     /// The agent the user stopped from the close dialog; the row says `claude · stopped`.
     package internal(set) var stoppedAgent: AgentKind?
     /// Tip of the branch when Review merged it into the main branch; cleared once the branch moves on.
@@ -278,9 +280,10 @@ package final class WorkspaceModel: Identifiable {
         if availability != .missing { availability = .missing }
     }
 
-    func update(additions: Int, deletions: Int) {
+    func update(additions: Int, deletions: Int, files: Int? = nil) {
         if self.additions != additions { self.additions = additions }
         if self.deletions != deletions { self.deletions = deletions }
+        if let files, changedFiles != files { changedFiles = files }
     }
 
     func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {

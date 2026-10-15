@@ -30,8 +30,8 @@ enum WorkspacesSidebarMetrics {
 package final class WorkspacesSidebar: FlippedView {
     weak var project: ProjectStore?
     let hooks: WindowHooks
-    /// Opens the New workspace dialog.
-    var onNewWorkspaceWithOptions: (() -> Void)?
+    /// Opens the New workspace dialog, filled with a request's fields for Try again… on a rolled back card.
+    var onNewWorkspaceWithOptions: ((NewWorkspaceRequest?) -> Void)?
 
     private let ownTitle = SectionLabel()
     private let mainRow = WorkspaceRowView()
@@ -73,7 +73,7 @@ package final class WorkspacesSidebar: FlippedView {
         super.init(frame: .zero)
         newWorkspace.main.toolTip = "Claude in a new workspace from main (⌘N)"
         newWorkspace.more.toolTip = "Shell or options"
-        openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?() }
+        openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
         showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
         mainRow.onOpen = { [weak project] in project?.openMain() }
         mainRow.onReview = { [weak self, weak project] in
@@ -194,9 +194,13 @@ package final class WorkspacesSidebar: FlippedView {
             row.isHidden = false
             let content = rowContent(workspace, status: status, project: project, activeTab: activeTab)
             let isMissing = workspace.availability == .missing
-            row.show(isMissing ? missingContent(content) : content)
+            row.show(isMissing ? missingContent(content) : linkedContent(content, of: workspace, project: project))
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
-            if isMissing { order.append(missingActions(for: workspace, project: project)) }
+            if isMissing {
+                order.append(missingActions(for: workspace, project: project))
+            } else if let actions = unlinkedActions(for: workspace, project: project) {
+                order.append(actions)
+            }
             appendTabRows(of: workspace, project: project, into: &order, shown: &shownTabRows)
             appendAgentCopies(of: workspace, project: project, into: &order)
         }
@@ -297,9 +301,13 @@ package final class WorkspacesSidebar: FlippedView {
 
     private func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onOpen = { [weak project, weak workspace] in
-            guard let project, let workspace else { return }
-            project.open(workspace)
+        row.onOpen = { [weak self, weak workspace] in
+            guard let self, let project = self.project, let workspace else { return }
+            self.openRow(workspace, project: project)
+        }
+        row.onLink = { [weak self, weak workspace] in
+            guard let self, let project = self.project, let workspace else { return }
+            self.openLinkedProject(of: workspace, project: project)
         }
         row.onReview = { [weak self, weak workspace] in
             guard let self, let project = self.project, let workspace else { return }
@@ -328,15 +336,44 @@ package final class WorkspacesSidebar: FlippedView {
     }
 
     private func makeErrorCard(_ error: WorkspaceCreationError, project: ProjectStore) -> WorkspaceErrorCard {
-        let card = WorkspaceErrorCard(error)
-        card.onDismiss = { [weak project] in project?.dismissWorkspaceError() }
-        card.onRetry = { Task { @MainActor [weak project] in await project?.retryWorkspaceWithSuggestedName() } }
-        card.onShowFolder = { [weak project] in
-            guard let project else { return }
-            NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
+        let card = WorkspaceErrorCard(error, projectName: project.project.name)
+        card.onAction = { [weak self, weak project] action in
+            guard let self, let project else { return }
+            switch action {
+            case .useSuggested:
+                Task { await project.retryWorkspaceWithSuggestedName() }
+            case .showFolder:
+                NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
+            case .tryAgain:
+                self.onNewWorkspaceWithOptions?(error.request)
+            case .createHereOnly:
+                Task { await project.retryWorkspaceWithoutAlsoIn() }
+            case .deleteLeftBehind:
+                self.deleteLeftBehind(error.leftBehind, from: project)
+            case .dismiss:
+                project.dismissWorkspaceError()
+            }
         }
         addSubview(card)
         return card
+    }
+
+    /// Delete it… on a card whose rollback left worktrees behind: the ordinary Delete of the first one,
+    /// in the project that lists it.
+    private func deleteLeftBehind(_ worktrees: [URL], from project: ProjectStore) {
+        let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
+        for path in worktrees {
+            let key = LinkNames.pathKey(path)
+            for owner in candidates {
+                guard let model = owner.workspaces.first(where: { LinkNames.pathKey($0.path) == key }) else {
+                    continue
+                }
+                project.dismissWorkspaceError()
+                if owner !== project { project.app?.select(owner) }
+                hooks.deleteWorkspace?(owner, model)
+                return
+            }
+        }
     }
 
     // MARK: - Layout

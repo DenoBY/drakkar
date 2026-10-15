@@ -102,6 +102,10 @@ package final class ReviewCoordinator {
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
                 self?.hooks?.showGitLog?(project, branch)
+            },
+            openReview: { [weak self] other, workspace in
+                other.app?.select(other)
+                self?.hooks?.review?(other, workspace)
             }
         )
     }
