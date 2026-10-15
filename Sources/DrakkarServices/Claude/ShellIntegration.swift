@@ -37,6 +37,8 @@ package struct ShellIntegration: Sendable, Hashable {
     static let visitedShims = "DRAKKAR_SHIMS"
     /// bash imports a function `claude` from this variable in every mode, `--posix` included.
     static let bashFunction = "BASH_FUNC_claude%%"
+    /// Set by Claude Code for the commands it runs, such as its Bash tool's shells.
+    static let insideClaude = "CLAUDECODE"
     /// Ghostty's zsh integration restores `ZDOTDIR` from this variable.
     static let ghosttyZdotdir = "GHOSTTY_ZSH_ZDOTDIR"
 
@@ -68,6 +70,8 @@ package struct ShellIntegration: Sendable, Hashable {
             // A Drakkar started from a claude pane inherits that pane's id; the shim would take the
             // shell for a nested run and skip the hooks. libghostty cannot unset, so it is emptied.
             ClaudeEnvironment.agentID: "",
+            // A Drakkar started from a claude session has it too; the shim would take every run for a nested one.
+            Self.insideClaude: "",
             // Emptied when not linked, for the same reason: a Drakkar started from a linked pane has it.
             Self.addDirsVariable: additionalDirectories.map { $0.path(percentEncoded: false) }.joined(separator: "\n"),
         ]
@@ -134,7 +138,9 @@ package struct ShellIntegration: Sendable, Hashable {
     /// have found it, then the install folders `LoginShellClaudeLocator` knows. Hooks are added only
     /// to runs that can be a session in this pane: not to `-p`/`--print`, not when the user passes
     /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
-    /// that already reports. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
+    /// that already reports. A `claude` that Claude Code runs (an agent calling `claude -p` through its
+    /// Bash tool) gets only the user's arguments and no pane id, so its events never reach the pane of
+    /// the session that runs it. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
     /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
     /// user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
     /// `--mcp-config` of the user's.
@@ -180,6 +186,10 @@ package struct ShellIntegration: Sendable, Hashable {
               exit 127
             fi
             export \(Self.visitedShims)="$shims"
+            if [ -n "${\(Self.insideClaude)-}" ]; then
+              unset \(ClaudeEnvironment.agentID) \(ClaudeEnvironment.token) \(ClaudeEnvironment.hookURL)
+              exec "$real" "$@"
+            fi
             if [ -z "${\(Self.paneID)-}" ] || [ -n "${\(ClaudeEnvironment.agentID)-}" ]; then
               exec "$real" "$@"
             fi
