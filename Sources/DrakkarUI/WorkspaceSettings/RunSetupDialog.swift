@@ -207,7 +207,10 @@ private final class OutputView: FlippedView, DialogBody {
         text.textColor = Theme.Color.textTerminal.nsColor
         text.font = CodeFont.field
         text.string = output
-        text.textContainerInset = NSSize(width: RunSetupMetrics.fieldInsets.left, height: RunSetupMetrics.fieldInsets.top)
+        text.textContainerInset = NSSize(
+            width: RunSetupMetrics.fieldInsets.left,
+            height: RunSetupMetrics.fieldInsets.top
+        )
         text.isVerticallyResizable = true
         text.autoresizingMask = [.width]
         text.textContainer?.widthTracksTextView = true

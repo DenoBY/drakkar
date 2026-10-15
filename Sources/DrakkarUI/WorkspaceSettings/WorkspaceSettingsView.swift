@@ -280,8 +280,10 @@ struct WorkspaceSettingsView: View {
                 .contentShape(Rectangle())
             }
             .settingsButtonStyle()
-            .help("Types a request in claude on your branch: it reads the project and writes "
-                + "\(WorkspaceConfig.relativePath). You send it.")
+            .help(
+                "Types a request in claude on your branch: it reads the project and writes "
+                    + "\(WorkspaceConfig.relativePath). You send it."
+            )
             Spacer(minLength: 0)
             Button(action: done) {
                 Text("Done")

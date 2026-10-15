@@ -131,11 +131,13 @@ struct ProjectWorkspaceList: View {
                 }
                 .frame(maxWidth: WorkspacesSettingsMetrics.rowsWidth)
             }
-            Text("Setup, teardown and the files to copy belong to a project. Also in each project’s menu and "
-                + "under New workspace ▾.")
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
+            Text(
+                "Setup, teardown and the files to copy belong to a project. Also in each project’s menu and "
+                    + "under New workspace ▾."
+            )
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
         }
     }
 

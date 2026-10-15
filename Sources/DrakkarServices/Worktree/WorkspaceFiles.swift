@@ -15,9 +15,10 @@ package enum WorkspaceFiles {
     /// The line of `info/exclude` that keeps `.drakkar/` out of git.
     static let excludeLine = "/.drakkar/"
 
-    /// Returns true when `info/exclude` keeps `.drakkar/` out of git ("Kept local").
+    /// Reads whether `info/exclude` keeps `.drakkar/` out of git ("Kept local").
     ///
     /// - Parameter excludeFile: The repository's `info/exclude`, which may not exist.
+    /// - Returns: True when the file has a `.drakkar/` line.
     @concurrent
     package static func isExcluded(excludeFile: URL) async -> Bool {
         lines(of: excludeFile).contains(where: isDrakkarLine)

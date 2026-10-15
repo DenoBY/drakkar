@@ -9,7 +9,8 @@ extension ProjectStore {
     /// `BranchName.compose` with the type, or `ws-N` itself. Setup, teardown and the copied files are
     /// the project's ``workspaceSettings()``. A setup from the repository that is not approved yet
     /// waits in ``setupApproval``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()``
-    /// answers.
+    /// answers. A failed setup keeps the agent from starting: a shell tab opens with the Setup failed
+    /// strip (``setupStatus(at:)``).
     ///
     /// Without commits the "needs a first commit" dialog opens instead. A failure replaces the
     /// "creating…" row with an error card; nothing is left behind.

@@ -489,7 +489,9 @@ final class WindowHarness {
                 await settle()
             }
         case "setupfailed":
-            let output = "$ cp .env.example .env\n$ composer install\nInstalling dependencies from lock file\n"
+            let output =
+                "$ cp .env.example .env\n$ composer install\n"
+                + "Installing dependencies from lock file\n"
                 + "Your requirements could not be resolved to an installable set of packages.\n"
                 + "  Problem 1\n    - ext-redis * is missing from your system.\n"
             await demo.setCreateSetup(.finished(ProcessResult(status: 2, stdout: Data(output.utf8))))
