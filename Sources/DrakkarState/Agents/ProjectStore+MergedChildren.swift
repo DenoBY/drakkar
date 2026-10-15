@@ -63,9 +63,9 @@ extension ProjectStore {
     /// Marks an agent's child workspace merged when its branch is wholly in its parent's, and removes it
     /// when nothing there can be lost.
     private func checkMerged(_ child: WorkspaceModel) async {
-        guard child.createdBy == .agent, child.isWorkspace, child.availability == .present, child.branch != nil else {
-            return
-        }
+        guard child.createdBy == .agent, child.isWorkspace, child.availability == .present, child.branch != nil,
+            !finishingByUser.contains(PathKey.normalized(child.path))
+        else { return }
         let link = app?.link(of: child)
         var halves: [MergedHalf] = []
         var anyMoved = false
@@ -135,7 +135,7 @@ extension ProjectStore {
     }
 
     /// Removes a merged child as Delete does: teardown, its tabs, its folders to the trash, its branch
-    /// with `-d` at the purge; a notice offers Undo.
+    /// at the purge while it still points at the merged tip; a notice offers Undo.
     ///
     /// Everything is read again first; when a half got commits or changes, its agent started working
     /// or anything holds its folder, nothing is removed.
@@ -149,11 +149,13 @@ extension ProjectStore {
             guard let steps = await half.store.removalSteps(of: half) else { return }
             plans.append((half, steps))
         }
-        // Re-check after await: the agents may have started working, the link or the parents changed.
+        // Re-check after await: the agents may have started working, the link or the parents changed, or
+        // the user started a Merge or Delete of it in Review.
         guard
             plans.allSatisfy({ plan in
                 plan.0.store.workspaces.contains { $0 === plan.0.workspace }
                     && !plan.0.store.agentWorks(in: plan.0.workspace)
+                    && !plan.0.store.finishingByUser.contains(PathKey.normalized(plan.0.workspace.path))
                     && plan.0.store.mergeTarget(of: plan.0.workspace) == plan.0.target
             }),
             app.link(of: child)?.id == link?.id
@@ -195,7 +197,7 @@ extension ProjectStore {
     /// since the check or anything there needs the user.
     private func removalSteps(of half: MergedHalf) async -> [RemovalStep]? {
         let context = RemovalContext(project: self, base: half.target.branch)
-        let snapshot: RemovalSnapshot
+        var snapshot: RemovalSnapshot
         do {
             snapshot = try await context.snapshot(of: half.workspace.path, mergedTip: nil)
         } catch {
@@ -207,6 +209,9 @@ extension ProjectStore {
             member.head == half.head, member.mergedIntoBase, member.uniqueCommits == 0, member.busy.isEmpty,
             member.branch == half.branch
         else { return nil }
+        // Its tip is in the parent's branch, but `branch -d` at the purge asks the main checkout's HEAD
+        // and would keep it; the purge deletes it only while it still points at this tip.
+        snapshot.squashedAtTip = true
         guard case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged)) else {
             return nil
         }

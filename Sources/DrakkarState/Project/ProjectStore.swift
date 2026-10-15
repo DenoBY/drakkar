@@ -98,6 +98,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
     /// Merged children being removed, by normalized path, so two checks never remove one twice.
     @ObservationIgnored var removingMergedChildren: Set<String> = []
+    /// Workspaces the user merges or deletes from Review right now, by normalized path; Drakkar's own
+    /// removal of merged children leaves them to that.
+    @ObservationIgnored var finishingByUser: Set<String> = []
     /// `ws-N` names promised to workspaces being created, before their folders exist.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// Branches promised to workspaces being created, before git has made them.

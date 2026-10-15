@@ -48,6 +48,12 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, for tasks to do in parallel, and report on them."
         )
+        // Seen with Claude Code 2.1.301: asked to split work, Sonnet often took its own background
+        // subagents, which share this folder and which the user cannot see, review or merge.
+        lines.append(
+            "When the user asks to split work into tasks, do things in parallel or hand a task off, call "
+                + "create_workspaces instead of starting subagents."
+        )
         return lines.joined(separator: "\n")
     }
 

@@ -206,7 +206,12 @@ extension ReviewStore {
             return
         }
         isRunning = true
-        defer { isRunning = false }
+        let key = PathKey.normalized(workspace.path)
+        project.finishingByUser.insert(key)
+        defer {
+            isRunning = false
+            project.finishingByUser.remove(key)
+        }
         if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
         let outcome: MergeOutcome
         do {
@@ -266,18 +271,30 @@ extension ReviewStore {
 
     /// Reads the parent workspace again right before the merge into it.
     ///
-    /// Its agent may have written files since the dialog opened. Returns false, with the refusal in the
-    /// dialog and a notice, when it holds any.
+    /// Its agent may have written files or switched branches since the dialog opened: git merges into
+    /// whatever the folder has checked out. Returns false, with the refusal in the dialog and a notice,
+    /// when it holds changes, and closes the dialog when it is on another branch now.
     private func parentIsClean(_ facts: MergeFacts, generation: Int) async -> Bool {
-        let uncommitted: Int
+        guard let project else { return false }
+        let status: StatusSnapshot
         do {
-            uncommitted = try await uncommittedCount(in: facts.into)
+            status = try await project.services.git.status(in: facts.into.folder)
         } catch {
             notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
             return false
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        guard status.branch == facts.into.branch, project.mergeTarget(of: facts.workspace) == facts.into else {
+            closeDialog()
+            notice = .failure(
+                title: "Nothing merged",
+                detail: "\(facts.target) changed since the dialog opened. Open it again."
+            )
+            return false
+        }
+        let nested = project.inventory.map { project.nested(in: $0, of: facts.into.folder) } ?? []
+        let uncommitted = status.excluding(nested: nested).changes.count
         guard let refusal = Self.refusal(into: facts.into, uncommitted: uncommitted) else { return true }
         var refused = facts
         refused.uncommittedInTarget = uncommitted
