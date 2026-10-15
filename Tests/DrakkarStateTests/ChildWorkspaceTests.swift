@@ -312,4 +312,98 @@ struct ChildWorkspaceTests {
             #expect(await eventually { tab.agentPane?.command?.command?.hasSuffix(" -- \(task)") == true })
         }
     }
+
+    // MARK: - Repositories of a linked parent
+
+    /// Open backend and frontend with a linked parent `feature/login` across both.
+    private func linkedParentOnDisk() async throws -> (DiskWorkspaces, ProjectStore, ProjectStore, WorkspaceModel) {
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
+        await disk.app.start(launchDirectory: nil)
+        let backend = await disk.open(disk.repo("backend"))
+        let frontend = await disk.open(disk.repo("frontend"))
+        await backend.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
+            )
+        )
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        return (disk, backend, frontend, try #require(backend.workspaces.first))
+    }
+
+    @Test("repos of a linked parent: one makes a plain child there, both a pair, an unknown name fails")
+    func linkedRepos() async throws {
+        let (disk, backend, frontend, parent) = try await linkedParentOnDisk()
+        let parentHalf = try #require(frontend.workspaces.first)
+        let results = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [
+                ChildWorkspaceRequest(task: "API", name: "api", type: "feature", repos: ["backend"]),
+                ChildWorkspaceRequest(task: "Both", name: "both", type: "feature", repos: ["frontend", "backend"]),
+                ChildWorkspaceRequest(task: "UI", name: "ui", type: "feature", repos: ["frontend"]),
+                ChildWorkspaceRequest(task: "Other", name: "other", type: "feature", repos: ["mobile"]),
+            ]
+        )
+        let api = try #require(try? results[0].get())
+        #expect(api.linkedPaths.isEmpty)
+        #expect(api.workspace.linkID == nil)
+        #expect(backend.children(of: parent).contains { $0 === api.workspace })
+
+        let both = try #require(try? results[1].get())
+        #expect(both.linkedPaths.count == 1)
+
+        let ui = try #require(try? results[2].get())
+        #expect(ui.linkedPaths.isEmpty)
+        #expect(ui.branch == "feature/ui")
+        #expect(frontend.workspaces.contains { $0 === ui.workspace })
+        #expect(!backend.workspaces.contains { $0 === ui.workspace })
+        #expect(frontend.children(of: parentHalf).contains { $0 === ui.workspace })
+        #expect(
+            try await disk.git("rev-parse", "HEAD", in: ui.workspace.path)
+                == (try await disk.git("rev-parse", "HEAD", in: parentHalf.path))
+        )
+        #expect(frontend.tabs(for: ui.workspace).first?.agentPane != nil)
+
+        guard case .failure(.unknownRepository("mobile", let valid)) = results[3] else {
+            Issue.record("expected unknownRepository, got \(results[3])")
+            return
+        }
+        #expect(valid == ["backend", "frontend"])
+    }
+
+    @Test("A merged linked child goes with both halves only when each half is merged and clean")
+    func linkedMergedChild() async throws {
+        let (disk, backend, frontend, parent) = try await linkedParentOnDisk()
+        let results = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Form", name: "form", type: "feature")]
+        )
+        let child = try #require(try? results[0].get())
+        let otherHalf = try #require(child.linkedPaths.first)
+        await frontend.refreshGit()
+        try disk.write("api.txt", "api\n", in: child.workspace.path)
+        try await disk.commitAll("api", in: child.workspace.path)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "feature/form", in: parent.path)
+        try disk.write("wip.txt", "wip\n", in: otherHalf)
+        let pane = try #require(backend.tabs(for: child.workspace).first?.agentPane)
+        disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventuallyOnDisk { child.workspace.isMerged })
+        #expect(await eventuallyOnDisk { backend.mergeCheckTask == nil })
+        #expect(backend.workspaces.contains { $0 === child.workspace })
+
+        try FileManager.default.removeItem(at: otherHalf.appending(path: "wip.txt"))
+        disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventuallyOnDisk { backend.notice != nil })
+        guard case .removedMerged(let title, _) = backend.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: backend.notice))")
+            return
+        }
+        #expect(title == "form merged into login · removed")
+        #expect(!disk.exists(child.workspace.path))
+        #expect(!disk.exists(otherHalf))
+        #expect(disk.app.links.isEmpty || disk.app.link(of: child.workspace) == nil)
+    }
 }

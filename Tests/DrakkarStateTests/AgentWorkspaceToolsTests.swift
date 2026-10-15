@@ -1,0 +1,250 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Drakkar's MCP tools on real repositories: an agent in `feature/login-redirect` makes children, lists
+/// them, and Drakkar removes the ones merged back.
+@Suite("Agent workspace tools", .serialized)
+@MainActor
+struct AgentWorkspaceToolsTests {
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let parent: WorkspaceModel
+        let broker: AgentWorkspaceBroker
+        /// The pane of the parent's agent.
+        let agent: String
+    }
+
+    private func parentOnDisk() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
+        try disk.write("redirect.txt", "parent work\n", in: parent.path)
+        try await disk.commitAll("parent work", in: parent.path)
+        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        return Fixture(
+            disk: disk,
+            project: project,
+            parent: parent,
+            broker: AgentWorkspaceBroker(app: disk.app),
+            agent: pane.agentID
+        )
+    }
+
+    private func call(
+        _ fixture: Fixture,
+        _ tool: String,
+        _ arguments: [String: LSPAny] = [:],
+        agent: String? = nil
+    ) async -> MCPToolResult {
+        await fixture.broker.call(tool: tool, arguments: arguments, agentID: agent ?? fixture.agent)
+    }
+
+    private func json(_ result: MCPToolResult) throws -> LSPAny {
+        let firstLine = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        return try JSONDecoder().decode(LSPAny.self, from: Data(firstLine.utf8))
+    }
+
+    private static func task(_ name: String, type: String = "feature", task: String? = nil) -> LSPAny {
+        ["task": .string(task ?? "Do \(name)"), "name": .string(name), "type": .string(type)]
+    }
+
+    /// Makes one child `form` through the broker and returns it.
+    private func child(_ fixture: Fixture, name: String = "form") async throws -> WorkspaceModel {
+        let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task(name)]])
+        #expect(!result.isError, "\(result.text)")
+        let path = try #require(try json(result).arrayValue?.first?["path"]?.stringValue)
+        return try #require(fixture.project.workspaces.first { WorkspaceEnvironment.path(of: $0.path) == path })
+    }
+
+    /// Commits in `child` and merges its branch into the parent with git, as the parent's agent does.
+    private func commitAndMerge(_ child: WorkspaceModel, into fixture: Fixture) async throws {
+        let disk = fixture.disk
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", try #require(child.branch), in: fixture.parent.path)
+    }
+
+    private func stopAgent(of child: WorkspaceModel, in fixture: Fixture) throws {
+        let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+    }
+
+    // MARK: - create_workspaces
+
+    @Test("create_workspaces makes the children and answers per task, a taken name with -2")
+    func create() async throws {
+        let fixture = try await parentOnDisk()
+        try await fixture.disk.git("branch", "fix/token-refresh", in: fixture.disk.repo())
+        let result = await call(
+            fixture,
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("login-form"), Self.task("token-refresh", type: "fix")]]
+        )
+        #expect(!result.isError)
+        #expect(!result.text.contains("uncommitted"))
+        let entries = try #require(try json(result).arrayValue)
+        #expect(entries.map { $0["branch"] } == ["feature/login-form", "fix/token-refresh-2"])
+        #expect(entries.map { $0["name"] } == ["login-form", "token-refresh-2"])
+        #expect(entries.allSatisfy { $0["status"] == "created" })
+        #expect(entries.allSatisfy { $0["workspace"]?.stringValue?.hasPrefix("ws-") == true })
+        #expect(fixture.project.children(of: fixture.parent).count == 2)
+    }
+
+    @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
+    func uncommittedParent() async throws {
+        let fixture = try await parentOnDisk()
+        try fixture.disk.write("a.txt", "a\n", in: fixture.parent.path)
+        try fixture.disk.write("redirect.txt", "changed\n", in: fixture.parent.path)
+        let head = try await fixture.disk.git("rev-parse", "--short=7", "HEAD", in: fixture.parent.path)
+        let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
+        #expect(!result.isError)
+        let lines = result.text.split(separator: "\n")
+        #expect(lines.count == 2)
+        let folder = fixture.parent.folderName
+        #expect(
+            lines.last
+                == "\(folder) had uncommitted changes in 2 files (redirect.txt, a.txt); new workspaces start from commit \(head) and don't include them."
+        )
+    }
+
+    @Test("Bad arguments, the Settings switch and an unknown pane give error results")
+    func errors() async throws {
+        let fixture = try await parentOnDisk()
+        let missing = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [["name": "x"]]])
+        #expect(missing.isError)
+        #expect(missing.text.contains("tasks[0].task"))
+        #expect(await call(fixture, DrakkarMCPTools.createWorkspaces, [:]).isError)
+        #expect(await call(fixture, DrakkarMCPTools.listWorkspaces, agent: "stranger").isError)
+
+        var settings = fixture.disk.app.settings
+        settings.agentsCanCreateWorkspaces = false
+        await fixture.disk.app.saveSettings(settings)
+        let off = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
+        #expect(off.isError)
+        #expect(off.text == "Creating workspaces is turned off in Drakkar Settings.")
+        #expect(fixture.project.workspaces.count == 1)
+    }
+
+    // MARK: - list, status, instructions
+
+    @Test("list_workspaces and workspace_status report the family from the models")
+    func listAndStatus() async throws {
+        let fixture = try await parentOnDisk()
+        let child = try await child(fixture)
+        try fixture.disk.write("form.txt", "form\n", in: child.path)
+        try await fixture.disk.commitAll("form", in: child.path)
+        try fixture.disk.write("wip.txt", "wip\n", in: child.path)
+        await fixture.project.refreshGit()
+
+        let list = try #require(try json(await call(fixture, DrakkarMCPTools.listWorkspaces)).arrayValue)
+        #expect(list.map { $0["relation"] } == ["self", "parent", "child"])
+        #expect(list[1]["workspace"] == "main")
+        let entry = list[2]
+        #expect(entry["branch"] == "feature/form")
+        #expect(entry["task"] == "Do form")
+        #expect(entry["created_by"] == "agent")
+        #expect(entry["agent"] == "working")
+        #expect(entry["commits_ahead"] == 1)
+        #expect(entry["uncommitted_files"] == 1)
+        #expect(entry["setup"] == "ok")
+        #expect(entry["merged"] == false)
+
+        let id = try #require(entry["workspace"]?.stringValue)
+        let status = try json(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": .string(id)]))
+        #expect(status["diff"] == "1 file, +1 -0")
+        #expect(status["agent_status"] == "claude · starting")
+        #expect(status["parent"] == .string(fixture.parent.folderName))
+        let byName = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
+        #expect(try json(byName)["workspace"] == .string(id))
+        #expect(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "nope"]).isError)
+
+        let instructions = try #require(await fixture.broker.instructions(forAgent: fixture.agent))
+        #expect(instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect"))
+        #expect(instructions.contains("Its parent is main on branch main"))
+    }
+
+    // MARK: - Merged children
+
+    @Test("A merged, clean child whose agent stopped is removed with Undo; Undo brings it back")
+    func removesMergedChild() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let child = try await child(fixture)
+        let path = child.path
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        #expect(!project.workspaces.contains { $0 === child })
+        #expect(!fixture.disk.exists(path))
+        #expect(project.tabs(for: child).isEmpty)
+        guard case .removedMerged(let title, let undo) = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        #expect(title == "form merged into login-redirect · removed")
+        // The branch goes only at the purge, with -d.
+        #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) != "")
+
+        await project.undoMergedRemoval(undo)
+        #expect(fixture.disk.exists(path))
+        #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
+    }
+
+    @Test("A merged child with uncommitted changes stays and shows merged")
+    func dirtyStays() async throws {
+        let fixture = try await parentOnDisk()
+        let child = try await child(fixture)
+        try await commitAndMerge(child, into: fixture)
+        try fixture.disk.write("notes.txt", "wip\n", in: child.path)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { child.isMerged })
+        #expect(await eventuallyOnDisk { fixture.project.mergeCheckTask == nil })
+        #expect(fixture.project.workspaces.contains { $0 === child })
+    }
+
+    @Test("A merged child whose agent works stays; one that never committed stays too")
+    func workingOrFreshStays() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let working = try await child(fixture, name: "form")
+        let fresh = try await child(fixture, name: "empty")
+        try await commitAndMerge(working, into: fixture)
+        try stopAgent(of: fresh, in: fixture)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { working.isMerged })
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === working })
+        #expect(project.workspaces.contains { $0 === fresh })
+        #expect(!fresh.isMerged)
+    }
+
+    @Test("A child the user made is never removed by itself")
+    func userChildStays() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        await project.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "manual",
+                base: "feature/login-redirect",
+                agent: .shell,
+                parent: fixture.parent.path,
+                parentBranch: "feature/login-redirect"
+            )
+        )
+        await project.refreshGit()
+        let child = try #require(project.children(of: fixture.parent).first)
+        #expect(child.createdBy == .user)
+        try await commitAndMerge(child, into: fixture)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === child })
+        #expect(!child.isMerged)
+    }
+}

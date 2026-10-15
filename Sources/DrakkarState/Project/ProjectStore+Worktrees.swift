@@ -291,6 +291,7 @@ extension ProjectStore {
         } else if externalWorktrees.contains(where: { $0 === copy }) {
             await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
+        scheduleMergeChecks(after: [copy])
     }
 
     /// The ref the linked workspace `copy` belongs to was made from; `nil` outside a link.
@@ -326,6 +327,12 @@ extension ProjectStore {
             // A failed count leaves the buttons offered: git then explains itself when they run.
             let ahead = try? await services.git.commitCount("\(base)..HEAD", in: copy.path)
             if copies.contains(where: { $0 === copy }) { copy.update(commitsAhead: ahead) }
+            // Drakkar's tools report the uncommitted files of agents' children and their parents.
+            if copy.createdBy == .agent || !children(of: copy).isEmpty {
+                let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+                let status = try? await services.git.status(in: copy.path).excluding(nested: inside)
+                if copies.contains(where: { $0 === copy }) { copy.update(uncommitted: status?.changes.count) }
+            }
         }
         return true
     }

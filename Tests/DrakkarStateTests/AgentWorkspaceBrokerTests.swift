@@ -60,8 +60,8 @@ struct AgentWorkspaceBrokerTests {
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }
 
-    @Test("Tools not wired yet answer with an error result")
-    func notYet() async {
+    @Test("create_workspaces without tasks answers with an error result")
+    func noTasks() async {
         let setup = await open()
         let (broker, agent) = (setup.broker, setup.agent)
         defer { withExtendedLifetime(setup.harness) {} }

@@ -5,11 +5,12 @@ import Foundation
 /// Answers Drakkar's MCP tools for the agents in Drakkar's panes.
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
-/// an unknown pane gets an error result. `workspace_info` reads the models; creating and listing
-/// workspaces are not wired yet and answer with an error the agent can read.
+/// an unknown pane gets an error result. `create_workspaces` goes through
+/// ``ProjectStore/newChildWorkspaces(parent:requests:)``; the other tools read the models and run no git.
+/// No tool merges, deletes or pushes (SEC-5).
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
-    private weak var app: AppStore?
+    weak var app: AppStore?
 
     init(app: AppStore) {
         self.app = app
@@ -21,19 +22,30 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     func instructions(forAgent agentID: String) async -> String? {
         guard let info = info(forAgent: agentID) else { return nil }
-        var text = "You are running inside Drakkar, in \(info.workspaceName) of project \(info.project.project.name)"
-        if let branch = info.workspace.branch {
-            text += " on branch \(branch)"
+        let project = info.project
+        let workspace = info.workspace
+        var lines: [String] = []
+        var place = "You are running inside Drakkar, in \(info.workspaceName) of project \(project.project.name)"
+        if let branch = workspace.branch { place += " on branch \(branch)" }
+        lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
+        if !workspace.isMain {
+            let parent = project.parentWorkspace(of: workspace) ?? project.main
+            let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
+            lines.append("Its parent is \(id(of: parent, in: project))\(parentBranch); merges go there.")
         }
-        text += " (folder \(WorkspaceEnvironment.path(of: info.workspace.path)))."
         for member in info.linked {
-            text +=
-                " Linked repository \(member.projectRoot.lastPathComponent): \(WorkspaceEnvironment.path(of: member.worktree))."
+            lines.append(
+                "Linked repository \(member.projectRoot.lastPathComponent): \(WorkspaceEnvironment.path(of: member.worktree))."
+            )
         }
-        text +=
-            " Drakkar's tools create workspaces, each with its own agent, for tasks to do in parallel,"
-            + " and report on them."
-        return text
+        let others = openProjects(besides: project)
+        if !others.isEmpty {
+            lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
+        }
+        lines.append(
+            "Drakkar's tools create workspaces, each with its own agent, for tasks to do in parallel, and report on them."
+        )
+        return lines.joined(separator: "\n")
     }
 
     func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
@@ -43,15 +55,21 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         switch tool {
         case DrakkarMCPTools.workspaceInfo:
             return MCPToolResult(text: Self.text(of: workspaceInfo(info)))
+        case DrakkarMCPTools.createWorkspaces:
+            return await createWorkspaces(arguments, for: info)
+        case DrakkarMCPTools.listWorkspaces:
+            return listWorkspaces(for: info)
+        case DrakkarMCPTools.workspaceStatus:
+            return workspaceStatus(arguments, for: info)
         default:
-            return .error("\(tool) is not available yet in this version of Drakkar.")
+            return .error("Drakkar has no tool \(tool).")
         }
     }
 
     // MARK: - Facts
 
     /// Where an agent runs, as the tools describe it.
-    private struct AgentInfo {
+    struct AgentInfo {
         let project: ProjectStore
         let workspace: WorkspaceModel
         /// `ws-3`, or `main` for the project's own checkout.
@@ -64,9 +82,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         guard let app, let place = app.place(ofAgent: agentID) else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         let environment = place.project.workspaceEnvironment(of: place.tab)
-        let name =
-            workspace.isMain
-            ? "main" : environment[WorkspaceEnvironment.workspace] ?? workspace.folderName
+        let name = workspace.isMain ? "main" : environment[WorkspaceEnvironment.workspace] ?? workspace.folderName
         let linked = app.link(of: workspace)?.others(than: workspace.path) ?? []
         return AgentInfo(
             project: place.project,
@@ -75,6 +91,18 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             environment: environment,
             linked: linked
         )
+    }
+
+    /// The id the tools give a workspace: `main` for the main checkout, its link's `ws-N` for a linked
+    /// one (whose folder is named after the repository), else its folder's `ws-N`.
+    func id(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
+        if workspace.isMain { return "main" }
+        return app?.link(of: workspace)?.name ?? workspace.folderName
+    }
+
+    /// The names of the open projects other than `project`, which `also_in` accepts.
+    func openProjects(besides project: ProjectStore) -> [String] {
+        (app?.projects ?? []).filter { $0 !== project }.map(\.project.name)
     }
 
     private func workspaceInfo(_ info: AgentInfo) -> LSPAny {
@@ -92,9 +120,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                     ]
                 }
             ),
-            "projects": .array(
-                (app?.projects ?? []).filter { $0 !== info.project }.map { .string($0.project.name) }
-            ),
+            "projects": .array(openProjects(besides: info.project).map(LSPAny.string)),
         ]
         if let branch = info.workspace.branch {
             object["branch"] = .string(branch)
@@ -102,13 +128,18 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let key = info.environment[WorkspaceEnvironment.key] {
             object["workspace_key"] = .string(key)
         }
+        if !info.workspace.isMain {
+            let parent = info.project.parentWorkspace(of: info.workspace) ?? info.project.main
+            object["parent"] = .string(id(of: parent, in: info.project))
+            if let branch = parent.branch { object["parent_branch"] = .string(branch) }
+        }
         return .object(object)
     }
 
-    private static func text(of json: LSPAny) -> String {
+    static func text(of json: LSPAny) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        // Strings, arrays and objects only: encoding cannot fail.
+        // Strings, numbers, arrays and objects only: encoding cannot fail.
         return (try? encoder.encode(json)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "{}"
     }
 }

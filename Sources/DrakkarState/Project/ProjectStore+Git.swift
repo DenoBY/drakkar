@@ -74,6 +74,7 @@ extension ProjectStore {
                 await refreshCounts()
                 return
             }
+            scheduleMergeChecks(after: [main])
         }
         for copy in copies where targets.copies.contains(GitRefreshRouter.key(PathKey.normalized(copy.path))) {
             await refreshCounts(of: copy)
