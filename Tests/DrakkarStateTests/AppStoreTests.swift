@@ -101,7 +101,8 @@ struct ProjectStoreTests {
         #expect(project.workspaces.isEmpty)
         await project.retryWorkspaceWithSuggestedName()
         #expect(project.workspaceError == nil)
-        #expect(project.workspaces.map(\.folderName) == ["ws-2"])
+        // The folder is always the next free ws-N; nothing failed for real in the fake, so that is ws-1 again.
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
     }
 
     @Test("Closing a busy agent asks; Keep running hides the tab and the row reopens the same one")
@@ -338,7 +339,7 @@ struct ProjectStoreTests {
         #expect(project.workspaces.isEmpty)
         #expect(project.setupCommand == "uv sync")
         project.rememberSetupCommand("make setup")
-        await project.newWorkspace(agent: .shell, request: NewWorkspaceRequest(name: "ws-2"))
+        await project.newWorkspace(NewWorkspaceRequest(agent: .shell))
         let saved = harness.store.snapshot().projectPreferences.first
         #expect(saved?.workspaceNames == [key("ws-1"): "reattach"])
         #expect(saved?.setupCommand == "make setup")
@@ -431,11 +432,11 @@ struct WorkspaceRaceTests {
         #expect(WorkspaceName.problem(with: "x", branchPrefix: "-") == .invalidBranch)
     }
 
-    @Test("A name with a slash is refused before git runs")
-    func slashRefused() async {
+    @Test("A branch name with nothing to keep is refused before git runs")
+    func emptySlugRefused() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.newWorkspace(agent: .claude, request: NewWorkspaceRequest(name: "feat/login"))
+        await project.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
         #expect(project.creatingWorkspace == nil)

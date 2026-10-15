@@ -101,10 +101,10 @@ final class NewWorkspaceDialog {
     }
 
     private func create() {
-        guard let project, let (agent, request) = body.request() else { return }
+        guard let project, let request = body.request() else { return }
         close()
-        project.rememberSetupCommand(request.setupCommand)
-        Task { await project.newWorkspace(agent: agent, request: request) }
+        project.rememberSetupCommand(body.setupCommand)
+        Task { await project.newWorkspace(request) }
     }
 }
 
@@ -233,16 +233,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     /// The request, or `nil` while the name cannot be used.
-    func request() -> (AgentKind, NewWorkspaceRequest)? {
+    func request() -> NewWorkspaceRequest? {
         guard nameProblem == nil else { return nil }
+        return NewWorkspaceRequest(branchName: typedName, base: base, agent: agent)
+    }
+
+    /// The setup script typed in the form, kept for the project until Workspace settings replace it.
+    var setupCommand: String? {
         let setup = setupField.field.stringValue.trimmingCharacters(in: .whitespaces)
-        let request = NewWorkspaceRequest(
-            name: typedName,
-            base: base,
-            copiedPaths: copyFiles.isOn ? copyCandidates : [],
-            setupCommand: setup.isEmpty ? nil : setup
-        )
-        return (agent, request)
+        return setup.isEmpty ? nil : setup
     }
 
     private func update() {

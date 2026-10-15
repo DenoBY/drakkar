@@ -119,10 +119,30 @@ package final class AppScreens {
     /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.
     /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
     package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
+        guard store.settings.askBeforeQuitWhileWorking else { return .quit }
+        guard store.hasAgentCopies else { return ask(answer) }
+        // The sidebar's last look at the agents' copies may be old: check them first, but not for long.
+        Task { @MainActor [weak self] in
+            guard let self else {
+                answer(true)
+                return
+            }
+            await store.refreshWorkingCopies(timeout: .seconds(1))
+            switch ask(answer) {
+            case .quit: answer(true)
+            case .stay: answer(false)
+            case .asking: break
+            }
+        }
+        return .asking
+    }
+
+    private func ask(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
         guard store.shouldConfirmQuit else { return .quit }
         let agents = store.busyAgents
+        let note = store.workingCopiesNote
         guard let window = Self.frontWindow else {
-            return Self.askWithAlert(agents) ? .quit : .stay
+            return Self.askWithAlert(agents, note: note) ? .quit : .stay
         }
         let dontAsk = Checkbox("Don't ask again", isOn: false)
         let confirmation = BusyAgentsDialog(
@@ -130,6 +150,7 @@ package final class AppScreens {
             consequence: Self.consequence,
             agents: agents,
             action: "Quit",
+            note: note,
             extra: [dontAsk]
         )
         let dialog = confirmation.dialog
@@ -159,10 +180,10 @@ package final class AppScreens {
 
     private static let consequence = "Quitting stops them; their sessions can be resumed later."
 
-    private static func askWithAlert(_ agents: [BusyAgent]) -> Bool {
+    private static func askWithAlert(_ agents: [BusyAgent], note: String?) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Drakkar?"
-        alert.informativeText = BusyAgentsDialog.summary(agents, consequence: consequence)
+        alert.informativeText = BusyAgentsDialog.summary(agents, consequence: consequence, note: note)
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

@@ -13,6 +13,8 @@ struct FakeRepository: Sendable {
     /// Untracked paths `status` reports besides the `changes` modified files.
     var untracked: [String] = []
     var workspaces: [String] = []
+    /// Local branches `refs` reports.
+    var branches: [String] = []
     /// What `log` returns.
     var commits: [Commit] = []
     /// Commits whose files `diff` was asked for, in order.
@@ -67,7 +69,11 @@ final class FakeGit: GitClient, Sendable {
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
-    func refs(in repository: URL) async throws -> [BranchRef] { [] }
+    func refs(in repository: URL) async throws -> [BranchRef] {
+        self.repository.withLock { $0.branches }.map {
+            BranchRef(name: $0, fullName: "refs/heads/\($0)", kind: .local, target: "abc")
+        }
+    }
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         let relative = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
         return self.repository.withLock {
@@ -118,6 +124,17 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     let createdOptions = Mutex<[WorkspaceOptions]>([])
     /// Runs once after the list is read and before it is returned, to make it stale.
     let beforeList = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    /// The preferences each creation got.
+    let createdPreferences = Mutex<[ProjectPreferences]>([])
+    /// Copy progress reported while a workspace is created.
+    let progressSteps = Mutex<[CopyProgress]>([])
+    /// Runs after the progress was reported and before the creation returns.
+    let duringCreate = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    /// How the setup ended in the next creation.
+    let createSetup = Mutex<SetupOutcome?>(nil)
+    /// The folders `setup` ran in, and what it answers.
+    let setupRuns = Mutex<[URL]>([])
+    let setupResult = Mutex<SetupOutcome?>(nil)
 
     init(git: FakeGit) {
         self.git = git
@@ -135,7 +152,10 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
     }
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        setupRuns.withLock { $0.append(workspace) }
+        return setupResult.withLock { $0 }
+    }
 
     func create(
         _ options: WorkspaceOptions,
@@ -157,8 +177,11 @@ final class FakeWorktrees: WorktreeManager, Sendable {
             )
         }
         createdOptions.withLock { $0.append(options) }
+        createdPreferences.withLock { $0.append(preferences) }
+        for step in progressSteps.withLock({ $0 }) { progress?(step) }
+        if let hook = duringCreate.withLock({ $0 }) { await hook() }
         git.repository.withLock { $0.workspaces.append(name) }
-        return CreatedWorkspace(workspace: workspace(name, in: project))
+        return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
     }
 
     func workspaces(in project: URL) async throws -> [Workspace] {

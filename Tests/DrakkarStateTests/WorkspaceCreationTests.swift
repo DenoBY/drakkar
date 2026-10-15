@@ -1,0 +1,268 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+nonisolated private let claude = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+
+/// A project folder on disk with a `.drakkar/workspace.json`.
+private func repositoryFolder(config: String?) throws -> URL {
+    let root = FileManager.default.temporaryDirectory
+        .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    if let config {
+        let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(config.utf8).write(to: folder.appending(path: "workspace.json"))
+    }
+    return root
+}
+
+@Suite("Creating workspaces")
+@MainActor
+struct WorkspaceCreationTests {
+    @Test("The branch is the typed name as a slug under the type; the folder stays ws-N")
+    func typedBranch() async {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "Login page!"))
+        let options = harness.worktrees.createdOptions.withLock { $0.first }
+        #expect(options?.name == "ws-1")
+        #expect(options?.branch == "feature/login-page")
+    }
+
+    @Test("Without a name the branch is the folder's: ws-N")
+    func untypedBranch() async {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "  "))
+        #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == nil)
+    }
+
+    @Test("Names that cannot be a branch or are taken say so for the form")
+    func nameProblems() async {
+        let harness = Harness(repository: FakeRepository(branches: ["feature/login"]))
+        let project = await harness.open()
+        #expect(await project.branchNameProblem(type: "feature", name: nil) == nil)
+        #expect(await project.branchNameProblem(type: "feature", name: "  ") == nil)
+        #expect(await project.branchNameProblem(type: "feature", name: "fix the bug") == nil)
+        #expect(await project.branchNameProblem(type: "feature", name: "!!!") == .noLetters)
+        #expect(await project.branchNameProblem(type: "bad type", name: "x") == .invalid("bad type/x"))
+        #expect(await project.branchNameProblem(type: "feature", name: "Login") == .taken("feature/login"))
+        #expect(await project.branchNameProblem(type: "fix", name: "Login") == nil)
+        #expect(BranchNameProblem.taken("a").message == "Branch a already exists")
+        // A taken branch stops the creation before git runs.
+        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
+        #expect(project.creatingWorkspace == nil)
+        guard case .failure(_, let detail) = project.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(detail == "Branch feature/login already exists")
+    }
+
+    @Test("A failed branch retries under the suggested branch name")
+    func retryBranch() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.worktrees.failNext.withLock { $0 = true }
+        await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
+        let error = try #require(project.workspaceError)
+        #expect(error.suggestedName == "login-2")
+        await project.retryWorkspaceWithSuggestedName()
+        #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login-2")
+    }
+
+    @Test("⌘N hands the project's own preferences on: no copy list means the defaults, not nothing")
+    func quickWorkspaceCopies() async {
+        let harness = Harness()
+        let project = await harness.open()
+        #expect(project.workspaceSettings().copy == WorkspaceConfig.defaultCopy)
+        await project.newWorkspace(agent: .claude)
+        #expect(harness.worktrees.createdPreferences.withLock { $0.first?.copyPaths } == nil)
+
+        #expect(project.saveWorkspaceSettings(setup: "make", teardown: nil, copy: [".env", ".venv/"]))
+        await project.newWorkspace(agent: .claude)
+        let preferences = harness.worktrees.createdPreferences.withLock { $0.last }
+        #expect(preferences?.copyPaths == [".env", ".venv/"])
+        #expect(preferences?.setupCommand == "make")
+    }
+
+    @Test("Copy progress shows on the creating row")
+    func copyProgress() async {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.worktrees.progressSteps.withLock {
+            $0 = [CopyProgress(files: 3, bytes: 1_000), CopyProgress(files: 12, bytes: 50_000)]
+        }
+        let seen = Mutex<(CopyProgress?, String)>((nil, ""))
+        harness.worktrees.duringCreate.withLock { hook in
+            hook = {
+                _ = await eventually { project.creatingProgress?.files == 12 }
+                seen.withLock { $0 = (project.creatingProgress, project.creatingNote) }
+            }
+        }
+        await project.newWorkspace(agent: .shell)
+        #expect(seen.withLock { $0.0 } == CopyProgress(files: 12, bytes: 50_000))
+        #expect(seen.withLock { $0.1 }.hasPrefix("creating… 12 files · "))
+        #expect(project.creatingNote == "creating…")
+        #expect(project.creatingProgress == nil)
+        #expect(project.creatingWorkspace == nil)
+    }
+}
+
+@Suite("Workspace settings of a project")
+@MainActor
+struct WorkspaceSettingsTests {
+    @Test("Drakkar's own settings are editable; an empty command clears it")
+    func ownSettings() async throws {
+        let harness = Harness(root: try repositoryFolder(config: nil))
+        let project = await harness.open()
+        var settings = project.workspaceSettings()
+        #expect(settings.source == .drakkar)
+        #expect(settings.setup == nil)
+        #expect(settings.isApproved)
+        #expect(project.saveWorkspaceSettings(setup: " npm i ", teardown: "npm run down", copy: [".env"]))
+        settings = project.workspaceSettings()
+        #expect(settings.setup == "npm i")
+        #expect(settings.teardown == "npm run down")
+        #expect(settings.copy == [".env"])
+        #expect(project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        settings = project.workspaceSettings()
+        #expect(settings.setup == nil)
+        #expect(settings.copy == WorkspaceConfig.defaultCopy)
+        let saved = harness.store.preferences(for: project.project.root)
+        #expect(saved.copyPaths == nil)
+    }
+
+    @Test("The repository's file wins, is read-only and waits for approval")
+    func repositoryFile() async throws {
+        let config = #"{"setup": "make up", "teardown": "make down", "copy": [".env"]}"#
+        let harness = Harness(root: try repositoryFolder(config: config))
+        let project = await harness.open()
+        let settings = project.workspaceSettings()
+        #expect(settings.source == .repoFile)
+        #expect(settings.setup == "make up")
+        #expect(settings.teardown == "make down")
+        #expect(settings.copy == [".env"])
+        #expect(settings.copyFromRepository)
+        #expect(!settings.isApproved)
+        #expect(!project.saveWorkspaceSettings(setup: "other", teardown: nil, copy: []))
+        #expect(project.workspaceSettings().setup == "make up")
+    }
+
+    @Test("Approving stores the hash, runs the waiting setup and starts the agent")
+    func approve() async throws {
+        let config = #"{"setup": "make up"}"#
+        let harness = Harness(root: try repositoryFolder(config: config))
+        let project = await harness.open()
+        let hash = try #require(project.workspaceSettings().commandHash)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        await project.newWorkspace(agent: .claude)
+
+        let pending = try #require(project.setupApproval)
+        #expect(pending.command == "make up")
+        #expect(pending.hash == hash)
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
+        #expect(project.tab(for: project.workspaces[0]) == nil)
+        #expect(project.creatingWorkspace == nil)
+
+        await project.approveSetup(hash: hash)
+        #expect(project.setupApproval == nil)
+        #expect(harness.store.preferences(for: project.project.root).approvedCommandHashes == [hash])
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [pending.workspace])
+        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(project.workspaceSettings().isApproved)
+    }
+
+    @Test("A setup that fails after approval is reported")
+    func approvedSetupFails() async throws {
+        let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
+        let project = await harness.open()
+        let hash = try #require(project.workspaceSettings().commandHash)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        harness.worktrees.setupResult.withLock { $0 = .couldNotStart(reason: "no shell") }
+        await project.newWorkspace(agent: .shell)
+        await project.approveSetup(hash: hash)
+        guard case .failure(_, let detail) = project.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(detail.contains("no shell"))
+    }
+
+    @Test("Skip starts the agent without the setup and remembers the hash as skipped")
+    func skip() async throws {
+        let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up", "teardown": "make down"}"#))
+        let project = await harness.open()
+        let hash = try #require(project.workspaceSettings().commandHash)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        await project.newWorkspace(agent: .claude)
+        #expect(project.setupApproval != nil)
+        project.skipSetup()
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
+        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(harness.store.preferences(for: project.project.root).approvedCommandHashes.isEmpty)
+        let settings = project.workspaceSettings()
+        #expect(settings.isSkipped)
+        #expect(!settings.isApproved)
+
+        await project.approveSetup(hash: hash)
+        #expect(!project.workspaceSettings().isSkipped)
+    }
+}
+
+@Suite("Quit with agents' copies")
+@MainActor
+struct QuitCopiesTests {
+    @Test("A copy with a live Claude lock counts after the check; a dead lock or an open tab does not")
+    func workingCopies() async {
+        let harness = Harness()
+        let live = harness.addAgentCopy("agent-a", parent: harness.root)
+        let dead = harness.addAgentCopy("agent-b", parent: harness.root)
+        let tabbed = harness.addAgentCopy("agent-c", parent: harness.root)
+        harness.occupancy.reasons.withLock {
+            $0[live] = [.claudeLock(alive: true)]
+            $0[dead] = [.claudeLock(alive: false)]
+        }
+        let project = await harness.open()
+        project.addTab(in: tabbed, kind: .shell, start: nil)
+        #expect(harness.store.hasAgentCopies)
+        // Nothing is known before the check.
+        #expect(harness.store.workingCopies.isEmpty)
+        #expect(!harness.store.shouldConfirmQuit)
+
+        await harness.store.refreshWorkingCopies(timeout: .seconds(5))
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a"])
+        #expect(harness.store.workingCopiesNote == "1 agent worktree still working")
+        #expect(harness.store.shouldConfirmQuit)
+
+        harness.occupancy.reasons.withLock { $0[dead] = [.process(pid: 42, name: "node")] }
+        await harness.store.refreshWorkingCopies(timeout: .seconds(5))
+        #expect(harness.store.workingCopiesNote == "2 agent worktrees still working")
+    }
+
+    @Test("Without the setting there is no question; without copies there is nothing to check")
+    func quiet() async {
+        let harness = Harness()
+        let live = harness.addAgentCopy("agent-a", parent: harness.root)
+        harness.occupancy.reasons.withLock { $0[live] = [.claudeLock(alive: true)] }
+        _ = await harness.open()
+        await harness.store.refreshWorkingCopies(timeout: .seconds(5))
+        #expect(harness.store.shouldConfirmQuit)
+        var settings = harness.store.settings
+        settings.askBeforeQuitWhileWorking = false
+        await harness.store.saveSettings(settings)
+        #expect(!harness.store.shouldConfirmQuit)
+
+        let empty = Harness()
+        _ = await empty.open()
+        #expect(!empty.store.hasAgentCopies)
+        #expect(empty.store.workingCopiesNote == nil)
+    }
+}

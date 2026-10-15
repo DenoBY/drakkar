@@ -48,6 +48,12 @@ package final class ProjectStore: Identifiable {
     package var isGitLogOpen = false
     package internal(set) var renaming: RenameTarget?
     package internal(set) var creatingWorkspace: PendingWorkspace?
+    /// How far copying files into the workspace being created has got; `nil` before the first report.
+    package internal(set) var creatingProgress: CopyProgress?
+    /// A repository setup waiting for "Run this setup?"; the new workspace's agent starts after the answer.
+    package internal(set) var setupApproval: SetupApproval?
+    /// Hashes of repository commands the user skipped this run: their teardown is not asked about either.
+    package internal(set) var skippedCommandHashes: Set<String> = []
     package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
     /// True when the main checkout has uncommitted changes.
@@ -81,6 +87,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var workspaceGeneration = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
+    private static let sizeFormatter = ByteCountFormatter()
 
     init(project: Project, services: StoreServices, app: AppStore?) {
         self.project = project
@@ -203,9 +210,15 @@ package final class ProjectStore: Identifiable {
         return tab.agentPane?.sessionTitle ?? workspace.name
     }
 
+    /// The second line of the "creating…" row, with the files copied so far: `creating… 120 files · 4 MB`.
+    package var creatingNote: String {
+        guard let copied = creatingProgress, copied.files > 0 else { return "creating…" }
+        return "creating… \(copied.files) files · \(Self.sizeFormatter.string(fromByteCount: copied.bytes))"
+    }
+
     /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
     package func note(for workspace: WorkspaceModel) -> String {
-        if let creating = creatingWorkspace, creating.name == workspace.folderName { return "creating…" }
+        if let creating = creatingWorkspace, creating.name == workspace.folderName { return creatingNote }
         let own = tabs(for: workspace)
         if own.count > 1 { return note(forTabs: own, of: workspace) }
         guard let tab = own.first else {
