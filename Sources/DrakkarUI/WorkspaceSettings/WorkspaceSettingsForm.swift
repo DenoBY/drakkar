@@ -83,6 +83,18 @@ final class WorkspaceSettingsForm {
         Task { await refreshMatches() }
     }
 
+    /// Shows the settings again after the repository's file changed on disk.
+    func reload() {
+        guard let project else { return }
+        let fresh = project.workspaceSettings()
+        guard fresh != snapshot else { return }
+        snapshot = fresh
+        setup = fresh.setup ?? ""
+        teardown = fresh.teardown ?? ""
+        copy = fresh.copy
+        Task { await load() }
+    }
+
     /// Keeps Drakkar's own settings; the repository's file is never written here.
     func save() {
         guard !isFromRepository, let project else { return }

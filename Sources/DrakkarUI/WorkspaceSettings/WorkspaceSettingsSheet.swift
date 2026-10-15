@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The Workspace settings of a project, as a card over its window (`Settings.dc.html`, picture 2).
 ///
-/// Drakkar's own settings are saved when the card closes, by Done, Esc or Ask claude to set up.
+/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and Esc discard the edits.
 @MainActor
 final class WorkspaceSettingsSheet {
     private let form: WorkspaceSettingsForm
@@ -13,6 +13,7 @@ final class WorkspaceSettingsSheet {
     private var hosting: NSHostingView<AnyView>?
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
+    private var reloadLoop: ObservationLoop?
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
     private let askClaude: (ProjectStore) -> Void
@@ -26,7 +27,7 @@ final class WorkspaceSettingsSheet {
         form = WorkspaceSettingsForm(project: project)
         card = WorkspaceSettingsCard()
         self.askClaude = askClaude
-        card.onCancel = { [weak self] in self?.close() }
+        card.onCancel = { [weak self] in self?.close(saving: false) }
     }
 
     /// Shows the card over `window`.
@@ -37,6 +38,11 @@ final class WorkspaceSettingsSheet {
         host.present(card, scrim: true, dismissOnOutsideClick: nil, focus: card)
         // The card grows with the copy list and shrinks to fit a short window.
         loop = ObservationLoop { [weak self] in self?.render() }
+        reloadLoop = ObservationLoop { [weak self] in
+            guard let self, let project = form.project else { return }
+            _ = project.workspaceConfigRevision
+            form.reload()
+        }
     }
 
     /// Sizes the card to its content, at most the window less a margin; the body scrolls beyond that.
@@ -68,16 +74,18 @@ final class WorkspaceSettingsSheet {
             WorkspaceSettingsView(
                 form: form,
                 scrolls: scrolls,
-                done: { [weak self] in self?.close() },
+                done: { [weak self] in self?.close(saving: true) },
+                cancel: { [weak self] in self?.close(saving: false) },
                 askClaude: { [weak self] in self?.ask() },
                 addFiles: { [weak self] in self?.addFiles() }
             )
         )
     }
 
-    private func close() {
-        form.save()
+    private func close(saving: Bool) {
+        if saving { form.save() }
         loop = nil
+        reloadLoop = nil
         host?.dismiss(card)
         host = nil
         openSelf = nil
@@ -85,7 +93,7 @@ final class WorkspaceSettingsSheet {
 
     private func ask() {
         let project = form.project
-        close()
+        close(saving: true)
         if let project { askClaude(project) }
     }
 
