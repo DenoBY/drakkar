@@ -9,11 +9,18 @@ import DrakkarState
 final class SetupAssistant {
     /// The request typed into claude; the user reads it and presses Return.
     static let prompt =
-        "Set up Drakkar workspaces for this project: write \(WorkspaceConfig.relativePath) with \"setup\" "
-        + "(commands that make a fresh worktree ready to run, such as installing dependencies and creating .env "
-        + "from its example), \"teardown\" (stops what setup started) and \"copy\" (untracked files to copy from "
-        + "the main checkout, gitignore patterns). Both commands get $DRAKKAR_WORKSPACE and "
-        + "$DRAKKAR_WORKSPACE_INDEX; use the index for ports and container names so workspaces do not clash."
+        "Set up Drakkar workspaces for this project. Write \(WorkspaceConfig.relativePath) with \"setup\" "
+        + "(make a fresh worktree ready to run: dependencies, .env from its example), \"teardown\" and \"copy\" "
+        + "(untracked files to copy from the main checkout, gitignore patterns). "
+        + "Reuse the services the main checkout already runs (docker containers, database server, Redis, queues); "
+        + "do not start a second copy of the stack unless the project cannot share it. "
+        + "Give each workspace its own database and test database on the shared server, named from "
+        + "$DRAKKAR_WORKSPACE_KEY (e.g. <app>_$DRAKKAR_WORKSPACE_KEY and <app>_test_$DRAKKAR_WORKSPACE_KEY); "
+        + "set them in the workspace's .env, create them and run migrations in setup. "
+        + "Teardown drops only databases whose names contain $DRAKKAR_WORKSPACE_KEY, never the main one, "
+        + "and stops only what setup started. "
+        + "If a dev server must run in several workspaces at once, use port <default> + $DRAKKAR_WORKSPACE_INDEX. "
+        + "Keep every command idempotent (safe to run twice)."
     /// A claude that never reports in gets no text.
     private static let startTimeout = Duration.seconds(30)
     /// Its prompt takes the keyboard a moment after the first hook.

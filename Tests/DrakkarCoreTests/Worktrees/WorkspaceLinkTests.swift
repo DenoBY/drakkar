@@ -81,6 +81,7 @@ struct WorkspaceLinkTests {
         #expect(
             Self.link.environment(at: Self.backTree) == [
                 "DRAKKAR_WORKSPACE": "ws-3",
+                "DRAKKAR_WORKSPACE_KEY": "ws_3",
                 "DRAKKAR_WORKSPACE_INDEX": "3",
                 "DRAKKAR_LINKED_FRONTEND": "/Users/dev/.drakkar/worktrees/links/ws-3/frontend",
             ]
@@ -98,14 +99,20 @@ struct WorkspaceVariablesTests {
     func plain() {
         #expect(
             WorkspaceEnvironment.variables(for: URL(filePath: "/p/.worktrees/ws-12/"))
-                == ["DRAKKAR_WORKSPACE": "ws-12", "DRAKKAR_WORKSPACE_INDEX": "12"]
+                == [
+                    "DRAKKAR_WORKSPACE": "ws-12", "DRAKKAR_WORKSPACE_KEY": "ws_12", "DRAKKAR_WORKSPACE_INDEX": "12",
+                ]
         )
         #expect(
             WorkspaceEnvironment.variables(for: URL(filePath: "/p/.worktrees/fix-login")) == [
-                "DRAKKAR_WORKSPACE": "fix-login"
+                "DRAKKAR_WORKSPACE": "fix-login", "DRAKKAR_WORKSPACE_KEY": "fix_login",
             ]
         )
-        #expect(WorkspaceEnvironment.variables(name: "ws-x", linked: []) == ["DRAKKAR_WORKSPACE": "ws-x"])
+        #expect(
+            WorkspaceEnvironment.variables(name: "ws-x", linked: []) == [
+                "DRAKKAR_WORKSPACE": "ws-x", "DRAKKAR_WORKSPACE_KEY": "ws_x",
+            ]
+        )
     }
 
     @Test("Linked names are upper-cased, with other characters as _, and repeated names numbered")
@@ -125,6 +132,6 @@ struct WorkspaceVariablesTests {
         #expect(variables["DRAKKAR_LINKED_WEB_APP_3"] == "/l/ws-1/web-app-3")
         #expect(variables["DRAKKAR_LINKED_MY_APP_V2"] == "/l/ws-1/app")
         #expect(variables["DRAKKAR_LINKED___"] == "/l/ws-1/jp")
-        #expect(variables.count == 7)
+        #expect(variables.count == 8)
     }
 }
