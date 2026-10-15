@@ -8,6 +8,8 @@ private struct AddedLink: Sendable {
     let branch: String
     /// One per member, in the order of the options.
     let folders: [URL]
+    /// Each member's block of ports, in the order of the options.
+    let ports: [PortBlock?]
 }
 
 extension GitWorktreeManager {
@@ -48,7 +50,7 @@ extension GitWorktreeManager {
         let (name, branch) = (added.name, added.branch)
         var created: [CreatedWorkspace] = []
         var copied = CopyProgress()
-        for (member, folder) in zip(members, added.folders) {
+        for (index, (member, folder)) in zip(members, added.folders).enumerated() {
             let before = copied
             let report = progress.map { report in
                 { @Sendable (step: CopyProgress) in
@@ -57,6 +59,7 @@ extension GitWorktreeManager {
             }
             let result = await prepare(
                 Workspace(name: name, path: folder, branch: branch, isMain: false),
+                ports: added.ports[index],
                 in: member.project,
                 preferences: member.preferences,
                 progress: report
@@ -86,9 +89,10 @@ extension GitWorktreeManager {
         try await refusal(by: options.primary.project) { try Self.prepareRoot(root) }
         let folders = WorktreeLayout.linkFolders(root: root, name: name, projects: members.map(\.project))
         var added: [(project: URL, worktree: URL)] = []
+        var ports: [PortBlock?] = []
         for (member, folder) in zip(members, folders) {
             do {
-                let marker = Self.marker(
+                var marker = Self.marker(
                     name: name,
                     branch: branch,
                     base: member.base,
@@ -99,8 +103,11 @@ extension GitWorktreeManager {
                     task: options.task,
                     createdBy: options.createdBy
                 )
+                // Each member gets its own block: the repositories run their own servers side by side.
+                marker.ports = await allocatePorts(for: members.map(\.project), layout: member.layout)
                 try await addWorktree(at: folder, project: member.project, marker: marker)
                 added.append((member.project, folder))
+                ports.append(marker.ports)
             } catch {
                 let leftBehind = await rollBack(
                     added,
@@ -114,7 +121,7 @@ extension GitWorktreeManager {
                 )
             }
         }
-        return AddedLink(name: name, branch: branch, folders: folders)
+        return AddedLink(name: name, branch: branch, folders: folders, ports: ports)
     }
 
     package func setLinkID(_ id: UUID?, of worktree: URL) async throws {

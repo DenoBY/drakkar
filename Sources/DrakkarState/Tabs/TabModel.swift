@@ -221,6 +221,8 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var commitsAhead: Int?
     /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
     package internal(set) var linkID: UUID?
+    /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
+    package internal(set) var ports: PortBlock?
     /// Branch checked out there.
     package internal(set) var branch: String?
     /// Folder name, `ws-N` for workspaces.
@@ -313,8 +315,14 @@ package final class WorkspaceModel: Identifiable {
         if self.availability != availability { self.availability = availability }
         if let marker = entry.marker {
             if linkID != marker.linkID { linkID = marker.linkID }
+            if let block = marker.ports { update(ports: block) }
             update(origin: WorkspaceOrigin(marker: marker))
         }
+    }
+
+    /// Takes the block of ports its marker holds, or was just given.
+    func update(ports: PortBlock?) {
+        if self.ports != ports { self.ports = ports }
     }
 
     /// Takes where the workspace came from, as its marker or its creation says.

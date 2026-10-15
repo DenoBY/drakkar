@@ -188,6 +188,22 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
+    /// The worktrees each `assignPorts` call was asked about, in order.
+    let portRuns = Mutex<[[URL]]>([])
+
+    /// Gives the blocks from 41010 up, one per worktree asked, as for workspaces made before ports.
+    func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
+        let earlier = portRuns.withLock { runs in
+            defer { runs.append(worktrees) }
+            return runs.joined().count
+        }
+        return Dictionary(
+            uniqueKeysWithValues: worktrees.enumerated().map { index, worktree in
+                (worktree, PortBlock(base: 41010 + 10 * (earlier + index), count: 10))
+            }
+        )
+    }
+
     func create(
         _ options: WorkspaceOptions,
         in project: URL,

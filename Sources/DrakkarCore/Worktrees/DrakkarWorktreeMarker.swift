@@ -29,6 +29,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var task: String?
     /// Who asked for it; markers written before the field read as the user's.
     package var createdBy: WorkspaceCreator
+    /// The first port of the workspace's block; markers written before ports have none.
+    package var portBase: Int?
+    /// How many ports the block holds.
+    package var portCount: Int?
 
     /// The marker format this version of Drakkar writes.
     package static let currentVersion = 1
@@ -46,7 +50,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         parentBranch: String? = nil,
         linkID: UUID? = nil,
         task: String? = nil,
-        createdBy: WorkspaceCreator = .user
+        createdBy: WorkspaceCreator = .user,
+        ports: PortBlock? = nil
     ) {
         self.version = version
         self.id = id
@@ -59,6 +64,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.linkID = linkID
         self.task = task
         self.createdBy = createdBy
+        portBase = ports?.base
+        portCount = ports?.count
     }
 
     package init(from decoder: any Decoder) throws {
@@ -74,6 +81,20 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
+        portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
+        portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
+    }
+
+    /// The workspace's block of ports, `nil` until one is given.
+    package var ports: PortBlock? {
+        get {
+            guard let portBase, let portCount, portCount > 0 else { return nil }
+            return PortBlock(base: portBase, count: portCount)
+        }
+        set {
+            portBase = newValue?.base
+            portCount = newValue?.count
+        }
     }
 
     /// Decodes a marker; `nil` when the data is not one.
