@@ -49,12 +49,13 @@ struct RowMenuTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let folder = harness.folder(".worktrees/ws-1")
         harness.sessions.summaries.withLock {
-            $0 = (1...7).map { session("s\($0)", in: folder, hoursAgo: Double($0) * 2) } + [
-                session("sdk", in: folder, hoursAgo: 0.1, entrypoint: "sdk-cli"),
-                session("live", in: folder, hoursAgo: 0.2),
-                session("main", in: harness.folder(""), branch: "main", hoursAgo: 0.3),
-                session("elsewhere", in: harness.folder(""), hoursAgo: 0.4),
-            ]
+            $0 =
+                (1...7).map { session("s\($0)", in: folder, hoursAgo: Double($0) * 2) } + [
+                    session("sdk", in: folder, hoursAgo: 0.1, entrypoint: "sdk-cli"),
+                    session("live", in: folder, hoursAgo: 0.2),
+                    session("main", in: harness.folder(""), branch: "main", hoursAgo: 0.3),
+                    session("elsewhere", in: harness.folder(""), hoursAgo: 0.4),
+                ]
         }
         harness.sessions.live.withLock {
             $0 = [LiveSession(pid: 1, sessionID: "live", cwd: folder, status: .busy, startedAt: now)]

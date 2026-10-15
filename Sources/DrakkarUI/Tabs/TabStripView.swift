@@ -301,7 +301,8 @@ package final class TabStripView: Surface {
             tab.isBusy
             ? "Asks first: its agent is busy"
             : (isWorkspace
-                ? "The workspace stays in the sidebar; click it to continue a session or open a new tab" : "Closes without asking")
+                ? "The workspace stays in the sidebar; click it to continue a session or open a new tab"
+                : "Closes without asking")
         let close = MenuItem("Close tab", icon: .close, key: "⌘W", hint: closeHint) { [weak project] in
             project?.requestClose(tab)
         }

@@ -57,6 +57,8 @@ extension ProjectStore {
     ///   - sessions: Every session of ``sessionScope``.
     ///   - live: Running Claude Code processes; their sessions cannot be continued here.
     ///   - now: The current time, for the notes.
+    ///   - calendar: Calendar of the notes' dates.
+    /// - Returns: The menu: CONTINUE, its count for All N sessions… and the filter it sets.
     func rowMenu(
         for workspace: WorkspaceModel,
         sessions: [SessionSummary],
