@@ -45,6 +45,10 @@ extension Settings {
         }
         values.update(&branchPrefix, .branchPrefix)
         values.update(&branchTypes, .branchTypes)
+        // A list the user never edited follows the current default; an edited one is kept as is.
+        if branchTypes == BranchName.oldDefaultTypes {
+            branchTypes = BranchName.defaultTypes
+        }
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
         values.update(&agentsCanCreateWorkspaces, .agentsCanCreateWorkspaces)

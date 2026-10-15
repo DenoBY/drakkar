@@ -77,6 +77,17 @@ struct SettingsDecodingTests {
         #expect(try decode(#"{"deleteBranchWhenMerged": false}"#).defaultBranchChoice == .keep)
     }
 
+    @Test("A saved old default list of branch types becomes the current default; an edited one stays")
+    func oldDefaultBranchTypes() throws {
+        #expect(BranchName.defaultTypes == ["feature", "fix", "chore", "refactor", "docs", "test"])
+        let old = try decode(#"{"branchTypes": ["feature", "fix", "chore", "refactor", "docs"]}"#)
+        #expect(old.branchTypes == BranchName.defaultTypes)
+        let reordered = try decode(#"{"branchTypes": ["fix", "feature", "chore", "refactor", "docs"]}"#)
+        #expect(reordered.branchTypes == ["fix", "feature", "chore", "refactor", "docs"])
+        let trimmed = try decode(#"{"branchTypes": ["feature", "fix"]}"#)
+        #expect(trimmed.branchTypes == ["feature", "fix"])
+    }
+
     @Test("Data that is not an object fails")
     func notAnObject() {
         #expect(throws: DecodingError.self) { try decode("[1, 2]") }

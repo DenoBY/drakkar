@@ -3,7 +3,9 @@ import Foundation
 /// Branch names for workspaces: `type/slug`, made from a name or a session title.
 package enum BranchName {
     /// The branch types offered before the user edits the list in Settings.
-    package static let defaultTypes = ["feature", "fix", "chore", "refactor", "docs"]
+    package static let defaultTypes = ["feature", "fix", "chore", "refactor", "docs", "test"]
+    /// The default types of older versions; a saved list equal to it is the default, not a choice.
+    package static let oldDefaultTypes = ["feature", "fix", "chore", "refactor", "docs"]
     /// The longest slug made from a title.
     package static let maxSlugLength = 50
 
