@@ -3,28 +3,6 @@ import Foundation
 
 /// Names Review shows or sends: the branch name on origin, the repository, messages for claude.
 package nonisolated enum ReviewNaming {
-    /// Longest branch name made from a session title; GitHub shows about this much in lists.
-    private static let maximumSlug = 60
-
-    /// A branch name made from a session title: `Fix reattach after ssh drop` → `fix-reattach-after-ssh-drop`.
-    ///
-    /// - Returns: `nil` when the title has no letters or digits.
-    package static func branchSlug(from title: String) -> String? {
-        var slug = ""
-        for scalar in title.lowercased().unicodeScalars {
-            if scalar.isASCII, CharacterSet.alphanumerics.contains(scalar) {
-                slug.unicodeScalars.append(scalar)
-            } else if !slug.isEmpty, !slug.hasSuffix("-") {
-                slug.append("-")
-            }
-        }
-        if slug.count > maximumSlug {
-            slug = String(slug.prefix(maximumSlug))
-        }
-        while slug.hasSuffix("-") { slug.removeLast() }
-        return slug.isEmpty ? nil : slug
-    }
-
     /// The branch name on the remote from an upstream such as `origin/fix-reattach`.
     package static func remoteBranch(fromUpstream upstream: String, remote: String = "origin") -> String {
         upstream.hasPrefix(remote + "/") ? String(upstream.dropFirst(remote.count + 1)) : upstream

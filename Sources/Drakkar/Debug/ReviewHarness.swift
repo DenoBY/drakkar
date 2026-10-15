@@ -24,7 +24,11 @@ import os
 /// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
 /// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
 /// daemon/conn.py), hunkdone (that block rolled back a few seconds after the window opens, the
-/// notice shown). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// notice shown); the worktrees blocks of ReviewRollback and Git: deletecopy (Delete fix-reattach with two
+/// agent copies inside, one with work), deletebusy (the copy with work runs a process), deletedkept (ring-buffer
+/// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
+/// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
+/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
@@ -32,6 +36,7 @@ final class ReviewHarness {
     private let coordinator: WindowCoordinator
     private let center: ReviewCenter
     private let review: ReviewCoordinator
+    private let hooks: WindowHooks
     private let gitFeature: GitFeature
     private let state: String
     private let root: URL
@@ -59,7 +64,7 @@ final class ReviewHarness {
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)
-        let hooks = WindowHooks()
+        hooks = WindowHooks()
         // The Git log of the gitlog state, and Commit for your branch.
         gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
         gitFeature.install(in: hooks)
@@ -226,7 +231,7 @@ final class ReviewHarness {
         "treefolder": [.down, .down, .left, .down, .up],
     ]
 
-    /// Runs the states that end a workspace (merge, push, pull request) and the line navigation states;
+    /// Runs the states that end a workspace (merge, push, pull request), the worktrees and line navigation states;
     /// false for any other state.
     private func runFinish(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel, project: ProjectStore)
         async -> Bool
@@ -261,9 +266,64 @@ final class ReviewHarness {
             await reviewStore.beginMerge(docs)
             await reviewStore.runMerge(.mergeCommit, deleteAfter: state == "mergeddeleted")
         default:
-            return runNavigation(state, store: reviewStore)
+            return await runWorktrees(state, store: reviewStore, fix: fix, project: project)
         }
         return true
+    }
+
+    /// Runs the states of the worktrees blocks: Delete with agent copies, Review of a copy or an external
+    /// worktree, the first push of `ws-5`; false for any other state.
+    private func runWorktrees(
+        _ state: String,
+        store reviewStore: ReviewStore,
+        fix: WorkspaceModel,
+        project: ProjectStore
+    ) async -> Bool {
+        switch state {
+        case "deletecopy", "deletebusy":
+            await reviewStore.beginDelete(fix)
+        case "deletedkept":
+            guard let ring = workspace("ring-buffer", in: project) else { return true }
+            await reviewStore.beginDelete(ring)
+            await settle(0.4)
+            await reviewStore.runDelete(
+                choice: RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .ifMerged)
+            )
+        case "pushname", "prname", "prtaken":
+            await firstPush(state, store: reviewStore, project: project)
+        default:
+            return reviewCopy(state, store: reviewStore, project: project) || runNavigation(state, store: reviewStore)
+        }
+        return true
+    }
+
+    /// Reviews the agent's copy with work or the external worktree; false for any other state.
+    private func reviewCopy(_ state: String, store reviewStore: ReviewStore, project: ProjectStore) -> Bool {
+        switch state {
+        case "copyreview":
+            guard
+                let copy = project.agentWorktrees.values.flatMap(\.self).first(where: { $0.folderName == "agent-7c02" })
+            else { return true }
+            reviewStore.review(copy)
+        case "external":
+            guard let external = project.externalWorktrees.first else { return true }
+            reviewStore.review(external)
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Opens Push branch or Create PR for the unnamed `ws-5`.
+    private func firstPush(_ state: String, store reviewStore: ReviewStore, project: ProjectStore) async {
+        guard let unnamed = project.workspaces.first(where: { $0.folderName == "ws-5" }) else { return }
+        guard state == "pushname" else {
+            await reviewStore.beginPullRequest(unnamed)
+            return
+        }
+        reviewStore.review(unnamed)
+        await settle(0.6)
+        hooks.pushWorkspace?(project, unnamed)
     }
 
     /// Runs the states of the ReviewNavigation board on `daemon/conn.py`; false for any other state.
@@ -551,6 +611,15 @@ final class ReviewHarness {
           git worktree add -q .worktrees/$ws -b worktree-$ws main
         done
         echo '.worktrees/' >> .git/info/exclude
+        if [ "$STATE" = external ]; then
+          git worktree add -q ../wip-auth -b wip-auth main
+          ( cd ../wip-auth; echo 'Sign in with ssh keys.' >> README.md; git commit -qam 'docs: auth notes' )
+        fi
+        if [ "$STATE" = pushname ] || [ "$STATE" = prname ] || [ "$STATE" = prtaken ]; then
+          git worktree add -q .worktrees/ws-5 -b ws-5 main
+          ( cd .worktrees/ws-5; echo 'Login redirect.' >> README.md; git commit -qam 'Redirect after login' )
+          if [ "$STATE" = prtaken ]; then git push -q origin main:refs/heads/feature/ws-5; fi
+        fi
         cd .worktrees/fix-reattach
         python3 - <<'EOF'
         p = 'daemon/conn.py'
@@ -576,6 +645,16 @@ final class ReviewHarness {
         cd ../..
         sed -i '' 's/        self._proc = None/        self._proc: subprocess.Popen | None = None/' daemon/conn.py
         git commit -qam 'conn: type the helper process'
+        if [ "$STATE" = deletecopy ] || [ "$STATE" = deletebusy ] || [ "$STATE" = copyreview ]; then
+          ( cd .worktrees/fix-reattach
+            git worktree add -q .claude/worktrees/agent-31c0 -b worktree-agent-31c0
+            git worktree add -q .claude/worktrees/agent-7c02 -b worktree-agent-7c02
+            cd .claude/worktrees/agent-7c02
+            printf 'def retry():\n    return 3\n' > daemon/retry.py
+            git add -A; git commit -qm 'daemon: retry the attach'
+            echo 'draft' > notes.txt
+            if [ "$STATE" = deletebusy ]; then nohup sleep 120 >/dev/null 2>&1 & echo $! > "$DEMO/busy.pid"; fi )
+        fi
         if [ "$STATE" != empty ]; then
           printf 'class Session:\n    pass\n' > daemon/session.py
           printf 'def helper():\n    return 2\n' > daemon/helper.py

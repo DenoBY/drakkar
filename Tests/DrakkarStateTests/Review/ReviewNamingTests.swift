@@ -6,26 +6,6 @@ import Testing
 
 @Suite("Review names and texts")
 struct ReviewNamingTests {
-    @Test(
-        "A session title becomes a branch name",
-        arguments: [
-            ("Fix reattach after ssh drop", "fix-reattach-after-ssh-drop"),
-            ("  Ring buffer: pane output!  ", "ring-buffer-pane-output"),
-            ("Перевод UI на English", "ui-english"),
-        ]
-    )
-    func slug(title: String, expected: String) {
-        #expect(ReviewNaming.branchSlug(from: title) == expected)
-    }
-
-    @Test("A title without letters or digits gives no branch name; a long one is cut at a word")
-    func slugEdges() {
-        #expect(ReviewNaming.branchSlug(from: "✻ — ✻") == nil)
-        let long = ReviewNaming.branchSlug(from: String(repeating: "word ", count: 30)) ?? ""
-        #expect(long.count <= 60)
-        #expect(!long.hasSuffix("-"))
-    }
-
     @Test("The upstream gives the name on origin")
     func upstream() {
         #expect(ReviewNaming.remoteBranch(fromUpstream: "origin/fix-reattach") == "fix-reattach")

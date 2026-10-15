@@ -386,10 +386,12 @@ extension ReviewStore {
         var title: String?
         var details: [String] = []
         var stopped: String?
+        var teardownFailed = false
         for done in result.steps {
             switch (done.step, done.outcome) {
             case (.teardown, .teardown(let outcome)) where !outcome.succeeded:
                 title = title ?? "Deleted \(name) · teardown failed"
+                teardownFailed = true
                 details.append(Self.teardownMessage(outcome))
             case (.deleteBranch(let branch, _), .failed(let reason)):
                 title = title ?? "Deleted \(name); a branch stays"
@@ -412,7 +414,7 @@ extension ReviewStore {
             return false
         }
         if let title {
-            notice = .failure(title: title, detail: details.joined(separator: " "))
+            notice = .deleted(title: title, detail: details.joined(separator: " "), teardownFailed: teardownFailed)
         }
         return true
     }

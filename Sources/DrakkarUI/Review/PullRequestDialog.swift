@@ -2,9 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Create pull request: pushes the workspace branch under a readable name, then `gh pr create`.
+/// Create pull request: pushes the workspace branch, then `gh pr create`.
 ///
-/// The name on origin comes from the session title and can be changed until the first push.
+/// A `ws-N` branch gets its one name here and on origin first, `type/slug` of the session title, and
+/// is renamed before the push; a branch with a name is pushed as it is.
 @MainActor
 final class PullRequestDialog {
     let view: DialogView
@@ -17,7 +18,7 @@ final class PullRequestDialog {
     init(_ facts: PullRequestFacts, store: ReviewStore) {
         self.facts = facts
         self.store = store
-        form = PullRequestForm(facts)
+        form = PullRequestForm(facts, store: store)
         let accessory = TextLabel(
             "for workspace \(facts.workspace.name)",
             style: DesignTokens.Text.small,
@@ -37,24 +38,24 @@ final class PullRequestDialog {
         view.requiresCommandForDefault = true
         form.onResize = { [weak self] in self?.view.bodyDidResize() }
         form.onPickBase = { [weak self] anchor in self?.pickBase(anchor) }
-        form.onDraft = { [weak self] in self?.updateButton() }
+        form.onDraft = { [weak self] in self?.render() }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
-    /// Focus for the first field once the dialog is shown.
-    var firstField: NSView { form.titleField.field }
+    /// Focus for the first field once the dialog is shown: the name of a `ws-N` branch, else the title.
+    var firstField: NSView { form.nameField?.field ?? form.titleField.field }
 
     private func render() {
         guard let store else { return }
         form.show(github: store.github)
         updateButton()
-        create.isEnabled = store.github == .ready && !store.isRunning
+        create.isEnabled = store.github == .ready && !store.isRunning && form.nameProblem == nil
     }
 
     private func updateButton() {
         guard let store else { return }
         create.title = form.isDraft ? "Create draft PR" : "Create PR"
-        let pushFirst = facts.isPushed ? "" : "Push \(form.remoteBranch), then "
+        let pushFirst = facts.isPushed ? "" : "Push \(form.branchName), then "
         create.toolTip =
             store.github == .ready ? pushFirst + "gh pr create (⌘↵)" : "Sign in with gh auth login first"
         view.needsLayout = true
@@ -86,8 +87,8 @@ final class PullRequestDialog {
     }
 
     private func submit() {
-        guard let store, store.github == .ready, !store.isRunning else { return }
-        let remote = form.remoteBranch
+        guard let store, store.github == .ready, !store.isRunning, form.nameProblem == nil else { return }
+        let remote = form.branchName
         let title = form.title
         let body = form.body
         let base = form.base
@@ -105,18 +106,20 @@ private final class PullRequestForm: FlippedView, DialogBody {
     var onPickBase: ((NSView) -> Void)?
     var onDraft: (() -> Void)?
     let titleField: FieldBox
+    /// The name of a `ws-N` branch before its first push; `nil` for a branch that has a name.
+    let nameField: BranchNameField?
     let basePicker = ChromeButton("", icon: .branch, style: .secondary)
     var base: String {
         didSet { updateBase() }
     }
     private let facts: PullRequestFacts
-    private let labels = ["Branch", "Branch on origin", "Title", "Description"].map {
+    private let labels = ["Branch", "Name", "Title", "Description"].map {
         TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     }
     private let branch: InlineRow
     private let arrow = TextLabel("→", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
-    private let remoteField: FieldBox
-    private let remoteNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    /// `Pushed as feature/x — one name here and on origin.` under the branch of a named, unpushed branch.
+    private let pushedAs = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let descriptionView = NSTextView()
     private let descriptionScroll = ChromeScrollView()
     private let descriptionBox = Surface(
@@ -129,11 +132,22 @@ private final class PullRequestForm: FlippedView, DialogBody {
     private let error = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
     private var github = GitHubState.checking
 
-    init(_ facts: PullRequestFacts) {
+    init(_ facts: PullRequestFacts, store: ReviewStore) {
         self.facts = facts
         base = facts.defaultBase
         branch = DialogParts.branch(facts.localBranch)
-        remoteField = FieldBox(text: facts.remoteBranch, font: Typography.monoRow)
+        nameField = facts.proposal.map { proposal in
+            BranchNameField(
+                type: proposal.type,
+                name: proposal.name,
+                current: proposal.current,
+                types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
+                note: .pullRequest(sessionTitle: proposal.sessionTitle),
+                noteGap: DesignTokens.Space.s4,
+                workspace: facts.workspace,
+                store: store
+            )
+        }
         titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
         super.init(frame: .zero)
         basePicker.textFont = Typography.monoRow
@@ -143,23 +157,16 @@ private final class PullRequestForm: FlippedView, DialogBody {
             guard let self else { return }
             self.onPickBase?(self.basePicker)
         }
-        if facts.isPushed {
-            remoteField.field.isEditable = false
-            remoteField.field.textColor = Theme.Color.textMuted.nsColor
-            remoteField.background = nil
-            remoteField.border = Theme.Color.borderDivider
-            remoteField.toolTip = "Already on origin"
-        } else {
-            remoteField.toolTip = "Name of the branch on origin"
-        }
-        remoteField.field.target = self
-        remoteField.field.action = #selector(remoteChanged)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(remoteChanged),
-            name: NSControl.textDidChangeNotification,
-            object: remoteField.field
-        )
+        let mono = ReviewType.mono12
+        let small = DesignTokens.Text.small.nsFont
+        pushedAs.attributedStringValue =
+            RichText()
+            .add("Pushed as ", small, Theme.Color.textMuted)
+            .add(facts.remoteBranch, mono, Theme.Color.textBody)
+            .add(" — one name here and on origin.", small, Theme.Color.textMuted)
+            .value
+        pushedAs.isHidden = facts.isPushed || nameField != nil
+        labels[1].isHidden = nameField == nil
         descriptionView.string = facts.body
         descriptionView.font = DesignTokens.Text.code.nsFont
         descriptionView.textColor = Theme.Color.textPrimary.nsColor
@@ -191,10 +198,16 @@ private final class PullRequestForm: FlippedView, DialogBody {
         draft.toolTip = "Reviewers are not asked until you mark it ready on GitHub"
         draft.onChange = { [weak self] _ in self?.onDraft?() }
         labels.forEach(addSubview)
-        [branch, arrow, basePicker, remoteField, remoteNote, titleField, descriptionBox, draft, errorDot, error]
+        [branch, arrow, basePicker, pushedAs, titleField, descriptionBox, draft, errorDot, error]
             .forEach(addSubview)
+        if let nameField {
+            addSubview(nameField)
+            nameField.onChange = { [weak self] in
+                self?.onResize?()
+                self?.onDraft?()
+            }
+        }
         updateBase()
-        remoteChanged()
     }
 
     @available(*, unavailable)
@@ -202,7 +215,10 @@ private final class PullRequestForm: FlippedView, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
-    var remoteBranch: String { remoteField.field.stringValue.trimmingCharacters(in: .whitespaces) }
+    /// The branch's one name here and on origin.
+    var branchName: String { nameField?.branch ?? facts.remoteBranch }
+    /// Why the typed name cannot be used, `nil` when it can or the branch has a name.
+    var nameProblem: String? { nameField?.problem }
     var title: String { titleField.field.stringValue }
     var body: String { descriptionView.string }
     var isDraft: Bool { draft.isOn }
@@ -255,21 +271,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
         needsLayout = true
     }
 
-    @objc private func remoteChanged() {
-        let name = remoteBranch.isEmpty ? facts.remoteBranch : remoteBranch
-        let mono = ReviewType.mono12
-        let small = DesignTokens.Text.small.nsFont
-        remoteNote.attributedStringValue =
-            facts.isPushed
-            ? RichText().add("Already on origin", small, Theme.Color.textMuted).value
-            : RichText()
-                .add("Will be pushed as ", small, Theme.Color.textMuted)
-                .add(name, mono, Theme.Color.textBody)
-                .add(" · named after the session title", small, Theme.Color.textMuted)
-                .value
-        onDraft?()
-    }
-
     // MARK: - Layout
 
     private var insets: NSEdgeInsets { ReviewMetrics.formInsets }
@@ -282,11 +283,21 @@ private final class PullRequestForm: FlippedView, DialogBody {
         return DesignTokens.Space.s6 + max(error.fittingHeight(width: textWidth), DesignTokens.Text.small.lineHeight)
     }
 
+    private func fieldWidth(in width: CGFloat) -> CGFloat {
+        width - insets.left - ReviewMetrics.formLabelWidth - DesignTokens.Space.s12 - insets.right
+    }
+
+    /// The Name row, or the "Pushed as" line under the branch; zero for a pushed branch.
+    private func nameHeight(width: CGFloat) -> CGFloat {
+        let gap = ReviewMetrics.formRowGap
+        if let nameField { return nameField.height(forWidth: fieldWidth(in: width)) + gap }
+        return pushedAs.isHidden ? 0 : DesignTokens.Space.s4 + DesignTokens.Text.small.lineHeight
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         let gap = ReviewMetrics.formRowGap
         let rows =
-            ReviewMetrics.remoteFieldHeight + gap + ReviewMetrics.remoteFieldHeight + DesignTokens.Space.s4
-            + DesignTokens.Text.small.lineHeight + gap + ReviewMetrics.formFieldHeight + gap
+            ReviewMetrics.remoteFieldHeight + gap + nameHeight(width: width) + ReviewMetrics.formFieldHeight + gap
             + ReviewMetrics.descriptionHeight + gap + ReviewMetrics.checkboxRow
         return insets.top + rows + insets.bottom + errorHeight(width: width)
     }
@@ -308,19 +319,20 @@ private final class PullRequestForm: FlippedView, DialogBody {
         x += arrow.fittingWidth + DesignTokens.Space.s8
         let pickerWidth = basePicker.intrinsicContentSize.width
         basePicker.frame = NSRect(x: x, y: y, width: pickerWidth, height: rowHeight)
-        y += rowHeight + gap
-        // Branch on origin
-        place(labels[1], x: labelX, top: y, height: rowHeight, width: ReviewMetrics.formLabelWidth)
-        remoteField.frame = NSRect(
-            x: fieldX,
-            y: y,
-            width: min(ReviewMetrics.remoteFieldWidth, fieldWidth),
-            height: rowHeight
-        )
-        y += rowHeight + DesignTokens.Space.s4
-        let noteHeight = DesignTokens.Text.small.lineHeight
-        place(remoteNote, x: fieldX, top: y, height: noteHeight, width: fieldWidth)
-        y += noteHeight + gap
+        if !pushedAs.isHidden {
+            y += rowHeight + DesignTokens.Space.s4
+            place(pushedAs, x: fieldX, top: y, height: DesignTokens.Text.small.lineHeight, width: fieldWidth)
+            y += DesignTokens.Text.small.lineHeight + gap
+        } else {
+            y += rowHeight + gap
+        }
+        // Name
+        if let nameField {
+            place(labels[1], x: labelX, top: y, height: rowHeight, width: ReviewMetrics.formLabelWidth)
+            let height = nameField.height(forWidth: fieldWidth)
+            nameField.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: height)
+            y += height + gap
+        }
         // Title
         let fieldHeight = ReviewMetrics.formFieldHeight
         place(labels[2], x: labelX, top: y, height: fieldHeight, width: ReviewMetrics.formLabelWidth)
