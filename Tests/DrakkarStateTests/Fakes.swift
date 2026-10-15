@@ -119,11 +119,27 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         self.git = git
     }
 
+    func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
+        WorktreeLayout(
+            root: nil,
+            repoKey: project.lastPathComponent,
+            legacyFolder: settings.inRepositoryWorktreesFolder
+        )
+    }
+
     func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
         "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
     }
 
-    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-1"
         if failNext.withLock({ value in
             defer { value = false }; return value
@@ -157,7 +173,9 @@ final class FakeWorktrees: WorktreeManager, Sendable {
             + names.map { workspace($0, in: project) }
     }
 
-    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {}
+    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+        RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
+    }
 
     private func workspace(_ name: String, in project: URL) -> Workspace {
         Workspace(

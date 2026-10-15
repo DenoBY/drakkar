@@ -23,30 +23,36 @@ extension ProjectStore {
         }
         // Claimed before the first await, so a second ⌘N waits for this one instead of taking the same ws-N.
         creatingWorkspace = PendingWorkspace(name: request.name ?? "", agent: agent)
-        var options = WorkspaceOptions(
-            name: request.name,
-            base: request.base ?? main.branch ?? "HEAD",
-            copiedPaths: request.copiedPaths,
-            setupCommand: request.setupCommand
-        )
+        var options = WorkspaceOptions(name: request.name, base: request.base ?? main.branch ?? "HEAD")
+        // The form's copy list and setup stand in for the project's own until Workspace settings exist.
+        var preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        preferences.copyPaths = request.copiedPaths
+        preferences.setupCommand = request.setupCommand
         workspaceError = nil
-        let layout = WorktreeLayout(app?.settings ?? Settings())
+        let layout: WorktreeLayout
         let name: String
-        if let chosen = options.name {
-            name = chosen
-        } else {
-            do {
+        do {
+            layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
+            if let chosen = options.name {
+                name = chosen
+            } else {
                 name = try await services.worktrees.nextFreeName(in: project.root, layout: layout)
-            } catch {
-                creatingWorkspace = nil
-                notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
-                return
             }
+        } catch {
+            creatingWorkspace = nil
+            notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
+            return
         }
         options.name = name
         creatingWorkspace = PendingWorkspace(name: name, agent: agent)
         do {
-            let created = try await services.worktrees.create(options, in: project.root, layout: layout)
+            let created = try await services.worktrees.create(
+                options,
+                in: project.root,
+                layout: layout,
+                preferences: preferences,
+                progress: nil
+            )
             workspaceGeneration += 1
             adopt(workspaces.map(asWorkspace) + [created.workspace], listedByGit: false)
             creatingWorkspace = nil
@@ -95,8 +101,11 @@ extension ProjectStore {
 
     /// The name the next workspace gets when none is typed: the next free `ws-N`.
     package func suggestedWorkspaceName() async -> String {
-        let layout = WorktreeLayout(app?.settings ?? Settings())
         do {
+            let layout = try await services.worktrees.layout(
+                for: project.root,
+                settings: app?.settings ?? Settings()
+            )
             return try await services.worktrees.nextFreeName(in: project.root, layout: layout)
         } catch {
             Self.log.error("Next workspace name failed: \(String(describing: error), privacy: .private)")
@@ -119,7 +128,7 @@ extension ProjectStore {
     /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
     package func workspacesFolderToReveal() -> URL {
         let folder = project.root.appending(
-            path: app?.settings.worktreesFolder ?? WorktreeLayout().folder,
+            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder,
             directoryHint: .isDirectory
         )
         return services.files.kind(of: folder) == .folder ? folder : project.root
@@ -144,7 +153,7 @@ extension ProjectStore {
 
     /// Why `name` cannot be used for a new workspace, `nil` when it can.
     package func nameProblem(_ name: String) -> WorkspaceNameProblem? {
-        let prefix = app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
+        let prefix = app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
         if let problem = WorkspaceName.problem(with: name, branchPrefix: prefix) { return problem }
         return isWorkspaceNameTaken(name.trimmingCharacters(in: .whitespaces)) ? .taken : nil
     }
@@ -167,9 +176,6 @@ extension ProjectStore {
 
     private func reportProblems(of created: CreatedWorkspace) {
         var problems: [String] = []
-        if !created.missingPaths.isEmpty {
-            problems.append("Not found: " + created.missingPaths.joined(separator: ", "))
-        }
         if !created.failedCopies.isEmpty {
             problems.append("Not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
         }

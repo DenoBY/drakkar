@@ -1,40 +1,59 @@
 import DrakkarCore
 import Foundation
 
-/// Where workspaces live and how their branches are named (Settings → Workspaces & Git).
+/// Where one repository's workspaces live (Settings → Workspaces & Git → Location).
 package struct WorktreeLayout: Sendable, Hashable {
-    /// Folder for worktrees, relative to the project root.
-    package var folder: String
-    /// Prefix of a workspace branch: `worktree-` gives `worktree-ws-3`.
-    package var branchPrefix: String
+    /// The workspace root, such as `~/.drakkar/worktrees`; `nil` keeps workspaces inside the repository.
+    package var root: URL?
+    /// The repository's folder under the root (`WorktreeLocation.repoKey`).
+    package var repoKey: String
+    /// The folder inside the repository with in-repository workspaces: new ones when `root` is `nil`,
+    /// the ones older versions made otherwise.
+    package var legacyFolder: String
 
-    package init(folder: String = ".worktrees", branchPrefix: String = "worktree-") {
-        self.folder = folder
-        self.branchPrefix = branchPrefix
+    package init(root: URL?, repoKey: String, legacyFolder: String = Settings.oldDefaultWorktreesFolder) {
+        self.root = root
+        self.repoKey = repoKey
+        self.legacyFolder = legacyFolder
     }
 
-    /// Creates the layout chosen in `settings`.
-    package init(_ settings: Settings) {
-        self.init(folder: settings.worktreesFolder, branchPrefix: settings.branchPrefix)
+    /// Creates the layout `settings` choose for a repository.
+    ///
+    /// - Parameters:
+    ///   - settings: The Location setting.
+    ///   - repoName: The folder name of the main checkout.
+    ///   - commonDir: The repository's common git directory, with symlinks resolved.
+    ///   - home: The user's home folder, for a setting starting with `~/`.
+    package init(settings: Settings, repoName: String, commonDir: URL, home: URL) {
+        self.init(
+            root: settings.worktreesRoot(home: home),
+            repoKey: WorktreeLocation.repoKey(name: repoName, commonDir: commonDir),
+            legacyFolder: settings.inRepositoryWorktreesFolder
+        )
+    }
+
+    /// Returns the folder that holds the repository's new workspaces.
+    package func workspacesFolder(project: URL) -> URL {
+        guard let root else {
+            return project.appending(path: legacyFolder, directoryHint: .isDirectory)
+        }
+        return root.appending(path: repoKey, directoryHint: .isDirectory)
     }
 }
 
 /// What a new workspace starts from.
 package struct WorkspaceOptions: Sendable, Hashable {
-    /// Workspace name, `nil` for the next free `ws-N`.
+    /// Workspace folder name, `nil` for the next free `ws-N`.
     package var name: String?
     /// Commit or branch the workspace branch starts at.
     package var base: String
-    /// Untracked files and folders copied from the project root, such as `.env` or `.venv/`.
-    package var copiedPaths: [String]
-    /// Shell command run in the new workspace, such as `uv sync`.
-    package var setupCommand: String?
+    /// The new branch, such as `feature/login` from `BranchName.compose`; `nil` names it after the folder.
+    package var branch: String?
 
-    package init(name: String? = nil, base: String = "HEAD", copiedPaths: [String] = [], setupCommand: String? = nil) {
+    package init(name: String? = nil, base: String = "HEAD", branch: String? = nil) {
         self.name = name
         self.base = base
-        self.copiedPaths = copiedPaths
-        self.setupCommand = setupCommand
+        self.branch = branch
     }
 }
 
@@ -49,7 +68,20 @@ package struct FailedCopy: Sendable, Hashable {
     }
 }
 
-/// How the setup command of a new workspace ended.
+/// How far copying files into a new workspace has got.
+package struct CopyProgress: Sendable, Hashable {
+    /// Files copied so far, the ones inside copied folders included.
+    package var files: Int
+    /// Their size in bytes; clones on APFS take no space but count their size here.
+    package var bytes: Int64
+
+    package init(files: Int = 0, bytes: Int64 = 0) {
+        self.files = files
+        self.bytes = bytes
+    }
+}
+
+/// How a setup or teardown command ended.
 package enum SetupOutcome: Sendable, Hashable {
     /// The command ran; its status may still be non-zero.
     case finished(ProcessResult)
@@ -57,6 +89,19 @@ package enum SetupOutcome: Sendable, Hashable {
     case cancelled
     /// The shell could not be started.
     case couldNotStart(reason: String)
+    /// The command comes from the repository's `.drakkar/workspace.json` and the user has not
+    /// approved it; it did not run.
+    ///
+    /// Approving means adding `hash` to `ProjectPreferences.approvedCommandHashes`.
+    case needsApproval(command: String, hash: String)
+
+    /// True when the command ran and succeeded.
+    package var succeeded: Bool {
+        if case .finished(let result) = self {
+            return result.succeeded
+        }
+        return false
+    }
 }
 
 /// A workspace that was just created.
@@ -65,33 +110,80 @@ package enum SetupOutcome: Sendable, Hashable {
 /// and the caller has to know about it.
 package struct CreatedWorkspace: Sendable, Hashable {
     package var workspace: Workspace
-    /// Copied paths that were missing in the project and skipped.
-    package var missingPaths: [String]
     /// Copied paths that exist but could not be copied.
     package var failedCopies: [FailedCopy]
+    /// What the copy did in the end.
+    package var copied: CopyProgress
     /// How the setup command ended, `nil` when there was none.
     package var setup: SetupOutcome?
 
     package init(
         workspace: Workspace,
-        missingPaths: [String] = [],
         failedCopies: [FailedCopy] = [],
+        copied: CopyProgress = CopyProgress(),
         setup: SetupOutcome? = nil
     ) {
         self.workspace = workspace
-        self.missingPaths = missingPaths
         self.failedCopies = failedCopies
+        self.copied = copied
         self.setup = setup
     }
 }
 
-/// What happens to a workspace branch when its workspace is removed.
-package enum BranchDeletion: Sendable, Hashable {
-    case keep
-    /// Deletes the branch only when it is merged (`branch -d`).
-    case ifMerged
-    /// Deletes the branch even with unmerged commits (`branch -D`).
-    case force
+/// What happened to one step of a removal.
+package struct RemovalStepResult: Sendable, Hashable {
+    /// What the step came to.
+    package enum Outcome: Sendable, Hashable {
+        case done
+        case failed(reason: String)
+        /// The teardown command's outcome; anything but success counts as a failed step.
+        case teardown(SetupOutcome)
+        /// The branch stays: it has commits that are not merged.
+        case keptBranch(uniqueCommits: Int)
+    }
+
+    package var step: RemovalStep
+    package var outcome: Outcome
+
+    package init(step: RemovalStep, outcome: Outcome) {
+        self.step = step
+        self.outcome = outcome
+    }
+
+    /// True when the step did not do what it should have.
+    package var failed: Bool {
+        switch outcome {
+        case .done, .keptBranch:
+            false
+        case .failed:
+            true
+        case .teardown(let setup):
+            !setup.succeeded
+        }
+    }
+}
+
+/// What a removal did, for the notices after Delete.
+package struct RemovalResult: Sendable, Hashable {
+    /// The steps that ran, in order.
+    package var steps: [RemovalStepResult]
+    /// The steps left out because an earlier one failed and the plan stopped there.
+    package var skipped: [RemovalStep]
+
+    package init(steps: [RemovalStepResult] = [], skipped: [RemovalStep] = []) {
+        self.steps = steps
+        self.skipped = skipped
+    }
+
+    /// True when every step ran and none failed.
+    package var completed: Bool {
+        skipped.isEmpty && !steps.contains(where: \.failed)
+    }
+
+    /// True when the plan stopped before its end.
+    package var stopped: Bool {
+        !skipped.isEmpty
+    }
 }
 
 /// Why a workspace operation failed.
@@ -99,33 +191,66 @@ package enum WorktreeError: Error, Sendable, Hashable {
     /// The project has no commits, so a worktree has nothing to check out.
     case needsFirstCommit
     case nameTaken(String)
+    /// Git would not accept the name as a branch.
+    case invalidBranch(String)
+    /// A local branch with this name exists already.
+    case branchTaken(String)
     /// The folder is not a worktree of this project.
     case notAWorkspace(URL)
     case fileOperationFailed(path: String, reason: String)
     case git(GitError)
 }
 
-/// Creates, lists and removes workspaces: git worktrees inside the project folder.
+/// Creates, lists and removes workspaces: git worktrees under the workspace root or the project folder.
 package protocol WorktreeManager: Sendable {
+    /// Returns where the project's workspaces go with these settings.
+    ///
+    /// - Throws: `WorktreeError.git` when git cannot find the repository's common dir.
+    func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout
+
     /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
     func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String
 
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
-    /// The worktree folder is added to `.git/info/exclude` so it never shows up as untracked.
-    /// Cancelling the task during setup stops the setup command and still returns the workspace.
+    /// The folder is `<root>/<repo key>/<name>`, or `<project>/<legacy folder>/<name>` without a root;
+    /// Drakkar's marker goes into its gitdir. Copy list and setup come from the repository's
+    /// `.drakkar/workspace.json` (setup only once approved), else from `preferences`. Cancelling the
+    /// task during copy or setup stops it and still returns the workspace.
+    ///
+    /// - Parameters:
+    ///   - options: Name, base and branch.
+    ///   - project: Root of the main checkout.
+    ///   - layout: From `layout(for:settings:)`.
+    ///   - preferences: The project's own setup, copy list and approvals.
+    ///   - progress: Called now and then while files are copied, off the main actor.
+    /// - Returns: The workspace with what the copy and the setup did.
     /// - Throws: `WorktreeError` when no worktree was created.
-    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws -> CreatedWorkspace
+
+    /// Runs the project's setup command in an existing workspace, such as after the user approved it.
+    ///
+    /// - Returns: How the command ended, `nil` when the project has none.
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome?
 
     /// Returns the main checkout first, then every worktree.
     func workspaces(in project: URL) async throws -> [Workspace]
 
-    /// Removes a workspace folder and, if asked, its branch.
+    /// Runs the steps of a `WorktreeRemovalPlan`.
+    ///
+    /// A failed step whose `continuesOnFailure` is false stops the rest. Teardown uses the same
+    /// command source and approval as setup.
+    ///
     /// - Parameters:
-    ///   - workspace: Folder of the worktree.
-    ///   - branch: What to do with the workspace branch.
-    ///   - force: Also removes a folder with uncommitted changes.
+    ///   - steps: The plan's steps, in order.
     ///   - project: Root of the main checkout.
-    /// - Throws: `WorktreeError`; `.notAWorkspace` for the main checkout.
-    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws
+    ///   - preferences: The project's teardown command and approvals.
+    /// - Returns: What each step did and what was skipped.
+    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult
 }

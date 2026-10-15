@@ -142,7 +142,7 @@ package final class NewBranchStore {
     }
 
     private func recheck() {
-        let prefix = project.app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
+        let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
         check = BranchNameCheck.check(name, existing: existing, workspacePrefix: prefix)
     }
 

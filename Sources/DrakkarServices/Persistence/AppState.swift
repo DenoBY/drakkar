@@ -98,8 +98,17 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 /// What Drakkar keeps about a project between launches, even while the project is closed.
 package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
-    /// Setup script of the last workspace made with options, offered in the next New workspace form.
+    /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
+    ///
+    /// Used when the repository has no `.drakkar/workspace.json`; it runs without asking.
     package var setupCommand: String?
+    /// Command run in a workspace before it is removed, typed in Drakkar.
+    package var teardownCommand: String?
+    /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
+    package var copyPaths: [String]?
+    /// `WorkspaceConfig.commandHash` of each setup and teardown pair from the repository the user
+    /// allowed to run.
+    package var approvedCommandHashes: [String]
     /// Names the user gave workspaces with Rename, by the workspace's folder path.
     package var workspaceNames: [String: String]
     /// Ids of the Claude Code sessions starred in the Sessions list, sorted.
@@ -109,20 +118,27 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// Whether the Sessions list shows only the favourites.
     package var favouritesOnly: Bool
 
-    // The favourites came without a new version: an older Drakkar that drops them only loses the stars.
+    // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     private enum CodingKeys: String, CodingKey {
-        case root, setupCommand, workspaceNames, favouriteSessions, favouritesOnly
+        case root, setupCommand, teardownCommand, copyPaths, approvedCommandHashes
+        case workspaceNames, favouriteSessions, favouritesOnly
     }
 
     package init(
         root: URL,
         setupCommand: String? = nil,
+        teardownCommand: String? = nil,
+        copyPaths: [String]? = nil,
+        approvedCommandHashes: [String] = [],
         workspaceNames: [String: String] = [:],
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false
     ) {
         self.root = root
         self.setupCommand = setupCommand
+        self.teardownCommand = teardownCommand
+        self.copyPaths = copyPaths
+        self.approvedCommandHashes = approvedCommandHashes
         self.workspaceNames = workspaceNames
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
@@ -132,6 +148,10 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         root = try container.decode(URL.self, forKey: .root)
         setupCommand = try container.decodeIfPresent(String.self, forKey: .setupCommand)
+        // Workspace settings are easy to enter again: a bad value drops one, not the project's entry.
+        teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
+        copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
+        approvedCommandHashes = (try? container.decodeIfPresent([String].self, forKey: .approvedCommandHashes)) ?? []
         workspaceNames = try container.decodeIfPresent([String: String].self, forKey: .workspaceNames) ?? [:]
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
@@ -140,7 +160,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
-        setupCommand == nil && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
+        setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommandHashes.isEmpty
+            && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
     }
 }
 

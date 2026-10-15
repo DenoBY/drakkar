@@ -6,7 +6,7 @@ extension Settings {
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
-        case worktreesFolder, branchPrefix, deleteBranchWhenMerged, fetchIntervalMinutes
+        case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case reviewOpenMode, autosave, shortcutsFollowKeyPosition
         case keymap
     }
@@ -38,7 +38,12 @@ extension Settings {
         values.update(&notifyWhenFinished, .notifyWhenFinished)
         values.update(&dockBadge, .dockBadge)
         values.update(&worktreesFolder, .worktreesFolder)
+        // The old default moves to the new root; workspaces already in it stay and keep working.
+        if worktreesFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == Self.oldDefaultWorktreesFolder {
+            worktreesFolder = WorktreeLocation.defaultRoot
+        }
         values.update(&branchPrefix, .branchPrefix)
+        values.update(&branchTypes, .branchTypes)
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
         values.update(&reviewOpenMode, .reviewOpenMode)

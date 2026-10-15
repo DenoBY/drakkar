@@ -535,7 +535,7 @@ struct SettingsPageView: View {
 
     private func saveWorktreesFolder(_ text: String) {
         let folder = text.trimmingCharacters(in: .whitespaces)
-        model.update { $0.worktreesFolder = folder.isEmpty ? ".worktrees" : folder }
+        model.update { $0.worktreesFolder = folder.isEmpty ? WorktreeLocation.defaultRoot : folder }
     }
 
     private func savePrefix(_ text: String) {

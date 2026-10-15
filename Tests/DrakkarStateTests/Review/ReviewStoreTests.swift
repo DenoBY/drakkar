@@ -291,7 +291,7 @@ struct ReviewStoreTests {
 
     /// What a merge with "Delete workspace after merge" left behind.
     private struct MergeResult {
-        let removed: [BranchDeletion]
+        let removed: [BranchChoice]
         let notice: ReviewNotice?
         let workspaces: Int
     }

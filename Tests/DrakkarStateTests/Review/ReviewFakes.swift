@@ -19,7 +19,7 @@ struct ReviewRepository: Sendable {
     var refs: [BranchRef] = []
     var pushes: [PushRequest] = []
     var merges: [(branch: String, strategy: MergeStrategy)] = []
-    var removed: [(path: URL, branch: BranchDeletion)] = []
+    var removed: [(path: URL, branch: BranchChoice)] = []
     var rollbacks: [RollbackCall] = []
     var added: [String] = []
     var trashed: [URL] = []
@@ -166,9 +166,21 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         self.git = git
     }
 
+    func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
+        WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
+    }
+
     func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String { "ws-9" }
 
-    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws -> CreatedWorkspace {
         throw WorktreeError.needsFirstCommit
     }
 
@@ -185,11 +197,18 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
             }
     }
 
-    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {
-        git.state.withLock { state in
-            state.removed.append((workspace, branch))
-            state.workspaces.removeAll { $0 == workspace.lastPathComponent }
+    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+        var branch = BranchChoice.keep
+        for case .deleteBranch(_, let force) in steps {
+            branch = force ? .force : .ifMerged
         }
+        git.state.withLock { state in
+            for case .remove(let workspace, _) in steps {
+                state.removed.append((workspace, branch))
+                state.workspaces.removeAll { $0 == workspace.lastPathComponent }
+            }
+        }
+        return RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
     }
 }
 
