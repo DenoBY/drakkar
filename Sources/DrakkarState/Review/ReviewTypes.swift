@@ -475,6 +475,80 @@ package struct DeleteFacts {
     package var isMerged: Bool
     /// Tip of the workspace branch when the dialog opened.
     package var tip: String?
+    /// The workspace itself as the removal sees it: what keeps it busy, its work, its branch.
+    package var removed: RemovedWorktree
+    /// Agents' copies and other worktrees removed with it, deepest first.
+    package var children: [RemovedWorktree]
+    /// The project's teardown command, run in the workspace first; `nil` without one.
+    package var teardown: String?
+    /// Folders of the same linked workspace in other projects; empty until linked workspaces exist.
+    package var linkedMembers: [URL]
+    /// What Delete does unless the user picks otherwise: the branch as Settings say, nothing confirmed.
+    package var defaultChoice: RemovalChoice
+    /// What was read, for the check before anything is removed.
+    var snapshot: RemovalSnapshot
+
+    /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
+    package var lostWithBranch: Int { removed.uniqueCommits }
+
+    /// What the removal needs before it can run with ``defaultChoice``.
+    package var outcome: DeleteOutcome { outcome(for: defaultChoice) }
+
+    /// Returns what the removal needs before it can run with `choice`.
+    package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
+        switch snapshot.plan(choice) {
+        case .success(.steps): .ready
+        case .success(.needsConfirmation(let summary)): .needsConfirmation(summary)
+        case .failure(let error): .blocked(RemovalSnapshot.reason(error))
+        }
+    }
+
+    /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
+    /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
+    func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
+        guard case .needsConfirmation(let summary) = outcome(for: choice) else { return choice }
+        var confirmed = choice
+        confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
+            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
+        }
+        return confirmed
+    }
+}
+
+/// One worktree a Delete removes, with what removing it costs.
+package nonisolated struct RemovedWorktree: Sendable, Hashable {
+    package var path: URL
+    package var kind: WorktreeKind
+    package var branch: String?
+    /// The lock git keeps on it; Delete clears it with `git worktree unlock`.
+    package var lock: WorktreeLock?
+    /// True when its folder is already gone: only git's entry is dropped.
+    package var isMissing: Bool
+    /// What keeps it busy; the workspace's own tabs are left out, they close with it.
+    package var busy: [BusyReason]
+    /// Uncommitted files, untracked ones included, nested worktrees left out.
+    package var uncommitted: [String]
+    /// Commits on no other branch and not on origin; for a detached HEAD, the commits not in the main branch.
+    package var uniqueCommits: Int
+    /// True when its branch is in the main branch, so `git branch -d` deletes it.
+    package var mergedIntoBase: Bool
+    /// Tip of its branch, or its HEAD when detached.
+    package var head: String?
+
+    /// Folder name, such as `agent-7c02`.
+    package var name: String { path.lastPathComponent }
+    /// True when something other than a dead Claude lock holds it.
+    package var isBusy: Bool { busy.contains(where: \.needsConfirmation) }
+}
+
+/// What a Delete needs before it runs.
+package nonisolated enum DeleteOutcome: Sendable, Hashable {
+    /// Nothing is lost and nothing is busy: Delete runs as is.
+    case ready
+    /// Work would be lost or a worktree is busy; the summary lists each and the user confirms.
+    case needsConfirmation(RemovalSummary)
+    /// The removal cannot be planned; the text says why.
+    case blocked(String)
 }
 
 /// What the Rollback Changes dialog shows.
@@ -523,6 +597,47 @@ package struct PullRequestFacts {
     package var defaultBase: String
     /// `github.com/owner/repo` of origin, when known.
     package var repository: String?
+    /// The name offered for a `ws-N` branch that is not pushed yet; `nil` once it has a name.
+    package var proposal: BranchProposal?
+}
+
+/// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
+package nonisolated struct BranchProposal: Sendable, Hashable {
+    /// The branch as it is now, such as `ws-4`.
+    package var current: String
+    /// Branch type from Settings, such as `feature`; `nil` when Settings list none.
+    package var type: String?
+    /// Slug of the session title, or the current name without a title.
+    package var name: String
+    /// The session title the name comes from.
+    package var sessionTitle: String?
+
+    /// The full name: `feature/login-redirect`.
+    package var branch: String { BranchName.compose(type: type, name: name) }
+}
+
+/// Whether a name can be a workspace branch here and on origin.
+package nonisolated enum PushNameCheck: Sendable, Hashable {
+    case free
+    /// Git would not accept it as a branch name, or nothing is left of it.
+    case invalid
+    /// It is the main branch's name.
+    case mainBranch
+    /// A local branch has it already; `suggestion` is free in both places.
+    case takenLocally(suggestion: String?)
+    /// origin has a branch with it already; `suggestion` is free in both places.
+    case takenOnOrigin(suggestion: String?)
+
+    /// One sentence on why the name cannot be used, `nil` when it can.
+    package func problem(for name: String) -> String? {
+        switch self {
+        case .free: nil
+        case .invalid: "Git does not accept \(name) as a branch name."
+        case .mainBranch: "\(name) is the main branch."
+        case .takenLocally: "A local branch \(name) exists already."
+        case .takenOnOrigin: "origin already has a branch \(name)."
+        }
+    }
 }
 
 /// A dialog Review shows over the window.

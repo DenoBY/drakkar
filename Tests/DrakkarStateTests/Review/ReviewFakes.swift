@@ -46,6 +46,27 @@ struct ReviewRepository: Sendable {
     var diffTargets: [DiffTarget] = []
     /// The pull request `gh` finds for every branch.
     var pullRequest: PullRequest?
+    /// Branches by folder name, for copies whose branch is not `worktree-<folder>`.
+    var branches: [String: String] = [:]
+    /// Untracked files of one copy, by folder name, on top of ``untracked``.
+    var untrackedByCopy: [String: [String]] = [:]
+    /// The workspace each agent's copy belongs to, by folder name; the main checkout without one.
+    var agentParents: [String: String] = [:]
+    /// Locks of agents' copies, by folder name.
+    var locks: [String: WorktreeLock] = [:]
+    /// What keeps a copy busy, by folder name.
+    var busy: [String: [BusyReason]] = [:]
+    /// Commits only on a branch, by branch.
+    var uniqueCommits: [String: Int] = [:]
+    /// How the teardown ends when a removal runs one.
+    var teardown: SetupOutcome = .finished(ProcessResult(status: 0))
+    /// Every removal plan the executor got, in order.
+    var plans: [[RemovalStep]] = []
+    /// Local and origin branches the name checks find.
+    var localBranches: Set<String> = []
+    var remoteBranches: Set<String> = []
+    /// Renames as `old -> new`.
+    var renames: [String] = []
 }
 
 /// A rollback git was asked for.
@@ -74,8 +95,10 @@ final class ReviewGit: GitClient, Sendable {
     func status(in repository: URL) async throws -> StatusSnapshot {
         let state = self.state.withLock { $0 }
         let isMain = repository.lastPathComponent == root.lastPathComponent
-        let branch = isMain ? "main" : "worktree-\(repository.lastPathComponent)"
-        let changes = state.uncommitted + state.untracked.map { FileChange(path: $0, kind: .untracked) }
+        let name = repository.lastPathComponent
+        let branch = isMain ? "main" : state.branches[name] ?? "worktree-\(name)"
+        let untracked = state.untracked + (state.untrackedByCopy[name] ?? [])
+        let changes = state.uncommitted + untracked.map { FileChange(path: $0, kind: .untracked) }
         return StatusSnapshot(
             branch: branch,
             head: state.heads[repository.lastPathComponent] ?? "head-\(repository.lastPathComponent)",
@@ -156,10 +179,25 @@ final class ReviewGit: GitClient, Sendable {
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { root.appending(path: ".git") }
-    func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
-    func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
-    func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
-    func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
+    func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {
+        state.withLock { state in
+            state.renames.append("\(name) -> \(newName)")
+            let folder = repository.lastPathComponent
+            if state.branches[folder] ?? "worktree-\(folder)" == name { state.branches[folder] = newName }
+        }
+    }
+
+    func branchExists(_ name: String, in repository: URL) async throws -> Bool {
+        state.withLock { $0.localBranches.contains(name) }
+    }
+
+    func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool {
+        state.withLock { $0.remoteBranches.contains(name) }
+    }
+
+    func uniqueCommits(branch: String, in repository: URL) async throws -> Int {
+        state.withLock { $0.uniqueCommits[branch] ?? 0 }
+    }
 }
 
 /// Workspaces of the ``ReviewGit`` project; removing one drops it from the list.
@@ -189,13 +227,13 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
     }
 
     func workspaces(in project: URL) async throws -> [Workspace] {
-        let names = git.state.withLock { $0.workspaces }
+        let state = git.state.withLock { $0 }
         return [Workspace(name: "main", path: project, branch: "main", isMain: true)]
-            + names.map {
+            + state.workspaces.map {
                 Workspace(
                     name: $0,
                     path: project.appending(path: ".worktrees/\($0)", directoryHint: .isDirectory),
-                    branch: "worktree-\($0)",
+                    branch: state.branches[$0] ?? "worktree-\($0)",
                     isMain: false
                 )
             }
@@ -206,13 +244,35 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         for case .deleteBranch(_, let force) in steps {
             branch = force ? .force : .ifMerged
         }
-        git.state.withLock { state in
+        let teardown = git.state.withLock { state in
+            state.plans.append(steps)
             for case .remove(let workspace, _) in steps {
                 state.removed.append((workspace, branch))
                 state.workspaces.removeAll { $0 == workspace.lastPathComponent }
+                state.agentCopies.removeAll { $0 == workspace.lastPathComponent }
             }
+            return state.teardown
         }
-        return RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
+        return RemovalResult(
+            steps: steps.map { step in
+                switch step {
+                case .teardown: RemovalStepResult(step: step, outcome: .teardown(teardown))
+                case .keepBranch(_, let commits):
+                    RemovalStepResult(step: step, outcome: .keptBranch(uniqueCommits: commits))
+                default: RemovalStepResult(step: step, outcome: .done)
+                }
+            }
+        )
+    }
+}
+
+extension ReviewWorktrees: WorktreeOccupancy {
+    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+        let busy = git.state.withLock { $0.busy }
+        return Dictionary(
+            worktrees.map { ($0.worktree.path, busy[$0.worktree.path.lastPathComponent] ?? []) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 }
 
@@ -232,11 +292,15 @@ extension ReviewWorktrees: WorktreeInventory {
         let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
         for name in state.agentCopies {
             let path = repository.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+            let parent = state.agentParents[name].map {
+                repository.appending(path: ".worktrees/\($0)", directoryHint: .isDirectory)
+            }
             entries.append(
                 ClassifiedWorktree(
-                    worktree: Worktree(path: path, head: "def", branch: "worktree-\(name)"),
+                    worktree: Worktree(path: path, head: "def", branch: state.branches[name] ?? "worktree-\(name)"),
                     kind: .agent(owner),
-                    parent: repository
+                    parent: parent ?? repository,
+                    lock: state.locks[name]
                 )
             )
         }
@@ -303,7 +367,8 @@ struct ReviewHarness {
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
                 environment: [:],
-                inventory: worktrees
+                inventory: worktrees,
+                occupancy: worktrees
             )
         )
         let git = self.git
