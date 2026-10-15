@@ -156,6 +156,31 @@ struct MissingWorkspaceTests {
         }
     }
 
+    @Test("Forget asks with the close dialog while an agent works; Cancel keeps the row, Stop forgets it")
+    func forgetAsksWhenBusy() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        project.open(workspace)
+        guard let tab = project.tab(for: workspace), let pane = tab.agentPane else {
+            Issue.record("expected a claude tab")
+            return
+        }
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
+        await project.refreshGit()
+
+        project.requestForget(workspace)
+        #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
+        project.answerClose(.cancel)
+        #expect(project.workspaces.count == 1)
+
+        project.requestForget(workspace)
+        project.answerClose(.stop)
+        #expect(project.workspaces.isEmpty)
+        #expect(project.tabs(for: workspace).isEmpty)
+    }
+
     @Test("Forget does nothing to a workspace that is present")
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
@@ -288,5 +313,30 @@ struct WorkspaceEnvironmentTests {
 
         let main = project.newTab(.shell).orderedPanes.first
         #expect(main?.command?.environment["DRAKKAR_WORKSPACE"] == nil)
+    }
+}
+
+@Suite("Workspace names")
+@MainActor
+struct WorkspaceNameTests {
+    private func model(_ folder: String, branch: String?, kind: WorktreeKind) -> WorkspaceModel {
+        WorkspaceModel(
+            path: URL(filePath: "/r/\(folder)/", directoryHint: .isDirectory),
+            isMain: false,
+            branch: branch,
+            folderName: folder,
+            kind: kind
+        )
+    }
+
+    @Test("A workspace goes by its branch without the type, by its folder without a type, by Rename first")
+    func names() {
+        #expect(model("ws-4", branch: "feature/login-redirect", kind: .workspace).name == "login-redirect")
+        #expect(model("ws-4", branch: "ws-4", kind: .workspace).name == "ws-4")
+        #expect(model("ws-2", branch: "worktree-ws-2", kind: .legacyWorkspace).name == "ws-2")
+        #expect(model("ws-3", branch: nil, kind: .workspace).name == "ws-3")
+        let renamed = model("ws-4", branch: "fix/a", kind: .workspace)
+        renamed.rename("Auth")
+        #expect(renamed.name == "Auth")
     }
 }

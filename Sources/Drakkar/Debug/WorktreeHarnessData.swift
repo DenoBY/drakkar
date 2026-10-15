@@ -1,0 +1,76 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The agents' copies and external worktrees of the window harness's `worktrees` states, as the
+/// "Proposal — worktrees" block of `Main.dc.html` draws them.
+nonisolated enum DemoWorktreeCopies {
+    private static let claude = AgentWorktreeOwner(
+        agent: AgentWorktreeConventions.claude.id,
+        displayName: "Claude",
+        isDisposable: true
+    )
+    private static let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
+
+    /// The copies of the demo `drakkar` project, after its main checkout and workspaces.
+    static func entries(project: URL, root: URL) -> [ClassifiedWorktree] {
+        func copy(_ name: String, in parent: URL, owner: AgentWorktreeOwner, lock: String? = nil) -> ClassifiedWorktree
+        {
+            let path = parent.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+            return ClassifiedWorktree(
+                worktree: Worktree(path: path, head: nil, branch: "worktree-\(name)", lockReason: lock),
+                kind: .agent(owner),
+                parent: parent,
+                lock: lock.map(WorktreeLock.init(reason:))
+            )
+        }
+        func external(_ path: URL, branch: String, lock: String? = nil) -> ClassifiedWorktree {
+            ClassifiedWorktree(
+                worktree: Worktree(path: path, head: nil, branch: branch, lockReason: lock),
+                kind: .external,
+                lock: lock.map(WorktreeLock.init(reason:))
+            )
+        }
+        let fix = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
+        return [
+            copy("agent-31c0", in: project, owner: claude, lock: "claude agent agent-31c0 (pid 4242)"),
+            copy("agent-88d2", in: project, owner: claude),
+            copy("agent-7c02", in: fix, owner: claude),
+            copy("agent-e9b1", in: fix, owner: claude, lock: "claude agent agent-e9b1 (pid 4243)"),
+            copy("agent-0f3d", in: fix, owner: codex),
+            external(
+                root.appending(path: ".codex/worktrees/a1f/fix-typo", directoryHint: .isDirectory),
+                branch: "codex/fix-typo"
+            ),
+            external(root.appending(path: "wip-auth", directoryHint: .isDirectory), branch: "wip-auth", lock: "cursor"),
+            external(root.appending(path: "tmp/spike-old", directoryHint: .isDirectory), branch: "spike-old"),
+        ]
+    }
+
+    /// Lines of each copy, by folder name.
+    static let numbers: [String: (Int, Int)] = [
+        "agent-31c0": (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6), "agent-0f3d": (7, 0),
+        "fix-typo": (4, 4), "wip-auth": (31, 0),
+    ]
+
+    /// Copies with nothing to lose.
+    static let clean: Set<String> = ["agent-88d2", "spike-old"]
+}
+
+/// Who works in the demo copies: claude in agent-31c0, a dead claude lock on agent-e9b1.
+nonisolated struct DemoOccupancy: WorktreeOccupancy {
+    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+        Dictionary(
+            worktrees.map { entry in
+                let reasons: [BusyReason] =
+                    switch entry.worktree.path.lastPathComponent {
+                    case "agent-31c0": [.claudeLock(alive: true)]
+                    case "agent-e9b1": [.claudeLock(alive: false)]
+                    default: []
+                    }
+                return (entry.worktree.path, reasons)
+            },
+            uniquingKeysWith: +
+        )
+    }
+}

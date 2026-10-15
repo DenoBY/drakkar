@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Sizes of the Workspaces sidebar, from `Main.dc.html` (section labels, New workspace) and
 /// `NoGit.dc.html` (the Initialize git block).
-private enum WorkspacesSidebarMetrics {
+enum WorkspacesSidebarMetrics {
     /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
     static let labelHeight: CGFloat = 28
     static let labelPadding: CGFloat = 10
@@ -24,10 +24,12 @@ private enum WorkspacesSidebarMetrics {
 }
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
-/// "+ New workspace", or the Initialize git note in a plain folder.
+/// "+ New workspace", EXTERNAL, or the Initialize git note in a plain folder.
+///
+/// Agents' copies are listed under the copy they came from (`WorkspacesSidebar+Worktrees.swift`).
 package final class WorkspacesSidebar: FlippedView {
-    private weak var project: ProjectStore?
-    private let hooks: WindowHooks
+    weak var project: ProjectStore?
+    let hooks: WindowHooks
     /// Opens the New workspace dialog.
     var onNewWorkspaceWithOptions: (() -> Void)?
 
@@ -47,6 +49,13 @@ package final class WorkspacesSidebar: FlippedView {
     private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
     private let newWorkspace: SplitChromeButton
     private let noGit = NoGitBlock()
+    /// Rows of agents' copies, missing folders and external worktrees, by path.
+    let worktreeRows = WorktreeRowCache()
+    /// The copies whose `⑂ agent worktrees` row is open, by path; all start closed.
+    var openGroups: Set<URL> = []
+    /// EXTERNAL starts closed, like UNVERSIONED in Review.
+    var isExternalOpen = false
+    let externalHeader = ExternalHeader()
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 
@@ -73,6 +82,7 @@ package final class WorkspacesSidebar: FlippedView {
         }
         mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
+        externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, noGit]
             .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -85,7 +95,7 @@ package final class WorkspacesSidebar: FlippedView {
 
     // MARK: - Render
 
-    private func render() {
+    func render() {
         guard let project else { return }
         let isGit = project.repository.isGit
         let activeTab = project.activeTab
@@ -116,6 +126,7 @@ package final class WorkspacesSidebar: FlippedView {
                 shownTabRows.insert(tab.id)
             }
         }
+        if isGit { appendAgentCopies(of: project.main, project: project, into: &order) }
 
         noGit.isHidden = isGit || project.repository == .unknown
         if !noGit.isHidden {
@@ -127,9 +138,13 @@ package final class WorkspacesSidebar: FlippedView {
             row.removeFromSuperview()
             tabRows[id] = nil
         }
+        worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         self.order = order
         needsLayout = true
+        // The sidebar sizes this view to its content: opening a group of copies changes no store, so
+        // nothing else would make it measure again.
+        enclosingScrollView?.superview?.needsLayout = true
     }
 
     private func renderWorkspaces(
@@ -139,7 +154,9 @@ package final class WorkspacesSidebar: FlippedView {
         into order: inout [Slot],
         tabRows shownTabRows: inout Set<UUID>
     ) {
-        let views: [NSView] = [workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace]
+        let views: [NSView] = [
+            workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, externalHeader,
+        ]
         views.forEach { $0.isHidden = !isGit }
         guard isGit else {
             rows.values.forEach { $0.removeFromSuperview() }
@@ -175,18 +192,28 @@ package final class WorkspacesSidebar: FlippedView {
             }
             let row = rows[workspace.path] ?? makeRow(workspace)
             row.isHidden = false
-            row.show(rowContent(workspace, status: status, project: project, activeTab: activeTab))
+            let content = rowContent(workspace, status: status, project: project, activeTab: activeTab)
+            let isMissing = workspace.availability == .missing
+            row.show(isMissing ? missingContent(content) : content)
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+            if isMissing { order.append(missingActions(for: workspace, project: project)) }
             appendTabRows(of: workspace, project: project, into: &order, shown: &shownTabRows)
+            appendAgentCopies(of: workspace, project: project, into: &order)
         }
+        appendPending(project, into: &order)
+        order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
+        appendExternal(project: project, activeTab: activeTab, into: &order)
+    }
 
+    /// The workspace being created and the card of one that could not be.
+    private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
         // The name is not known until the next free ws-N comes back.
         creatingRow.isHidden = project.creatingWorkspace?.name.isEmpty ?? true
         if let pending = project.creatingWorkspace, !pending.name.isEmpty {
             creatingRow.show(
                 WorkspaceRowContent(
                     name: pending.name,
-                    note: "creating…",
+                    note: project.creatingNote,
                     status: .working,
                     noteColor: Theme.Color.textMuted,
                     isCurrent: false,
@@ -203,11 +230,13 @@ package final class WorkspacesSidebar: FlippedView {
         if let card = errorCard?.1 {
             order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
         }
-        order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
     }
 
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
     /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
+    ///
+    /// Under a missing workspace even one tab is listed: its agent keeps running there (`Main.dc.html`,
+    /// "Proposal — worktrees").
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,
@@ -215,7 +244,7 @@ package final class WorkspacesSidebar: FlippedView {
         shown: inout Set<UUID>
     ) {
         let own = project.tabs(for: workspace)
-        guard own.count > 1 else { return }
+        guard own.count > 1 || (workspace.availability == .missing && !own.isEmpty) else { return }
         for tab in own {
             order.append(tabRow(tab, isCurrent: false))
             shown.insert(tab.id)
@@ -336,13 +365,14 @@ package final class WorkspacesSidebar: FlippedView {
 
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
         if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
+        if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
         if let rename = view as? WorkspaceRenameRow { return rename.height(forWidth: bounds.width) }
         return planned
     }
 
     /// Height of the content, for scrolling.
     var contentHeight: CGFloat {
-        order.reduce(0) { $0 + $1.height + $1.margin }
+        order.reduce(0) { $0 + measuredHeight(of: $1.view, planned: $1.height) + $1.margin }
     }
 
     // MARK: - Menus
@@ -360,7 +390,19 @@ package final class WorkspacesSidebar: FlippedView {
         let options = MenuItem("With options…", key: "⇧⌘N", hint: "Pick the agent, the base branch and a name") {
             openOptions?()
         }
-        let menu = PopupMenu([.item(claude), .item(shell), .item(options)], width: newWorkspace.frame.width)
+        let hooks = self.hooks
+        let settings = MenuItem(
+            "Workspace settings…",
+            icon: .gear,
+            hint: "Setup, teardown and the files copied into new workspaces"
+        ) { [weak project] in
+            guard let project else { return }
+            hooks.openWorkspaceSettings?(project)
+        }
+        let menu = PopupMenu(
+            [.item(claude), .item(shell), .item(options), .divider, .item(settings)],
+            width: newWorkspace.frame.width
+        )
         button.isOn = true
         let anchor = newWorkspace.convert(newWorkspace.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak button] in button?.isOn = false }
@@ -474,12 +516,13 @@ package final class WorkspacesSidebar: FlippedView {
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
-    private func revealItems(for path: URL) -> [MenuEntry] {
+    /// Reveal in Finder and Copy path; `shown` is the folder Finder opens when `path` is gone.
+    func revealItems(for path: URL, revealing shown: URL? = nil) -> [MenuEntry] {
         let display = (path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         return [
             .item(
                 MenuItem("Reveal in Finder", icon: .reveal, hint: display) {
-                    NSWorkspace.shared.activateFileViewerSelecting([path])
+                    NSWorkspace.shared.activateFileViewerSelecting([shown ?? path])
                 }
             ),
             .item(
@@ -492,7 +535,7 @@ package final class WorkspacesSidebar: FlippedView {
 }
 
 /// A view of the sidebar with its planned height and the space above it.
-private struct Slot {
+struct Slot {
     let view: NSView
     let height: CGFloat
     let margin: CGFloat

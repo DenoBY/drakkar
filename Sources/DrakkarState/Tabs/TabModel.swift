@@ -212,8 +212,17 @@ package final class WorkspaceModel: Identifiable {
     }
 
     /// The name in the sidebar and on its tab.
+    ///
+    /// A workspace in the workspace root goes by its branch without the type, `login-redirect` for
+    /// `feature/login-redirect`: after Push renames `ws-4` to `type/slug` the folder keeps its old name.
     package var name: String {
-        displayName ?? folderName
+        displayName ?? branchTitle ?? folderName
+    }
+
+    private var branchTitle: String? {
+        guard kind == .workspace, let branch, let slash = branch.firstIndex(of: "/") else { return nil }
+        let title = branch[branch.index(after: slash)...]
+        return title.isEmpty ? nil : String(title)
     }
 
     /// True when something other than a dead Claude lock keeps the worktree busy; false until checked.

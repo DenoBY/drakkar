@@ -649,10 +649,7 @@ enum BranchMenu {
         action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
         entries.append(.divider)
 
-        let inWorkspace: [String: String] = Dictionary(
-            project.workspaces.compactMap { workspace in workspace.branch.map { ($0, workspace.name) } },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let inWorkspace = project.branchHolders
         let locals = refs.filter { $0.kind == .local }
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             .filter { inWorkspace[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
@@ -668,10 +665,10 @@ enum BranchMenu {
             item.iconFill = ref.isCurrent ? Theme.Color.statusWaiting : nil
             item.isSelected = ref.isCurrent && inRecent
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
-                item.note = "in workspace \(workspace)"
+                item.note = project.checkedOutNote(holder: workspace)
                 item.noteColor = Theme.Color.statusWaiting
                 item.isEnabled = false
-                item.hint = "Checked out in a workspace; open its tab instead"
+                item.hint = "Checked out in another worktree; git keeps a branch in one place"
             } else {
                 item.note = inRecent ? ref.upstream : nil
                 item.showsMore = true
