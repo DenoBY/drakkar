@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -13,6 +14,63 @@ private struct DiskProbe: FileProbe {
             return nil
         }
         return isFolder.boolValue ? .folder : .file
+    }
+}
+
+/// The real manager that lets a test look at Drakkar before each removal plan runs.
+private final class RemovalSpy: WorktreeManager {
+    let inner: GitWorktreeManager
+    /// Called with the repository before its plan runs.
+    let beforeRemove = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+
+    init(_ inner: GitWorktreeManager) {
+        self.inner = inner
+    }
+
+    func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
+        try await inner.layout(for: project, settings: settings)
+    }
+
+    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
+        try await inner.nextFreeName(in: project, layout: layout)
+    }
+
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws -> CreatedWorkspace {
+        try await inner.create(options, in: project, layout: layout, preferences: preferences, progress: progress)
+    }
+
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        await inner.setup(workspace, in: project, preferences: preferences)
+    }
+
+    func workspaces(in project: URL) async throws -> [Workspace] {
+        try await inner.workspaces(in: project)
+    }
+
+    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+        if let hook = beforeRemove.withLock({ $0 }) { await hook(project) }
+        return await inner.remove(plan: steps, in: project, preferences: preferences)
+    }
+
+    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
+        try await inner.nextFreeLinkName(in: members)
+    }
+
+    func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
+        try await inner.createLinked(options, progress: progress)
+    }
+
+    func setLinkID(_ id: UUID?, of worktree: URL) async throws {
+        try await inner.setLinkID(id, of: worktree)
     }
 }
 
@@ -37,6 +95,7 @@ private final class TwoRepositories {
     let frontend: URL
     let runner = SystemProcessRunner(environment: TwoRepositories.environment)
     let client: CLIGitClient
+    let worktrees: RemovalSpy
     let app: AppStore
     let center: ReviewCenter
 
@@ -54,10 +113,11 @@ private final class TwoRepositories {
         backend = base.appending(path: "backend", directoryHint: .isDirectory)
         frontend = base.appending(path: "frontend", directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
+        worktrees = RemovalSpy(GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base))
         app = AppStore(
             services: StoreServices(
                 git: client,
-                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+                worktrees: worktrees,
                 claudeLocator: FakeLocator(),
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
@@ -297,6 +357,34 @@ struct LinkedWorkspaceCreationTests {
         #expect(repos.app.links.isEmpty)
         #expect(backend.workspaces.isEmpty)
         #expect(frontend.workspaces.isEmpty)
+    }
+
+    @Test("Delete both closes the tabs of every member before the first one is removed")
+    func deleteBothClosesTabsFirst() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let primary = try #require(linkedModel(in: backend))
+        let member = try #require(linkedModel(in: frontend))
+        frontend.addTab(in: member.path, kind: .shell, start: nil)
+        #expect(!backend.tabs(for: primary).isEmpty)
+        #expect(!frontend.tabs(for: member).isEmpty)
+        let openAtRemoval = Mutex<[Int]>([])
+        repos.worktrees.beforeRemove.withLock {
+            $0 = { _ in
+                let open = await MainActor.run { backend.tabs(for: primary).count + frontend.tabs(for: member).count }
+                openAtRemoval.withLock { $0.append(open) }
+            }
+        }
+        let review = repos.center.store(for: backend)
+        await review.beginDelete(primary)
+        await review.runLinkedDelete(.deleteBoth, choice: try deleteFacts(review).defaultChoice)
+        // frontend goes first while backend's own tabs would still be open without the fix.
+        #expect(openAtRemoval.withLock { $0 } == [0, 0])
+        #expect(!repos.exists(repos.linkFolder("ws-1", "frontend")))
+        #expect(!repos.exists(repos.linkFolder("ws-1", "backend")))
     }
 
     @Test("Unlink keeps both worktrees as ordinary workspaces and clears the link from their markers")
