@@ -35,6 +35,8 @@ struct ReviewRepository: Sendable {
     /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
     var untrackedDuringMerge: [String] = []
     var headsDuringMerge: [String: String] = [:]
+    /// Untracked files claude writes when the worktree list is first read after a merge, past every earlier check.
+    var untrackedOnRemovalRead: [String] = []
     /// Commits of the branch still outside main after the merge.
     var commitsAfterMerge: [Commit]?
     /// The branch `origin/HEAD` points to.
@@ -299,7 +301,13 @@ extension ReviewWorktrees: WorktreeInventory {
             home: repository
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
-        let state = git.state.withLock { $0 }
+        let state = git.state.withLock {
+            if !$0.merges.isEmpty {
+                $0.untracked += $0.untrackedOnRemovalRead
+                $0.untrackedOnRemovalRead = []
+            }
+            return $0
+        }
         let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
         for name in state.agentCopies {
             let path = repository.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
