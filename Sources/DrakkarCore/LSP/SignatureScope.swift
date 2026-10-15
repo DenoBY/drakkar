@@ -10,22 +10,24 @@ package enum SignatureScope {
     /// The longest stretch of text scanned; a caret further from the `(` counts as outside.
     package static let scanLimit = 20_000
 
-    /// The `(` of the innermost argument list still open at `caret`, looking from the start of
-    /// the caret's line; `nil` when the line has none.
+    /// The `(` of the argument list the caret is in: the innermost one still open at `caret`
+    /// in the caret's statement; `nil` when the caret is in none, as right after `foo()` or in
+    /// the body of a closure passed to a call.
+    ///
+    /// The scan starts at a line start up to ``scanLimit`` before the caret, so a call begun on
+    /// a line above counts. A `;` ends the unclosed calls of its statement and a `}` the calls
+    /// of its block, so code that never closed a call does not keep it open further down.
     package static func openParen(at caret: Int, in text: NSString) -> Int? {
         guard caret >= 0, caret <= text.length else { return nil }
-        let lineStart = text.lineRange(for: NSRange(location: caret, length: 0)).location
+        let windowStart = max(0, caret - scanLimit)
+        let start = text.lineRange(for: NSRange(location: windowStart, length: 0)).location
         let scanner = Scanner(text: text)
-        var open: [Int] = []
-        var offset = lineStart
+        var open = OpenCalls()
+        var offset = start
         while offset < caret {
-            switch scanner.step(at: &offset, end: caret) {
-            case .open(let at): open.append(at)
-            case .close: _ = open.popLast()
-            case .statementEnd, .blockClose, .other: break
-            }
+            open.take(scanner.step(at: &offset, end: caret))
         }
-        return open.last
+        return open.innermost
     }
 
     /// Whether `caret` is still inside the argument list opened at `paren`.
@@ -40,6 +42,38 @@ package enum SignatureScope {
             guard nesting.take(scanner.step(at: &offset, end: caret)) else { return false }
         }
         return true
+    }
+}
+
+/// The `(` and `{` a scan has passed and not yet seen closed.
+private struct OpenCalls {
+    private enum Opener: Equatable {
+        case paren(Int)
+        case brace
+    }
+
+    private var stack: [Opener] = []
+
+    /// The `(` of the innermost call still open in the current block.
+    var innermost: Int? {
+        guard case .paren(let at) = stack.last else { return nil }
+        return at
+    }
+
+    mutating func take(_ token: Scanner.Token) {
+        switch token {
+        case .open(let at):
+            stack.append(.paren(at))
+        case .close:
+            if case .paren = stack.last { stack.removeLast() }
+        case .statementEnd:
+            while case .paren = stack.last { stack.removeLast() }
+        case .blockClose:
+            // A `}` with no `{` in the scan closes a block begun before it: nothing is left.
+            while let last = stack.popLast(), last != .brace {}
+        case .other(let character):
+            if character == Scanner.openBrace { stack.append(.brace) }
+        }
     }
 }
 
