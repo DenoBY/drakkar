@@ -78,6 +78,7 @@ struct ChildWorkspaceTests {
         #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
         #expect(project.workspaces.count == 4)
         #expect(project.defaultBase(of: children[0].workspace) == "feature/login-redirect")
+        #expect(project.mergeTarget(of: children[0].workspace).folder == parent.path)
 
         #expect(project.activeTabID == activeBefore)
         let tab = try #require(project.tabs(for: children[0].workspace).first)

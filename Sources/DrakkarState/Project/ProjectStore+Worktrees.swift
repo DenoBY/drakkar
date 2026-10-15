@@ -164,12 +164,17 @@ extension ProjectStore {
         childWorkspaces[workspace.path] ?? []
     }
 
-    /// The listed copy `copy` is shown under and compared with: an agent's copy's parent, or a child
-    /// workspace's parent workspace; `nil` for any other copy.
+    /// The listed copy `copy` is compared with and merged into: an agent's copy's parent, or a child
+    /// workspace's parent workspace while its folder is there; `nil` for any other copy.
+    ///
+    /// The one answer to "who is my parent": Review's base, the counts and ``mergeTarget(of:)`` ask it.
     package func parentWorkspace(of copy: WorkspaceModel) -> WorkspaceModel? {
         guard let parentPath = copy.parentPath else { return nil }
         let key = PathKey.normalized(parentPath)
-        return ([main] + workspaces).first { PathKey.normalized($0.path) == key }
+        let parent = ([main] + workspaces).first { PathKey.normalized($0.path) == key }
+        // A missing parent keeps its row while it has tabs, but there is nothing to merge into.
+        if copy.isWorkspace, parent?.availability != .present { return nil }
+        return parent
     }
 
     /// Puts each workspace under the parent its marker names while that parent is listed; one whose
@@ -293,10 +298,13 @@ extension ProjectStore {
         app?.link(of: copy)?.member(at: copy.path)?.base
     }
 
-    /// The branch a copy is measured against by default: a child workspace's parent branch, else its
-    /// link's base, else the main checkout's.
+    /// The branch a copy is measured against by default: the parent branch a child workspace merges
+    /// into (``mergeTarget(of:)``), else its link's base, else the main checkout's.
     package func defaultBase(of copy: WorkspaceModel) -> String {
-        if copy.isWorkspace, let parentPath = copy.parentPath { return countBase(of: parentPath) }
+        if copy.isWorkspace {
+            let target = mergeTarget(of: copy)
+            if target.isParent { return target.branch }
+        }
         return linkedBase(of: copy) ?? main.branch ?? "HEAD"
     }
 
