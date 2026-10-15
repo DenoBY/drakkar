@@ -204,7 +204,7 @@ package final class ReviewStore {
             fileLines = [:]
             let key = Self.key(workspace)
             foundBase = foundBases[key]
-            comparison = comparisons[key] ?? .initial(isMain: workspace.isMain)
+            comparison = comparisons[key] ?? .initial(kind: workspace.kind)
             commitsAhead = 0
         }
         rememberPosition(file: selection?.file.path ?? lastFiles[Self.key(workspace)])
@@ -316,11 +316,14 @@ package final class ReviewStore {
         let git = project.services.git
         let key = Self.key(workspace)
         do {
-            let facts = try await copyFacts(of: workspace, base: mainBranch)
+            var facts = try await copyFacts(of: workspace, base: mainBranch)
+            // Worktrees nested in the copy show up as untracked folders; they are not its work.
+            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+            facts.status = facts.status.excluding(nested: nested)
             let base = await findBase(of: workspace, branch: facts.branch)
             let compared = pickedBases[Self.branchKey(workspace)] ?? base?.name
             let comparison =
-                compared == nil ? .uncommitted : (comparisons[key] ?? .initial(isMain: workspace.isMain))
+                compared == nil ? .uncommitted : (comparisons[key] ?? .initial(kind: workspace.kind))
             let diffBase = comparison == .sinceBase ? compared : nil
             let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
