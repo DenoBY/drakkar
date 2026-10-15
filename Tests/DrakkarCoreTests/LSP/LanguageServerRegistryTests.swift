@@ -60,7 +60,7 @@ struct LanguageServerRegistryTests {
     func placeholderExpansion() throws {
         let spec = try #require(LanguageServerRegistry.builtIn.spec(for: "php", placeholders: placeholders))
         #expect(spec.initializationOptions == ["storagePath": "/cache/php/repo-1234"])
-        #expect(spec.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue?.count == 8)
+        #expect(spec.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue?.count == 10)
         #expect(placeholders.expand("${HOME}/x:${env:TOKEN}:${ROOT}") == "/Users/me/x:secret:/repo")
     }
 
@@ -112,7 +112,8 @@ struct LanguageServerRegistryTests {
         let python = try #require(registry.spec(for: "python", placeholders: placeholders))
         #expect(python.command == ["pyright-langserver", "--stdio"])
         #expect(python.env.isEmpty)
-        #expect(python.settings == nil)
+        #expect(python.settings?.value(atPath: "python.pythonPath") == nil)
+        #expect(python.initializationOptions == nil)
         #expect(python.install == .brew("pyright"))
         #expect(python.roots == ["setup.cfg"])
         #expect(python.rootsMode == .git)

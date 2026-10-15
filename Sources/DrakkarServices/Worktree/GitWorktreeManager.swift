@@ -73,6 +73,10 @@ package struct GitWorktreeManager: WorktreeManager {
         } else {
             try await excludeFromStatus(layout.legacyFolder, in: project)
         }
+        // Best effort: an unreadable info/exclude must not stop a workspace from being made.
+        if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
+            try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+        }
         let marker = Self.marker(name: name, branch: branch, base: options.base, project: project, linkID: nil)
         try await addWorktree(at: path, project: project, marker: marker)
         return await prepare(

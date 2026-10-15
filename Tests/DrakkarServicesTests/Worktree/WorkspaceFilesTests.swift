@@ -26,6 +26,36 @@ struct WorkspaceFilesTests {
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n/.worktrees/\n")
     }
 
+    @Test("The agents' worktree folder is added once to info/exclude and vanishes from git status")
+    func excludeClaudeWorktrees() async throws {
+        let repo = try folder()
+        func git(_ arguments: String...) throws -> String {
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/git")
+            process.arguments = ["-C", repo.path(percentEncoded: false)] + arguments
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return String(bytes: data, encoding: .utf8) ?? ""
+        }
+        _ = try git("init", "-q")
+        let copy = repo.appending(path: ".claude/worktrees/agent-1", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: copy.appending(path: "a.txt"))
+        #expect(try git("status", "--porcelain").contains(".claude"))
+
+        let exclude = repo.appending(path: ".git/info/exclude")
+        try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+        try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+        let text = try String(contentsOf: exclude, encoding: .utf8)
+        #expect(text.components(separatedBy: "/.claude/worktrees/").count == 2)
+        #expect(try git("status", "--porcelain").isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: repo.appending(path: ".gitignore").path(percentEncoded: false)))
+    }
+
     @Test("An info/exclude that cannot be read, or is not text, is left as it was")
     func excludeUnreadable() async throws {
         let exclude = try folder().appending(path: "exclude")

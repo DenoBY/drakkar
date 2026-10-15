@@ -367,18 +367,28 @@ package struct LanguageServerRegistry: Sendable {
         entries.first { $0.language == language }?.config
     }
 
+    private static func merged(_ own: LSPAny?, _ addition: LSPAny?) -> LSPAny? {
+        guard let addition else { return own }
+        return (own ?? [:]).merging(addition)
+    }
+
     /// Builds the spec for a language with placeholders expanded; `nil` when it has no command.
     package func spec(for language: String, placeholders: PlaceholderValues) -> LanguageServerSpec? {
         guard let config = config(for: language), let command = config.command, !command.isEmpty else { return nil }
+        let expandedCommand = command.map(placeholders.expand)
+        let excludes = WorktreeExcludes.additions(forExecutable: expandedCommand.first ?? "")
         return LanguageServerSpec(
             language: language,
             languageId: config.languageId ?? language,
-            command: command.map(placeholders.expand),
+            command: expandedCommand,
             install: config.install,
             roots: config.roots ?? [],
             rootsMode: config.rootsMode ?? .nearest,
-            initializationOptions: config.initializationOptions.flatMap(placeholders.expand),
-            settings: config.settings.flatMap(placeholders.expand),
+            initializationOptions: Self.merged(
+                config.initializationOptions.flatMap(placeholders.expand),
+                excludes.initializationOptions
+            ),
+            settings: Self.merged(config.settings.flatMap(placeholders.expand), excludes.settings),
             env: (config.env ?? [:]).mapValues(placeholders.expand),
             busyNotification: config.busyNotification,
             readyNotification: config.readyNotification,
