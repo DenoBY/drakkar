@@ -359,16 +359,21 @@ struct LiveClaudeTests {
         let run = try await claude(
             "Create five Drakkar workspaces in parallel, exactly these (type/name): feature/login-form — build the "
                 + "login form; fix/token-refresh — retry the token refresh once on 401; docs/api-docs — document the "
-                + "login API; test/auth-tests — tests for auth; refactor/server-cleanup — tidy the server module. "
+                + "login API; chore/auth-tests — tests for auth; refactor/server-cleanup — tidy the server module. "
                 + "Then tell me the exact branch names Drakkar gave them.",
             in: fixture.parent.path,
             agent: fixture.agent,
             fixture: fixture
         )
-        #expect(run.calls(of: DrakkarMCPTools.createWorkspaces).count == 1)
+        // Every type is one of Settings' defaults: the tool's schema offers only those, and claude drops a
+        // task whose type is not among them rather than guess (seen with `test/…`).
+        let creates = run.calls(of: DrakkarMCPTools.createWorkspaces)
+        #expect(creates.count == 1)
+        let requested = creates.map { ($0.input["tasks"] as? [Any])?.count ?? 0 }.reduce(0, +)
         let branches = Set(fixture.project.children(of: fixture.parent).compactMap(\.branch))
-        LiveClaude.report("2: \(branches.count) children \(branches.sorted())")
-        #expect(branches.count == 5)
+        LiveClaude.report("2: claude asked for \(requested), \(branches.count) children \(branches.sorted())")
+        #expect(requested == 5)
+        #expect(branches.count == requested)
         #expect(branches.contains("feature/login-form-2"))
         #expect(run.result.contains("login-form-2"))
         LiveClaude.report(
@@ -407,7 +412,7 @@ struct LiveClaudeTests {
         )
         LiveClaude.report("2: switch off → isError \(off.isError): \(off.text)")
         #expect(off.isError)
-        #expect(fixture.project.children(of: fixture.parent).count == 5)
+        #expect(fixture.project.children(of: fixture.parent).count == branches.count)
     }
 
     // MARK: - 4: a linked parent
@@ -498,6 +503,12 @@ struct LiveClaudeTests {
         }
         let changed = workspaces[4]
         try disk.write("edit.txt", "edit\n", in: changed.path)
+        // The watcher's own refreshes of the setup's changes would run git in other folders during the
+        // measured passes: the test drives both passes itself, so it stops the watcher and waits them out.
+        project.stopWatching()
+        await project.refreshTask?.value
+        await project.mergeCheckTask?.value
+        await project.subagentCheckTask?.value
 
         runner.gitFolders.withLock { $0 = [] }
         var clock = ContinuousClock.now
