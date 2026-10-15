@@ -12,13 +12,42 @@ struct ClaudeLauncherTests {
     private let sessionID = UUID(uuidString: "5F0C2A8E-1B7D-4C3E-9A61-0D2F4E8B7C11") ?? UUID()
     private let forkID = UUID(uuidString: "0A1B2C3D-4E5F-4061-8293-A4B5C6D7E8F9") ?? UUID()
 
-    private func launcher(environment: [String: String] = [:]) throws -> ClaudeLauncher {
+    private func launcher(environment: [String: String] = [:], mcpConfigFile: URL? = nil) throws -> ClaudeLauncher {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         return ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
             settingsFile: settingsFile,
+            mcpConfigFile: mcpConfigFile,
             environment: environment
         )
+    }
+
+    @Test("Every kind of start passes Drakkar's MCP config before --settings, after --add-dir")
+    func mcpConfig() throws {
+        let config = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-mcp.json")
+        let docs = URL(filePath: "/Users/dev/docs/", directoryHint: .isDirectory)
+        let launcher = try launcher(mcpConfigFile: config)
+        let starts: [ClaudeStart] = [
+            .new(sessionID: sessionID),
+            .request(sessionID: sessionID, prompt: "go"),
+            .resume(sessionID: "abc"),
+            .fork(sessionID: "abc", newSessionID: forkID),
+        ]
+        for start in starts {
+            let arguments = launcher.launch(
+                start,
+                claude: claude,
+                agentID: "p",
+                in: directory,
+                additionalDirectories: [docs]
+            ).arguments
+            let tail = [
+                "--add-dir", "/Users/dev/docs/", "--mcp-config", config.path(percentEncoded: false), "--settings",
+            ]
+            let index = try #require(arguments.firstIndex(of: "--add-dir"))
+            #expect(Array(arguments[index..<index + tail.count]) == tail)
+            #expect(!arguments.contains("--strict-mcp-config"))
+        }
     }
 
     private func launch(_ start: ClaudeStart) throws -> ClaudeLaunch {

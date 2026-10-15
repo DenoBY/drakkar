@@ -27,27 +27,34 @@ struct HTTPRequest: Sendable, Hashable {
 /// Status codes the hook server answers with.
 enum HTTPStatus: Int, Sendable {
     case ok = 200
+    case accepted = 202
     case badRequest = 400
     case unauthorized = 401
+    case notFound = 404
     case methodNotAllowed = 405
     case payloadTooLarge = 413
+    case internalServerError = 500
 
     var reason: String {
         switch self {
         case .ok: "OK"
+        case .accepted: "Accepted"
         case .badRequest: "Bad Request"
         case .unauthorized: "Unauthorized"
+        case .notFound: "Not Found"
         case .methodNotAllowed: "Method Not Allowed"
         case .payloadTooLarge: "Payload Too Large"
+        case .internalServerError: "Internal Server Error"
         }
     }
 
     /// The whole response: no body, and the connection closes after it.
     ///
     /// Claude Code reads an empty 2xx reply as "no decision", so a hook never changes what the
-    /// agent does.
+    /// agent does. A 405 names the one method the server takes, as HTTP requires.
     var response: Data {
-        Data("HTTP/1.1 \(rawValue) \(reason)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+        let allow = self == .methodNotAllowed ? "Allow: POST\r\n" : ""
+        return Data("HTTP/1.1 \(rawValue) \(reason)\r\n\(allow)Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
     }
 
     /// The response with a JSON body.

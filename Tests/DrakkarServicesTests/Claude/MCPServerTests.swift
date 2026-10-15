@@ -1,0 +1,117 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("MCP server on the hook listener")
+struct MCPServerTests {
+    private struct FakeTools: MCPToolHandler {
+        func tools() async -> [MCPTool] {
+            DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"])
+        }
+
+        func instructions(forAgent agentID: String) async -> String? {
+            "You are \(agentID)."
+        }
+
+        func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+            MCPToolResult(text: "\(tool) for \(agentID)")
+        }
+    }
+
+    private func post(
+        _ body: String,
+        to url: URL,
+        token: String? = "t0k",
+        agent: String? = "pane-1",
+        method: String = "POST"
+    ) async throws -> (status: Int, json: LSPAny?) {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.httpBody = method == "POST" ? Data(body.utf8) : nil
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-Drakkar-Token")
+        request.setValue(agent, forHTTPHeaderField: "X-Drakkar-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        // Not `nil`: LSPAny takes a nil literal as JSON null.
+        let json: LSPAny? = data.isEmpty ? .none : try JSONDecoder().decode(LSPAny.self, from: data)
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, json)
+    }
+
+    private func started() async throws -> (LocalHookServer, HookEndpoint) {
+        let server = LocalHookServer(token: "t0k", version: "1.2.3")
+        await server.provideMCPTools(FakeTools())
+        return (server, try await server.start())
+    }
+
+    @Test("initialize answers with the agent's instructions; tools/list with the handler's tools")
+    func initializeAndList() async throws {
+        let (server, endpoint) = try await started()
+        #expect(endpoint.mcpURL.absoluteString == "http://127.0.0.1:\(endpoint.url.port ?? 0)/mcp")
+        let initialize = try await post(
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+            to: endpoint.mcpURL
+        )
+        #expect(initialize.status == 200)
+        let result = try #require(initialize.json?["result"])
+        #expect(result["protocolVersion"] == "2025-06-18")
+        #expect(result["serverInfo"] == ["name": "drakkar", "version": "1.2.3"])
+        #expect(result["instructions"] == "You are pane-1.")
+
+        let list = try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, to: endpoint.mcpURL)
+        let tools = try #require(list.json?["result"]?["tools"]?.arrayValue)
+        #expect(tools.compactMap { $0["name"]?.stringValue }.count == 4)
+        await server.stop()
+    }
+
+    @Test("A notification gets 202 without a body")
+    func notification() async throws {
+        let (server, endpoint) = try await started()
+        let reply = try await post(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, to: endpoint.mcpURL)
+        #expect(reply.status == 202)
+        #expect(reply.json == nil)
+        await server.stop()
+    }
+
+    @Test("A tool call goes to the handler with the pane id; without one it is an error result")
+    func toolCall() async throws {
+        let (server, endpoint) = try await started()
+        let call = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace_info"}}"#
+        let known = try await post(call, to: endpoint.mcpURL)
+        #expect(known.json?["result"] == ["content": [["type": "text", "text": "workspace_info for pane-1"]]])
+
+        let anonymous = try await post(call, to: endpoint.mcpURL, agent: nil)
+        #expect(anonymous.status == 200)
+        #expect(anonymous.json?["result"]?["isError"] == true)
+        await server.stop()
+    }
+
+    @Test("Without the token /mcp is refused; GET gets 405, other paths 404, /hook still takes events")
+    func routing() async throws {
+        let (server, endpoint) = try await started()
+        let ping = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#
+        #expect(try await post(ping, to: endpoint.mcpURL, token: nil).status == 401)
+        #expect(try await post(ping, to: endpoint.mcpURL, token: "wrong").status == 401)
+        #expect(try await post(ping, to: endpoint.mcpURL).json?["result"] == [:])
+        #expect(try await post("", to: endpoint.mcpURL, method: "GET").status == 405)
+        let other = endpoint.url.deletingLastPathComponent().appending(path: "other")
+        #expect(try await post(ping, to: other).status == 404)
+
+        let hook = #"{"hook_event_name":"Stop","session_id":"s-1","cwd":"/tmp/x"}"#
+        #expect(try await post(hook, to: endpoint.url).status == 200)
+        var events = server.events.makeAsyncIterator()
+        #expect(await events.next()?.name == .stop)
+        await server.stop()
+    }
+
+    @Test("A request to /mcp without the token is refused right after the headers")
+    func refusedBeforeBody() async throws {
+        let (server, endpoint) = try await started()
+        let client = try RawClient(port: try #require(endpoint.url.port))
+        try await client.open()
+        try await client.send("POST /mcp HTTP/1.1\r\nContent-Length: 1000000\r\n\r\n{")
+        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 401 Unauthorized\r\n"))
+        await server.stop()
+    }
+}

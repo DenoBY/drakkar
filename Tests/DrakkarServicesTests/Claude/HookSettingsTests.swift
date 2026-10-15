@@ -24,9 +24,16 @@ struct HookSettingsTests {
         return handlers[0]
     }
 
-    @Test("The file holds only hooks and worktree: no statusLine or other settings")
+    @Test("The file holds only hooks, worktree and permissions: no statusLine or other settings")
     func onlyHooksAndWorktree() throws {
-        #expect(try settings().keys.sorted() == ["hooks", "worktree"])
+        #expect(try settings().keys.sorted() == ["hooks", "permissions", "worktree"])
+    }
+
+    @Test("Drakkar's MCP tools are allowed without asking, and nothing else is")
+    func allowsDrakkarTools() throws {
+        let permissions = try #require(try settings()["permissions"] as? [String: Any])
+        #expect(permissions.keys.sorted() == ["allow"])
+        #expect(permissions["allow"] as? [String] == ["mcp__drakkar"])
     }
 
     @Test("Worktrees branch from the workspace HEAD, not origin/<default>")

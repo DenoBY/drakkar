@@ -17,8 +17,12 @@ package struct StoreServices: Sendable {
     package var fileWatcher: any FileWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe
-    /// Writes the `claude --settings` hook file for an endpoint and returns its path.
+    /// Writes the `claude --settings` hook file for an endpoint and returns its path; the composition
+    /// root writes the `--mcp-config` file in the same step.
     package var writeHookSettings: @Sendable (HookEndpoint) throws -> URL
+    /// The `claude --mcp-config` file `writeHookSettings` writes; `nil` starts agents without
+    /// Drakkar's MCP tools.
+    package var mcpConfigFile: URL?
     /// Environment the panes inherit, for the proxy exceptions of the launcher.
     package var environment: [String: String]
     /// Plays the alert sound of an agent notice shown inside the app.
@@ -47,6 +51,7 @@ package struct StoreServices: Sendable {
         fileWatcher: any FileWatcher,
         files: any FileProbe,
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> URL,
+        mcpConfigFile: URL? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playAlert: @escaping @Sendable () -> Void = {},
         shellIntegration: ShellIntegration? = nil,
@@ -67,6 +72,7 @@ package struct StoreServices: Sendable {
         self.fileWatcher = fileWatcher
         self.files = files
         self.writeHookSettings = writeHookSettings
+        self.mcpConfigFile = mcpConfigFile
         self.environment = environment
         self.playAlert = playAlert
         self.shellIntegration = shellIntegration

@@ -63,7 +63,7 @@ package enum WorkspaceEnvironment {
     }
 
     /// The folder's path without a trailing `/`, as shells and scripts expect it.
-    static func path(of folder: URL) -> String {
+    package static func path(of folder: URL) -> String {
         let path = folder.standardizedFileURL.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }

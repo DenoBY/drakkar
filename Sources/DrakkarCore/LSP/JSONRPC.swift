@@ -49,8 +49,16 @@ package struct RPCResponseError: Sendable, Hashable, Codable, Error {
         self.data = data
     }
 
+    /// The body is not JSON.
+    package static let parseError = -32700
+    /// The JSON is not a request object the receiver accepts.
+    package static let invalidRequest = -32600
     /// The method is unknown to the receiver.
     package static let methodNotFound = -32601
+    /// The parameters do not have the shape the method needs.
+    package static let invalidParams = -32602
+    /// The receiver failed while handling a valid request.
+    package static let internalError = -32603
     /// The server got a request before `initialize` finished.
     package static let serverNotInitialized = -32002
     /// The client cancelled the request with `$/cancelRequest`.

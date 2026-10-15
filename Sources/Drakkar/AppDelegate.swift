@@ -245,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             git: git,
             worktrees: GitWorktreeManager(git: git, runner: runner, shell: shell),
             claudeLocator: LoginShellClaudeLocator(runner: runner),
-            hookServer: LocalHookServer(),
+            hookServer: LocalHookServer(version: version),
             sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
@@ -254,14 +254,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in
                 let file = try HookSettings.write(for: endpoint, in: folder)
+                // Written with the hooks: the launcher passes it to every claude it starts.
+                let mcpConfig = try MCPConfig.write(for: endpoint, in: folder)
                 do {
-                    try integration.writeShim(endpoint: endpoint, settingsFile: file)
+                    try integration.writeShim(endpoint: endpoint, settingsFile: file, mcpConfigFile: mcpConfig)
                 } catch {
                     // Shells still work; a claude typed there just runs without status.
                     shellLog.error("Claude shim not written: \(String(describing: error), privacy: .private)")
                 }
                 return file
             },
+            mcpConfigFile: folder.file(MCPConfig.fileName),
             playAlert: playAlert,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,

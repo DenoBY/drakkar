@@ -1,0 +1,71 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Agent workspace broker")
+@MainActor
+struct AgentWorkspaceBrokerTests {
+    private static let frontRoot = URL(filePath: "/projects/frontend/", directoryHint: .isDirectory)
+    private static let frontTree = URL(filePath: "/links/ws-3/frontend/", directoryHint: .isDirectory)
+
+    /// The broker of a harness with workspace `ws-3` linked to a frontend worktree, and a shell pane there.
+    private struct Setup {
+        let harness: Harness
+        let broker: AgentWorkspaceBroker
+        /// The pane in `ws-3`.
+        let agent: String
+    }
+
+    private func open() async -> Setup {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+        let project = await harness.open()
+        harness.store.links = [
+            WorkspaceLink(
+                name: "ws-3",
+                branch: "feature/auth",
+                primary: harness.root,
+                members: [
+                    WorkspaceLink.Member(projectRoot: harness.root, worktree: project.workspaces[0].path, base: "main"),
+                    WorkspaceLink.Member(projectRoot: Self.frontRoot, worktree: Self.frontTree, base: "develop"),
+                ]
+            )
+        ]
+        let pane = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        return Setup(harness: harness, broker: AgentWorkspaceBroker(app: harness.store), agent: pane?.agentID ?? "")
+    }
+
+    @Test("workspace_info tells the caller's workspace, its key and the linked repository")
+    func workspaceInfo() async throws {
+        let setup = await open()
+        let (broker, agent) = (setup.broker, setup.agent)
+        defer { withExtendedLifetime(setup.harness) {} }
+        let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
+        #expect(!result.isError)
+        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(info["workspace"] == "ws-3")
+        #expect(info["workspace_key"] == "ws_3")
+        #expect(info["linked"] == [["project": "frontend", "path": "/links/ws-3/frontend", "base": "develop"]])
+    }
+
+    @Test("Instructions name the caller's workspace; an unknown pane gets none and only error results")
+    func unknownAgent() async {
+        let setup = await open()
+        let (broker, agent) = (setup.broker, setup.agent)
+        defer { withExtendedLifetime(setup.harness) {} }
+        #expect(await broker.instructions(forAgent: agent)?.contains("in ws-3 of project") == true)
+        #expect(await broker.instructions(forAgent: "stranger") == nil)
+        #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
+    }
+
+    @Test("Tools not wired yet answer with an error result")
+    func notYet() async {
+        let setup = await open()
+        let (broker, agent) = (setup.broker, setup.agent)
+        defer { withExtendedLifetime(setup.harness) {} }
+        #expect(await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: [:], agentID: agent).isError)
+        #expect(await broker.tools().map(\.name).contains(DrakkarMCPTools.createWorkspaces))
+    }
+}

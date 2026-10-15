@@ -898,6 +898,7 @@ private struct DemoHookServer: HookServer {
 
     func stop() async {}
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
+    func provideMCPTools(_ handler: any MCPToolHandler) async {}
 }
 
 private struct DemoSessions: SessionStore {

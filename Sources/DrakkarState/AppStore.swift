@@ -126,6 +126,7 @@ package final class AppStore {
         await services.hookServer.provideSessionContext { [weak self] agentID in
             await self?.sessionStartContext(forAgent: agentID)
         }
+        await services.hookServer.provideMCPTools(AgentWorkspaceBroker(app: self))
         listenForHooks()
         listenForSettings()
         listenForNotifications()
@@ -155,7 +156,12 @@ package final class AppStore {
         do {
             let endpoint = try await services.hookServer.start()
             let file = try services.writeHookSettings(endpoint)
-            return ClaudeLauncher(endpoint: endpoint, settingsFile: file, environment: services.environment)
+            return ClaudeLauncher(
+                endpoint: endpoint,
+                settingsFile: file,
+                mcpConfigFile: services.mcpConfigFile,
+                environment: services.environment
+            )
         } catch {
             log.error(
                 "Hook server failed to start: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)"
