@@ -259,7 +259,8 @@ struct UnversionedReviewTests {
         _ = await eventually { review.selection?.file.path == "new.py" }
         review.setUnversionedOpen(false)
         review.reload()
-        _ = await eventually { !review.isLoading }
+        // The tracked file is read in a task after the load ends, so the old selection lingers until then.
+        _ = await eventually { !review.isLoading && review.selection?.file.path == "a.py" }
         #expect(review.selection?.file.path == "a.py")
         #expect(!review.isUnversionedOpen)
         let workspace = try #require(project.workspaces.first)
