@@ -271,6 +271,31 @@ package struct CLIGitClient: GitClient {
         try await git(["branch", force ? "-D" : "-d", name], in: repository)
     }
 
+    package func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {
+        try await git(["branch", "--move", name, newName], in: repository)
+    }
+
+    package func branchExists(_ name: String, in repository: URL) async throws -> Bool {
+        try await refExists("refs/heads/\(name)", in: repository)
+    }
+
+    package func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool {
+        try await refExists("refs/remotes/\(remote)/\(name)", in: repository)
+    }
+
+    package func uniqueCommits(branch: String, in repository: URL) async throws -> Int {
+        // `--exclude` (a name without `refs/heads/`) skips the branch itself and only applies to the next `--branches`.
+        let arguments = [
+            "rev-list", "--count", "refs/heads/\(branch)", "--not",
+            "--exclude=\(branch)", "--branches", "--remotes",
+        ]
+        return Int(Self.trimmed(try await git(arguments, in: repository))) ?? 0
+    }
+
+    private func refExists(_ ref: String, in repository: URL) async throws -> Bool {
+        try await git(["show-ref", "--verify", "--quiet", ref], in: repository, accepting: [0, 1]).succeeded
+    }
+
     // MARK: - Remotes
 
     package func fetch(in repository: URL) async throws {
@@ -326,10 +351,23 @@ package struct CLIGitClient: GitClient {
         )
     }
 
-    package func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {
-        try await git(
-            ["worktree", "remove"] + (force ? ["--force"] : []) + [path.path(percentEncoded: false)],
-            in: repository
-        )
+    package func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {
+        let flags =
+            switch force {
+            case .none: [String]()
+            case .dirty: ["--force"]
+            case .locked: ["--force", "--force"]
+            }
+        try await git(["worktree", "remove"] + flags + [path.path(percentEncoded: false)], in: repository)
+    }
+
+    package func unlockWorktree(at path: URL, in repository: URL) async throws {
+        try await git(["worktree", "unlock", path.path(percentEncoded: false)], in: repository)
+    }
+
+    package func commonDir(in repository: URL) async throws -> URL {
+        let printed = Self.trimmed(try await git(["rev-parse", "--git-common-dir"], in: repository))
+        // Printed relative to the working directory when the git directory is inside it.
+        return printed.hasPrefix("/") ? URL(filePath: printed) : repository.appending(path: printed)
     }
 }

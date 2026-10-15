@@ -417,7 +417,7 @@ struct GitClientTests {
         let list = try await git.worktrees(in: repo.url)
         #expect(list.map(\.branch) == ["main", "worktree-ws-1"])
         #expect(list.last?.path.path() == path.path())
-        try await git.removeWorktree(at: path, force: false, in: repo.url)
+        try await git.removeWorktree(at: path, force: .none, in: repo.url)
         #expect(try await git.worktrees(in: repo.url).count == 1)
     }
 }

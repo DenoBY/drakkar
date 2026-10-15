@@ -149,7 +149,13 @@ final class ReviewGit: GitClient, Sendable {
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
-    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
+    func unlockWorktree(at path: URL, in repository: URL) async throws {}
+    func commonDir(in repository: URL) async throws -> URL { root.appending(path: ".git") }
+    func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
+    func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
+    func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
+    func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
 }
 
 /// Workspaces of the ``ReviewGit`` project; removing one drops it from the list.

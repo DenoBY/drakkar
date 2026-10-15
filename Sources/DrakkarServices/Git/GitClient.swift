@@ -96,6 +96,19 @@ package protocol GitClient: Sendable {
     /// Deletes a local branch; `force` also deletes it when it is not merged.
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws
 
+    /// Renames a local branch (`git branch -m`).
+    func renameBranch(_ name: String, to newName: String, in repository: URL) async throws
+
+    /// Returns true when the local branch `name` exists.
+    func branchExists(_ name: String, in repository: URL) async throws -> Bool
+
+    /// Returns true when the remote-tracking branch `remote/name` exists.
+    func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool
+
+    /// Returns how many commits are reachable from the local `branch` only: in no other local
+    /// branch and no remote-tracking branch.
+    func uniqueCommits(branch: String, in repository: URL) async throws -> Int
+
     // MARK: - Remotes
 
     /// Fetches all remotes and prunes deleted remote branches.
@@ -131,6 +144,22 @@ package protocol GitClient: Sendable {
     /// Creates a worktree at `path` on a new branch `branch` started from `base`.
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws
 
-    /// Removes a worktree folder; `force` also removes it with uncommitted changes.
-    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws
+    /// Removes a worktree folder; `force` says which safety checks to override.
+    func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws
+
+    /// Clears the lock of a worktree (`git worktree unlock`).
+    func unlockWorktree(at path: URL, in repository: URL) async throws
+
+    /// Returns the git directory shared by all worktrees of the repository, as an absolute path.
+    func commonDir(in repository: URL) async throws -> URL
+}
+
+/// How far `git worktree remove` may go.
+package enum WorktreeRemovalForce: Sendable, Equatable {
+    /// Refuses a worktree with uncommitted changes or a lock.
+    case none
+    /// Removes a worktree with uncommitted changes (`--force`).
+    case dirty
+    /// Also removes a locked worktree (`--force --force`).
+    case locked
 }
