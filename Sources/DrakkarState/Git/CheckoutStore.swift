@@ -118,11 +118,7 @@ package final class CheckoutStore {
             remotes = try await details.remotes(in: root)
             let log = try await git.log(LogQuery(scope: .all, limit: Self.commitLimit), in: root)
             let subjects = Dictionary(log.map { ($0.hash, $0.subject) }, uniquingKeysWith: { first, _ in first })
-            let inWorkspace = Dictionary(
-                project.workspaces.compactMap { workspace in workspace.branch.map { ($0, workspace.name) } },
-                uniquingKeysWith: { first, _ in first }
-            )
-            targets = Self.targets(from: refs, subjects: subjects, inWorkspace: inWorkspace)
+            targets = Self.targets(from: refs, subjects: subjects, inWorkspace: project.branchHolders)
             commits = log.map { commit in
                 CheckoutTarget(
                     name: GitText.short(commit.hash),
@@ -285,5 +281,17 @@ package final class CheckoutStore {
         }
         await project.refreshGit()
         return report
+    }
+}
+
+extension ProjectStore {
+    /// Branch name to the name of the copy that has it checked out.
+    ///
+    /// Covers workspaces, agents' copies and external worktrees. Git refuses to check a branch out twice, so these are marked, not offered.
+    package var branchHolders: [String: String] {
+        Dictionary(
+            copies.compactMap { copy in copy.branch.map { ($0, copy.name) } },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 }

@@ -44,6 +44,20 @@ struct ClaudeProjectScannerTests {
         #expect(await ClaudeProjectScanner(home: home).projects().isEmpty)
     }
 
+    @Test("Copies under the configured workspace root are not projects")
+    func skipsConfiguredRoot() async throws {
+        let folder = try TempFolder()
+        let app = try folder.folder("Projects/app")
+        let copy = try folder.folder("elsewhere/worktrees/app-1a2b/ws-1")
+        try transcript(folder, "a", cwd: path(app), age: 10)
+        try transcript(folder, "b", cwd: path(copy), age: 5)
+        let home = ClaudeHome(root: folder.url.appending(path: "claude", directoryHint: .isDirectory))
+        let root = folder.url.appending(path: "elsewhere/worktrees", directoryHint: .isDirectory)
+        let found = await ClaudeProjectScanner(home: home, worktreesRoot: { root }).projects()
+        #expect(found.map(\.folder.lastPathComponent) == ["app"])
+        #expect(await ClaudeProjectScanner(home: home).projects().count == 2)
+    }
+
     @Test("A newest transcript without a cwd falls back to an older one")
     func retriesOlderTranscripts() async throws {
         let folder = try TempFolder()

@@ -228,27 +228,45 @@ package struct SystemProjectFiles: ProjectFiles {
                 if !NoisePaths.alwaysHidden.contains((entry as NSString).lastPathComponent) { files.append(entry) }
                 continue
             }
-            guard
-                let enumerator = FileManager.default.enumerator(
-                    at: root.appending(path: entry, directoryHint: .isDirectory),
-                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
-                    options: [.producesRelativePathURLs]
-                )
-            else { continue }
-            for case let url as URL in enumerator {
-                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
-                if NoisePaths.alwaysHidden.contains(url.lastPathComponent) {
-                    // Skipping on a file would skip the rest of its folder.
-                    if values?.isDirectory == true { enumerator.skipDescendants() }
-                    continue
-                }
-                guard values?.isRegularFile == true else { continue }
-                files.append(entry + url.relativePath)
-                if files.count >= limit { return files }
-                if files.count.isMultiple(of: cancellationStride) { try Task.checkCancellation() }
-            }
+            try walkFolder(entry, in: root, limit: limit, into: &files)
         }
         return files
+    }
+
+    /// Appends the regular files of the ignored folder `entry` until `files` holds `limit`.
+    private static func walkFolder(_ entry: String, in root: URL, limit: Int, into files: inout [String]) throws {
+        let folder = root.appending(path: entry, directoryHint: .isDirectory)
+        guard !holdsRepository(folder) else { return }
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: folder,
+                includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+                options: [.producesRelativePathURLs]
+            )
+        else { return }
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+            if isLeftOut(url, isFolder: values?.isDirectory == true) {
+                // Skipping on a file would skip the rest of its folder.
+                if values?.isDirectory == true { enumerator.skipDescendants() }
+                continue
+            }
+            guard values?.isRegularFile == true else { continue }
+            files.append(entry + url.relativePath)
+            if files.count >= limit { return }
+            if files.count.isMultiple(of: cancellationStride) { try Task.checkCancellation() }
+        }
+    }
+
+    /// Whether the walk leaves `url` out: always-hidden names, and a folder with its own `.git`, which is
+    /// a nested worktree or repository whoever made it.
+    private static func isLeftOut(_ url: URL, isFolder: Bool) -> Bool {
+        NoisePaths.alwaysHidden.contains(url.lastPathComponent) || (isFolder && holdsRepository(url))
+    }
+
+    /// Whether `folder` has a `.git` entry, a directory (repository) or a file (linked worktree).
+    private static func holdsRepository(_ folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appending(path: ".git").path(percentEncoded: false))
     }
 
     /// Files listed between two looks at cancellation.

@@ -116,9 +116,24 @@ struct SessionStoreTests {
         )
 
         let store = fixture.store()
-        let scope = SessionScope(directories: [fixture.root, fixture.worktree], workspacesFolder: workspaces)
+        let scope = SessionScope(directories: [fixture.root, fixture.worktree], workspacesFolders: [workspaces])
         #expect(Set(await store.sessions(in: scope).map(\.id)) == ["gone", "live"])
         #expect(await store.sessions(in: [fixture.root, fixture.worktree]).map(\.id) == ["live"])
+    }
+
+    @Test("Several copy folders are searched: the legacy one and Claude's copies in the main checkout")
+    func severalFolders() async throws {
+        let fixture = try Fixture()
+        for (id, path) in [("legacy", "/.worktrees/ws-9"), ("agent", "/.claude/worktrees/agent-a")] {
+            let cwd = fixture.rootPath + path
+            try fixture.transcript(id, in: cwd, lines: [Lines.user("u1", "Work", cwd: cwd)])
+        }
+        let folders = [".worktrees", ".claude/worktrees"].map {
+            fixture.root.appending(path: $0, directoryHint: .isDirectory)
+        }
+        let scope = SessionScope(directories: [fixture.root], workspacesFolders: folders)
+        let found = await fixture.store().sessions(in: scope)
+        #expect(Set(found.map(\.id)) == ["legacy", "agent"])
     }
 
     @Test("Prefixes of a workspaces folder that is gone still use the real path of its parent")
