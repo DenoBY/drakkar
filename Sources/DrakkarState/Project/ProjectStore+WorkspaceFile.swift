@@ -95,7 +95,8 @@ extension ProjectStore {
             return "Could not write \((path as NSString).abbreviatingWithTildeInPath): \(reason)"
         }
         if case WorkspaceFilesError.readFailed(let path, let reason) = error {
-            return "Could not read \((path as NSString).abbreviatingWithTildeInPath), so it was left as it was: \(reason)"
+            return
+                "Could not read \((path as NSString).abbreviatingWithTildeInPath), so it was left as it was: \(reason)"
         }
         return message(of: error)
     }

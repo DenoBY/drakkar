@@ -237,12 +237,15 @@ final class DiskWorkspaces {
     static func startOutside(in folder: URL) throws -> Int32 {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
-        shell.arguments = ["-c", #"cd "$1" || exit 1; /bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!"#, "sh", folder.path(percentEncoded: false)]
+        shell.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
+            folder.path(percentEncoded: false),
+        ]
         let output = Pipe()
         shell.standardOutput = output
         try shell.run()
         shell.waitUntilExit()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         guard let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw CocoaError(.executableLoad)
         }

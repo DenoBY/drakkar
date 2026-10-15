@@ -85,7 +85,7 @@ struct WorktreeServicesTests {
         shell.standardOutput = output
         try shell.run()
         shell.waitUntilExit()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         let outside = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
         defer { kill(outside, SIGTERM) }
 

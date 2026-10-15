@@ -12,9 +12,10 @@ struct RemovalSnapshot {
     var members: [RemovedWorktree]
     /// The project's teardown command when the target is a workspace.
     var teardown: String?
-    /// True when the target sits at the tip a squash merge took, with nothing outside it: its branch
-    /// may go with `branch -D` where Settings say "when merged". Only the target is verified so; a
-    /// linked member in another repository never is.
+    /// True when the target sits at the tip a squash merge took, with nothing outside it.
+    ///
+    /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
+    /// verified so; a linked member in another repository never is.
     var squashedAtTip = false
 
     var hasTeardown: Bool { teardown != nil }

@@ -31,7 +31,8 @@ enum RunSetupDialog {
         )
         var parts: [NSView] = [intro, LabeledCode(label: "Setup", code: approval.command)]
         // The teardown Run approves, not one read later: the file may have changed since.
-        if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
             parts.append(LabeledCode(label: "Teardown", code: teardown))
         }
         parts.append(
