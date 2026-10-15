@@ -208,6 +208,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 self.showWorkspaceSettings(for: project)
             }
             dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onAskClaude = { [weak project] in
+                guard let project else { return }
+                SetupAssistant.ask(in: project)
+            }
             dialog.show(in: window)
         }
     }

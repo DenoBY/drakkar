@@ -73,6 +73,7 @@ extension ProjectStore {
             creatingProgress = nil
             reportProblems(of: created)
             finishSetup(created.setup, in: created.workspace.path, agent: request.agent, agentRuns: false)
+            noteSharedDatabase(in: created.workspace.path, agent: request.agent)
             scheduleRefresh()
         } catch {
             creatingWorkspace = nil

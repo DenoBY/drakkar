@@ -113,6 +113,7 @@ extension ProjectStore {
                 if self.repository == .plainFolder { continue }
                 if events.isEmpty || events.contains(where: { Self.isWorkspaceConfig($0.path) }) {
                     self.workspaceConfigRevision += 1
+                    self.promoteSharedDatabaseStrips()
                 }
                 if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
             }

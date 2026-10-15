@@ -25,9 +25,12 @@ struct SetupStripActions {
     var editSettings: () -> Void
     var showOutput: (SetupFailure) -> Void
     var dismiss: () -> Void
+    var askClaude: () -> Void
+    var dontShowAgain: () -> Void
 }
 
-/// The strip under a workspace's first pane after its setup was skipped or failed.
+/// The strip under a workspace's first pane after its setup was skipped or failed, or while `.env` points
+/// at main's database.
 final class SetupStrip: Surface {
     static let height = SetupStripMetrics.height
 
@@ -43,6 +46,8 @@ final class SetupStrip: Surface {
     private let edit = ChromeButton("Edit settings…", style: .plain)
     private let startAnyway = ChromeButton("Start claude anyway", style: .secondary)
     private let runAgain = ChromeButton("Run again", style: .primary)
+    private let askClaude = ChromeButton("Ask claude to set up", style: .link)
+    private let dontShow = ChromeButton("Don't show again", style: .link)
     private var status: WorkspaceSetupStatus?
 
     init() {
@@ -63,7 +68,15 @@ final class SetupStrip: Surface {
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
         runAgain.onPress = { [weak self] in self?.actions?.runAgain() }
-        [sign, dot, title, meta, detail, runSkipped, close, showOutput, edit, startAnyway, runAgain].forEach(addSubview)
+        askClaude.toolTip = "Opens a claude tab that writes the setup for this project"
+        dontShow.toolTip = "Hides this warning for every workspace of the project"
+        askClaude.onPress = { [weak self] in self?.actions?.askClaude() }
+        dontShow.onPress = { [weak self] in self?.actions?.dontShowAgain() }
+        [
+            sign, dot, title, meta, detail, runSkipped, close, showOutput, edit, startAnyway, runAgain, askClaude,
+            dontShow,
+        ]
+        .forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -73,7 +86,19 @@ final class SetupStrip: Surface {
 
     func show(_ status: WorkspaceSetupStatus) {
         self.status = status
+        let isWarning = status == .sharedDatabase
+        title.use(isWarning ? DesignTokens.Text.small : DesignTokens.Text.bodyStrong)
+        title.color = isWarning ? Theme.Color.textBody : Theme.Color.textPrimary
         switch status {
+        case .sharedDatabase:
+            title.stringValue = ".env is copied as is — this workspace uses the same database as main."
+            meta.stringValue = ""
+            detail.stringValue = ""
+        case .setupReady(let ready):
+            title.stringValue = "Setup ready"
+            meta.stringValue = WorkspaceConfig.relativePath
+            detail.stringValue = ready.isRunning ? "running…" : ""
+            runSkipped.isEnabled = !ready.isRunning
         case .skipped(let skipped):
             title.stringValue = "Setup skipped"
             meta.stringValue = WorkspaceConfig.relativePath
@@ -89,11 +114,16 @@ final class SetupStrip: Surface {
             startAnyway.isHidden = failure.agentRuns
             [runAgain, startAnyway, showOutput].forEach { $0.isEnabled = !failure.isRunning }
         }
-        let skipped = if case .skipped = status { true } else { false }
+        let skipped =
+            switch status {
+            case .failed: false
+            default: true
+            }
         sign.isHidden = !skipped
-        runSkipped.isHidden = !skipped
+        runSkipped.isHidden = !skipped || isWarning
         close.isHidden = !skipped
         dot.isHidden = skipped
+        [askClaude, dontShow].forEach { $0.isHidden = !isWarning }
         [showOutput, edit, runAgain].forEach { $0.isHidden = skipped }
         if skipped { startAnyway.isHidden = true }
         needsLayout = true
@@ -113,7 +143,8 @@ final class SetupStrip: Surface {
             close.frame = NSRect(x: right - size, y: (height - size) / 2, width: size, height: size)
             right -= size + SetupStripMetrics.gap
         }
-        for button in [runAgain, startAnyway, runSkipped, edit, showOutput] where !button.isHidden {
+        for button in [dontShow, askClaude, runAgain, startAnyway, runSkipped, edit, showOutput] where !button.isHidden
+        {
             let width = button.intrinsicContentSize.width
             let buttonHeight = SetupStripMetrics.buttonHeight
             button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
@@ -122,7 +153,7 @@ final class SetupStrip: Surface {
         for label in [title, meta, detail] {
             let width = min(label.fittingWidth, max(0, right - x))
             place(label, x: x, height: height, width: width)
-            label.isHidden = width < label.fittingWidth && label !== title
+            label.isHidden = label.stringValue.isEmpty || (width < label.fittingWidth && label !== title)
             x += width + SetupStripMetrics.gap - SetupStripMetrics.slack
         }
     }

@@ -8,6 +8,10 @@ package enum WorkspaceSetupStatus: Sendable, Hashable {
     case skipped(SkippedSetup)
     /// The setup failed; the agent waits unless it already ran.
     case failed(SetupFailure)
+    /// No setup yet and `.env` is copied as is: the workspace uses main's database.
+    case sharedDatabase
+    /// A setup appeared in the repository after the workspace was made without one.
+    case setupReady(SkippedSetup)
 }
 
 /// A repository setup the user skipped.
@@ -64,7 +68,7 @@ extension ProjectStore {
         let panes = tab.orderedPanes
         let pane: PaneModel? =
             switch status {
-            case .skipped: tab.agentPane ?? panes.first
+            case .skipped, .sharedDatabase, .setupReady: tab.agentPane ?? panes.first
             case .failed(let failure): panes.first { $0.id == failure.shellPaneID } ?? panes.first
             }
         return pane.map { ($0, status) }
@@ -165,10 +169,17 @@ extension ProjectStore {
 
     // MARK: - Strip actions
 
-    /// Run setup now on the Setup skipped strip: runs the setup in the background under the running
+    /// Run setup now on the Setup skipped and Setup ready strips: runs the setup in the background under the running
     /// agent, asking "Run this setup?" again first.
     package func runSkippedSetup(in path: URL) async {
-        guard case .skipped(var skipped) = setupStatus(at: path), !skipped.isRunning else { return }
+        var skipped: SkippedSetup
+        let isReady: Bool
+        switch setupStatus(at: path) {
+        case .skipped(let current): (skipped, isReady) = (current, false)
+        case .setupReady(let current): (skipped, isReady) = (current, true)
+        default: return
+        }
+        guard !skipped.isRunning else { return }
         // A skip happens only when the agent starts, and v1 starts only claude.
         let agent = AgentKind.claude
         let settings = workspaceSettings()
@@ -185,7 +196,7 @@ extension ProjectStore {
             return
         }
         skipped.isRunning = true
-        setSetupStatus(.skipped(skipped), at: path)
+        setSetupStatus(isReady ? .setupReady(skipped) : .skipped(skipped), at: path)
         await runSetup(in: path, agent: agent, agentRuns: true)
     }
 

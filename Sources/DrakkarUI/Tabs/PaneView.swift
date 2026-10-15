@@ -220,7 +220,12 @@ package final class PaneView: Surface {
             dismiss: { [weak self] in
                 guard let path = path() else { return }
                 self?.project?.dismissSetupStatus(at: path)
-            }
+            },
+            askClaude: { [weak self] in
+                guard let project = self?.project else { return }
+                SetupAssistant.ask(in: project)
+            },
+            dontShowAgain: { [weak self] in self?.project?.dismissSharedDatabaseWarning() }
         )
     }
 
