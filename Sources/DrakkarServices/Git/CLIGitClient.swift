@@ -292,6 +292,14 @@ package struct CLIGitClient: GitClient {
         return Int(Self.trimmed(try await git(arguments, in: repository))) ?? 0
     }
 
+    package func branchMoved(_ name: String, in repository: URL) async throws -> Bool {
+        // One line per reflog entry, newest first: a second one appears once a commit, reset or merge
+        // moved the branch. Without a reflog git prints nothing.
+        let arguments = ["rev-list", "--walk-reflogs", "--max-count=2", "refs/heads/\(name)", "--"]
+        let output = try await git(arguments, in: repository).stdoutText
+        return output.split(whereSeparator: \.isNewline).count > 1
+    }
+
     private func refExists(_ ref: String, in repository: URL) async throws -> Bool {
         try await git(["show-ref", "--verify", "--quiet", ref], in: repository, accepting: [0, 1]).succeeded
     }

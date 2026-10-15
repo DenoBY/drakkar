@@ -44,13 +44,14 @@ package enum DrakkarMCPTools {
             ),
             MCPTool(
                 name: listWorkspaces,
-                description: "List the workspaces of this project with their branch and status.",
+                description: "List this workspace, its parent, its child workspaces and their siblings: branch, task, "
+                    + "whether the agent is working, commits ahead, uncommitted files, setup and whether it is merged.",
                 inputSchema: emptySchema
             ),
             MCPTool(
                 name: workspaceStatus,
                 description: "Get the status of one workspace: whether its agent is working, idle or waiting for "
-                    + "input, commits and changed files.",
+                    + "input, commits, changed files, setup errors and whether it is merged.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -110,6 +111,14 @@ package enum DrakkarMCPTools {
                         "Name of another project open in Drakkar to create the same branch in, for a "
                             + "task that spans both repositories (e.g. backend and frontend). Only projects "
                             + "listed by workspace_info."
+                    ),
+                ],
+                "repos": [
+                    "type": "array",
+                    "items": ["type": "string"],
+                    "description": .string(
+                        "Repositories this task changes. For a linked workspace list only the ones the task "
+                            + "needs; omit to use all linked repositories."
                     ),
                 ],
             ],

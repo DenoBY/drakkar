@@ -309,6 +309,9 @@ package enum ProjectNotice: Sendable, Hashable {
     case failure(title: String, detail: String)
     /// Something done that has no place of its own.
     case done(title: String, detail: String)
+    /// Drakkar removed an agent's child workspace merged into its parent: `login-form merged into
+    /// login-redirect · removed`, with Undo while its folders are in the trash.
+    case removedMerged(title: String, undo: DeleteUndo)
 }
 
 /// Totals for the status bar.

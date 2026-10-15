@@ -212,8 +212,10 @@ package final class WorkspaceModel: Identifiable {
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
     /// checked it.
     package internal(set) var busyReasons: [BusyReason]?
-    /// Files with uncommitted changes, nested worktrees left out; for agents' copies and external
-    /// worktrees only, `nil` until ``ProjectStore/refreshBusy()`` read it.
+    /// Files with uncommitted changes, nested worktrees left out, `nil` until read.
+    ///
+    /// Agents' copies and external worktrees get it from ``ProjectStore/refreshBusy()``, workspaces an
+    /// agent made or that have children with their line counts; other workspaces never.
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
@@ -349,6 +351,10 @@ package final class WorkspaceModel: Identifiable {
 
     func update(commitsAhead: Int?) {
         if self.commitsAhead != commitsAhead { self.commitsAhead = commitsAhead }
+    }
+
+    func update(uncommitted: Int?) {
+        if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
     }
 
     func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {

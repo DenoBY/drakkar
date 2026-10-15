@@ -24,19 +24,25 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// Name of another project open in Drakkar that gets the second half of a new linked pair; ignored
     /// when the parent is linked, whose children are pairs already.
     package var alsoIn: String?
+    /// The projects of a linked parent's halves the task changes, `nil` for all of them.
+    ///
+    /// One project makes an ordinary child of that project's half. Ignored for any other parent.
+    package var repos: [String]?
 
     package init(
         task: String,
         name: String,
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
-        alsoIn: String? = nil
+        alsoIn: String? = nil,
+        repos: [String]? = nil
     ) {
         self.task = task
         self.name = name
         self.type = type
         self.base = base
         self.alsoIn = alsoIn
+        self.repos = repos
     }
 }
 
@@ -46,6 +52,10 @@ package enum ChildWorkspaceFailure: Error {
     case disabled
     /// `alsoIn` names no other project open in Drakkar.
     case unknownProject(String)
+    /// `repos` names a project that is not one of the linked parent's halves, which are `valid`.
+    case unknownRepository(String, valid: [String])
+    /// The half of the linked parent in `repos` is in a project that is not open in Drakkar.
+    case repositoryNotOpen(String)
     /// The workspace that asked is no longer listed.
     case parentGone
     /// The creation itself failed.
@@ -56,6 +66,9 @@ package enum ChildWorkspaceFailure: Error {
         switch self {
         case .disabled: "Agents may not create workspaces: it is turned off in Drakkar's Settings."
         case .unknownProject(let name): "No other project named \(name) is open in Drakkar."
+        case .unknownRepository(let name, let valid):
+            "\(name) is not a repository of this linked workspace; use \(valid.joined(separator: ", "))."
+        case .repositoryNotOpen(let name): "Project \(name) is not open in Drakkar."
         case .parentGone: "The workspace this request came from is gone."
         case .creation(let failure): failure.message
         }
@@ -118,7 +131,8 @@ extension ProjectStore {
             return requests.map { _ in .failure(.creation(.notARepository)) }
         }
         guard hasCommits else { return requests.map { _ in .failure(.creation(.needsFirstCommit)) } }
-        var planned = requests.map { childRequest($0, parent: parent) }
+        let routes: [ChildRoute] = requests.map { route($0, parent: parent) }
+        var planned = routes.map { plan($0, parent: parent) }
         let roots = Set(planned.compactMap { try? $0.get() }.flatMap { [project.root] + $0.alsoIn.map(\.projectRoot) })
         var branches: [URL: Set<String>] = [:]
         for root in roots {
@@ -131,7 +145,79 @@ extension ProjectStore {
         let chosen = nameChildren(&planned, takenBranches: branches)
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
-        return await create(planned)
+        async let made = create(planned)
+        let delegated = await createElsewhere(routes)
+        var results = await made
+        for (index, result) in delegated { results[index] = result }
+        return results
+    }
+
+    /// The creation request of a route made here; a failure for one that fails or is made elsewhere.
+    private func plan(_ route: ChildRoute, parent: WorkspaceModel) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure>
+    {
+        switch route {
+        case .here(let request): childRequest(request, parent: parent)
+        case .failed(let failure): .failure(failure)
+        // A placeholder: ``createElsewhere(_:)`` makes it, so it is never named or created here.
+        case .elsewhere: .failure(.parentGone)
+        }
+    }
+
+    /// Has the other projects make the children routed to them, returning each result by its index.
+    private func createElsewhere(_ routes: [ChildRoute]) async -> [Int: ChildWorkspaceResult] {
+        var results: [Int: ChildWorkspaceResult] = [:]
+        for (index, route) in routes.enumerated() {
+            guard case .elsewhere(let store, let half, let request) = route else { continue }
+            results[index] = await store.newChildWorkspaces(parent: half, requests: [request]).first
+        }
+        return results
+    }
+
+    /// Where the child of one request is made.
+    private enum ChildRoute {
+        case here(ChildWorkspaceRequest)
+        /// In another project, under its half of the linked parent.
+        case elsewhere(ProjectStore, WorkspaceModel, ChildWorkspaceRequest)
+        case failed(ChildWorkspaceFailure)
+    }
+
+    /// Decides which project makes the child of `request`: for a linked parent whose `repos` leave this
+    /// project out, the first project listed, under its half of the parent.
+    private func route(_ request: ChildWorkspaceRequest, parent: WorkspaceModel) -> ChildRoute {
+        guard !parent.isMain, let link = app?.link(of: parent), let repos = request.repos?.compactMap(Self.trimmed),
+            !repos.isEmpty
+        else { return .here(request) }
+        let halves = link.members.map(\.projectRoot)
+        var chosen: [URL] = []
+        for repo in repos {
+            guard let root = halves.first(where: { repositoryName(of: $0, matches: repo) }) else {
+                return .failed(.unknownRepository(repo, valid: halves.map(repositoryName(of:))))
+            }
+            if !chosen.contains(root) { chosen.append(root) }
+        }
+        let own = PathKey.normalized(project.root)
+        guard let first = chosen.first, !chosen.contains(where: { PathKey.normalized($0) == own }) else {
+            return .here(request)
+        }
+        guard let store = projectStore(at: first),
+            let member = link.members.first(where: { PathKey.normalized($0.projectRoot) == PathKey.normalized(first) }),
+            let half = store.copies.first(where: { PathKey.normalized($0.path) == PathKey.normalized(member.worktree) })
+        else { return .failed(.repositoryNotOpen(repositoryName(of: first))) }
+        return .elsewhere(store, half, request)
+    }
+
+    /// The name a linked half's project goes by in `repos`: the open project's name, else its folder's.
+    private func repositoryName(of root: URL) -> String {
+        projectStore(at: root)?.project.name ?? root.lastPathComponent
+    }
+
+    private func repositoryName(of root: URL, matches name: String) -> Bool {
+        [repositoryName(of: root), root.lastPathComponent].contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    private static func trimmed(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// The creation request for one task, its name not yet made free.
@@ -149,7 +235,12 @@ extension ProjectStore {
             }
         var alsoIn: [AlsoIn] = []
         if let link = parent.isMain ? nil : app?.link(of: parent) {
-            alsoIn = link.others(than: parent.path).map { half in
+            // `route(_:parent:)` checked the names and kept this project among them.
+            let repos = request.repos?.compactMap(Self.trimmed) ?? []
+            let others = link.others(than: parent.path).filter { half in
+                repos.isEmpty || repos.contains { repositoryName(of: half.projectRoot, matches: $0) }
+            }
+            alsoIn = others.map { half in
                 let halfBranch = branch(of: half.worktree, in: half.projectRoot) ?? link.branch
                 return AlsoIn(
                     projectRoot: half.projectRoot,

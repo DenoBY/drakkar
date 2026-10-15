@@ -192,6 +192,118 @@ struct RemovalContext {
         }
         return RemovalContext(closedProjectAt: root, base: base, app: app, services: services)
     }
+
+    /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
+    /// repository, open in Drakkar or not.
+    func snapshot(of path: URL, mergedTip: String?) async throws -> RemovalSnapshot {
+        let context = self
+        let services = context.services
+        let root = context.root
+        let layout: WorktreeLayout
+        if let known = context.layout {
+            layout = known
+        } else {
+            layout = try await services.worktrees.layout(for: root, settings: context.settings)
+        }
+        let inventory = try await services.inventory.inventory(
+            of: root,
+            legacyFolder: layout.legacyFolder,
+            drakkarRoot: layout.root
+        )
+        let key = PathKey.normalized(path)
+        guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
+            throw RemovalReadError.notListed
+        }
+        let paths: [URL]
+        do {
+            paths = try RemovalSnapshot.members(of: target.worktree.path, in: inventory.entries)
+        } catch {
+            throw RemovalReadError.plan(error)
+        }
+        let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
+        let busy = await services.occupancy.busyReasons(of: entries)
+        var members: [RemovedWorktree] = []
+        for entry in entries {
+            let isTarget = entry.worktree.path == target.worktree.path
+            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
+            var reasons = busy[entry.worktree.path] ?? []
+            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
+            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
+                reasons.append(.drakkarTab)
+            }
+            members.append(
+                try await removedWorktree(
+                    entry,
+                    busy: reasons,
+                    inventory: inventory,
+                    mergedTip: isTarget ? mergedTip : nil,
+                    context: context
+                )
+            )
+        }
+        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
+        return RemovalSnapshot(
+            worktrees: inventory.entries,
+            target: target.worktree.path,
+            members: members,
+            teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
+        )
+    }
+
+    /// Reads the work and the branch of one worktree of a removal.
+    private func removedWorktree(
+        _ entry: ClassifiedWorktree,
+        busy: [BusyReason],
+        inventory: Inventory,
+        mergedTip: String?,
+        context: RemovalContext
+    ) async throws -> RemovedWorktree {
+        let git = context.services.git
+        let root = context.root
+        let base = context.base
+        let path = entry.worktree.path
+        let key = PathKey.normalized(path)
+        var uncommitted: [String] = []
+        var head = entry.worktree.head
+        if !entry.worktree.isPrunable {
+            let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
+            let status = try await git.status(in: path).excluding(nested: nested)
+            uncommitted = status.changes.map(\.path)
+            head = status.head ?? head
+        }
+        let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
+        var unique = 0
+        var merged = false
+        if let branch {
+            unique = try await git.uniqueCommits(branch: branch, in: root)
+            merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
+        } else if let head {
+            // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
+            unique = try await git.commitCount("\(base)..\(head)", in: root)
+        }
+        if let mergedTip, head == mergedTip {
+            unique = 0
+            merged = true
+        }
+        return RemovedWorktree(
+            path: path,
+            kind: entry.kind,
+            branch: branch,
+            lock: entry.lock,
+            isMissing: entry.worktree.isPrunable,
+            busy: busy,
+            uncommitted: uncommitted,
+            uniqueCommits: unique,
+            mergedIntoBase: merged,
+            head: head
+        )
+    }
+
+    /// The project's teardown command, read off the main actor: it may come from a file in the repository.
+    @concurrent
+    private nonisolated static func readTeardown(project: URL, preferences: ProjectPreferences) async -> String? {
+        ProjectWorkspaceSettings.read(project: project, preferences: preferences).teardown
+    }
 }
 
 extension ReviewStore {
@@ -314,112 +426,7 @@ extension ReviewStore {
     /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
     /// repository `context` describes, open in Drakkar or not.
     func removalSnapshot(of path: URL, in context: RemovalContext, mergedTip: String?) async throws -> RemovalSnapshot {
-        let services = context.services
-        let root = context.root
-        let layout: WorktreeLayout
-        if let known = context.layout {
-            layout = known
-        } else {
-            layout = try await services.worktrees.layout(for: root, settings: context.settings)
-        }
-        let inventory = try await services.inventory.inventory(
-            of: root,
-            legacyFolder: layout.legacyFolder,
-            drakkarRoot: layout.root
-        )
-        let key = PathKey.normalized(path)
-        guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
-            throw RemovalReadError.notListed
-        }
-        let paths: [URL]
-        do {
-            paths = try RemovalSnapshot.members(of: target.worktree.path, in: inventory.entries)
-        } catch {
-            throw RemovalReadError.plan(error)
-        }
-        let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
-        let busy = await services.occupancy.busyReasons(of: entries)
-        var members: [RemovedWorktree] = []
-        for entry in entries {
-            let isTarget = entry.worktree.path == target.worktree.path
-            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
-            var reasons = busy[entry.worktree.path] ?? []
-            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
-            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
-                reasons.append(.drakkarTab)
-            }
-            members.append(
-                try await removedWorktree(
-                    entry,
-                    busy: reasons,
-                    inventory: inventory,
-                    mergedTip: isTarget ? mergedTip : nil,
-                    context: context
-                )
-            )
-        }
-        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
-        return RemovalSnapshot(
-            worktrees: inventory.entries,
-            target: target.worktree.path,
-            members: members,
-            teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
-        )
-    }
-
-    /// Reads the work and the branch of one worktree of a removal.
-    private func removedWorktree(
-        _ entry: ClassifiedWorktree,
-        busy: [BusyReason],
-        inventory: Inventory,
-        mergedTip: String?,
-        context: RemovalContext
-    ) async throws -> RemovedWorktree {
-        let git = context.services.git
-        let root = context.root
-        let base = context.base
-        let path = entry.worktree.path
-        let key = PathKey.normalized(path)
-        var uncommitted: [String] = []
-        var head = entry.worktree.head
-        if !entry.worktree.isPrunable {
-            let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
-            let status = try await git.status(in: path).excluding(nested: nested)
-            uncommitted = status.changes.map(\.path)
-            head = status.head ?? head
-        }
-        let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
-        var unique = 0
-        var merged = false
-        if let branch {
-            unique = try await git.uniqueCommits(branch: branch, in: root)
-            merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
-        } else if let head {
-            // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
-            unique = try await git.commitCount("\(base)..\(head)", in: root)
-        }
-        if let mergedTip, head == mergedTip {
-            unique = 0
-            merged = true
-        }
-        return RemovedWorktree(
-            path: path,
-            kind: entry.kind,
-            branch: branch,
-            lock: entry.lock,
-            isMissing: entry.worktree.isPrunable,
-            busy: busy,
-            uncommitted: uncommitted,
-            uniqueCommits: unique,
-            mergedIntoBase: merged,
-            head: head
-        )
-    }
-
-    /// The project's teardown command, read off the main actor: it may come from a file in the repository.
-    @concurrent
-    private nonisolated static func readTeardown(project: URL, preferences: ProjectPreferences) async -> String? {
-        ProjectWorkspaceSettings.read(project: project, preferences: preferences).teardown
+        try await context.snapshot(of: path, mergedTip: mergedTip)
     }
 
     /// Closes the tabs of every worktree of the removal, runs the steps and tells what happened; true when
