@@ -46,6 +46,8 @@ package final class ProjectStore: Identifiable {
     package var isSidebarHidden = false
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
+    /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
+    package internal(set) var workspaceConfigRevision = 0
     package internal(set) var renaming: RenameTarget?
     package internal(set) var creatingWorkspace: PendingWorkspace?
     /// How far copying files into the workspace being created has got; `nil` before the first report.

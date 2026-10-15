@@ -100,6 +100,10 @@ extension ProjectStore {
         }
     }
 
+    private nonisolated static func isWorkspaceConfig(_ path: String) -> Bool {
+        path.hasSuffix("/\(WorkspaceConfig.relativePath)") || path.hasSuffix("/.worktreeinclude")
+    }
+
     func startWatching() {
         guard watchTask == nil else { return }
         let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
@@ -107,6 +111,9 @@ extension ProjectStore {
             for await events in changes {
                 guard let self else { return }
                 if self.repository == .plainFolder { continue }
+                if events.isEmpty || events.contains(where: { Self.isWorkspaceConfig($0.path) }) {
+                    self.workspaceConfigRevision += 1
+                }
                 if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
             }
         }

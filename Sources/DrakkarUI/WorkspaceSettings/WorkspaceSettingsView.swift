@@ -12,7 +12,7 @@ enum WorkspaceSettingsMetrics {
     static let bodyInsets = EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16)
     static let footerPadding: CGFloat = 14
     static let chipHeight: CGFloat = 20
-    static let chipPadding: CGFloat = 7
+    static let chipPadding: CGFloat = 8
     static let chipRadius: CGFloat = 4
     static let sharingWidth: CGFloat = 120
     static let sharingHeight: CGFloat = 26
@@ -37,6 +37,7 @@ struct WorkspaceSettingsView: View {
     /// The body scrolls inside a card shorter than its content.
     var scrolls: Bool
     var done: () -> Void
+    var cancel: () -> Void
     var askClaude: () -> Void
     var addFiles: () -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -123,8 +124,10 @@ struct WorkspaceSettingsView: View {
             .font(fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size))
             .foregroundStyle(color.color)
             .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, WorkspaceSettingsMetrics.chipPadding)
             .frame(height: WorkspaceSettingsMetrics.chipHeight)
+            .fixedSize()
             .overlay(
                 RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.chipRadius)
                     .strokeBorder(Theme.Color.borderControl.color)
@@ -254,10 +257,13 @@ struct WorkspaceSettingsView: View {
         let mono = fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size)
         let name = Text("$DRAKKAR_WORKSPACE").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let index = Text("$DRAKKAR_WORKSPACE_INDEX").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        return Text("Both get \(name) (ws-4) and \(index) (4) — use the index for ports.")
-            .font(fonts.small)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
+        let key = Text("$DRAKKAR_WORKSPACE_KEY").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        return Text(
+            "Setup and teardown get \(name) (ws-4), \(index) (4) for ports and \(key) (ws_4) for database names."
+        )
+        .font(fonts.small)
+        .foregroundStyle(Theme.Color.textMuted.color)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Footer
@@ -285,8 +291,23 @@ struct WorkspaceSettingsView: View {
                     + "\(WorkspaceConfig.relativePath). You send it."
             )
             Spacer(minLength: 0)
+            if !form.isFromRepository {
+                Button(action: cancel) {
+                    Text("Cancel")
+                        .font(fonts.field)
+                        .foregroundStyle(Theme.Color.textBody.color)
+                        .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
+                        .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                .strokeBorder(Theme.Color.borderControl.color)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .settingsButtonStyle()
+            }
             Button(action: done) {
-                Text("Done")
+                Text(form.isFromRepository ? "Close" : "Done")
                     .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.backdrop.color)

@@ -14,7 +14,7 @@ package final class WelcomeSidebar: Surface {
         title: "Projects"
     )
     private let settings = WelcomeNavRow(
-        icon: PathIconView(WelcomeIcon.gear, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
+        icon: PathIconView(Icon.gear.pathData, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
         title: "Settings"
     )
     private let footerLine = Surface(background: Theme.Color.borderDivider)
