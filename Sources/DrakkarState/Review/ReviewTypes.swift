@@ -479,7 +479,7 @@ package struct DeleteFacts {
     package var removed: RemovedWorktree
     /// Agents' copies and other worktrees removed with it, deepest first.
     package var children: [RemovedWorktree]
-    /// The project's teardown command, run in the workspace first; `nil` without one.
+    /// The project's teardown command, run in the workspace right before its folder goes; `nil` without one.
     package var teardown: String?
     /// The linked workspace the workspace belongs to, `nil` for an ordinary one: Delete then offers
     /// Delete both and Unlink (`ReviewRollback.dc.html`, block 5).
@@ -553,7 +553,7 @@ package struct LinkedRemoval {
     package var removed: RemovedWorktree
     /// Agents' copies and other worktrees removed with it, deepest first.
     package var children: [RemovedWorktree]
-    /// Its project's teardown command, run in the worktree first; `nil` without one.
+    /// Its project's teardown command, run in the worktree right before its folder goes; `nil` without one.
     package var teardown: String?
     /// The agent of its tab when its project is open, `nil` without one.
     package var agent: AgentKind?

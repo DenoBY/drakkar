@@ -91,8 +91,8 @@ struct WorktreeRemovalPlanTests {
         )
     }
 
-    @Test("Teardown runs first and its failure does not stop the removal")
-    func teardownFirst() throws {
+    @Test("Teardown runs after the nested copies, right before the target, and its failure does not stop the removal")
+    func teardownBeforeTarget() throws {
         let result = try plan(
             Self.wsPath,
             [main, workspace, agent()],
@@ -101,8 +101,12 @@ struct WorktreeRemovalPlanTests {
             choice: RemovalChoice(deleteBranch: .keep)
         )
         let steps = try #require(stepsOf(result))
-        #expect(steps.first == .teardown(url(Self.wsPath)))
-        #expect(steps.first?.continuesOnFailure == true)
+        #expect(Array(steps.prefix(3)) == [
+            .remove(url(Self.agentPath), force: .none),
+            .teardown(url(Self.wsPath)),
+            .remove(url(Self.wsPath), force: .none),
+        ])
+        #expect(RemovalStep.teardown(url(Self.wsPath)).continuesOnFailure == true)
         #expect(steps.contains(.teardown(url(Self.agentPath))) == false)
         #expect(RemovalStep.remove(url(Self.wsPath), force: .none).continuesOnFailure == false)
     }
@@ -292,9 +296,9 @@ struct WorktreeRemovalPlanTests {
         )
         #expect(
             stepsOf(result) == [
-                .teardown(url("/tmp/ext")),
                 .remove(url("/tmp/ext/.claude/worktrees/a"), force: .none),
                 .remove(url("/tmp/ext/vendor/lib"), force: .dirty),
+                .teardown(url("/tmp/ext")),
                 .remove(url("/tmp/ext"), force: .none),
                 .deleteBranch("wa", force: false),
                 .keepBranch("lib", uniqueCommits: 0),
