@@ -119,7 +119,8 @@ package final class ProjectStore: Identifiable {
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     @ObservationIgnored var closedMainTabs: [PaneLayout] = []
-    /// Changes when a workspace is created, so a git refresh started before knows its list is old.
+    /// Changes when a workspace is created or its branch renamed, so a git refresh started before knows
+    /// its list is old.
     @ObservationIgnored var workspaceGeneration = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
