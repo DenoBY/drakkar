@@ -2,59 +2,20 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the New workspace form, from `NewWorkspace.dc.html`.
-private enum NewWorkspaceMetrics {
-    static let dialogWidth: CGFloat = 600
-    /// Padding of the form inside the dialog.
-    static let inset: CGFloat = 16
-    /// Gap between the Agent and Based on columns.
-    static let columnGap: CGFloat = 12
-    /// Height of a label or hint line.
-    static let line: CGFloat = 16
-    /// Gap between a label and its field.
-    static let labelGap: CGFloat = 6
-    /// Gap between the groups of the form.
-    static let groupGap: CGFloat = 16
-    static let baseLabelWidth: CGFloat = 200
-    static let nameLabelWidth: CGFloat = 100
-    static let optionalWidth: CGFloat = 60
-    /// Error dot of a name that cannot be used, and the text after it.
-    static let errorDot: CGFloat = 7
-    static let errorDotTop: CGFloat = 5
-    static let errorTextOffset: CGFloat = 13
-    static let errorLinkGap: CGFloat = 12
-    static let folderHintGap: CGFloat = 16
-    /// The Advanced toggle: its row, its pull to the left and the summary after it.
-    static let advancedHeight: CGFloat = 26
-    static let advancedPull: CGFloat = 8
-    static let advancedIcon: CGFloat = 10
-    static let summaryGap: CGFloat = 2
-    static let summaryTop: CGFloat = 5
-    /// The open Advanced section: its indent, rows and gaps.
-    static let advancedGap: CGFloat = 10
-    static let advancedIndent: CGFloat = 16
-    static let checkboxHeight: CGFloat = 22
-    static let setupNoteHeight: CGFloat = 18
-    static let bottom: CGFloat = 4
-    static let baseMenuMinWidth: CGFloat = 300
-    /// The Based on select.
-    static let selectPadding: CGFloat = 10
-    static let selectIcon: CGFloat = 13
-    static let selectNameX: CGFloat = 31
-    static let selectGap: CGFloat = 8
-    static let selectChevron: CGFloat = 10
-    static let selectReserve: CGFloat = 60
-    /// `⎇ worktree-ws-4` under the name.
-    static let captionIcon: CGFloat = 12
-    static let captionTextX: CGFloat = 18
-}
-
-/// The New workspace form (⇧⌘N): agent, base branch, optional name, copied files and setup script.
+/// The New workspace form (⇧⌘N): agent, base branch, and the branch `type / name`.
+///
+/// Setup, teardown and the copied files are the project's Workspace settings; one line here leads there.
 @MainActor
 final class NewWorkspaceDialog {
+    /// Opens the project's Workspace settings, from "Setup, teardown, copy: project Workspace settings…".
+    var onOpenWorkspaceSettings: (() -> Void)?
+    /// Opens Settings at the branch types, from "Edit types…" in the type menu.
+    var onEditBranchTypes: (() -> Void)?
+
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
     private let dialog: DialogView
+    private let create = ChromeButton("Create workspace", style: .primary)
     /// The caller does not hold the dialog, yet its buttons and resizing run through it.
     private var openSelf: NewWorkspaceDialog?
 
@@ -62,7 +23,6 @@ final class NewWorkspaceDialog {
         self.project = project
         body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs)
         let cancel = ChromeButton("Cancel", style: .plain)
-        let create = ChromeButton("Create workspace", style: .primary)
         create.toolTip = "Create the worktree and open its tab (⌘↵)"
         let accessory = TextLabel(
             "\(project.project.name) · This Mac",
@@ -79,14 +39,19 @@ final class NewWorkspaceDialog {
         )
         dialog.requiresCommandForDefault = true
         cancel.onPress = { [weak self] in self?.close() }
-        create.onPress = { [weak self] in self?.create() }
+        create.onPress = { [weak self] in self?.submit() }
         dialog.onCancel = { [weak self] in self?.close() }
-        dialog.onDefault = { [weak self] in self?.create() }
+        dialog.onDefault = { [weak self] in self?.submit() }
         body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
-        body.onSubmit = { [weak self] in self?.create() }
-        body.onOpenTaken = { [weak self] workspace in
+        body.onSubmit = { [weak self] in self?.submit() }
+        body.onValidity = { [weak self] canCreate in self?.create.isEnabled = canCreate }
+        body.onOpenWorkspaceSettings = { [weak self] in
             self?.close()
-            self?.project?.open(workspace)
+            self?.onOpenWorkspaceSettings?()
+        }
+        body.onEditBranchTypes = { [weak self] in
+            self?.close()
+            self?.onEditBranchTypes?()
         }
     }
 
@@ -96,14 +61,14 @@ final class NewWorkspaceDialog {
     }
 
     private func close() {
+        body.stopChecking()
         dialog.close()
         openSelf = nil
     }
 
-    private func create() {
+    private func submit() {
         guard let project, let request = body.request() else { return }
         close()
-        project.rememberSetupCommand(body.setupCommand)
         Task { await project.newWorkspace(request) }
     }
 }
@@ -112,15 +77,22 @@ final class NewWorkspaceDialog {
 private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     var onSubmit: (() -> Void)?
-    var onOpenTaken: ((WorkspaceModel) -> Void)?
+    var onValidity: ((Bool) -> Void)?
+    var onOpenWorkspaceSettings: (() -> Void)?
+    var onEditBranchTypes: (() -> Void)?
     let nameField = FieldBox(placeholder: "")
 
     private weak var project: ProjectStore?
+    /// The next free `ws-N`: the folder, and the branch while no name is typed.
     private let suggestedName: String
     private let refs: [BranchRef]
+    private let branchTypes: [String]
     private var base: String
     private var agent: AgentKind = .claude
-    private var advancedOpen = false
+    private var branchType: String?
+    /// The problem of the branch last checked, with what it was checked for.
+    private var checked: BranchCheck?
+    private var checkTask: Task<Void, Never>?
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -136,81 +108,60 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         ],
         selectedIndex: 0
     )
-    private let baseButton = BaseSelect()
+    private let baseButton = FormSelect(icon: .branch, iconColor: Theme.Color.statusRemote)
     private let baseNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let nameLabel = TextLabel("Name", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let optional = TextLabel("optional", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let branchHint = IconCaption(icon: .branch, color: Theme.Color.statusRemote)
-    private let folderHint = IconCaption(icon: .folder, color: Theme.Color.textMuted)
-    private let nameNotes = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let takenDot = StatusDotView(.error, diameter: Metrics.dotMedium)
-    private let takenText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
-    private let openTaken = ChromeButton("Open it", style: .link)
-    private let useFree = ChromeButton("", style: .link)
-    private let advanced = ChromeButton("Advanced", icon: .chevronRight, style: .plain)
-    private let advancedSummary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let copyFiles: Checkbox
-    private let setupLabel = TextLabel("Run setup script", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let setupField: FieldBox
-    private let setupNote: TextLabel
-    private let copyCandidates: [String]
+    private let branchLabel = TextLabel("Branch", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let optional = TextLabel("name optional", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let typeButton = FormSelect()
+    private let slash = TextLabel("/", font: Typography.monoRow, color: Theme.Color.textMuted)
+    private let branchPreview = IconCaption(icon: .branch, color: Theme.Color.statusRemote)
+    private let folderPreview = IconCaption(icon: .folder, color: Theme.Color.textMuted)
+    private let branchNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let problemDot = StatusDotView(.error, diameter: NewWorkspaceMetrics.errorDot)
+    private let problemText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
+    private let useFree = RichLink()
+    private let settingsIcon = IconView(.gear, size: NewWorkspaceMetrics.settingsIcon, color: Theme.Color.textMuted)
+    private let settingsText = TextLabel(
+        "Setup, teardown, copy: project",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private let settingsLink = ChromeButton("Workspace settings…", style: .link)
+    private let settingsSource = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
         self.project = project
         self.suggestedName = suggestedName
         self.refs = refs
         base = project.main.branch ?? "HEAD"
-        copyCandidates = project.untrackedCopyCandidates()
-        copyFiles = Checkbox(
-            "Copy untracked files",
-            note: copyCandidates.isEmpty ? "nothing found" : copyCandidates.joined(separator: ", "),
-            isOn: !copyCandidates.isEmpty,
-            font: DesignTokens.Text.small.nsFont
-        )
-        setupField = FieldBox(text: project.setupCommand ?? "", placeholder: "uv sync")
-        setupNote = TextLabel(
-            "Runs in the new folder before the agent starts. Saved for \(project.project.name).",
-            style: DesignTokens.Text.small,
-            color: Theme.Color.textMuted
-        )
+        branchTypes = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        branchType = branchTypes.first
         super.init(frame: .zero)
         nameField.field.placeholderAttributedString = NSAttributedString(
-            string: "\(suggestedName) · auto",
+            string: suggestedName,
             attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: Typography.monoRow]
         )
         nameField.field.delegate = self
-        advanced.textFont = DesignTokens.Text.small.nsFont
-        advanced.iconSize = NewWorkspaceMetrics.advancedIcon
-        useFree.textFont = DesignTokens.Text.small.nsFont
-        openTaken.textFont = DesignTokens.Text.small.nsFont
+        settingsLink.textFont = DesignTokens.Text.small.nsFont
+        settingsLink.toolTip = "Setup and teardown commands and the files copied into each new workspace"
+        settingsLink.onPress = { [weak self] in self?.onOpenWorkspaceSettings?() }
+        settingsSource.alignment = .right
+        settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
         agents.onChange = { [weak self] index in
             self?.agent = index == 0 ? .claude : .shell
             self?.update()
         }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
-        advanced.onPress = { [weak self] in
-            guard let self else { return }
-            self.advancedOpen.toggle()
-            self.update()
-            self.onResize?()
-        }
-        copyFiles.onChange = { [weak self] _ in self?.update() }
+        typeButton.onPress = { [weak self] in self?.showTypeMenu() }
         useFree.onPress = { [weak self] in
-            guard let self, let project = self.project else { return }
-            self.nameField.field.stringValue = project.freeName(basedOn: self.typedName ?? self.suggestedName)
-            self.update()
-            self.onResize?()
-        }
-        openTaken.onPress = { [weak self] in
-            guard let self, let name = self.typedName,
-                let workspace = self.project?.workspaces.first(where: { $0.folderName == name || $0.name == name })
-            else { return }
-            self.onOpenTaken?(workspace)
+            guard let self, let suggestion = self.checked?.suggestion else { return }
+            self.nameField.field.stringValue = suggestion
+            self.nameDidChange()
         }
         [
-            agentLabel, baseLabel, agents, baseButton, baseNote, nameLabel, optional, nameField, branchHint, folderHint,
-            nameNotes, takenDot, takenText, openTaken, useFree, advanced, advancedSummary, copyFiles, setupLabel,
-            setupField, setupNote,
+            agentLabel, baseLabel, agents, baseButton, baseNote, branchLabel, optional, typeButton, slash, nameField,
+            branchPreview, folderPreview, branchNote, problemDot, problemText, useFree, settingsIcon, settingsText,
+            settingsLink, settingsSource,
         ]
         .forEach(addSubview)
         update()
@@ -221,28 +172,75 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         fatalError("init(coder:) is not supported")
     }
 
+    /// What the branch is made of: the chosen type and the typed name.
+    private struct BranchInput: Equatable {
+        var type: String?
+        var name: String?
+    }
+
+    /// What the last check found for an input; "Use …" offers `suggestion`.
+    private struct BranchCheck {
+        var input: BranchInput
+        var problem: BranchNameProblem?
+        var suggestion: String?
+    }
+
     private var typedName: String? {
         let text = nameField.field.stringValue.trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : text
     }
 
-    /// What is wrong with the typed name; an empty field means the next `ws-N`.
-    private var nameProblem: WorkspaceNameProblem? {
-        guard let typedName, let project else { return nil }
-        return project.nameProblem(typedName)
+    private var input: BranchInput { BranchInput(type: branchType, name: typedName) }
+
+    /// The problem of the branch in the fields; `nil` while it is being checked or when it can be used.
+    private var currentProblem: (problem: BranchNameProblem, suggestion: String?)? {
+        guard let checked, checked.input == input, let problem = checked.problem else { return nil }
+        return (problem, checked.suggestion)
     }
 
-    /// The request, or `nil` while the name cannot be used.
+    /// The request, or `nil` while the branch cannot be used.
     func request() -> NewWorkspaceRequest? {
-        guard nameProblem == nil else { return nil }
-        return NewWorkspaceRequest(branchName: typedName, base: base, agent: agent)
+        guard currentProblem == nil else { return nil }
+        return NewWorkspaceRequest(branchType: branchType, branchName: typedName, base: base, agent: agent)
     }
 
-    /// The setup script typed in the form, kept for the project until Workspace settings replace it.
-    var setupCommand: String? {
-        let setup = setupField.field.stringValue.trimmingCharacters(in: .whitespaces)
-        return setup.isEmpty ? nil : setup
+    /// Stops a branch check still waiting; the form is closing.
+    func stopChecking() {
+        checkTask?.cancel()
+        checkTask = nil
     }
+
+    private func nameDidChange() {
+        update()
+        onResize?()
+        scheduleCheck()
+    }
+
+    /// Checks the branch once typing pauses: git is asked for the branch list each time.
+    private func scheduleCheck() {
+        checkTask?.cancel()
+        let input = input
+        guard input.name != nil else {
+            checked = nil
+            return
+        }
+        checkTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.checkDelay)
+            guard !Task.isCancelled, let project = self?.project else { return }
+            let problem = await project.branchNameProblem(type: input.type, name: input.name)
+            var suggestion: String?
+            if case .taken = problem, let name = input.name {
+                suggestion = await project.freeBranchName(type: input.type, name: name)
+            }
+            // Re-check after await: the fields may have changed or the form closed.
+            guard !Task.isCancelled, let self, self.input == input else { return }
+            self.checked = BranchCheck(input: input, problem: problem, suggestion: suggestion)
+            self.update()
+            self.onResize?()
+        }
+    }
+
+    private static let checkDelay = Duration.milliseconds(250)
 
     private func update() {
         guard let project else { return }
@@ -253,34 +251,66 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             ? ref.map { String($0.target.prefix(7)) } : (isWorkspaceBranch ? "workspace" : nil)
         baseButton.show(name: base, extra: extra ?? "")
         baseNote.attributedStringValue = baseNoteText(project)
+        typeButton.show(name: branchType ?? "no type", muted: branchType == nil)
 
-        let shownName = typedName ?? suggestedName
-        let prefix = project.app?.settings.branchPrefix ?? "worktree-"
-        let folder = project.app?.settings.worktreesFolder ?? ".worktrees"
-        branchHint.text = prefix + shownName
-        folderHint.text = "\(folder)/\(shownName)"
-        nameNotes.stringValue =
-            (agent == .claude ? "The tab shows the session’s title once claude names it.\n" : "")
-            + "Rename later: the branch follows, the folder stays."
-        let problem = nameProblem
-        let taken = problem == .taken
+        let branch = typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
+        branchPreview.text = branch
+        let folder = project.newWorkspaceFolder(named: suggestedName)
+        folderPreview.text =
+            folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
+        branchNote.stringValue = noteText()
+
+        let problem = currentProblem
         nameField.isInvalid = problem != nil
-        [branchHint, folderHint, nameNotes].forEach { $0.isHidden = problem != nil }
-        [takenDot, takenText].forEach { $0.isHidden = problem == nil }
-        [openTaken, useFree].forEach { $0.isHidden = !taken }
-        if let problem, let typedName {
-            takenText.stringValue = taken ? "Taken: workspace \(typedName) already exists" : problem.message
-            if taken { useFree.title = "Use \(project.freeName(basedOn: typedName))" }
+        [branchPreview, branchNote].forEach { $0.isHidden = problem != nil }
+        folderPreview.isHidden = problem != nil || folder == nil
+        [problemDot, problemText].forEach { $0.isHidden = problem == nil }
+        useFree.isHidden = problem?.suggestion == nil
+        if let problem {
+            switch problem.problem {
+            case .taken(let branch):
+                problemText.attributedStringValue = Self.problemText([
+                    ("Taken: branch ", false), (branch, true), (" exists", false),
+                ])
+            case .noLetters, .invalid:
+                problemText.attributedStringValue = Self.problemText([(problem.problem.message, false)])
+            }
+            if let suggestion = problem.suggestion {
+                useFree.show([("Use ", false), (BranchName.compose(type: branchType, name: suggestion), true)])
+            }
         }
-        advanced.icon = advancedOpen ? .chevronDown : .chevronRight
-        let copied =
-            copyFiles.isOn && !copyCandidates.isEmpty
-            ? "copy " + copyCandidates.joined(separator: ", ") : "no files copied"
-        let setup = setupField.field.stringValue.isEmpty ? "" : " · setup: " + setupField.field.stringValue
-        advancedSummary.stringValue = copied + setup
-        advancedSummary.isHidden = advancedOpen
-        [copyFiles, setupLabel, setupField, setupNote].forEach { $0.isHidden = !advancedOpen }
+        onValidity?(problem == nil)
         needsLayout = true
+    }
+
+    /// The note under the preview: what the folder and the branch are called and when that changes.
+    private func noteText() -> String {
+        guard let typedName else {
+            let later = (branchType.map { "\($0)/" } ?? "") + "<session title>"
+            return "No name: the branch is \(suggestedName) until its first push; "
+                + "Push and Create PR offer \(later) and rename it."
+        }
+        let listed = BranchName.slug(from: typedName)
+        return "The folder keeps \(suggestedName); the workspace is listed as \(listed). "
+            + "Rename later: the branch follows, the folder stays."
+    }
+
+    private static func problemText(_ parts: [(text: String, mono: Bool)]) -> NSAttributedString {
+        let color = Theme.Color.statusError.nsColor
+        let text = NSMutableAttributedString()
+        for part in parts {
+            let font = part.mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
+            text.append(NSAttributedString(string: part.text, attributes: [.font: font, .foregroundColor: color]))
+        }
+        return text
+    }
+
+    /// Where setup and teardown come from, at the right of the Workspace settings line.
+    private static func sourceText(_ settings: WorkspaceSettingsSnapshot) -> String {
+        switch settings.source {
+        case .repoFile: "from .drakkar/workspace.json"
+        case .drakkar: settings.setup == nil && settings.teardown == nil ? "" : "saved in Drakkar"
+        }
     }
 
     private func baseNoteText(_ project: ProjectStore) -> NSAttributedString {
@@ -319,6 +349,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         return text
     }
 
+    // MARK: - Menus
+
     private func showBaseMenu() {
         guard let window, let project else { return }
         var entries: [MenuEntry] = []
@@ -346,13 +378,43 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         let menu = PopupMenu(
             entries,
-            width: max(NewWorkspaceMetrics.baseMenuMinWidth, baseButton.frame.width),
+            width: max(NewWorkspaceMetrics.menuMinWidth, baseButton.frame.width),
             searchPlaceholder: "Search branches"
         )
         baseButton.isOpen = true
         let anchor = baseButton.convert(baseButton.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.baseButton.isOpen = false
         }
+    }
+
+    /// Types from Settings, then "no type", then "Edit types…".
+    private func showTypeMenu() {
+        guard let window else { return }
+        func choice(_ title: String, type: String?) -> MenuItem {
+            var item = MenuItem(title) { [weak self] in self?.choose(type: type) }
+            item.isSelected = type == branchType
+            item.tick = type == branchType
+            return item
+        }
+        var entries: [MenuEntry] = branchTypes.map { .item(choice($0, type: $0)) }
+        if !entries.isEmpty { entries.append(.divider) }
+        var none = choice("no type", type: nil)
+        none.hint = "The branch is just the name"
+        entries.append(.item(none))
+        entries.append(.divider)
+        var edit = MenuItem("Edit types…", icon: .gear) { [weak self] in self?.onEditBranchTypes?() }
+        edit.hint = "Settings › Workspaces & Git"
+        entries.append(.item(edit))
+        let menu = PopupMenu(entries, width: NewWorkspaceMetrics.typeMenuWidth)
+        typeButton.isOpen = true
+        let anchor = typeButton.convert(typeButton.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.typeButton.isOpen = false
+        }
+    }
+
+    private func choose(type: String?) {
+        branchType = type
+        nameDidChange()
     }
 
     // MARK: - Layout
@@ -387,68 +449,83 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         set(baseNote, NSRect(x: inset, y: y, width: inner, height: noteHeight))
         y += noteHeight + Dims.groupGap
 
-        set(nameLabel, NSRect(x: inset, y: y, width: Dims.nameLabelWidth, height: Dims.line))
+        set(branchLabel, NSRect(x: inset, y: y, width: Dims.branchLabelWidth, height: Dims.line))
         set(optional, NSRect(x: width - inset - Dims.optionalWidth, y: y, width: Dims.optionalWidth, height: Dims.line))
         optional.alignment = .right
         y += Dims.line + Dims.labelGap
-        set(nameField, NSRect(x: inset, y: y, width: inner, height: DesignTokens.Size.field))
+        set(typeButton, NSRect(x: inset, y: y, width: Dims.typeWidth, height: DesignTokens.Size.field))
+        let slashX = inset + Dims.typeWidth + Dims.slashGap
+        let slashWidth = slash.fittingWidth
+        let slashHeight = slash.fittingSize.height
+        set(
+            slash,
+            NSRect(
+                x: slashX,
+                y: y + (DesignTokens.Size.field - slashHeight) / 2,
+                width: slashWidth,
+                height: slashHeight
+            )
+        )
+        let nameX = slashX + slashWidth + Dims.slashGap
+        set(nameField, NSRect(x: nameX, y: y, width: width - inset - nameX, height: DesignTokens.Size.field))
         y += DesignTokens.Size.field + Dims.labelGap
-        if nameProblem != nil {
-            set(takenDot, NSRect(x: inset, y: y + Dims.errorDotTop, width: Dims.errorDot, height: Dims.errorDot))
+        if currentProblem != nil {
+            set(problemDot, NSRect(x: inset, y: y + Dims.errorDotTop, width: Dims.errorDot, height: Dims.errorDot))
             let textX = inset + Dims.errorTextOffset
-            let textWidth = takenText.fittingWidth
-            set(takenText, NSRect(x: textX, y: y, width: textWidth, height: Dims.line))
-            let openWidth = openTaken.intrinsicContentSize.width
-            let openX = textX + textWidth + Dims.errorLinkGap
-            set(openTaken, NSRect(x: openX, y: y, width: openWidth, height: Dims.line))
-            let freeX = openX + openWidth + Dims.errorLinkGap
-            set(useFree, NSRect(x: freeX, y: y, width: useFree.intrinsicContentSize.width, height: Dims.line))
+            let textWidth = min(problemText.fittingWidth, inner - Dims.errorTextOffset)
+            set(problemText, NSRect(x: textX, y: y, width: textWidth, height: Dims.line))
+            let linkX = textX + textWidth + Dims.errorLinkGap
+            set(
+                useFree,
+                NSRect(
+                    x: linkX,
+                    y: y,
+                    width: max(0, min(useFree.fittingWidth, width - inset - linkX)),
+                    height: Dims.line
+                )
+            )
             y += Dims.line + Dims.groupGap
         } else {
-            let branchWidth = branchHint.fittingWidth
-            set(branchHint, NSRect(x: inset, y: y, width: branchWidth, height: Dims.line))
-            let folderX = inset + branchWidth + Dims.folderHintGap
-            set(folderHint, NSRect(x: folderX, y: y, width: folderHint.fittingWidth, height: Dims.line))
+            let branchWidth = min(branchPreview.fittingWidth, inner)
+            set(branchPreview, NSRect(x: inset, y: y, width: branchWidth, height: Dims.line))
+            if !folderPreview.isHidden {
+                let folderWidth = folderPreview.fittingWidth
+                var folderX = inset + branchWidth + Dims.previewGap
+                // Wraps under the branch, as the board's flex row does, when both do not fit.
+                if folderX + folderWidth > width - inset {
+                    folderX = inset
+                    y += Dims.line + Dims.previewLineGap
+                }
+                set(
+                    folderPreview,
+                    NSRect(x: folderX, y: y, width: min(folderWidth, width - inset - folderX), height: Dims.line)
+                )
+            }
             y += Dims.line + Dims.labelGap
-            let notesHeight = nameNotes.fittingHeight(width: inner)
-            set(nameNotes, NSRect(x: inset, y: y, width: inner, height: notesHeight))
+            let notesHeight = branchNote.fittingHeight(width: inner)
+            set(branchNote, NSRect(x: inset, y: y, width: inner, height: notesHeight))
             y += notesHeight + Dims.groupGap
         }
 
-        let advancedWidth = advanced.intrinsicContentSize.width
-        let advancedX = inset - Dims.advancedPull
-        set(advanced, NSRect(x: advancedX, y: y, width: advancedWidth, height: Dims.advancedHeight))
-        set(
-            advancedSummary,
-            NSRect(
-                x: advancedX + advancedWidth + Dims.summaryGap,
-                y: y + Dims.summaryTop,
-                width: inner - advancedWidth,
-                height: Dims.line
-            )
-        )
-        y += Dims.advancedHeight
-        if advancedOpen {
-            y += Dims.advancedGap
-            let left = inset + Dims.advancedIndent
-            let fieldWidth = width - inset - left
-            set(copyFiles, NSRect(x: left, y: y, width: fieldWidth, height: Dims.checkboxHeight))
-            y += Dims.checkboxHeight + Dims.advancedGap
-            set(setupLabel, NSRect(x: left, y: y, width: fieldWidth, height: Dims.line))
-            y += Dims.line + Dims.labelGap
-            set(setupField, NSRect(x: left, y: y, width: fieldWidth, height: DesignTokens.Size.field))
-            y += DesignTokens.Size.field + Dims.labelGap
-            set(setupNote, NSRect(x: left, y: y, width: fieldWidth, height: Dims.setupNoteHeight))
-            y += Dims.setupNoteHeight
-        }
+        let lineHeight = Dims.settingsLine
+        let iconTop = (lineHeight - Dims.settingsIcon) / 2
+        set(settingsIcon, NSRect(x: inset, y: y + iconTop, width: Dims.settingsIcon, height: Dims.settingsIcon))
+        let textX = inset + Dims.settingsIcon + Dims.settingsGap
+        let textWidth = settingsText.fittingWidth
+        set(settingsText, NSRect(x: textX, y: y, width: textWidth, height: lineHeight))
+        let linkX = textX + textWidth + Dims.wordGap
+        let linkWidth = settingsLink.intrinsicContentSize.width
+        set(settingsLink, NSRect(x: linkX, y: y, width: linkWidth, height: lineHeight))
+        let sourceX = linkX + linkWidth + Dims.settingsGap
+        set(settingsSource, NSRect(x: sourceX, y: y + 1, width: max(0, width - inset - sourceX), height: Dims.line))
+        y += lineHeight
         return y + Dims.bottom
     }
 
     // MARK: - Name field
 
     func controlTextDidChange(_ notification: Notification) {
-        update()
-        onResize?()
+        nameDidChange()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -457,101 +534,5 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             return true
         }
         return false
-    }
-}
-
-/// The Based on select: `⎇ main  a41c9e2  ▾`.
-private final class BaseSelect: Surface {
-    var onPress: (() -> Void)?
-    var isOpen = false {
-        didSet { background = isOpen ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal }
-    }
-    private let icon = IconView(.branch, size: NewWorkspaceMetrics.selectIcon, color: Theme.Color.statusRemote)
-    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
-    private let extra = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let chevron = IconView(.chevronDown, size: NewWorkspaceMetrics.selectChevron, color: Theme.Color.textMuted)
-
-    init() {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.sm
-        )
-        [icon, name, extra, chevron].forEach(addSubview)
-        showsPointingHand = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(name: String, extra: String) {
-        self.name.stringValue = name
-        self.extra.stringValue = extra
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = NewWorkspaceMetrics
-        let height = bounds.height
-        icon.frame = NSRect(
-            x: Dims.selectPadding,
-            y: (height - Dims.selectIcon) / 2,
-            width: Dims.selectIcon,
-            height: Dims.selectIcon
-        )
-        let nameWidth = min(name.fittingWidth, bounds.width - Dims.selectReserve)
-        place(name, x: Dims.selectNameX, height: height, width: nameWidth)
-        chevron.frame = NSRect(
-            x: bounds.width - Dims.selectPadding - Dims.selectChevron,
-            y: (height - Dims.selectChevron) / 2,
-            width: Dims.selectChevron,
-            height: Dims.selectChevron
-        )
-        let extraX = Dims.selectNameX + nameWidth + Dims.selectGap
-        place(extra, x: extraX, height: height, width: max(0, chevron.frame.minX - Dims.selectGap - extraX))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onPress?()
-    }
-}
-
-/// A mono caption with a small icon: `⎇ worktree-ws-4`.
-private final class IconCaption: FlippedView {
-    private let icon: IconView
-    private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    var text: String {
-        get { label.stringValue }
-        set { label.stringValue = newValue }
-    }
-
-    init(icon: Icon, color: RGBA) {
-        self.icon = IconView(icon, size: NewWorkspaceMetrics.captionIcon, color: color)
-        super.init(frame: .zero)
-        addSubview(self.icon)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var fittingWidth: CGFloat { NewWorkspaceMetrics.captionTextX + label.fittingWidth }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = NewWorkspaceMetrics
-        icon.frame = NSRect(
-            x: 0,
-            y: (bounds.height - Dims.captionIcon) / 2,
-            width: Dims.captionIcon,
-            height: Dims.captionIcon
-        )
-        place(label, x: Dims.captionTextX, height: bounds.height, width: bounds.width - Dims.captionTextX)
     }
 }

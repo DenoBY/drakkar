@@ -179,7 +179,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
             guard let self, let window = self.window else { return }
-            NewWorkspaceDialog(project: project, suggestedName: name, refs: refs).show(in: window)
+            let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs)
+            // Workspaces & Git until the project's own Workspace settings window exists.
+            dialog.onOpenWorkspaceSettings = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.show(in: window)
         }
     }
 
