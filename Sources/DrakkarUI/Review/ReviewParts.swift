@@ -179,15 +179,29 @@ package final class ReviewCompareSwitch: Surface {
     }
 
     /// Shows which side is on and the base of the "vs" side.
-    func show(_ comparison: ReviewComparison, base name: String) {
+    ///
+    /// - Parameters:
+    ///   - comparison: The side that is on.
+    ///   - branch: The base branch.
+    ///   - label: What the switch says instead of the branch, such as `vs fix-reattach (parent)`.
+    func show(_ comparison: ReviewComparison, base branch: String, label: String? = nil) {
         uncommitted.isSelected = comparison == .uncommitted
         base.isSelected = comparison == .sinceBase
-        base.setBase(name)
+        let (name, note) = Self.split(label, branch: branch)
+        base.setBase(name, note: note)
         base.toolTip =
             comparison == .sinceBase
             ? "Everything since the branch left \(name) · click to pick another base"
             : "Everything since the branch left \(name): committed, pushed and uncommitted"
         needsLayout = true
+    }
+
+    /// `vs fix-reattach (parent)` → `fix-reattach` and `(parent)`; the branch alone without a label.
+    private static func split(_ label: String?, branch: String) -> (String, String?) {
+        guard var text = label else { return (branch, nil) }
+        if text.hasPrefix("vs ") { text.removeFirst("vs ".count) }
+        guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else { return (text, nil) }
+        return (String(text[..<open.lowerBound]), String(text[text.index(after: open.lowerBound)...]))
     }
 
     override package var fittingSize: NSSize {
@@ -218,6 +232,8 @@ package final class ReviewCompareSwitch: Surface {
         }
         private let title: TextLabel
         private let base: TextLabel?
+        /// Why the base is what it is, after its name: `(parent)`.
+        private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         private let chevron: IconView?
 
         init(title text: String, base name: String?, hint: String) {
@@ -231,6 +247,8 @@ package final class ReviewCompareSwitch: Surface {
             toolTip = hint
             showsPointingHand = true
             [title, base, chevron].compactMap(\.self).forEach(addSubview)
+            note.isHidden = true
+            addSubview(note)
         }
 
         @available(*, unavailable)
@@ -238,14 +256,20 @@ package final class ReviewCompareSwitch: Surface {
             fatalError("init(coder:) is not supported")
         }
 
-        func setBase(_ name: String) {
+        func setBase(_ name: String, note text: String? = nil) {
             base?.stringValue = name
+            note.stringValue = text ?? ""
+            note.isHidden = text == nil
+        }
+
+        private var noteWidth: CGFloat {
+            note.isHidden ? 0 : DesignTokens.Space.s6 + note.fittingWidth
         }
 
         var fittingWidth: CGFloat {
             let left = ReviewMetrics.modeSegmentPadding
             guard let base else { return left * 2 + title.fittingWidth }
-            return left + title.fittingWidth + base.fittingWidth + DesignTokens.Space.s6
+            return left + title.fittingWidth + base.fittingWidth + noteWidth + DesignTokens.Space.s6
                 + ReviewMetrics.compareChevron + ReviewMetrics.compareBaseRight
         }
 
@@ -256,7 +280,12 @@ package final class ReviewCompareSwitch: Surface {
             x += title.fittingWidth
             guard let base, let chevron else { return }
             place(base, x: x, height: bounds.height, width: base.fittingWidth)
-            x += base.fittingWidth + DesignTokens.Space.s6
+            x += base.fittingWidth
+            if !note.isHidden {
+                place(note, x: x + DesignTokens.Space.s6, height: bounds.height, width: note.fittingWidth)
+                x += noteWidth
+            }
+            x += DesignTokens.Space.s6
             place(chevron, x: x, height: bounds.height)
         }
 

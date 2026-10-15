@@ -540,6 +540,8 @@ private final class ReviewHeader: Surface {
     var onPullRequest: ((URL) -> Void)?
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    /// `in fix-reattach` after an agent's copy: the copy it was made from.
+    private let parent = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let pullRequest = PullRequestChip()
     private let stats = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textMuted)
     private var pullRequestURL: URL?
@@ -553,7 +555,7 @@ private final class ReviewHeader: Surface {
             guard let self, let url = self.pullRequestURL else { return }
             self.onPullRequest?(url)
         }
-        [dot, name, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
+        [dot, name, parent, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -569,10 +571,16 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
+        let madeFrom = target.ownerName == nil ? nil : target.parentPath.flatMap(project.workspace(at:))
+        parent.stringValue = madeFrom.map { "in " + store.name(of: $0) } ?? ""
+        parent.isHidden = madeFrom == nil
         let base = store.compareBase
         // Without a base there is nothing but uncommitted changes to show.
         compare.isHidden = base == nil
-        if let base { compare.show(store.comparison, base: base) }
+        if let base {
+            let found = store.foundBase
+            compare.show(store.comparison, base: base, label: found?.name == base ? found?.label : nil)
+        }
         // As CHANGED FILES and the target chip count: untracked files left out.
         let groups = store.groups
         let counts =
@@ -620,6 +628,11 @@ private final class ReviewHeader: Surface {
         }
         place(name, x: x, height: height, width: name.fittingWidth)
         x += name.fittingWidth + gap
+        if !parent.isHidden {
+            x -= gap - DesignTokens.Space.s6
+            place(parent, x: x, height: height, width: parent.fittingWidth)
+            x += parent.fittingWidth + gap
+        }
         for view in [compare, pullRequest] as [NSView] where !view.isHidden {
             place(view, x: x, height: height)
             x += view.fittingSize.width + gap
@@ -692,6 +705,8 @@ private final class PullRequestChip: Surface {
 // MARK: - Footer
 
 /// The actions under the diff: notes, and the ways a workspace ends; your branch has only the notes.
+///
+/// An agent's copy and an external worktree end only with Delete: Merge and Push are for workspaces.
 private final class ReviewFooter: Surface {
     let send = ChromeButton("", style: .primary)
     let copy = ChromeButton("Copy as markdown", style: .secondary)
@@ -703,7 +718,7 @@ private final class ReviewFooter: Surface {
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let mergedDot = StatusDotView(.done, diameter: Metrics.dotMedium)
     private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
-    private enum Kind { case workspace, merged, main }
+    private enum Kind { case workspace, merged, main, copy }
     private var kind = Kind.workspace
     /// How long a copy button says Copied.
     private static let copiedFor: Duration = .milliseconds(1500)
@@ -724,8 +739,7 @@ private final class ReviewFooter: Surface {
             button.textColor = Theme.Color.textPrimary
         }
         send.toolTip = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
-        delete.toolTip = "Remove the worktree, its branch and the agent tab"
-        deleteMerged.toolTip = delete.toolTip
+        deleteMerged.toolTip = "Remove the worktree, its branch and the agent tab"
         split.more.toolTip = "Merge, push or create a PR"
         [
             notesLabel, send, copy, clear, delete, split, copyMain, mergedDot, mergedLabel, deleteMerged,
@@ -739,16 +753,27 @@ private final class ReviewFooter: Surface {
     }
 
     func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, notes: [LineNote]) {
-        kind = target.isMain ? .main : (store.isTargetMerged ? .merged : .workspace)
-        let workspaceViews: [NSView] = [delete, split]
+        kind = Self.kind(of: target, store: store)
+        delete.isHidden = kind != .workspace && kind != .copy
+        split.isHidden = kind != .workspace
         let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
-        workspaceViews.forEach { $0.isHidden = kind != .workspace }
         mergedViews.forEach { $0.isHidden = kind != .merged }
+        switch target.kind {
+        case .agent:
+            delete.title = "Delete agent worktree…"
+            delete.toolTip = "Remove the agent's worktree and its branch when merged"
+        case .external:
+            delete.title = "Delete…"
+            delete.toolTip = "Remove the worktree; its branch stays unless merged"
+        case .main, .workspace, .legacyWorkspace:
+            delete.title = "Delete workspace…"
+            delete.toolTip = "Remove the worktree, its branch and the agent tab"
+        }
         // Note actions show only with notes; Send only when a running claude can take them.
         // Your branch has a footer only with notes, so its label never says "No notes yet".
         let hasNotes = !notes.isEmpty
         notesLabel.isHidden = kind == .merged || (kind == .main && !hasNotes)
-        copy.isHidden = kind != .workspace || !hasNotes
+        copy.isHidden = (kind != .workspace && kind != .copy) || !hasNotes
         clear.isHidden = kind == .merged || !hasNotes
         copyMain.isHidden = kind != .main || !hasNotes
         send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
@@ -772,6 +797,12 @@ private final class ReviewFooter: Surface {
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(store.mainBranch) · nothing left to merge"
         needsLayout = true
+    }
+
+    private static func kind(of target: WorkspaceModel, store: ReviewStore) -> Kind {
+        if target.isMain { return .main }
+        if !store.canMerge(target) { return .copy }
+        return store.isTargetMerged ? .merged : .workspace
     }
 
     override func layout() {
@@ -798,12 +829,12 @@ private final class ReviewFooter: Surface {
             right -= gap
         }
         switch kind {
-        case .workspace:
+        case .workspace, .copy:
             left(notesLabel)
             left(send)
             left(copy)
             left(clear)
-            trailing(split)
+            if kind == .workspace { trailing(split) }
             trailing(delete)
         case .main:
             left(notesLabel)

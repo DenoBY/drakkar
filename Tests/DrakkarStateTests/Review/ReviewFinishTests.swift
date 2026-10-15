@@ -117,11 +117,12 @@ struct ReviewFinishTests {
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
         #expect(steps.first == .teardown(facts.removed.path))
         #expect(removedFolders(opened) == ["agent-1", "fix"])
-        guard case .failure(let title, let detail) = opened.review.notice else {
+        guard case .deleted(let title, let detail, let teardownFailed) = opened.review.notice else {
             Issue.record("expected a teardown notice")
             return
         }
         #expect(title == "Deleted fix · teardown failed")
+        #expect(teardownFailed)
         #expect(detail.contains("code 1"))
         #expect(detail.contains("No such container"))
     }
@@ -151,11 +152,12 @@ struct ReviewFinishTests {
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
         #expect(steps.contains(.keepBranch("worktree-fix", uniqueCommits: 2)))
         #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
-        guard case .failure(let title, _) = opened.review.notice else {
+        guard case .deleted(let title, _, let teardownFailed) = opened.review.notice else {
             Issue.record("expected a kept-branch notice")
             return
         }
         #expect(title == "Deleted fix; a branch stays")
+        #expect(!teardownFailed)
     }
 
     @Test("Work that appears after the dialog opened is not lost with a confirmation given before it")
