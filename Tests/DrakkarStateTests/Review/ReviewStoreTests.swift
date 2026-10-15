@@ -220,13 +220,13 @@ struct ReviewStoreTests {
         #expect(facts.agent == .claude)
         await review.runDelete(keepBranch: false)
         let removed = harness.git.state.withLock { $0.removed }
-        #expect(removed.map(\.branch) == [.force])
+        #expect(removed.map(\.branch) == [.ifMerged])
         #expect(project.workspaces.isEmpty)
         #expect(!project.tabs.contains { $0.workspacePath == workspace.path })
         #expect(review.target === project.main)
     }
 
-    @Test("Push sends the branch under its session-title name and sets the upstream")
+    @Test("Push sends the branch under its own name and sets the upstream")
     func push() async throws {
         let setup = try #require(await reviewed())
         let harness = setup.harness
@@ -234,8 +234,11 @@ struct ReviewStoreTests {
         let workspace = setup.workspace
         await review.push(workspace)
         let pushes = harness.git.state.withLock { $0.pushes }
-        #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "fix", setUpstream: true)])
-        #expect(review.notice == .pushed(remoteBranch: "fix", localBranch: "worktree-fix", workspace: workspace.path))
+        #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
+        #expect(
+            review.notice
+                == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix", workspace: workspace.path)
+        )
     }
 
     @Test("Create PR offers local and origin branches without workspace branches, pushes, then opens it")
@@ -391,9 +394,7 @@ struct ReviewStoreTests {
     @Test("A first push under a name origin already has is refused and opens Create PR to rename it")
     func pushTakenName() async throws {
         var repository = ReviewRepository()
-        repository.refs = [
-            BranchRef(name: "origin/fix", fullName: "refs/remotes/origin/fix", kind: .remote, target: "9")
-        ]
+        repository.remoteBranches = ["worktree-fix"]
         let setup = try #require(await reviewed(repository))
         await setup.review.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
@@ -401,8 +402,14 @@ struct ReviewStoreTests {
             Issue.record("expected the pull request dialog")
             return
         }
-        #expect(facts.remoteBranch == "fix")
-        await setup.review.createPullRequest(remoteBranch: "fix", title: "T", body: "", base: "main", isDraft: false)
+        #expect(facts.remoteBranch == "worktree-fix")
+        await setup.review.createPullRequest(
+            remoteBranch: "worktree-fix",
+            title: "T",
+            body: "",
+            base: "main",
+            isDraft: false
+        )
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         await setup.review.createPullRequest(remoteBranch: "fix-2", title: "T", body: "", base: "main", isDraft: false)
         #expect(setup.harness.git.state.withLock { $0.pushes.map(\.remoteBranch) } == ["fix-2"])
