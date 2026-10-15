@@ -168,7 +168,9 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("SessionStart of a pane with context gets it as the hook's JSON output; other events and panes get empty replies")
+    @Test(
+        "SessionStart of a pane with context gets it as the hook's JSON output; other events and panes get empty replies"
+    )
     func sessionContext() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()

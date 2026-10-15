@@ -58,7 +58,9 @@ struct ClaudeLauncherTests {
         #expect(launch.sessionID == "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
     }
 
-    @Test("A linked workspace's other worktrees go with --add-dir before --settings, to new, resumed and forked sessions")
+    @Test(
+        "A linked workspace's other worktrees go with --add-dir before --settings, to new, resumed and forked sessions"
+    )
     func additionalDirectories() throws {
         let front = URL(filePath: "/Users/dev/.drakkar/links/ws-3/front end/", directoryHint: .isDirectory)
         let docs = URL(filePath: "/Users/dev/.drakkar/links/ws-3/docs/", directoryHint: .isDirectory)

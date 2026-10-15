@@ -82,7 +82,9 @@ struct ShellIntegrationTests {
         #expect(plain["DRAKKAR_ADD_DIRS"] == "")
     }
 
-    @Test("In a linked workspace the shim adds each worktree with --add-dir before --settings, unless the user passed --add-dir")
+    @Test(
+        "In a linked workspace the shim adds each worktree with --add-dir before --settings, unless the user passed --add-dir"
+    )
     func addDirs() async throws {
         let setup = try ShimSetup()
         let dirs = ["DRAKKAR_ADD_DIRS": "/l/ws-3/front end/\n/l/ws-3/st*r"]

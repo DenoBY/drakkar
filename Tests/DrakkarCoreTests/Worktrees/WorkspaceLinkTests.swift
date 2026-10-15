@@ -22,7 +22,9 @@ struct WorkspaceLinkTests {
 
     @Test("A member is found by its worktree, with or without the trailing slash")
     func memberLookup() {
-        #expect(Self.link.member(at: URL(filePath: "/Users/dev/.drakkar/worktrees/links/ws-3/frontend"))?.base == "develop")
+        #expect(
+            Self.link.member(at: URL(filePath: "/Users/dev/.drakkar/worktrees/links/ws-3/frontend"))?.base == "develop"
+        )
         #expect(Self.link.member(at: Self.back) == nil)
         #expect(Self.link.others(than: Self.backTree).map(\.worktree) == [Self.frontTree])
     }
@@ -30,16 +32,30 @@ struct WorkspaceLinkTests {
     @Test("Every member listed by its repository is linked")
     func linked() {
         let state = Self.link.state(worktrees: [
-            Self.back: [Worktree(path: Self.back, head: "a", branch: "main"), Worktree(path: Self.backTree, head: "b", branch: "x")],
-            URL(filePath: "/Users/dev/Projects/frontend"): [Worktree(path: Self.frontTree, head: "c", branch: "feature/auth")],
+            Self.back: [
+                Worktree(path: Self.back, head: "a", branch: "main"),
+                Worktree(path: Self.backTree, head: "b", branch: "x"),
+            ],
+            URL(filePath: "/Users/dev/Projects/frontend"): [
+                Worktree(path: Self.frontTree, head: "c", branch: "feature/auth")
+            ],
         ])
         #expect(state == .linked)
     }
 
     @Test("A member that git no longer lists, lists as prunable, or whose project has no list is missing")
     func unlinked() {
-        let pruned = Worktree(path: Self.frontTree, head: "c", branch: "feature/auth", prunableReason: "gitdir file points to non-existent location")
-        #expect(Self.link.state(worktrees: [Self.back: [Worktree(path: Self.backTree, head: "b", branch: nil)], Self.front: [pruned]]) == .unlinked(missing: [Self.frontTree]))
+        let pruned = Worktree(
+            path: Self.frontTree,
+            head: "c",
+            branch: "feature/auth",
+            prunableReason: "gitdir file points to non-existent location"
+        )
+        #expect(
+            Self.link.state(worktrees: [
+                Self.back: [Worktree(path: Self.backTree, head: "b", branch: nil)], Self.front: [pruned],
+            ]) == .unlinked(missing: [Self.frontTree])
+        )
         #expect(Self.link.state(worktrees: [:]) == .unlinked(missing: [Self.backTree, Self.frontTree]))
     }
 
@@ -84,7 +100,11 @@ struct WorkspaceVariablesTests {
             WorkspaceEnvironment.variables(for: URL(filePath: "/p/.worktrees/ws-12/"))
                 == ["DRAKKAR_WORKSPACE": "ws-12", "DRAKKAR_WORKSPACE_INDEX": "12"]
         )
-        #expect(WorkspaceEnvironment.variables(for: URL(filePath: "/p/.worktrees/fix-login")) == ["DRAKKAR_WORKSPACE": "fix-login"])
+        #expect(
+            WorkspaceEnvironment.variables(for: URL(filePath: "/p/.worktrees/fix-login")) == [
+                "DRAKKAR_WORKSPACE": "fix-login"
+            ]
+        )
         #expect(WorkspaceEnvironment.variables(name: "ws-x", linked: []) == ["DRAKKAR_WORKSPACE": "ws-x"])
     }
 

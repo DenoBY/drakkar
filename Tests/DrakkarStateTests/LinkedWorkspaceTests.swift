@@ -22,7 +22,11 @@ struct LinkedWorkspaceTests {
                     branch: "feature/auth",
                     primary: harness.root,
                     members: [
-                        WorkspaceLink.Member(projectRoot: harness.root, worktree: project.workspaces[0].path, base: "main"),
+                        WorkspaceLink.Member(
+                            projectRoot: harness.root,
+                            worktree: project.workspaces[0].path,
+                            base: "main"
+                        ),
                         WorkspaceLink.Member(projectRoot: Self.frontRoot, worktree: Self.frontTree, base: "develop"),
                     ]
                 )

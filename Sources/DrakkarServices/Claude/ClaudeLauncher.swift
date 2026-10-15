@@ -132,20 +132,22 @@ package struct ClaudeLauncher: Sendable {
             [Self.addDirOption, $0.path(percentEncoded: false)]
         }
         var environment = [
-                ClaudeEnvironment.agentID: agentID,
-                ClaudeEnvironment.token: endpoint.token,
-                ClaudeEnvironment.hookURL: endpoint.url.absoluteString,
-                // Claude Code sends http hooks through HTTPS_PROXY when it is set, even to loopback;
-                // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
-                "NO_PROXY": noProxy,
-                "no_proxy": noProxy,
+            ClaudeEnvironment.agentID: agentID,
+            ClaudeEnvironment.token: endpoint.token,
+            ClaudeEnvironment.hookURL: endpoint.url.absoluteString,
+            // Claude Code sends http hooks through HTTPS_PROXY when it is set, even to loopback;
+            // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
+            "NO_PROXY": noProxy,
+            "no_proxy": noProxy,
         ]
         if !additionalDirectories.isEmpty {
             environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
         }
         return ClaudeLaunch(
             executable: claude,
-            arguments: sessionArguments + directoryArguments + ["--settings", settingsFile.path(percentEncoded: false)],
+            arguments: sessionArguments + directoryArguments + [
+                "--settings", settingsFile.path(percentEncoded: false),
+            ],
             environment: environment,
             workingDirectory: directory,
             sessionID: sessionID

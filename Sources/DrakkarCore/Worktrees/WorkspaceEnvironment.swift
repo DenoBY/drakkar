@@ -47,9 +47,12 @@ package enum WorkspaceEnvironment {
 
     /// `name` upper-cased with everything but ASCII letters and digits turned into `_`.
     static func variableName(_ name: String) -> String {
-        String(name.uppercased().unicodeScalars.map { scalar in
-            scalar.isASCII && (("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar)) ? Character(scalar) : "_"
-        })
+        String(
+            name.uppercased().unicodeScalars.map { scalar in
+                scalar.isASCII && (("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar))
+                    ? Character(scalar) : "_"
+            }
+        )
     }
 
     /// The folder's path without a trailing `/`, as shells and scripts expect it.
