@@ -245,6 +245,11 @@ extension ProjectStore {
         // Re-check after await: the copy may have been removed meanwhile.
         guard copies.contains(where: { $0 === copy }) else { return false }
         copy.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal, files: stats.count)
+        if copy.isWorkspace {
+            // A failed count leaves the buttons offered: git then explains itself when they run.
+            let ahead = try? await services.git.commitCount("\(base)..HEAD", in: copy.path)
+            if copies.contains(where: { $0 === copy }) { copy.update(commitsAhead: ahead) }
+        }
         return true
     }
 

@@ -888,8 +888,10 @@ private final class ReviewFooter: Surface {
         send.title = "Send to ✻ claude in \(store.name(of: target))"
         send.isEnabled = !store.isRunning
         split.main.title = "Merge into \(store.mainBranch)…"
-        split.main.toolTip = "Merge \(target.branch ?? target.name) into \(store.mainBranch) on this Mac"
-        split.main.isEnabled = !store.isRunning
+        let block = target.mergeBlock
+        split.main.toolTip =
+            block?.reason ?? "Merge \(target.branch ?? target.name) into \(store.mainBranch) on this Mac"
+        split.main.isEnabled = !store.isRunning && block == nil
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(store.mainBranch) · nothing left to merge"
         needsLayout = true

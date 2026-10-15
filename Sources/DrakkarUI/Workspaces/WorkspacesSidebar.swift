@@ -484,6 +484,24 @@ package final class WorkspacesSidebar: FlippedView {
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
+    /// Opens the context menu of the row for `folderName`, as a right click on it would; for the harness.
+    package func showMenu(forWorkspace folderName: String) {
+        guard let workspace = project?.workspaces.first(where: { $0.folderName == folderName }),
+            let row = rows[workspace.path]
+        else { return }
+        showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
+    }
+
+    /// Disables a Merge, Push or PR row and says why on the right and in its tooltip.
+    private static func finishItem(_ item: MenuItem, block: FinishBlock?) -> MenuItem {
+        guard let block else { return item }
+        var item = item
+        item.isEnabled = false
+        item.note = block.reason
+        item.hint = block.reason
+        return item
+    }
+
     private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
         guard let window, let project else { return }
         let branch = workspace.branch ?? workspace.folderName
@@ -506,26 +524,35 @@ package final class WorkspacesSidebar: FlippedView {
                     }
                 ),
                 .item(
-                    MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
-                        guard let project, let workspace else { return }
-                        hooks.merge?(project, workspace)
-                    }
+                    Self.finishItem(
+                        MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
+                            guard let project, let workspace else { return }
+                            hooks.merge?(project, workspace)
+                        },
+                        block: workspace.mergeBlock
+                    )
                 ),
                 .item(
-                    MenuItem("Push branch", icon: .push, hint: pushHint) { [weak project, weak workspace] in
-                        guard let project, let workspace else { return }
-                        hooks.pushWorkspace?(project, workspace)
-                    }
+                    Self.finishItem(
+                        MenuItem("Push branch", icon: .push, hint: pushHint) { [weak project, weak workspace] in
+                            guard let project, let workspace else { return }
+                            hooks.pushWorkspace?(project, workspace)
+                        },
+                        block: workspace.pushBlock
+                    )
                 ),
                 .item(
-                    MenuItem(
-                        "Push and create PR…",
-                        icon: .pullRequest,
-                        hint: "Push \(branch) and open a pull request on GitHub"
-                    ) { [weak project, weak workspace] in
-                        guard let project, let workspace else { return }
-                        hooks.pullRequest?(project, workspace)
-                    }
+                    Self.finishItem(
+                        MenuItem(
+                            "Push and create PR…",
+                            icon: .pullRequest,
+                            hint: "Push \(branch) and open a pull request on GitHub"
+                        ) { [weak project, weak workspace] in
+                            guard let project, let workspace else { return }
+                            hooks.pullRequest?(project, workspace)
+                        },
+                        block: workspace.pushBlock
+                    )
                 ),
                 .item(
                     MenuItem(
@@ -554,7 +581,9 @@ package final class WorkspacesSidebar: FlippedView {
                     }()
                 ),
             ]
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        // Room for a reason on the right of "Push and create PR…".
+        let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 

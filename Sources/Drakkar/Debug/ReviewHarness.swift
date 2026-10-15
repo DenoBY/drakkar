@@ -27,6 +27,7 @@ import os
 /// notice shown); the worktrees blocks of ReviewRollback and Git: deletecopy (Delete fix-reattach with two
 /// agent copies inside, one with work), deletebusy (the copy with work runs a process), deletedkept (ring-buffer
 /// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
+/// wsmenu (the context menu of a workspace without commits),
 /// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
 /// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
@@ -166,9 +167,18 @@ final class ReviewHarness {
         case "gitlog":
             project.isGitLogOpen = true
         default:
-            break
+            await showWorkspaceMenu(state, in: project)
         }
         await pressInFileList(Self.treeKeys[state] ?? [])
+    }
+
+    /// `wsmenu`: the context menu of `fresh`, a workspace without commits.
+    private func showWorkspaceMenu(_ state: String, in project: ProjectStore) async {
+        guard state == "wsmenu" else { return }
+        project.show(.workspaces)
+        await settle()
+        let root = NSApp.windows.first(where: { $0.windowController is ProjectWindowController })?.contentView
+        views(of: WorkspacesSidebar.self, in: root).first?.showMenu(forWorkspace: "fresh")
     }
 
     /// Shows your branch against origin/main, or opens the base list of the workspace under review.
@@ -610,6 +620,7 @@ final class ReviewHarness {
         for ws in fix-reattach ring-buffer docs-update; do
           git worktree add -q .worktrees/$ws -b worktree-$ws main
         done
+        if [ "$STATE" = wsmenu ]; then git worktree add -q .worktrees/fresh -b worktree-fresh main; fi
         echo '.worktrees/' >> .git/info/exclude
         if [ "$STATE" = external ]; then
           git worktree add -q ../wip-auth -b wip-auth main
