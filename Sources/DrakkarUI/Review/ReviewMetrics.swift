@@ -121,6 +121,8 @@ enum ReviewMetrics {
     static let wideNotice: CGFloat = 400
     /// "Copied @path#L47-49": `width: 380px` on `ReviewNavigation.dc.html`.
     static let copyNotice: CGFloat = 380
+    /// "Deleted ws-4 · teardown failed" stays until it is closed (`ReviewRollback.dc.html`); a day stands in for that.
+    static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
 
     // MARK: - Dialogs
 
@@ -146,7 +148,6 @@ enum ReviewMetrics {
     static let formLabelWidth: CGFloat = 112
     static let formRowGap: CGFloat = 10
     static let formFieldHeight: CGFloat = 30
-    static let remoteFieldWidth: CGFloat = 300
     static let remoteFieldHeight: CGFloat = 28
     static let descriptionHeight: CGFloat = 140
     static let basePickerWidth: CGFloat = 300
@@ -178,6 +179,23 @@ enum ReviewMetrics {
     static let trashBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
     /// The tree menus: `width: 240px`.
     static let treeMenuWidth: CGFloat = 240
+
+    // MARK: - Worktrees (blocks "Proposal — worktrees" of `ReviewRollback.dc.html` and `Git.dc.html`)
+
+    /// The busy banner of Delete: `padding: 10px 12px`, `#FFC66D14` fill, `#FFC66D55` border, radius 8.
+    static let bannerInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    static let bannerFillAlpha: CGFloat = 0x14 / 255
+    static let bannerBorderAlpha: CGFloat = 0x55 / 255
+    static let bannerIconGap: CGFloat = 10
+    /// Caps titles of the Delete sections and the box under each: `gap: 12px; margin-top: -6px`.
+    static let sectionTitleHeight: CGFloat = 16
+    /// The agent's copy icon in Delete rows: 13 points.
+    static let forkIcon: CGFloat = 13
+    /// The Name row of Create PR and Push branch: type select 112 wide, `/`, then the name.
+    static let typeSelectWidth: CGFloat = 112
+    static let nameSlashWidth: CGFloat = 20
+    /// Push branch: a 480-wide card.
+    static let pushDialogWidth: CGFloat = 480
 }
 
 /// Fonts of the Review board between the token sizes.

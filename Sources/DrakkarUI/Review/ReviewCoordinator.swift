@@ -10,6 +10,8 @@ package final class ReviewCoordinator {
     private let pool: TerminalPool
     private weak var hooks: WindowHooks?
     private var presenters: [ObjectIdentifier: Presenter] = [:]
+    /// The open Push branch dialog of a `ws-N` workspace; held here, as Review's store does not show it.
+    private var pushDialog: PushBranchDialog?
     private lazy var mode = ReviewModeProvider(coordinator: self)
 
     /// Creates the coordinator; ``install(in:)`` connects it to the window hooks.
@@ -42,8 +44,8 @@ package final class ReviewCoordinator {
             Task { await store.beginMerge(workspace) }
         }
         hooks.pushWorkspace = { [weak self] project, workspace in
-            guard let store = self?.store(for: project) else { return }
-            Task { await store.push(workspace) }
+            guard let self else { return }
+            self.push(workspace, store: self.store(for: project), in: ReviewCoordinator.window(of: project))
         }
         hooks.pullRequest = { [weak self] project, workspace in
             self?.pullRequest(project, workspace)
@@ -61,6 +63,21 @@ package final class ReviewCoordinator {
             presenters[ObjectIdentifier(store)] = Presenter(store: store, project: project, coordinator: self)
         }
         return store
+    }
+
+    /// Pushes a workspace branch; a `ws-N` branch that is not on origin yet is named in Push branch first.
+    private func push(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        let isPushed = store.target === workspace && store.targetFacts?.status.upstream != nil
+        guard !isPushed, let proposal = store.proposedBranchName(for: workspace), let window else {
+            Task { await store.push(workspace) }
+            return
+        }
+        let dialog = PushBranchDialog(workspace, proposal: proposal, store: store)
+        dialog.onClose = { [weak self, weak dialog] in
+            if self?.pushDialog === dialog { self?.pushDialog = nil }
+        }
+        pushDialog = dialog
+        dialog.show(in: window)
     }
 
     private func pullRequest(_ project: ProjectStore, _ workspace: WorkspaceModel) {
@@ -109,12 +126,15 @@ package final class ReviewCoordinator {
         merge.hint = "Merge into \(main) on this Mac; checks for conflicts first"
         let facts = store.targetFacts
         let upToDate = facts?.status.upstream != nil && facts?.status.ahead == 0
-        var push = MenuItem("Push branch", icon: .push) {
-            Task { await store.push(workspace) }
+        var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
+            self?.push(workspace, store: store, in: window)
         }
         push.note = upToDate ? "up to date" : "origin"
-        let remote = store.plannedRemoteBranch(of: workspace)
-        push.hint = "git push -u origin \(workspace.branch ?? workspace.name):\(remote)"
+        let proposal = facts?.status.upstream == nil ? store.proposedBranchName(for: workspace) : nil
+        let remote = proposal?.branch ?? store.plannedRemoteBranch(of: workspace)
+        push.hint =
+            proposal.map { "Name \($0.current) first, such as \($0.branch); then git push -u origin" }
+            ?? "git push -u origin \(workspace.branch ?? workspace.name):\(remote)"
         let existing = store.openPullRequest(of: workspace)
         var pullRequest = MenuItem(
             existing.map { "PR #\($0.number) is open" } ?? "Push and create PR…",
@@ -259,6 +279,7 @@ private final class Presenter {
         guard let window = ReviewCoordinator.window(of: project) else { return }
         let view: NoticeView
         var width = Metrics.noticeWidth
+        var lifetime = Metrics.noticeLifetime
         switch notice {
         case .pushed(let remote, let local, let path):
             width = ReviewMetrics.wideNotice
@@ -281,29 +302,27 @@ private final class Presenter {
             ) { NSWorkspace.shared.open(url) }
         case .merged(let name, let commits, let files, let deleted, let stash):
             width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
-            var detail =
-                ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
-            if deleted { detail += " · workspace deleted" }
-            if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
             view = NoticeView(
                 dot: .done,
                 title: "Merged \(name) into \(store.mainBranch)",
-                detail: detail,
+                detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, stash: stash),
                 actionTitle: "View in Git log"
             ) { [weak project] in
                 project?.isGitLogOpen = true
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
+        case .deleted(let title, let detail, let teardownFailed):
+            view = NoticeView(dot: teardownFailed ? .waiting : .done, title: title, detail: detail)
+            view.pausesOnHover = true
+            width = ReviewMetrics.wideNotice
+            // A failed teardown may have left containers or services running: it stays until closed.
+            lifetime = teardownFailed ? ReviewMetrics.teardownNoticeLifetime : lifetime
         case .rolledBack(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
             // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
-            view.show(
-                in: window,
-                width: ReviewMetrics.wideNotice,
-                lifetime: DiffMetrics.copyNoticeLifetime
-            )
-            return
+            width = ReviewMetrics.wideNotice
+            lifetime = DiffMetrics.copyNoticeLifetime
         case .changedOnDisk(let path):
             width = ReviewMetrics.wideNotice
             view = NoticeView(
@@ -312,6 +331,15 @@ private final class Presenter {
                 detail: "nothing rolled back · \(path)"
             )
         }
-        view.show(in: window, width: width)
+        view.show(in: window, width: width, lifetime: lifetime)
+    }
+
+    /// `2 commits, 3 files · workspace deleted` under "Merged … into main".
+    private static func mergedDetail(commits: Int, files: Int, deleted: Bool, stash: String?) -> String {
+        var detail =
+            ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
+        if deleted { detail += " · workspace deleted" }
+        if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
+        return detail
     }
 }

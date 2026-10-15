@@ -658,6 +658,9 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     case merged(name: String, commits: Int, files: Int, workspaceDeleted: Bool, stash: String?)
     case failure(title: String, detail: String)
+    /// Delete went through with something to tell, such as a branch that stays; `teardownFailed` when
+    /// the project's teardown failed before the folder went.
+    case deleted(title: String, detail: String, teardownFailed: Bool)
     /// Blocks of changes went back: `Change rolled back`, `daemon/conn.py · lines 52–53 as in HEAD`.
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
