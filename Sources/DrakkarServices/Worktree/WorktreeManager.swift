@@ -198,6 +198,9 @@ package enum WorktreeError: Error, Sendable, Hashable {
     /// The folder is not a worktree of this project.
     case notAWorkspace(URL)
     case fileOperationFailed(path: String, reason: String)
+    /// The Location setting keeps workspaces inside the repository, where the members of a linked
+    /// workspace cannot sit side by side.
+    case linksNeedWorkspaceRoot
     case git(GitError)
 }
 
@@ -253,4 +256,36 @@ package protocol WorktreeManager: Sendable {
     ///   - preferences: The project's teardown command and approvals.
     /// - Returns: What each step did and what was skipped.
     func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult
+
+    // MARK: - Linked workspaces
+
+    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces' folders.
+    ///
+    /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
+    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String
+
+    /// Creates a linked workspace: a worktree per member on one new branch, side by side in
+    /// `<root>/links/<ws-N>/`, all of them or none.
+    ///
+    /// Every worktree is added first, the primary's first, each with Drakkar's marker carrying
+    /// `options.id`. When one fails, those already added are removed again with their branches,
+    /// newest first. Only then are files copied and setups run, member by member, as `create` does.
+    ///
+    /// - Parameters:
+    ///   - options: The link's id, name, branch and members.
+    ///   - progress: Called now and then while files are copied, with the total over all members.
+    /// - Returns: The name, the branch and each member as created, in the order of the options.
+    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
+    func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink
+
+    /// Writes the link a worktree belongs to into its marker; a worktree without a marker is left alone.
+    ///
+    /// - Parameters:
+    ///   - id: The link's id, `nil` to make it an ordinary workspace.
+    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
+    /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
+    func setLinkID(_ id: UUID?, of worktree: URL) async throws
 }

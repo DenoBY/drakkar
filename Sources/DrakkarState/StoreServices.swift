@@ -142,17 +142,34 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var base: String?
     /// What starts in the new tab.
     package var agent: AgentKind
+    /// Other projects that get the same workspace, making it a linked one; the form offers one.
+    package var alsoIn: [AlsoIn]
 
     package init(
         branchType: String? = nil,
         branchName: String? = nil,
         base: String? = nil,
-        agent: AgentKind = .claude
+        agent: AgentKind = .claude,
+        alsoIn: [AlsoIn] = []
     ) {
         self.branchType = branchType
         self.branchName = branchName
         self.base = base
         self.agent = agent
+        self.alsoIn = alsoIn
+    }
+}
+
+/// Another project in a New workspace request ("Also in"): it gets a worktree on the same branch.
+package struct AlsoIn: Sendable, Hashable {
+    /// Root of the project's main checkout.
+    package var projectRoot: URL
+    /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
+    package var base: String?
+
+    package init(projectRoot: URL, base: String? = nil) {
+        self.projectRoot = projectRoot
+        self.base = base
     }
 }
 
@@ -174,6 +191,9 @@ package struct WorkspaceCreationError: Sendable, Hashable {
     package var suggestedName: String
     package var agent: AgentKind
     package var request: NewWorkspaceRequest
+    /// Worktrees a failed linked workspace made and could not remove again; each stays as an
+    /// ordinary workspace of its project ("Delete it…", "Keep it").
+    package var leftBehind: [URL] = []
 }
 
 /// What the close dialog asks about.

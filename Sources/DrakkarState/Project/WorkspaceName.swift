@@ -31,6 +31,8 @@ package enum BranchNameProblem: Sendable, Hashable {
     case invalid(String)
     /// A local branch of this name exists.
     case taken(String)
+    /// A local branch of this name exists in another repository of the linked workspace.
+    case takenIn(branch: String, repository: String)
 
     /// One sentence for the New workspace form.
     package var message: String {
@@ -38,6 +40,7 @@ package enum BranchNameProblem: Sendable, Hashable {
         case .noLetters: "Use letters or digits in the name, or leave it empty for the next ws-N"
         case .invalid(let branch): "\(branch) is not a usable branch name"
         case .taken(let branch): "Branch \(branch) already exists"
+        case .takenIn(let branch, let repository): "Taken in \(repository): branch \(branch) exists"
         }
     }
 

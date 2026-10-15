@@ -85,6 +85,8 @@ package final class AppStore {
     package internal(set) var gitDetailsWidth: Double?
     /// Linked workspaces: one task across several repositories.
     package internal(set) var links: [WorkspaceLink] = []
+    /// What the last check of each link found, by link id; a link not checked yet counts as linked.
+    package internal(set) var linkStates: [UUID: LinkState] = [:]
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -441,6 +443,9 @@ package final class AppStore {
         let before = pane.displayStatus
         let wasInShell = pane.isInShell
         if pane.admit(event) { pane.apply(event) }
+        if event.name == .sessionStart, !event.sessionID.isEmpty {
+            recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
+        }
         let after = pane.displayStatus
         if wasInShell != pane.isInShell { scheduleSave() }
         guard before != after else { return }

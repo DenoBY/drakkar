@@ -83,7 +83,8 @@ extension ProjectStore {
                 path: entry.worktree.path,
                 isMain: false,
                 branch: entry.worktree.branch,
-                folderName: entry.worktree.path.lastPathComponent,
+                // A linked workspace's member lives in `links/ws-N/<repository>`: the marker keeps its `ws-N`.
+                folderName: entry.marker?.name ?? entry.worktree.path.lastPathComponent,
                 kind: entry.kind
             )
             if entry.kind == .workspace || entry.kind == .legacyWorkspace { model.rename(savedNames[key]) }
@@ -119,15 +120,24 @@ extension ProjectStore {
     }
 
     /// Adds a workspace that was just created, before the next refresh lists it.
-    func adoptCreated(_ created: Workspace) {
+    ///
+    /// - Parameters:
+    ///   - created: The workspace; its name is the `ws-N` folder name, which a linked workspace's
+    ///     member, in `links/ws-N/<repository>`, does not end its path with.
+    ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
+    func adoptCreated(_ created: Workspace, linkID: UUID? = nil) {
         let key = PathKey.normalized(created.path)
-        guard !workspaces.contains(where: { PathKey.normalized($0.path) == key }) else { return }
+        if let known = workspaces.first(where: { PathKey.normalized($0.path) == key }) {
+            known.linkID = linkID
+            return
+        }
         let model = WorkspaceModel(
             path: created.path,
             isMain: false,
             branch: created.branch,
-            folderName: created.path.lastPathComponent
+            folderName: created.name
         )
+        model.linkID = linkID
         model.rename(app?.preferences(for: project.root).workspaceNames[key])
         workspaces.append(model)
         restartSessionCount()

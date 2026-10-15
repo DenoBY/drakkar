@@ -1,5 +1,12 @@
 import DrakkarCore
 import Foundation
+import os
+
+/// A workspace of a linked workspace in the project that lists it.
+package struct LinkedWorkspacePlace {
+    package let project: ProjectStore
+    package let workspace: WorkspaceModel
+}
 
 extension AppStore {
     /// Returns the linked workspace `workspace` belongs to, `nil` when it is not linked.
@@ -14,10 +21,139 @@ extension AppStore {
 
     /// Returns the other repositories' worktrees of the linked workspace `workspace` belongs to.
     ///
+    /// A member the last check found missing is left out: `claude` drops it on its next start.
+    ///
     /// - Returns: The folders `claude` gets with `--add-dir`, in link order; empty when not linked.
     package func linkedDirectories(for workspace: WorkspaceModel) -> [URL] {
-        link(of: workspace)?.others(than: workspace.path).map(\.worktree) ?? []
+        guard let link = link(of: workspace) else { return [] }
+        var missing = Set<String>()
+        if case .unlinked(let gone) = state(of: link) {
+            missing = Set(gone.map(PathKey.normalized))
+        }
+        return link.others(than: workspace.path).map(\.worktree).filter { !missing.contains(PathKey.normalized($0)) }
     }
+
+    /// Returns whether every member of `link` is in place, as the last check found it.
+    package func state(of link: WorkspaceLink) -> LinkState {
+        linkStates[link.id] ?? .linked
+    }
+
+    /// Returns true when `workspace` is the member of its link that `claude` runs in.
+    package func isLinkPrimary(_ workspace: WorkspaceModel) -> Bool {
+        guard let link = link(of: workspace), let member = link.member(at: workspace.path) else { return false }
+        return PathKey.normalized(member.projectRoot) == PathKey.normalized(link.primary)
+    }
+
+    /// Returns where the `claude` tab of the linked workspace `workspace` belongs to lives: the primary
+    /// member's project and workspace, for the jump from another member's row.
+    ///
+    /// - Returns: `nil` when `workspace` is not linked, or the primary's project is not open or does not
+    ///   list the worktree.
+    package func primaryWorkspace(of workspace: WorkspaceModel) -> LinkedWorkspacePlace? {
+        guard let link = link(of: workspace),
+            let member = link.members.first(where: {
+                PathKey.normalized($0.projectRoot) == PathKey.normalized(link.primary)
+            }),
+            let project = project(at: link.primary)
+        else { return nil }
+        let key = PathKey.normalized(member.worktree)
+        guard let primary = project.copies.first(where: { PathKey.normalized($0.path) == key }) else { return nil }
+        return LinkedWorkspacePlace(project: project, workspace: primary)
+    }
+
+    /// Unlinks a linked workspace: its record goes and its members stay as ordinary workspaces.
+    ///
+    /// Unlink in Delete and Dismiss on the unlinked note both end here. The members' markers lose the
+    /// link id, so the next launch does not take them for a link either; `claude` keeps running and
+    /// starts without `--add-dir` next time.
+    package func unlink(_ id: UUID) async {
+        guard let link = links.first(where: { $0.id == id }) else { return }
+        forgetLink(id)
+        for member in link.members {
+            let key = PathKey.normalized(member.worktree)
+            let model = project(at: member.projectRoot)?.copies.first { PathKey.normalized($0.path) == key }
+            if model?.linkID == id { model?.linkID = nil }
+        }
+        for member in link.members where services.files.kind(of: member.worktree) == .folder {
+            do {
+                try await services.worktrees.setLinkID(nil, of: member.worktree)
+            } catch {
+                // The record is gone, so a marker keeping the id links nothing: no link has that id.
+                Self.linkLog.error("Clearing a link id failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
+    /// Keeps a new linked workspace, for this and later launches.
+    func addLink(_ link: WorkspaceLink) {
+        links.append(link)
+        linkStates[link.id] = .linked
+        scheduleSave()
+    }
+
+    /// Drops the record of a link; its members' markers are left as they are.
+    func forgetLink(_ id: UUID) {
+        links.removeAll { $0.id == id }
+        linkStates[id] = nil
+        scheduleSave()
+    }
+
+    /// Checks the links with a member in the project at `root`: is every member's worktree still listed?
+    ///
+    /// Open projects answer from their last inventory; the others are asked with `git worktree list`.
+    /// A project that cannot be listed, such as one that moved, has lost its members.
+    func verifyLinks(touching root: URL) async {
+        let key = PathKey.normalized(root)
+        let affected = Set(
+            links.filter { link in link.members.contains { PathKey.normalized($0.projectRoot) == key } }.map(\.id)
+        )
+        guard !affected.isEmpty else { return }
+        var roots: [String: URL] = [:]
+        for link in links where affected.contains(link.id) {
+            for member in link.members { roots[PathKey.normalized(member.projectRoot)] = member.projectRoot }
+        }
+        var lists: [URL: [Worktree]] = [:]
+        for projectRoot in roots.values {
+            if let inventory = project(at: projectRoot)?.inventory {
+                lists[projectRoot] = inventory.entries.map(\.worktree)
+                continue
+            }
+            do {
+                lists[projectRoot] = try await services.git.worktrees(in: projectRoot)
+            } catch {
+                Self.linkLog.error("Listing a linked project failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+        // Re-check after await: links may have been added or removed meanwhile.
+        for link in links where affected.contains(link.id) {
+            let state = link.state(worktrees: Self.listsByMemberRoot(lists, of: link))
+            if linkStates[link.id] != state { linkStates[link.id] = state }
+        }
+    }
+
+    /// The lists keyed by the project roots as `link` spells them, so the link finds them.
+    private static func listsByMemberRoot(_ lists: [URL: [Worktree]], of link: WorkspaceLink) -> [URL: [Worktree]] {
+        let byKey = Dictionary(
+            lists.map { (PathKey.normalized($0.key), $0.value) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var result: [URL: [Worktree]] = [:]
+        for member in link.members {
+            result[member.projectRoot] = byKey[PathKey.normalized(member.projectRoot)]
+        }
+        return result
+    }
+
+    /// Keeps the id of a Claude session that started in a linked workspace with its link.
+    func recordLinkedSession(_ sessionID: String, in workspace: WorkspaceModel) {
+        guard let link = link(of: workspace), let index = links.firstIndex(where: { $0.id == link.id }),
+            !links[index].sessions.contains(sessionID)
+        else { return }
+        links[index].sessions.append(sessionID)
+        scheduleSave()
+    }
+
+    private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     /// Returns the context a session starting in the pane `agentID` gets: in a linked workspace,
     /// the other repositories of the task; `nil` anywhere else.
