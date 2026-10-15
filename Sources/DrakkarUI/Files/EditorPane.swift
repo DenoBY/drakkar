@@ -180,20 +180,29 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     private func updateSquiggles() {
         let diagnostics = document.diagnostics
         guard loaded else { return }
-        let squiggles = diagnostics.compactMap { diagnostic -> (NSRange, NSColor)? in
-            let start = lines.offset(line: diagnostic.start.line, column: diagnostic.start.column)
-            var end = lines.offset(line: diagnostic.end.line, column: diagnostic.end.column)
-            if end <= start { end = min(lines.length, start + 1) }
+        codeView.squiggles = diagnostics.map { diagnostic in
             let color: RGBA =
                 switch diagnostic.severity {
                 case .error: Theme.Color.statusError
                 case .warning: Theme.Color.statusWaiting
                 case .information: Theme.Color.statusWorking
                 }
-            return (NSRange(location: start, length: end - start), color.nsColor)
+            let range = Self.squiggleRange(from: diagnostic.start, to: diagnostic.end, in: lines)
+            return (range: range, color: color.nsColor)
         }
-        codeView.squiggles = squiggles.map { (range: $0.0, color: $0.1) }
         codeView.toolTip = nil
+    }
+
+    /// The text a diagnostic's squiggle goes under.
+    ///
+    /// An empty range, such as a missing `;` at the end of a line, gets the one character after
+    /// it, which at the end of a line is the newline: its box sits right after the last glyph of
+    /// that line.
+    static func squiggleRange(from start: BufferPosition, to end: BufferPosition, in lines: LineIndex) -> NSRange {
+        let start = lines.offset(line: start.line, column: start.column)
+        var end = lines.offset(line: end.line, column: end.column)
+        if end <= start { end = min(lines.length, start + 1) }
+        return NSRange(location: start, length: end - start)
     }
 
     @objc private func codeViewResized() {
@@ -273,6 +282,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if !applyingReplacement || loaded {
             store.edited(document, text: text)
         }
+        // Squiggles are text offsets: an edit above one moves its text even when the diagnostic's
+        // line and column stay, so they are placed again on every edit, not only when the
+        // diagnostics change.
+        updateSquiggles()
         owner?.paneTextChanged()
         language?.textChanged()
         renderPreview(after: FilesMetrics.markdownRenderDelay)
