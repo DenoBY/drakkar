@@ -15,12 +15,13 @@ extension ProjectStore {
     ///   - type: The branch type chosen in the form, `nil` for none.
     ///   - name: The name the user typed.
     ///   - alsoIn: Roots of the other projects of a linked workspace: the name is free in all of them.
-    /// - Returns: The first name whose branch no local branch or agent copy holds; `nil` when the
-    ///   name has nothing a branch can keep or the branch list cannot be read.
+    /// - Returns: The first name whose branch no local branch, agent copy or creation still running
+    ///   holds; `nil` when the name has nothing a branch can keep or the branch list cannot be read.
     package func freeBranchName(type: String?, name: String, alsoIn: [URL] = []) async -> String? {
         let slug = BranchName.slug(from: name)
         guard !slug.isEmpty else { return nil }
-        var taken = Set<String>()
+        // Branches of creations still running are not in git yet.
+        var taken = reservedBranches
         for root in [project.root] + alsoIn {
             let store = projectStore(at: root)
             taken.formUnion(store?.copies.compactMap(\.branch) ?? [])

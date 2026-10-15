@@ -2,30 +2,24 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
+/// How one request to ``ProjectStore/createWorkspace(_:)`` ended.
+package typealias WorkspaceCreationResult = Result<WorkspaceModel, WorkspaceCreationFailure>
+
 extension ProjectStore {
     /// Creates a workspace from the main branch and opens its tab (⌘N, "+ New workspace").
     ///
-    /// The folder is the next free `ws-N`; the branch is `request.branchName` made by
-    /// `BranchName.compose` with the type, or `ws-N` itself. Setup, teardown and the copied files are
-    /// the project's ``workspaceSettings()``. A setup from the repository that is not approved yet
-    /// waits in ``setupApproval``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()``
-    /// answers. A failed setup keeps the agent from starting: a shell tab opens with the Setup failed
-    /// strip (``setupStatus(at:)``).
-    ///
-    /// Without commits the "needs a first commit" dialog opens instead. A failure replaces the
-    /// "creating…" row with an error card; nothing is left behind. Other projects in `request.alsoIn`
-    /// make it a linked workspace (``newLinkedWorkspace(_:)``).
+    /// Works as ``createWorkspace(_:)`` and shows what went wrong: without commits the "needs a first
+    /// commit" dialog opens, a refused creation replaces its "creating…" row with an error card, a
+    /// branch or name problem shows as a notice. Other projects in `request.alsoIn` make it a linked
+    /// workspace (``newLinkedWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
-        guard case .git(let hasCommits) = repository, creatingWorkspace == nil else { return }
+        guard case .git(let hasCommits) = repository else { return }
         guard hasCommits else {
             dialog = .firstCommit(agent: request.agent, request: request)
             return
         }
-        // Claimed before the first await, so a second ⌘N waits for this one instead of taking the same ws-N.
-        creatingWorkspace = PendingWorkspace(name: "", agent: request.agent)
-        creatingProgress = nil
         workspaceError = nil
         let alsoIn = otherProjects(in: request.alsoIn)
         if !alsoIn.isEmpty {
@@ -34,51 +28,20 @@ extension ProjectStore {
             await newLinkedWorkspace(linked)
             return
         }
-        if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
-            creatingWorkspace = nil
+        var plain = request
+        plain.alsoIn = []
+        guard case .failure(let failure) = await createWorkspace(plain) else { return }
+        switch failure {
+        case .notARepository, .linked:
+            break
+        case .needsFirstCommit:
+            dialog = .firstCommit(agent: request.agent, request: request)
+        case .branchName(let problem):
             notice = .failure(title: "Workspace not created", detail: problem.message)
-            return
-        }
-        updatePreferences { $0.lastBranchType = request.branchType }
-        let layout: WorktreeLayout
-        let name: String
-        do {
-            layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
-            name = try await services.worktrees.nextFreeName(in: project.root, layout: layout)
-        } catch {
-            creatingWorkspace = nil
-            notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
-            return
-        }
-        creatingWorkspace = PendingWorkspace(name: name, agent: request.agent)
-        let options = WorkspaceOptions(
-            name: name,
-            base: request.base ?? main.branch ?? "HEAD",
-            branch: Self.branch(for: request)
-        )
-        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        do {
-            let created = try await services.worktrees.create(
-                options,
-                in: project.root,
-                layout: layout,
-                preferences: preferences,
-                progress: { [weak self] copied in
-                    Task { @MainActor in self?.noteCopyProgress(copied) }
-                }
-            )
-            workspaceGeneration += 1
-            adoptCreated(created.workspace)
-            creatingWorkspace = nil
-            creatingProgress = nil
-            reportProblems(of: created)
-            finishSetup(created.setup, in: created.workspace.path, agent: request.agent, agentRuns: false)
-            noteSharedDatabase(in: created.workspace.path, agent: request.agent)
-            scheduleRefresh()
-        } catch {
-            creatingWorkspace = nil
-            creatingProgress = nil
-            workspaceError = Self.creationError(error, name: name, agent: request.agent, request: request)
+        case .unavailable(let message):
+            notice = .failure(title: "Workspace not created", detail: message)
+        case .refused(let error):
+            workspaceError = error
         }
     }
 
@@ -86,6 +49,138 @@ extension ProjectStore {
     package func newWorkspace(agent: AgentKind) async {
         await newWorkspace(NewWorkspaceRequest(agent: agent))
     }
+
+    /// Creates several workspaces at once and returns how each request ended, in the order given.
+    ///
+    /// Each runs as ``createWorkspace(_:)`` does: names and branches are reserved up front, git adds
+    /// the worktrees one after another, copies and setups run side by side.
+    ///
+    /// - Parameter requests: One per workspace; `alsoIn` must be empty.
+    /// - Returns: The new workspace or why it was not made, one per request.
+    package func createWorkspaces(
+        _ requests: [NewWorkspaceRequest]
+    ) async -> [WorkspaceCreationResult] {
+        await withTaskGroup(of: (Int, WorkspaceCreationResult).self) { group in
+            for (index, request) in requests.enumerated() {
+                group.addTask { [self] in (index, await createWorkspace(request)) }
+            }
+            var results: [WorkspaceCreationResult?] = Array(repeating: nil, count: requests.count)
+            for await (index, result) in group {
+                results[index] = result
+            }
+            return results.compactMap(\.self)
+        }
+    }
+
+    /// Creates a workspace, adds its row and starts what the request asks for in a new tab.
+    ///
+    /// The folder is the next free `ws-N`; the branch is `request.branchName` made by
+    /// `BranchName.compose` with the type, or `ws-N` itself. Several creations may run at once: the
+    /// branch is reserved before the first await and the folder name as soon as it is chosen, so two
+    /// never take the same one. Setup, teardown and the copied files are the project's
+    /// ``workspaceSettings()``. A setup from the repository that is not approved yet waits in
+    /// ``setupApprovals``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()`` answers. A
+    /// failed setup keeps the agent from starting: a shell tab opens with the Setup failed strip
+    /// (``setupStatus(at:)``). Nothing is shown for a failure; the caller decides.
+    ///
+    /// - Parameter request: Branch, base, task and what starts in the new tab; `alsoIn` must be empty.
+    /// - Returns: The new workspace, or why none was made; a refused one leaves nothing behind.
+    package func createWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
+        if let refusal = creationRefusal(of: request) { return .failure(refusal) }
+        let branch = Self.branch(for: request)
+        // Before the first await: a creation alongside that names the same branch is refused here.
+        if let branch, !reservedBranches.insert(branch).inserted { return .failure(.branchName(.taken(branch))) }
+        let pending = PendingWorkspace(agent: request.agent)
+        creatingWorkspaces.append(pending)
+        var reservedName: String?
+        defer {
+            creatingWorkspaces.removeAll { $0.id == pending.id }
+            if let branch { reservedBranches.remove(branch) }
+            if let reservedName { reservedWorkspaceNames.remove(reservedName) }
+        }
+        if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
+            return .failure(.branchName(problem))
+        }
+        updatePreferences { $0.lastBranchType = request.branchType }
+        let layout: WorktreeLayout
+        do {
+            layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
+            reservedName = try await reserveWorkspaceName(layout: layout)
+        } catch {
+            return .failure(.unavailable(Self.message(of: error)))
+        }
+        guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
+        nameCreating(pending.id, name)
+        let options = WorkspaceOptions(
+            name: name,
+            base: request.base ?? main.branch ?? "HEAD",
+            branch: branch,
+            task: request.task
+        )
+        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let created: CreatedWorkspace
+        do {
+            created = try await services.worktrees.create(
+                options,
+                in: project.root,
+                layout: layout,
+                preferences: preferences,
+                progress: { [weak self] copied in
+                    Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
+                }
+            )
+        } catch {
+            return .failure(.refused(Self.creationError(error, name: name, agent: request.agent, request: request)))
+        }
+        return .success(adoptNew(created, agent: request.agent, pending: pending.id))
+    }
+
+    /// Why `request` cannot start at all, `nil` when it can.
+    private func creationRefusal(of request: NewWorkspaceRequest) -> WorkspaceCreationFailure? {
+        guard case .git(let hasCommits) = repository else { return .notARepository }
+        guard hasCommits else { return .needsFirstCommit }
+        return request.alsoIn.isEmpty ? nil : .linked
+    }
+
+    /// Gives the "creating…" row of `id` its folder name once it is known.
+    func nameCreating(_ id: PendingWorkspace.ID, _ name: String) {
+        if let index = creatingWorkspaces.firstIndex(where: { $0.id == id }) {
+            creatingWorkspaces[index].name = name
+        }
+    }
+
+    /// Puts a workspace just made in place of its "creating…" row and acts on how its setup ended.
+    private func adoptNew(
+        _ created: CreatedWorkspace,
+        agent: AgentKind,
+        pending: PendingWorkspace.ID
+    ) -> WorkspaceModel {
+        workspaceGeneration += 1
+        let model = adoptCreated(created.workspace)
+        creatingWorkspaces.removeAll { $0.id == pending }
+        reportProblems(of: created)
+        finishSetup(created.setup, in: created.workspace.path, agent: agent, agentRuns: false)
+        noteSharedDatabase(in: created.workspace.path, agent: agent)
+        scheduleRefresh()
+        return model
+    }
+
+    /// Picks the next free `ws-N` that no creation running alongside holds, and holds it.
+    private func reserveWorkspaceName(layout: WorktreeLayout) async throws -> String? {
+        // Each miss adds the name to the reserved set, so the loop ends; the bound guards a broken service.
+        for _ in 0..<Self.nameReservationAttempts {
+            let name = try await services.worktrees.nextFreeName(
+                in: project.root,
+                layout: layout,
+                excluding: reservedWorkspaceNames
+            )
+            // Re-check after await: a creation alongside may have reserved the same name meanwhile.
+            if reservedWorkspaceNames.insert(name).inserted { return name }
+        }
+        return nil
+    }
+
+    private static let nameReservationAttempts = 100
 
     /// The branch a request names, `nil` for the folder's own name.
     static func branch(for request: NewWorkspaceRequest) -> String? {
@@ -100,10 +195,13 @@ extension ProjectStore {
         addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
     }
 
-    func noteCopyProgress(_ copied: CopyProgress) {
+    /// Shows how far copying into the workspace being created as `id` has got.
+    func noteCopyProgress(_ copied: CopyProgress, of id: UUID) {
         // Updates hop to the main actor one by one and may arrive late or out of order.
-        guard creatingWorkspace != nil, copied.files >= (creatingProgress?.files ?? 0) else { return }
-        creatingProgress = copied
+        guard let index = creatingWorkspaces.firstIndex(where: { $0.id == id }),
+            copied.files >= (creatingWorkspaces[index].progress?.files ?? 0)
+        else { return }
+        creatingWorkspaces[index].progress = copied
     }
 
     /// Tries again after a failed creation: a typed branch gets the suggested name, `ws-N` the next free one.
@@ -141,7 +239,11 @@ extension ProjectStore {
                 for: project.root,
                 settings: app?.settings ?? Settings()
             )
-            return try await services.worktrees.nextFreeName(in: project.root, layout: layout)
+            return try await services.worktrees.nextFreeName(
+                in: project.root,
+                layout: layout,
+                excluding: reservedWorkspaceNames
+            )
         } catch {
             Self.log.error("Next workspace name failed: \(String(describing: error), privacy: .private)")
             return "ws-\(workspaces.count + 1)"

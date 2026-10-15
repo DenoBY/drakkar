@@ -12,7 +12,10 @@ struct DrakkarWorktreeMarkerTests {
             branch: "feature/login",
             base: "main",
             parent: "/Users/me/repo/",
-            linkID: UUID()
+            parentBranch: "feature/parent",
+            linkID: UUID(),
+            task: "Fix the login redirect",
+            createdBy: .agent
         )
         #expect(DrakkarWorktreeMarker.decode(try marker.encoded()) == marker)
     }
@@ -27,6 +30,33 @@ struct DrakkarWorktreeMarkerTests {
         #expect(marker.version == 2)
         #expect(marker.parent == nil)
         #expect(marker.linkID == nil)
+    }
+
+    @Test("A marker written before task, createdBy and parentBranch reads as the user's, without them")
+    func oldMarker() throws {
+        let json = """
+            {"version": 1, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+             "name": "ws-1", "branch": "ws-1", "base": "main", "parent": "/r/ws-0/"}
+            """
+        let marker = try #require(DrakkarWorktreeMarker.decode(Data(json.utf8)))
+        #expect(marker.createdBy == .user)
+        #expect(marker.task == nil)
+        #expect(marker.parentBranch == nil)
+        #expect(marker.parent == "/r/ws-0/")
+    }
+
+    @Test("A marker of an agent's child workspace keeps its task, creator and parent branch")
+    func newMarker() throws {
+        let json = """
+            {"version": 1, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+             "name": "ws-2", "branch": "fix/a", "base": "feature/p", "parent": "/r/ws-1/",
+             "parentBranch": "feature/p", "task": "Fix A", "createdBy": "agent"}
+            """
+        let marker = try #require(DrakkarWorktreeMarker.decode(Data(json.utf8)))
+        #expect(marker.createdBy == .agent)
+        #expect(marker.task == "Fix A")
+        #expect(marker.parentBranch == "feature/p")
+        #expect(DrakkarWorktreeMarker.decode(try marker.encoded()) == marker)
     }
 
     @Test("Data that is not a marker decodes to nil")

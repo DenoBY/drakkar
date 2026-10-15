@@ -29,6 +29,9 @@ struct FakeRepository: Sendable {
 final class FakeGit: GitClient, Sendable {
     let repository: Mutex<FakeRepository>
     let root: URL
+    /// The folders `status` and `numstat` ran in, in order.
+    let statusRuns = Mutex<[URL]>([])
+    let numstatRuns = Mutex<[URL]>([])
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -50,6 +53,7 @@ final class FakeGit: GitClient, Sendable {
     func gitPath(_ path: String, in repository: URL) async throws -> URL { repository.appending(path: ".git/\(path)") }
 
     func status(in repository: URL) async throws -> StatusSnapshot {
+        statusRuns.withLock { $0.append(repository) }
         let state = self.repository.withLock { $0 }
         let changes =
             (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
@@ -63,7 +67,8 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
-        [DiffStat(path: "f", additions: 5, deletions: 2)]
+        numstatRuns.withLock { $0.append(repository) }
+        return [DiffStat(path: "f", additions: 5, deletions: 2)]
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
@@ -149,8 +154,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         )
     }
 
-    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
-        "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        freeName(excluding: excluding)
     }
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
@@ -158,8 +163,15 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         return setupResult.withLock { $0 }
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
+    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        freeName(excluding: excluding)
+    }
+
+    /// The first `ws-N` after the workspaces made so far that `excluding` does not hold.
+    private func freeName(excluding: Set<String>) -> String {
+        var number = git.repository.withLock { $0.workspaces.count } + 1
+        while excluding.contains("ws-\(number)") { number += 1 }
+        return "ws-\(number)"
     }
 
     func createLinked(

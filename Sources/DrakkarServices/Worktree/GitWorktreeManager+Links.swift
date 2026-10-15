@@ -2,11 +2,19 @@ import DrakkarCore
 import Foundation
 import os
 
+/// The worktrees of a linked workspace once added, before anything is copied into them.
+private struct AddedLink: Sendable {
+    let name: String
+    let branch: String
+    /// One per member, in the order of the options.
+    let folders: [URL]
+}
+
 extension GitWorktreeManager {
     private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
-    package func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        var used = Set<String>()
+    package func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        var used = excluding
         for member in members {
             used.formUnion(try await usedNames(in: member.project, layout: member.layout))
         }
@@ -33,6 +41,40 @@ extension GitWorktreeManager {
                 throw LinkedCreationError(project: member.project, error: .needsFirstCommit)
             }
         }
+        // Every member's add in one turn of the gate: creations alongside see these folders and branches.
+        let added = try await addGate.run { () async throws(LinkedCreationError) in
+            try await addLinkedWorktrees(options, root: root)
+        }
+        let (name, branch) = (added.name, added.branch)
+        var created: [CreatedWorkspace] = []
+        var copied = CopyProgress()
+        for (member, folder) in zip(members, added.folders) {
+            let before = copied
+            let report = progress.map { report in
+                { @Sendable (step: CopyProgress) in
+                    report(CopyProgress(files: before.files + step.files, bytes: before.bytes + step.bytes))
+                }
+            }
+            let result = await prepare(
+                Workspace(name: name, path: folder, branch: branch, isMain: false),
+                in: member.project,
+                preferences: member.preferences,
+                progress: report
+            )
+            copied.files += result.copied.files
+            copied.bytes += result.copied.bytes
+            created.append(result)
+        }
+        return CreatedLink(name: name, branch: branch, members: created)
+    }
+
+    /// Chooses the name and the branch and adds every member's worktree, the primary's first; when
+    /// one fails, those already added are taken back.
+    private func addLinkedWorktrees(
+        _ options: LinkedWorkspaceOptions,
+        root: URL
+    ) async throws(LinkedCreationError) -> AddedLink {
+        let members = options.members
         let name = try await chooseLinkName(options.name, members: members)
         var branch = ""
         // Checked in every member before anything is made: a taken branch then costs no rollback.
@@ -68,26 +110,7 @@ extension GitWorktreeManager {
                 )
             }
         }
-        var created: [CreatedWorkspace] = []
-        var copied = CopyProgress()
-        for (member, folder) in zip(members, folders) {
-            let before = copied
-            let report = progress.map { report in
-                { @Sendable (step: CopyProgress) in
-                    report(CopyProgress(files: before.files + step.files, bytes: before.bytes + step.bytes))
-                }
-            }
-            let result = await prepare(
-                Workspace(name: name, path: folder, branch: branch, isMain: false),
-                in: member.project,
-                preferences: member.preferences,
-                progress: report
-            )
-            copied.files += result.copied.files
-            copied.bytes += result.copied.bytes
-            created.append(result)
-        }
-        return CreatedLink(name: name, branch: branch, members: created)
+        return AddedLink(name: name, branch: branch, folders: folders)
     }
 
     package func setLinkID(_ id: UUID?, of worktree: URL) async throws {

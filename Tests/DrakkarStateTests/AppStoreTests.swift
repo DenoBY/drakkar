@@ -439,7 +439,7 @@ struct WorkspaceRaceTests {
         await project.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.creatingWorkspace == nil)
+        #expect(project.creatingWorkspaces.isEmpty)
         guard case .failure = project.notice else {
             Issue.record("expected a notice")
             return
@@ -455,15 +455,15 @@ struct WorkspaceRaceTests {
         #expect(project.externalWorktrees.map(\.folderName).contains("login"))
     }
 
-    @Test("Two ⌘N in a row make one workspace, not two on the same ws-N")
+    @Test("Two ⌘N in a row make two workspaces, never two on the same ws-N")
     func doubleNew() async {
         let harness = Harness()
         let project = await harness.open()
         async let first: Void = project.newWorkspace(agent: .claude)
         async let second: Void = project.newWorkspace(agent: .claude)
         _ = await (first, second)
-        #expect(harness.worktrees.createdOptions.withLock { $0.map(\.name) } == ["ws-1"])
-        #expect(project.workspaces.count == 1)
+        #expect(Set(harness.worktrees.createdOptions.withLock { $0.compactMap(\.name) }) == ["ws-1", "ws-2"])
+        #expect(project.workspaces.count == 2)
     }
 
     @Test("A git refresh that read the list before a workspace was created does not drop it")

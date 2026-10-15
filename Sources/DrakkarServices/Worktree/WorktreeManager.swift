@@ -49,11 +49,31 @@ package struct WorkspaceOptions: Sendable, Hashable {
     package var base: String
     /// The new branch, such as `feature/login` from `BranchName.compose`; `nil` names it after the folder.
     package var branch: String?
+    /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
+    package var parent: URL?
+    /// The branch of `parent` at creation, which its Merge goes back into.
+    package var parentBranch: String?
+    /// What the workspace is made to do, kept in the marker.
+    package var task: String?
+    /// Who asked for the workspace.
+    package var createdBy: WorkspaceCreator
 
-    package init(name: String? = nil, base: String = "HEAD", branch: String? = nil) {
+    package init(
+        name: String? = nil,
+        base: String = "HEAD",
+        branch: String? = nil,
+        parent: URL? = nil,
+        parentBranch: String? = nil,
+        task: String? = nil,
+        createdBy: WorkspaceCreator = .user
+    ) {
         self.name = name
         self.base = base
         self.branch = branch
+        self.parent = parent
+        self.parentBranch = parentBranch
+        self.task = task
+        self.createdBy = createdBy
     }
 }
 
@@ -249,13 +269,22 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `WorktreeError.git` when git cannot find the repository's common dir.
     func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout
 
-    /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
-    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String
+    /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree, nor in `excluding`.
+    ///
+    /// - Parameters:
+    ///   - project: Root of the main checkout.
+    ///   - layout: From `layout(for:settings:)`.
+    ///   - excluding: Names already promised to workspaces being created, not on disk yet.
+    /// - Returns: The name, such as `ws-3`.
+    /// - Throws: `WorktreeError.git` when git cannot list the worktrees or branches.
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String
 
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
     /// The folder is `<root>/<repo key>/<name>`, or `<project>/<legacy folder>/<name>` without a root;
-    /// Drakkar's marker goes into its gitdir. Copy list and setup come from the repository's
+    /// Drakkar's marker goes into its gitdir. Creations may run at once: only adding the worktree
+    /// (shared refs and git's records) waits for the others; copy and setup run side by side.
+    /// Copy list and setup come from the repository's
     /// `.drakkar/workspace.json` (setup only once approved), else from `preferences`. Cancelling the
     /// task during copy or setup stops it and still returns the workspace.
     ///
@@ -327,10 +356,15 @@ package protocol WorktreeManager: Sendable {
 
     // MARK: - Linked workspaces
 
-    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces' folders.
+    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces'
+    /// folders, and not in `excluding`.
     ///
+    /// - Parameters:
+    ///   - members: The projects of the link.
+    ///   - excluding: Names already promised to workspaces being created, not on disk yet.
+    /// - Returns: The name, such as `ws-3`.
     /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
-    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String
+    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String
 
     /// Creates a linked workspace: a worktree per member on one new branch, side by side in
     /// `<root>/links/<ws-N>/`, all of them or none.
@@ -356,4 +390,16 @@ package protocol WorktreeManager: Sendable {
     ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setLinkID(_ id: UUID?, of worktree: URL) async throws
+}
+
+extension WorktreeManager {
+    /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
+    package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
+        try await nextFreeName(in: project, layout: layout, excluding: [])
+    }
+
+    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces' folders.
+    package func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
+        try await nextFreeLinkName(in: members, excluding: [])
+    }
 }

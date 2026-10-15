@@ -81,7 +81,7 @@ extension ProjectStore {
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
     ///
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip; a setup
-    /// from the repository that needs approval waits in ``setupApproval``.
+    /// from the repository that needs approval waits in ``setupApprovals``.
     ///
     /// - Parameters:
     ///   - outcome: How the setup ended; `nil` when the project has none.
@@ -92,16 +92,8 @@ extension ProjectStore {
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
         case .needsApproval(let command, let commands):
-            // An earlier question still open gives way: its agent starts without the setup.
-            skipSetup()
-            setupApproval = SetupApproval(
-                workspace: path,
-                command: command,
-                commands: commands,
-                agent: agent,
-                startsAgent: !agentRuns,
-                changedFiles: changedFiles(of: commands)
-            )
+            let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
+            askApproval(command, commands: commands, for: waiter)
             if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
         case .finished(let result) where !result.succeeded:
             let output = Self.tail(result.stdoutText + result.stderrText)
@@ -113,6 +105,34 @@ extension ProjectStore {
             guard !agentRuns else { return }
             startAgent(at: path, agent: agent, replacing: shellPaneID)
         }
+    }
+
+    /// Puts a workspace in line for "Run this setup?": it joins the question already open for the same
+    /// commands, else a new question waits behind the others.
+    func askApproval(_ command: String, commands: WorkspaceCommands, for waiter: SetupWaiter) {
+        let key = PathKey.normalized(waiter.workspace)
+        guard let index = setupApprovals.firstIndex(where: { $0.commands == commands }) else {
+            setupApprovals.append(
+                SetupApproval(
+                    workspace: waiter.workspace,
+                    command: command,
+                    commands: commands,
+                    agent: waiter.agent,
+                    startsAgent: waiter.startsAgent,
+                    changedFiles: changedFiles(of: commands)
+                )
+            )
+            return
+        }
+        let waiting = setupApprovals[index].waiting
+        guard !waiting.contains(where: { PathKey.normalized($0.workspace) == key }) else { return }
+        setupApprovals[index].alsoWaiting.append(waiter)
+    }
+
+    /// True when the workspace at `path` waits for an answer to "Run this setup?".
+    func waitsForApproval(_ path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return setupApprovals.contains { $0.waiting.contains { PathKey.normalized($0.workspace) == key } }
     }
 
     private func failSetup(code: Int32?, output: String, in path: URL, agent: AgentKind, agentRuns: Bool) {
@@ -186,14 +206,10 @@ extension ProjectStore {
         let settings = workspaceSettings()
         // Run setup now is not "Run this setup?": the repository's commands are asked about again.
         if settings.source == .repoFile, let commands = settings.repositoryCommands, !settings.isApproved {
-            skipSetup()
-            setupApproval = SetupApproval(
-                workspace: path,
-                command: settings.setup ?? skipped.command,
+            askApproval(
+                settings.setup ?? skipped.command,
                 commands: commands,
-                agent: agent,
-                startsAgent: false,
-                changedFiles: changedFiles(of: commands)
+                for: SetupWaiter(workspace: path, agent: agent, startsAgent: false)
             )
             return
         }

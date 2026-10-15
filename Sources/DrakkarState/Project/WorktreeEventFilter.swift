@@ -34,7 +34,15 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
 
     /// Returns whether a batch of events calls for a refresh: one relevant event or a rescan is enough.
     func needsRefresh(_ events: [FileEvent]) -> Bool {
-        events.isEmpty || events.contains { $0.flags.contains(.mustRescan) || isRelevant($0.path) }
+        refreshScope(for: events) != nil
+    }
+
+    /// Returns what a batch of events calls for: the whole pass after a rescan or an empty batch (the
+    /// paths are not known), the relevant paths otherwise, `nil` when none is relevant.
+    func refreshScope(for events: [FileEvent]) -> GitRefreshScope? {
+        if events.isEmpty || events.contains(where: { $0.flags.contains(.mustRescan) }) { return .full }
+        let relevant = Set(events.map(\.path).filter(isRelevant))
+        return relevant.isEmpty ? nil : .paths(relevant)
     }
 
     /// The path ending with one `/`, so a prefix matches whole components and the folder itself.

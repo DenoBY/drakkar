@@ -31,8 +31,8 @@ private final class RemovalSpy: WorktreeManager {
         try await inner.layout(for: project, settings: settings)
     }
 
-    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
-        try await inner.nextFreeName(in: project, layout: layout)
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        try await inner.nextFreeName(in: project, layout: layout, excluding: excluding)
     }
 
     func create(
@@ -75,8 +75,8 @@ private final class RemovalSpy: WorktreeManager {
         await inner.trashedWorktrees(settings: settings, projects: projects)
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        try await inner.nextFreeLinkName(in: members)
+    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        try await inner.nextFreeLinkName(in: members, excluding: excluding)
     }
 
     func createLinked(

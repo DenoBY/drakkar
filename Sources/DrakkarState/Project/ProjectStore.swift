@@ -49,11 +49,13 @@ package final class ProjectStore: Identifiable {
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
     package internal(set) var renaming: RenameTarget?
-    package internal(set) var creatingWorkspace: PendingWorkspace?
-    /// How far copying files into the workspace being created has got; `nil` before the first report.
-    package internal(set) var creatingProgress: CopyProgress?
-    /// A repository setup waiting for "Run this setup?"; the new workspace's agent starts after the answer.
-    package internal(set) var setupApproval: SetupApproval?
+    /// Workspaces being created, in the order they were asked for; each has a "creating…" row.
+    package internal(set) var creatingWorkspaces: [PendingWorkspace] = []
+    /// "Run this setup?" questions in the order they came, one per distinct set of commands; each
+    /// answer covers every workspace waiting on it.
+    package internal(set) var setupApprovals: [SetupApproval] = []
+    /// The question the dialog shows: the first in line.
+    package var setupApproval: SetupApproval? { setupApprovals.first }
     /// What happened to the setup of each workspace whose strip is showing, by normalized path.
     package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
     package internal(set) var workspaceError: WorkspaceCreationError?
@@ -83,13 +85,17 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var commonDir: URL?
     @ObservationIgnored var sessionsTask: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?
-    @ObservationIgnored var refreshAgain = false
+    /// What the next git refresh reads, gathered from the requests since the last one started.
+    @ObservationIgnored var pendingRefresh: GitRefreshScope?
+    /// `ws-N` names promised to workspaces being created, before their folders exist.
+    @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
+    /// Branches promised to workspaces being created, before git has made them.
+    @ObservationIgnored var reservedBranches: Set<String> = []
     @ObservationIgnored var closedMainTabs: [PaneLayout] = []
     /// Changes when a workspace is created, so a git refresh started before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
-    private static let sizeFormatter = ByteCountFormatter()
 
     init(project: Project, services: StoreServices, app: AppStore?) {
         self.project = project
@@ -212,15 +218,9 @@ package final class ProjectStore: Identifiable {
         return tab.agentPane?.sessionTitle ?? workspace.name
     }
 
-    /// The second line of the "creating…" row, with the files copied so far: `creating… 120 files · 4 MB`.
-    package var creatingNote: String {
-        guard let copied = creatingProgress, copied.files > 0 else { return "creating…" }
-        return "creating… \(copied.files) files · \(Self.sizeFormatter.string(fromByteCount: copied.bytes))"
-    }
-
     /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
     package func note(for workspace: WorkspaceModel) -> String {
-        if let creating = creatingWorkspace, creating.name == workspace.folderName { return creatingNote }
+        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
         let own = tabs(for: workspace)
         if own.count > 1 { return note(forTabs: own, of: workspace) }
         guard let tab = own.first else {

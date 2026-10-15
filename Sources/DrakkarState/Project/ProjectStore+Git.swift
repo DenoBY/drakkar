@@ -32,34 +32,100 @@ extension ProjectStore {
     /// Reads the branch, worktrees and line counts again; overlapping calls run once more at the end.
     package func refreshGit() async {
         guard repository.isGit else { return }
-        let root = project.root
-        let git = services.git
         let generation = workspaceGeneration
         let inventory = await readInventory()
         do {
-            // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
-            let status = try await git.status(in: root).excluding(
-                nested: inventory.map { nested(in: $0, of: root) } ?? []
-            )
-            main.update(branch: status.branch)
-            ahead = status.ahead
-            behind = status.behind
-            uncommittedCount = status.changes.count
-            trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
-            if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
-            let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
-            main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
+            try await refreshMainStatus(inventory: inventory)
             guard case .git(true) = repository, let inventory else { return }
             // A list read before a workspace was created would drop it again, and its tab with it.
-            if creatingWorkspace == nil, generation == workspaceGeneration {
+            if creatingWorkspaces.isEmpty, generation == workspaceGeneration {
                 adopt(inventory)
             }
             updateFolderWatches()
-            await app?.verifyLinks(touching: root)
+            await app?.verifyLinks(touching: project.root)
             await refreshCounts()
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
         }
+    }
+
+    /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
+    /// changed paths touch.
+    func refreshGit(_ scope: GitRefreshScope) async {
+        guard case .paths(let paths) = scope, repository == .git(hasCommits: true), let router = refreshRouter()
+        else {
+            await refreshGit()
+            return
+        }
+        let targets = router.targets(of: paths)
+        guard !targets.needsFullPass else {
+            await refreshGit()
+            return
+        }
+        if targets.main {
+            let branch = main.branch
+            do {
+                try await refreshMainStatus(inventory: inventory)
+            } catch {
+                Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
+            }
+            // Every copy is measured against the main checkout's branch.
+            if main.branch != branch {
+                await refreshCounts()
+                return
+            }
+        }
+        for copy in copies where targets.copies.contains(GitRefreshRouter.key(PathKey.normalized(copy.path))) {
+            await refreshCounts(of: copy)
+        }
+    }
+
+    /// Reads the main checkout's branch, upstream counts and changes.
+    ///
+    /// - Parameter inventory: The worktree list; worktrees nested in the main checkout are left out.
+    /// - Throws: `GitError` when git cannot read the status or the counts.
+    private func refreshMainStatus(inventory: Inventory?) async throws {
+        let root = project.root
+        let git = services.git
+        // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
+        let status = try await git.status(in: root).excluding(nested: inventory.map { nested(in: $0, of: root) } ?? [])
+        main.update(branch: status.branch)
+        ahead = status.ahead
+        behind = status.behind
+        uncommittedCount = status.changes.count
+        trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
+        if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
+        let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
+        main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
+    }
+
+    /// The router for the copies and folders as last read; `nil` before the first full refresh.
+    private func refreshRouter() -> GitRefreshRouter? {
+        guard let inventory, let commonDir, let layout = worktreeLayout else { return nil }
+        let gitdirs = Dictionary(
+            inventory.gitdirs.map { (PathKey.normalized($0.key), $0.value) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let present = copies.filter { $0.availability == .present }
+        let workspacesFolders = [
+            layout.workspacesFolder(project: project.root),
+            project.root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+        ]
+        return GitRefreshRouter(
+            mainRoot: PathKey.normalized(project.root),
+            mainGitdir: gitdirs[PathKey.normalized(project.root)].map(PathKey.normalized),
+            commonDir: PathKey.normalized(commonDir),
+            workspacesFolders: workspacesFolders.map(PathKey.normalized),
+            mainBranch: main.branch,
+            copies: present.map { copy in
+                let key = PathKey.normalized(copy.path)
+                return GitRefreshRouter.Copy(
+                    folder: key,
+                    gitdir: gitdirs[key].map(PathKey.normalized),
+                    branch: copy.branch
+                )
+            }
+        )
     }
 
     /// Reads where the workspaces live and what worktrees the repository has; `nil` when git fails.
@@ -82,22 +148,30 @@ extension ProjectStore {
         }
     }
 
-    /// Refreshes git soon; bursts of calls collapse into one refresh.
-    func scheduleRefresh() {
-        if refreshTask != nil {
-            refreshAgain = true
-            return
-        }
+    /// Refreshes git soon; bursts of calls collapse into one refresh that covers all of them.
+    ///
+    /// - Parameter scope: What to read again; the whole pass unless FSEvents named the paths.
+    func scheduleRefresh(_ scope: GitRefreshScope = .full) {
+        pendingRefresh = pendingRefresh.map { $0.merged(with: scope) } ?? scope
+        guard refreshTask == nil else { return }
         refreshTask = Task { [weak self] in
             try? await Task.sleep(for: Self.refreshDelay)
             guard let self, !Task.isCancelled else { return }
-            await self.refreshGit()
+            // Requests up to here join this refresh; later ones wait for the next.
+            let scope = self.pendingRefresh ?? .full
+            self.pendingRefresh = nil
+            await self.refreshGit(scope)
             self.refreshTask = nil
-            if self.refreshAgain {
-                self.refreshAgain = false
-                self.scheduleRefresh()
+            if let next = self.pendingRefresh {
+                self.pendingRefresh = nil
+                self.scheduleRefresh(next)
             }
         }
+    }
+
+    /// Refreshes git for the events of a watched folder, when any of them can change what it shows.
+    func scheduleRefresh(for events: [FileEvent]) {
+        if let scope = watchFilter.refreshScope(for: events) { scheduleRefresh(scope) }
     }
 
     private nonisolated static func isWorkspaceConfig(_ path: String) -> Bool {
@@ -115,7 +189,7 @@ extension ProjectStore {
                     self.workspaceConfigRevision += 1
                     self.promoteSharedDatabaseStrips()
                 }
-                if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
+                self.scheduleRefresh(for: events)
             }
         }
         updateFolderWatches()
