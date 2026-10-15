@@ -215,11 +215,15 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
     }
 
-    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String { "ws-9" }
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        "ws-9"
+    }
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String { "ws-9" }
+    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        "ws-9"
+    }
 
     func createLinked(
         _ options: LinkedWorkspaceOptions,

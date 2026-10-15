@@ -30,8 +30,20 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var commandHash: String? { repositoryCommands?.hash }
 }
 
-/// A repository setup waiting for "Run this setup?"; the new workspace's agent waits with it.
+/// A workspace waiting for the answer to "Run this setup?"; its agent starts after it.
+package struct SetupWaiter: Sendable, Hashable {
+    package var workspace: URL
+    package var agent: AgentKind
+    /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
+    package var startsAgent = true
+}
+
+/// A repository setup waiting for "Run this setup?", with every workspace that waits for the answer.
+///
+/// One question stands for one exact set of commands: workspaces made while it is open with the
+/// same commands join it, and its answer covers them all.
 package struct SetupApproval: Sendable, Hashable {
+    /// The first workspace that asked; the dialog names it.
     package var workspace: URL
     package var command: String
     /// The setup and teardown the question shows; Run approves exactly this text.
@@ -41,9 +53,19 @@ package struct SetupApproval: Sendable, Hashable {
     package var startsAgent = true
     /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
     package var changedFiles: [String] = []
+    /// Workspaces that asked the same question after the first, in order.
+    package var alsoWaiting: [SetupWaiter] = []
 
     /// The id the dialog answers with.
     package var hash: String { commands.hash }
+
+    /// Every workspace the answer covers, the first one first.
+    package var waiting: [SetupWaiter] {
+        [SetupWaiter(workspace: workspace, agent: agent, startsAgent: startsAgent)] + alsoWaiting
+    }
+
+    /// How many workspaces the answer covers.
+    package var workspaceCount: Int { 1 + alsoWaiting.count }
 }
 
 extension ProjectStore {
@@ -103,31 +125,41 @@ extension ProjectStore {
 
     /// Answers "Run this setup?" with Run: approves the exact commands that question showed.
     ///
-    /// The setup waiting for it runs now and its agent starts. The teardown of the same file may run
-    /// from now on. An answer to a question no longer pending approves nothing.
+    /// The setup runs now in every workspace waiting on the question, side by side, and each one's
+    /// agent starts once its setup passed. The teardown of the same file may run from now on. An
+    /// answer to a question no longer pending approves nothing.
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
-        guard let pending = setupApproval, pending.hash == hash else { return }
+        guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
+        let pending = setupApprovals.remove(at: index)
         let commands = pending.commands
         updatePreferences { entry in
             entry.skippedCommands.removeAll { $0 == commands }
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
-        setupApproval = nil
-        await runSetup(in: pending.workspace, agent: pending.agent, agentRuns: !pending.startsAgent)
+        await withTaskGroup(of: Void.self) { group in
+            for waiter in pending.waiting {
+                group.addTask { [self] in
+                    await runSetup(in: waiter.workspace, agent: waiter.agent, agentRuns: !waiter.startsAgent)
+                }
+            }
+        }
     }
 
-    /// Answers "Run this setup?" with Skip: the agent starts without the setup, and the teardown from
-    /// the same file does not run either until the commands are approved.
+    /// Answers the first "Run this setup?" with Skip: every workspace waiting on it starts its agent
+    /// without the setup, and the teardown from the same file does not run either until the commands
+    /// are approved.
     package func skipSetup() {
-        guard let pending = setupApproval else { return }
-        setupApproval = nil
+        guard !setupApprovals.isEmpty else { return }
+        let pending = setupApprovals.removeFirst()
         updatePreferences { entry in
             if !entry.skippedCommands.contains(pending.commands) { entry.skippedCommands.append(pending.commands) }
         }
-        setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: pending.workspace)
-        if pending.startsAgent { startAgent(in: pending.workspace, agent: pending.agent) }
+        for waiter in pending.waiting {
+            setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
+            if waiter.startsAgent { startAgent(in: waiter.workspace, agent: waiter.agent) }
+        }
     }
 
     // MARK: - Branch name

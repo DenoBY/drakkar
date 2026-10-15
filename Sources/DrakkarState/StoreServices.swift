@@ -144,19 +144,23 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var agent: AgentKind
     /// Other projects that get the same workspace, making it a linked one; the form offers one.
     package var alsoIn: [AlsoIn]
+    /// What the workspace is made to do, kept in its marker; the form has no field for it.
+    package var task: String?
 
     package init(
         branchType: String? = nil,
         branchName: String? = nil,
         base: String? = nil,
         agent: AgentKind = .claude,
-        alsoIn: [AlsoIn] = []
+        alsoIn: [AlsoIn] = [],
+        task: String? = nil
     ) {
         self.branchType = branchType
         self.branchName = branchName
         self.base = base
         self.agent = agent
         self.alsoIn = alsoIn
+        self.task = task
     }
 }
 
@@ -174,9 +178,55 @@ package struct AlsoIn: Sendable, Hashable {
 }
 
 /// A workspace being created: its row says "creating…".
-package struct PendingWorkspace: Sendable, Hashable {
+package struct PendingWorkspace: Sendable, Hashable, Identifiable {
+    package let id: UUID
+    /// The folder name, empty until the next free `ws-N` comes back.
     package var name: String
     package var agent: AgentKind
+    /// How far copying files into it has got; `nil` before the first report.
+    package var progress: CopyProgress?
+
+    package init(id: UUID = UUID(), name: String = "", agent: AgentKind, progress: CopyProgress? = nil) {
+        self.id = id
+        self.name = name
+        self.agent = agent
+        self.progress = progress
+    }
+
+    /// The second line of its row, with the files copied so far: `creating… 120 files · 4 MB`.
+    package var note: String {
+        guard let progress, progress.files > 0 else { return "creating…" }
+        let size = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
+        return "creating… \(progress.files) files · \(size)"
+    }
+}
+
+/// Why ``ProjectStore/createWorkspace(_:)`` made no workspace.
+package enum WorkspaceCreationFailure: Error {
+    /// The project is not a git repository.
+    case notARepository
+    /// The repository has no commits, so a worktree has nothing to check out.
+    case needsFirstCommit
+    /// The branch the request names cannot be used, or another creation running is taking it.
+    case branchName(BranchNameProblem)
+    /// Where workspaces live or the next free name could not be read.
+    case unavailable(String)
+    /// Git or the file system refused; the error card's text.
+    case refused(WorkspaceCreationError)
+    /// The request names other projects: a linked workspace is made by ``ProjectStore/newWorkspace(_:)``.
+    case linked
+
+    /// One sentence on what went wrong.
+    @MainActor package var message: String {
+        switch self {
+        case .notARepository: "The project is not a git repository."
+        case .needsFirstCommit: "The repository has no commits yet."
+        case .branchName(let problem): problem.message
+        case .unavailable(let message): message
+        case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
+        case .linked: "A linked workspace is not made here."
+        }
+    }
 }
 
 /// A workspace that could not be created; the card takes the place of its row.

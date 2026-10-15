@@ -1,0 +1,285 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// A project folder on disk with a `.drakkar/workspace.json` whose setup needs approval.
+private func folderWithSetup() throws -> URL {
+    let root = FileManager.default.temporaryDirectory
+        .appending(path: "drakkar-parallel-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(#"{"setup": "make up"}"#.utf8).write(to: folder.appending(path: "workspace.json"))
+    return root
+}
+
+@Suite("Creating workspaces at once")
+@MainActor
+struct ParallelWorkspaceTests {
+    @Test("Three requests at once on a real repository make three workspaces on three branches")
+    func threeOnDisk() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let requests = [
+            NewWorkspaceRequest(agent: .shell, task: "Fix the login redirect"),
+            NewWorkspaceRequest(branchType: "feature", branchName: "search", agent: .shell),
+            NewWorkspaceRequest(agent: .shell),
+        ]
+        let results = await project.createWorkspaces(requests)
+        let created = try results.map { try $0.get() }
+        #expect(Set(created.map(\.path)).count == 3)
+        #expect(Set(created.compactMap(\.branch)).count == 3)
+        #expect(created[1].branch == "feature/search")
+        #expect(project.workspaces.count == 3)
+        #expect(project.creatingWorkspaces.isEmpty)
+        #expect(try await disk.listedWorktrees(in: repo).count == 4)
+        let marker = try await WorktreeMarkerStore(git: disk.client).read(in: created[0].path)
+        #expect(marker?.task == "Fix the login redirect")
+        #expect(marker?.createdBy == .user)
+        #expect(marker?.parent == nil)
+    }
+
+    @Test("Requests at once never share a ws-N; a branch already being made is refused")
+    func reservedNames() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let results = await project.createWorkspaces([
+            NewWorkspaceRequest(agent: .shell),
+            NewWorkspaceRequest(agent: .shell),
+            NewWorkspaceRequest(branchName: "login", agent: .shell),
+            NewWorkspaceRequest(branchName: "login", agent: .shell),
+        ])
+        let names = harness.worktrees.createdOptions.withLock { $0.compactMap(\.name) }
+        #expect(Set(names) == ["ws-1", "ws-2", "ws-3"])
+        #expect(results.count { (try? $0.get()) != nil } == 3)
+        let refused = results.compactMap { result -> BranchNameProblem? in
+            if case .failure(.branchName(let problem)) = result { return problem }
+            return nil
+        }
+        #expect(refused == [.taken("login")])
+        #expect(project.reservedWorkspaceNames.isEmpty)
+        #expect(project.reservedBranches.isEmpty)
+    }
+
+    @Test("While a branch is being made, Use … offers the next name")
+    func freeBranchSkipsReserved() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let offered = Mutex<String?>(nil)
+        harness.worktrees.duringCreate.withLock { hook in
+            hook = {
+                let name = await project.freeBranchName(type: nil, name: "login")
+                offered.withLock { $0 = name }
+            }
+        }
+        _ = await project.createWorkspace(NewWorkspaceRequest(branchName: "login-2", agent: .shell))
+        #expect(offered.withLock { $0 } == "login-3")
+    }
+
+    // MARK: - Setup approval queue
+
+    @Test("Two workspaces with the same setup ask once; Run runs it in both and starts both agents")
+    func sameSetupApproved() async throws {
+        let harness = Harness(root: try folderWithSetup())
+        let project = await harness.open()
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
+
+        #expect(project.setupApprovals.count == 1)
+        let question = try #require(project.setupApproval)
+        #expect(question.workspaceCount == 2)
+        #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
+
+        await project.approveSetup(hash: question.hash)
+        #expect(project.setupApprovals.isEmpty)
+        #expect(Set(harness.worktrees.setupRuns.withLock { $0 }) == Set(question.waiting.map(\.workspace)))
+        #expect(project.workspaces.allSatisfy { project.tab(for: $0) != nil })
+    }
+
+    @Test("Skip covers every workspace waiting on the question: each agent starts without the setup")
+    func sameSetupSkipped() async throws {
+        let harness = Harness(root: try folderWithSetup())
+        let project = await harness.open()
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
+
+        project.skipSetup()
+        #expect(project.setupApprovals.isEmpty)
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        for workspace in project.workspaces {
+            #expect(project.tab(for: workspace) != nil)
+            #expect(project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "make up")))
+        }
+    }
+
+    @Test("Different setups ask one question each, in the order they came")
+    func differentSetupsQueue() async throws {
+        let harness = Harness(root: try folderWithSetup())
+        let project = await harness.open()
+        let first = WorkspaceCommands(setup: "make up", teardown: nil)
+        let second = WorkspaceCommands(setup: "make other", teardown: nil)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: first) }
+        await project.newWorkspace()
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
+        await project.newWorkspace()
+
+        #expect(project.setupApprovals.map(\.commands) == [first, second])
+        #expect(project.setupApprovals.map(\.workspaceCount) == [1, 1])
+        project.skipSetup()
+        #expect(project.setupApproval?.commands == second)
+        #expect(project.tab(for: project.workspaces[0]) != nil)
+        #expect(project.tab(for: project.workspaces[1]) == nil)
+        await project.approveSetup(hash: second.hash)
+        #expect(project.setupApprovals.isEmpty)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [project.workspaces[1].path])
+    }
+}
+
+@Suite("Targeted git refresh")
+@MainActor
+struct TargetedRefreshTests {
+    /// A project with its harness and the paths of its two workspaces.
+    private struct Fixture {
+        let harness: Harness
+        let project: ProjectStore
+        let one: URL
+        let two: URL
+    }
+
+    /// A project with ws-1 and ws-2 whose gitdirs are known, counters cleared after the first refresh.
+    private func project() async -> Fixture {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let one = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
+        let two = harness.root.appending(path: ".worktrees/ws-2", directoryHint: .isDirectory)
+        let records = harness.root.appending(path: ".git/worktrees", directoryHint: .isDirectory)
+        harness.inventory.gitdirs.withLock {
+            $0 = [one: records.appending(path: "ws-1"), two: records.appending(path: "ws-2")]
+        }
+        let project = await harness.open()
+        await project.refreshGit()
+        harness.git.numstatRuns.withLock { $0 = [] }
+        harness.git.statusRuns.withLock { $0 = [] }
+        return Fixture(harness: harness, project: project, one: one, two: two)
+    }
+
+    private func path(_ url: URL, _ file: String) -> String {
+        url.appending(path: file).path(percentEncoded: false)
+    }
+
+    @Test("A file changed in one workspace recounts only that workspace")
+    func oneWorkspace() async {
+        let fixture = await project()
+        let (harness, project, one) = (fixture.harness, fixture.project, fixture.one)
+        await project.refreshGit(.paths([path(one, "src/a.swift"), path(one, "src/b.swift")]))
+        #expect(harness.git.numstatRuns.withLock { $0 } == [one])
+        #expect(harness.git.statusRuns.withLock { $0 }.isEmpty)
+    }
+
+    @Test("A change in a workspace's gitdir recounts that workspace")
+    func gitdirChange() async {
+        let fixture = await project()
+        let (harness, project, two) = (fixture.harness, fixture.project, fixture.two)
+        await project.refreshGit(.paths([path(harness.root, ".git/worktrees/ws-2/index")]))
+        #expect(harness.git.numstatRuns.withLock { $0 } == [two])
+    }
+
+    @Test("A file in the main checkout reads main only")
+    func mainOnly() async {
+        let fixture = await project()
+        let (harness, project) = (fixture.harness, fixture.project)
+        await project.refreshGit(.paths([path(harness.root, "README.md")]))
+        #expect(harness.git.statusRuns.withLock { $0 } == [harness.root])
+        #expect(harness.git.numstatRuns.withLock { $0 } == [harness.root])
+    }
+
+    @Test("Git's worktree records or the workspaces folder changing run the whole pass")
+    func adminChange() async {
+        let fixture = await project()
+        let (harness, project) = (fixture.harness, fixture.project)
+        let (one, two) = (fixture.one, fixture.two)
+        await project.refreshGit(.paths([path(harness.root, ".git/worktrees/ws-3")]))
+        #expect(Set(harness.git.numstatRuns.withLock { $0 }).isSuperset(of: [harness.root, one, two]))
+
+        harness.git.numstatRuns.withLock { $0 = [] }
+        await project.refreshGit(.paths([path(harness.root, ".worktrees/ws-3")]))
+        #expect(Set(harness.git.numstatRuns.withLock { $0 }).isSuperset(of: [harness.root, one, two]))
+    }
+
+    @Test("Paths gathered between ticks refresh together once")
+    func accumulated() async {
+        let fixture = await project()
+        let (harness, project) = (fixture.harness, fixture.project)
+        let (one, two) = (fixture.one, fixture.two)
+        project.scheduleRefresh(.paths([path(one, "a")]))
+        project.scheduleRefresh(.paths([path(two, "b")]))
+        #expect(await eventually { harness.git.numstatRuns.withLock { $0.count } == 2 })
+        #expect(Set(harness.git.numstatRuns.withLock { $0 }) == [one, two])
+        #expect(harness.git.statusRuns.withLock { $0 }.isEmpty)
+    }
+}
+
+@Suite("Routing changed paths")
+struct GitRefreshRouterTests {
+    let router = GitRefreshRouter(
+        mainRoot: "/r",
+        mainGitdir: nil,
+        commonDir: "/r/.git",
+        workspacesFolders: ["/w/repo", "/r/.worktrees"],
+        mainBranch: "main",
+        copies: [
+            .init(folder: "/w/repo/ws-1", gitdir: "/r/.git/worktrees/ws-1", branch: "ws-1"),
+            .init(folder: "/w/repo/ws-2", gitdir: "/r/.git/worktrees/ws-2", branch: "feature/x"),
+        ]
+    )
+
+    @Test("Files of a copy, its gitdir and its branch's ref touch that copy only")
+    func copies() {
+        let targets = router.targets(of: [
+            "/w/repo/ws-1/src/a.swift", "/r/.git/worktrees/ws-1/HEAD", "/r/.git/refs/heads/feature/x.lock",
+        ])
+        #expect(!targets.needsFullPass && !targets.main)
+        #expect(targets.copies == ["/w/repo/ws-1/", "/w/repo/ws-2/"])
+    }
+
+    @Test("Worktree records, a new folder, packed-refs and main's ref need the whole pass")
+    func fullPass() {
+        for path in [
+            "/r/.git/worktrees/ws-3", "/r/.git/worktrees/ws-1/locked", "/w/repo/ws-3", "/w/repo/ws-1",
+            "/r/.git/packed-refs", "/r/.git/refs/heads/main", "/elsewhere/file",
+        ] {
+            #expect(router.targets(of: [path]).needsFullPass, "\(path)")
+        }
+    }
+
+    @Test("The main checkout's files and git's other files touch main; /private spellings match")
+    func main() {
+        #expect(router.targets(of: ["/r/src/a.swift"]).main)
+        #expect(router.targets(of: ["/r/.git/index"]).main)
+        let tmp = GitRefreshRouter(
+            mainRoot: "/tmp/r",
+            mainGitdir: nil,
+            commonDir: "/tmp/r/.git",
+            workspacesFolders: [],
+            mainBranch: "main",
+            copies: []
+        )
+        #expect(tmp.targets(of: ["/private/tmp/r/a"]).main)
+    }
+
+    @Test("A rescan or an empty batch is a full refresh; irrelevant events none")
+    func filterScope() {
+        let filter = WorktreeEventFilter(ignoring: ["/r/.claude/worktrees"])
+        #expect(filter.refreshScope(for: []) == .full)
+        #expect(filter.refreshScope(for: [FileEvent(path: "/r/a", flags: .mustRescan)]) == .full)
+        #expect(filter.refreshScope(for: [FileEvent(path: "/r/.claude/worktrees/x/a", flags: .modified)]) == nil)
+        #expect(filter.refreshScope(for: [FileEvent(path: "/r/a", flags: .modified)]) == .paths(["/r/a"]))
+        #expect(GitRefreshScope.paths(["a"]).merged(with: .paths(["b"])) == .paths(["a", "b"]))
+        #expect(GitRefreshScope.paths(["a"]).merged(with: .full) == .full)
+    }
+}

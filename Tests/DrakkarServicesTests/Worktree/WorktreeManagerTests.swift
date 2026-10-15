@@ -62,6 +62,53 @@ struct WorktreeManagerTests {
             withIntermediateDirectories: true
         )
         #expect(try await manager.nextFreeName(in: project.url, layout: project.layout) == "ws-5")
+        #expect(
+            try await manager.nextFreeName(in: project.url, layout: project.layout, excluding: ["ws-5", "ws-6"])
+                == "ws-7"
+        )
+    }
+
+    @Test("A workspace made from another one by an agent keeps its parent, parent branch and task in the marker")
+    func childMarker() async throws {
+        let project = try await project()
+        let parent = try await create(WorkspaceOptions(base: "main"), in: project)
+        let options = WorkspaceOptions(
+            base: "ws-1",
+            parent: parent.workspace.path,
+            parentBranch: "ws-1",
+            task: "Split the parser",
+            createdBy: .agent
+        )
+        let child = try await create(options, in: project)
+        let marker = try #require(try await manager.markers.read(in: child.workspace.path))
+        #expect(marker.parent == parent.workspace.path.resolvingSymlinksInPath().path(percentEncoded: false))
+        #expect(marker.parentBranch == "ws-1")
+        #expect(marker.task == "Split the parser")
+        #expect(marker.createdBy == .agent)
+        let own = try #require(try await manager.markers.read(in: parent.workspace.path))
+        #expect(own.parent == nil && own.createdBy == .user)
+    }
+
+    @Test("Creations at once get their own names: adding the worktrees takes turns")
+    func concurrentCreate() async throws {
+        let project = try await project()
+        let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let made = try await withThrowingTaskGroup(of: CreatedWorkspace.self) { group in
+            for name in ["a", "b", "c"] {
+                group.addTask {
+                    try await manager.create(
+                        WorkspaceOptions(name: name, base: "main"),
+                        in: url,
+                        layout: layout,
+                        preferences: preferences,
+                        progress: nil
+                    )
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(Set(made.map(\.workspace.branch)) == ["a", "b", "c"])
+        #expect(try await TempRepository.client.worktrees(in: url).count == 4)
     }
 
     @Test("Create puts the workspace under the root with a marker, hidden from Spotlight and Time Machine")

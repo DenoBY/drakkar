@@ -125,11 +125,13 @@ extension ProjectStore {
     ///   - created: The workspace; its name is the `ws-N` folder name, which a linked workspace's
     ///     member, in `links/ws-N/<repository>`, does not end its path with.
     ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
-    func adoptCreated(_ created: Workspace, linkID: UUID? = nil) {
+    /// - Returns: The workspace's row model.
+    @discardableResult
+    func adoptCreated(_ created: Workspace, linkID: UUID? = nil) -> WorkspaceModel {
         let key = PathKey.normalized(created.path)
         if let known = workspaces.first(where: { PathKey.normalized($0.path) == key }) {
             known.linkID = linkID
-            return
+            return known
         }
         let model = WorkspaceModel(
             path: created.path,
@@ -141,6 +143,7 @@ extension ProjectStore {
         model.rename(app?.preferences(for: project.root).workspaceNames[key])
         workspaces.append(model)
         restartSessionCount()
+        return model
     }
 
     /// Returns the path of the copy an agent's copy is shown under: the main checkout or a workspace.
@@ -205,19 +208,21 @@ extension ProjectStore {
     /// One `git diff --numstat` per copy; uncommitted files and unique commits of agents' copies are read
     /// only by ``refreshBusy()``.
     func refreshCounts() async {
-        let base = main.branch ?? "HEAD"
-        for workspace in workspaces where workspace.availability == .present {
-            guard await updateCounts(of: workspace, base: linkedBase(of: workspace) ?? base) else { continue }
-            await forgetMergeIfMoved(workspace)
+        for copy in copies where copy.availability == .present {
+            await refreshCounts(of: copy)
         }
-        for (parentPath, agentCopies) in agentWorktrees {
-            let parentBase = countBase(of: parentPath)
-            for copy in agentCopies where copy.availability == .present {
-                await updateCounts(of: copy, base: parentBase)
-            }
-        }
-        for external in externalWorktrees where external.availability == .present {
-            await updateCounts(of: external, base: base)
+    }
+
+    /// Reads the line counts of one copy against what it is measured by; a missing copy is skipped.
+    func refreshCounts(of copy: WorkspaceModel) async {
+        guard copy.availability == .present else { return }
+        if workspaces.contains(where: { $0 === copy }) {
+            guard await updateCounts(of: copy, base: defaultBase(of: copy)) else { return }
+            await forgetMergeIfMoved(copy)
+        } else if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
+            await updateCounts(of: copy, base: countBase(of: parentPath))
+        } else if externalWorktrees.contains(where: { $0 === copy }) {
+            await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
     }
 
@@ -420,7 +425,7 @@ extension ProjectStore {
             folderWatchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
-                    if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
+                    self.scheduleRefresh(for: events)
                 }
             }
         }

@@ -17,38 +17,62 @@ extension ProjectStore {
     /// - Parameter request: The form's fields; `alsoIn` names projects other than this one.
     func newLinkedWorkspace(_ request: NewWorkspaceRequest) async {
         let others = request.alsoIn.map(\.projectRoot)
+        let branch = Self.branch(for: request)
+        // Before the first await: a creation alongside that names the same branch is refused here.
+        if let branch, !reservedBranches.insert(branch).inserted {
+            notice = .failure(title: "Workspace not created", detail: BranchNameProblem.taken(branch).message)
+            return
+        }
+        let pending = PendingWorkspace(agent: request.agent)
+        creatingWorkspaces.append(pending)
+        var reservedName: String?
+        defer {
+            creatingWorkspaces.removeAll { $0.id == pending.id }
+            if let branch { reservedBranches.remove(branch) }
+            if let reservedName { reservedWorkspaceNames.remove(reservedName) }
+        }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName, alsoIn: others) {
-            creatingWorkspace = nil
             notice = .failure(title: "Workspace not created", detail: problem.message)
             return
         }
         var options: LinkedWorkspaceOptions
         do {
             options = try await linkedOptions(for: request)
-            options.name = try await services.worktrees.nextFreeLinkName(in: options.members)
+            reservedName = try await reserveLinkName(members: options.members)
+            options.name = reservedName
         } catch {
-            creatingWorkspace = nil
             notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
             return
         }
-        let name = options.name ?? ""
-        creatingWorkspace = PendingWorkspace(name: name, agent: request.agent)
+        guard let name = reservedName else {
+            notice = .failure(title: "Workspace not created", detail: "No free workspace name.")
+            return
+        }
+        nameCreating(pending.id, name)
         do {
             let created = try await services.worktrees.createLinked(
                 options,
                 progress: { [weak self] copied in
-                    Task { @MainActor in self?.noteCopyProgress(copied) }
+                    Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
                 }
             )
-            adoptLink(created, options: options, agent: request.agent)
+            adoptLink(created, options: options, agent: request.agent, pending: pending.id)
         } catch {
-            creatingWorkspace = nil
-            creatingProgress = nil
             workspaceError = linkedCreationError(error, options: options, request: request)
             for failure in error.leftBehind {
                 projectStore(at: failure.project)?.scheduleRefresh()
             }
         }
+    }
+
+    /// Picks the next `ws-N` free in every member that no creation running alongside holds, and holds it.
+    private func reserveLinkName(members: [LinkedMemberOptions]) async throws -> String? {
+        for _ in 0..<100 {
+            let name = try await services.worktrees.nextFreeLinkName(in: members, excluding: reservedWorkspaceNames)
+            // Re-check after await: a creation alongside may have reserved the same name meanwhile.
+            if reservedWorkspaceNames.insert(name).inserted { return name }
+        }
+        return nil
     }
 
     /// "Create in <project> only" on the rolled back card: the same fields without Also in.
@@ -138,7 +162,12 @@ extension ProjectStore {
     }
 
     /// Keeps the link, lists its members in the open projects and starts the agent here.
-    private func adoptLink(_ created: CreatedLink, options: LinkedWorkspaceOptions, agent: AgentKind) {
+    private func adoptLink(
+        _ created: CreatedLink,
+        options: LinkedWorkspaceOptions,
+        agent: AgentKind,
+        pending: PendingWorkspace.ID
+    ) {
         let members = zip(options.members, created.members).map { member, made in
             // Resolved like git prints worktrees, so the link's check finds them in the lists.
             WorkspaceLink.Member(
@@ -172,8 +201,7 @@ extension ProjectStore {
         guard let primary = created.members.first else { return }
         workspaceGeneration += 1
         adoptCreated(primary.workspace, linkID: link.id)
-        creatingWorkspace = nil
-        creatingProgress = nil
+        creatingWorkspaces.removeAll { $0.id == pending }
         if !problems.isEmpty {
             notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
         }

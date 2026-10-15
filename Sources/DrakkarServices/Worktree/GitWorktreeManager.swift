@@ -14,6 +14,8 @@ package struct GitWorktreeManager: WorktreeManager {
     let markers: WorktreeMarkerStore
     private let copier: WorkspaceCopier
     let trash: WorktreeTrash
+    /// Shared by every copy of the manager, so creations that run at once add their worktrees in turn.
+    let addGate = WorktreeAddGate()
 
     /// Creates a manager.
     /// - Parameters:
@@ -48,8 +50,8 @@ package struct GitWorktreeManager: WorktreeManager {
         )
     }
 
-    package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
-        let used = try await usedNames(in: project, layout: layout)
+    package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        let used = try await usedNames(in: project, layout: layout).union(excluding)
         var number = 1
         while used.contains("\(Self.namePrefix)\(number)") {
             number += 1
@@ -69,6 +71,19 @@ package struct GitWorktreeManager: WorktreeManager {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
+        // Name, branch and the add in one turn: a creation alongside then sees this one's folder and branch.
+        let workspace = try await addGate.run {
+            try await addWorkspace(options, in: project, layout: layout)
+        }
+        return await prepare(workspace, in: project, preferences: preferences, progress: progress)
+    }
+
+    /// Chooses the name and the branch and adds the worktree with its marker; nothing is copied or run.
+    private func addWorkspace(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout
+    ) async throws -> Workspace {
         let name = try await chooseName(options.name, in: project, layout: layout)
         let branch = try await chooseBranch(options.branch, name: name, in: project)
         let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
@@ -81,14 +96,19 @@ package struct GitWorktreeManager: WorktreeManager {
         if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
             try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
         }
-        let marker = Self.marker(name: name, branch: branch, base: options.base, project: project, linkID: nil)
-        try await addWorktree(at: path, project: project, marker: marker)
-        return await prepare(
-            Workspace(name: name, path: path, branch: branch, isMain: false),
-            in: project,
-            preferences: preferences,
-            progress: progress
+        let marker = Self.marker(
+            name: name,
+            branch: branch,
+            base: options.base,
+            project: project,
+            linkID: nil,
+            parent: options.parent,
+            parentBranch: options.parentBranch,
+            task: options.task,
+            createdBy: options.createdBy
         )
+        try await addWorktree(at: path, project: project, marker: marker)
+        return Workspace(name: name, path: path, branch: branch, isMain: false)
     }
 
     /// Adds the worktree on the marker's new branch from its base and leaves the marker; nothing is
@@ -103,16 +123,40 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// Returns the marker of a new workspace of `project`.
-    static func marker(name: String, branch: String, base: String, project: URL, linkID: UUID?)
-        -> DrakkarWorktreeMarker
-    {
+    ///
+    /// - Parameters:
+    ///   - name: The workspace's folder name.
+    ///   - branch: Its new branch.
+    ///   - base: The ref the branch starts from.
+    ///   - project: Root of the main checkout.
+    ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
+    ///   - parent: The workspace it is made from, `nil` for the main checkout.
+    ///   - parentBranch: The branch of `parent` at creation.
+    ///   - task: What the workspace is made to do.
+    ///   - createdBy: Who asked for it.
+    /// - Returns: The marker with a new id.
+    static func marker(
+        name: String,
+        branch: String,
+        base: String,
+        project: URL,
+        linkID: UUID?,
+        parent: URL? = nil,
+        parentBranch: String? = nil,
+        task: String? = nil,
+        createdBy: WorkspaceCreator = .user
+    ) -> DrakkarWorktreeMarker {
         DrakkarWorktreeMarker(
             id: UUID(),
             projectRoot: project.resolvingSymlinksInPath().path(percentEncoded: false),
             name: name,
             branch: branch,
             base: base,
-            linkID: linkID
+            parent: parent.map { $0.resolvingSymlinksInPath().path(percentEncoded: false) },
+            parentBranch: parentBranch,
+            linkID: linkID,
+            task: task,
+            createdBy: createdBy
         )
     }
 

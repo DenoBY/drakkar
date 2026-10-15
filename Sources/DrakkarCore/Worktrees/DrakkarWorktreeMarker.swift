@@ -1,5 +1,11 @@
 import Foundation
 
+/// Who asked for a workspace: the user in Drakkar, or an agent through Drakkar's tools.
+package enum WorkspaceCreator: String, Sendable, Hashable, Codable {
+    case user
+    case agent
+}
+
 /// The note Drakkar leaves in a workspace's gitdir (`.git/worktrees/<id>/drakkar.json`).
 ///
 /// It lives in the gitdir, not the checkout, so agents and `git status` never see it, and it
@@ -15,8 +21,14 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var base: String
     /// Absolute path of the worktree this one was made from, when it is not the main checkout.
     package var parent: String?
+    /// The branch of ``parent`` when this one was made; Merge goes back into it.
+    package var parentBranch: String?
     /// Shared by the worktrees of one linked workspace across repositories.
     package var linkID: UUID?
+    /// What the workspace was made to do, as its creator wrote it.
+    package var task: String?
+    /// Who asked for it; markers written before the field read as the user's.
+    package var createdBy: WorkspaceCreator
 
     /// The marker format this version of Drakkar writes.
     package static let currentVersion = 1
@@ -31,7 +43,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         branch: String,
         base: String,
         parent: String? = nil,
-        linkID: UUID? = nil
+        parentBranch: String? = nil,
+        linkID: UUID? = nil,
+        task: String? = nil,
+        createdBy: WorkspaceCreator = .user
     ) {
         self.version = version
         self.id = id
@@ -40,7 +55,25 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.branch = branch
         self.base = base
         self.parent = parent
+        self.parentBranch = parentBranch
         self.linkID = linkID
+        self.task = task
+        self.createdBy = createdBy
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        id = try container.decode(UUID.self, forKey: .id)
+        projectRoot = try container.decode(String.self, forKey: .projectRoot)
+        name = try container.decode(String.self, forKey: .name)
+        branch = try container.decode(String.self, forKey: .branch)
+        base = try container.decode(String.self, forKey: .base)
+        parent = try container.decodeIfPresent(String.self, forKey: .parent)
+        parentBranch = try container.decodeIfPresent(String.self, forKey: .parentBranch)
+        linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
+        task = try container.decodeIfPresent(String.self, forKey: .task)
+        createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
     }
 
     /// Decodes a marker; `nil` when the data is not one.

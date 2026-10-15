@@ -44,7 +44,8 @@ package final class WorkspacesSidebar: FlippedView {
         color: Theme.Color.textMuted
     )
     private var rows: [URL: WorkspaceRowView] = [:]
-    private let creatingRow = WorkspaceRowView()
+    /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
+    private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?
     private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
     private let newWorkspace: SplitChromeButton
@@ -83,7 +84,7 @@ package final class WorkspacesSidebar: FlippedView {
         mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
-        [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, noGit]
+        [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]
             .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -155,10 +156,12 @@ package final class WorkspacesSidebar: FlippedView {
         tabRows shownTabRows: inout Set<UUID>
     ) {
         let views: [NSView] = [
-            workspacesTitle, workspacesCount, noWorkspaces, creatingRow, newWorkspace, externalHeader,
+            workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, externalHeader,
         ]
         views.forEach { $0.isHidden = !isGit }
         guard isGit else {
+            creatingRows.values.forEach { $0.removeFromSuperview() }
+            creatingRows.removeAll()
             rows.values.forEach { $0.removeFromSuperview() }
             rows.removeAll()
             return
@@ -166,7 +169,7 @@ package final class WorkspacesSidebar: FlippedView {
         workspacesTitle.text = "WORKSPACES"
         workspacesCount.stringValue = project.workspaces.isEmpty ? "" : "\(project.workspaces.count)"
         order.append(Slot(workspacesTitle, WorkspacesSidebarMetrics.labelHeight, WorkspacesSidebarMetrics.sectionGap))
-        noWorkspaces.isHidden = !project.workspaces.isEmpty || project.creatingWorkspace != nil
+        noWorkspaces.isHidden = !project.workspaces.isEmpty || !project.creatingWorkspaces.isEmpty
         if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0)) }
 
         let alive = Set(project.workspaces.map(\.path))
@@ -209,15 +212,21 @@ package final class WorkspacesSidebar: FlippedView {
         appendExternal(project: project, activeTab: activeTab, into: &order)
     }
 
-    /// The workspace being created and the card of one that could not be.
+    /// The workspaces being created and the card of one that could not be.
     private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
         // The name is not known until the next free ws-N comes back.
-        creatingRow.isHidden = project.creatingWorkspace?.name.isEmpty ?? true
-        if let pending = project.creatingWorkspace, !pending.name.isEmpty {
-            creatingRow.show(
+        let named = project.creatingWorkspaces.filter { !$0.name.isEmpty }
+        let alive = Set(named.map(\.id))
+        for (id, row) in creatingRows where !alive.contains(id) {
+            row.removeFromSuperview()
+            creatingRows[id] = nil
+        }
+        for pending in named {
+            let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
+            row.show(
                 WorkspaceRowContent(
                     name: pending.name,
-                    note: project.creatingNote,
+                    note: pending.note,
                     status: .working,
                     noteColor: Theme.Color.textMuted,
                     isCurrent: false,
@@ -225,7 +234,7 @@ package final class WorkspacesSidebar: FlippedView {
                     hint: nil
                 )
             )
-            order.append(Slot(creatingRow, Metrics.workspaceRowHeight, 0))
+            order.append(Slot(row, Metrics.workspaceRowHeight, 0))
         }
         if errorCard?.0 != project.workspaceError {
             errorCard?.1.removeFromSuperview()
@@ -300,6 +309,13 @@ package final class WorkspacesSidebar: FlippedView {
             project.activate(tab)
         }
         tabRows[tab.id] = row
+        addSubview(row)
+        return row
+    }
+
+    private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
+        let row = WorkspaceRowView()
+        creatingRows[id] = row
         addSubview(row)
         return row
     }

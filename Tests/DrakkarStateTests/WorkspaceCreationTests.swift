@@ -57,7 +57,7 @@ struct WorkspaceCreationTests {
         // A taken branch stops the creation before git runs.
         await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
-        #expect(project.creatingWorkspace == nil)
+        #expect(project.creatingWorkspaces.isEmpty)
         guard case .failure(_, let detail) = project.notice else {
             Issue.record("expected a notice")
             return
@@ -102,16 +102,16 @@ struct WorkspaceCreationTests {
         let seen = Mutex<(CopyProgress?, String)>((nil, ""))
         harness.worktrees.duringCreate.withLock { hook in
             hook = {
-                _ = await eventually { project.creatingProgress?.files == 12 }
-                seen.withLock { $0 = (project.creatingProgress, project.creatingNote) }
+                _ = await eventually { project.creatingWorkspaces.first?.progress?.files == 12 }
+                let pending = project.creatingWorkspaces.first
+                seen.withLock { $0 = (pending?.progress, pending?.note ?? "") }
             }
         }
         await project.newWorkspace(agent: .shell)
         #expect(seen.withLock { $0.0 } == CopyProgress(files: 12, bytes: 50_000))
         #expect(seen.withLock { $0.1 }.hasPrefix("creating… 12 files · "))
-        #expect(project.creatingNote == "creating…")
-        #expect(project.creatingProgress == nil)
-        #expect(project.creatingWorkspace == nil)
+        #expect(PendingWorkspace(agent: .shell).note == "creating…")
+        #expect(project.creatingWorkspaces.isEmpty)
     }
 }
 
@@ -170,7 +170,7 @@ struct WorkspaceSettingsTests {
         #expect(pending.hash == hash)
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
         #expect(project.tab(for: project.workspaces[0]) == nil)
-        #expect(project.creatingWorkspace == nil)
+        #expect(project.creatingWorkspaces.isEmpty)
 
         await project.approveSetup(hash: hash)
         #expect(project.setupApproval == nil)

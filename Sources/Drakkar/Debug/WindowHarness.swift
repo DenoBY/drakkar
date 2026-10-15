@@ -745,14 +745,18 @@ private actor DemoWorktrees: WorktreeManager {
         WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
     }
 
-    func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
-        "ws-\(4 + created.count)"
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        var number = 4 + created.count
+        while excluding.contains("ws-\(number)") { number += 1 }
+        return "ws-\(number)"
     }
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        "ws-\(4 + created.count)"
+    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        var number = 4 + created.count
+        while excluding.contains("ws-\(number)") { number += 1 }
+        return "ws-\(number)"
     }
 
     func createLinked(
