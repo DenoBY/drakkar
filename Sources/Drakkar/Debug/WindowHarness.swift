@@ -703,7 +703,12 @@ private actor DemoGit: GitClient {
         MergeTreeResult(tree: nil, conflictedPaths: [], messages: [])
     }
 
-    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+    func merge(
+        _ branch: String,
+        strategy: MergeStrategy,
+        stashingUncommitted: Bool,
+        in repository: URL
+    ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 

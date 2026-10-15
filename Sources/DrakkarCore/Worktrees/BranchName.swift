@@ -62,4 +62,12 @@ package enum BranchName {
         return !hasForbiddenCharacter
             && name.split(separator: "/").allSatisfy { !$0.hasPrefix(".") && !$0.hasSuffix(".lock") }
     }
+
+    /// Returns the branch without its type: `login-redirect` for `feature/login-redirect`; a branch
+    /// without one comes back as it is.
+    package static func withoutType(_ branch: String) -> String {
+        guard let slash = branch.firstIndex(of: "/") else { return branch }
+        let rest = branch[branch.index(after: slash)...]
+        return rest.isEmpty ? branch : String(rest)
+    }
 }

@@ -122,7 +122,7 @@ package final class ReviewCoordinator {
     /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
     private func showEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView) {
         guard let window = anchor.window else { return }
-        let main = store.mainBranch
+        let main = store.mergeTarget(of: workspace).name
         var merge = MenuItem("Merge into \(main)…", icon: .merge) {
             Task { await store.beginMerge(workspace) }
         }
@@ -321,11 +321,11 @@ private final class Presenter {
                 detail: (isDraft ? "Draft · " : "") + "\(remote) → \(base)",
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
-        case .merged(let name, let commits, let files, let deleted, let stash):
+        case .merged(let name, let target, let commits, let files, let deleted, let stash):
             width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
             view = NoticeView(
                 dot: .done,
-                title: "Merged \(name) into \(store.mainBranch)",
+                title: "Merged \(name) into \(target)",
                 detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, stash: stash),
                 actionTitle: "View in Git log"
             ) { [weak project] in

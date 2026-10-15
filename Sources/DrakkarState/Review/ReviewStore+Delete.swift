@@ -12,7 +12,8 @@ struct RemovalSnapshot {
     var members: [RemovedWorktree]
     /// The project's teardown command when the target is a workspace.
     var teardown: String?
-    /// True when the target sits at the tip a squash merge took, with nothing outside it.
+    /// True when the target sits at the tip a squash merge, or a merge into its parent workspace, took,
+    /// with nothing outside it.
     ///
     /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
     /// verified so; a linked member in another repository never is.
@@ -258,8 +259,8 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - workspace: The worktree to delete.
-    ///   - mergedTip: A tip of the workspace branch known to be in the main branch, such as the one a
-    ///     squash merge took; at that tip the branch loses nothing and goes with `-D`.
+    ///   - mergedTip: A tip of the workspace branch known to be in the branch it was merged into, such as
+    ///     the one a squash merge took; at that tip the branch loses nothing and goes with `-D`.
     /// - Returns: The dialog's facts with the removal's snapshot.
     /// - Throws: `RemovalReadError` when git does not list the worktree, or git's error.
     func deleteFacts(of workspace: WorkspaceModel, mergedTip: String?) async throws -> DeleteFacts {
