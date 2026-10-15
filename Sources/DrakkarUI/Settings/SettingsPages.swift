@@ -453,44 +453,49 @@ struct SettingsPageView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "WORKSPACES") {
                 SettingsRow(
-                    label: "Worktrees folder",
-                    hint:
-                        "Inside each project: drakkar + fix-reattach → ~/Projects/drakkar/.worktrees/fix-reattach, hidden "
-                        + "from git status. An absolute path collects all projects there.",
+                    label: "Location",
+                    hint: "Each project gets its own folder there: backend → "
+                        + "\(locationExample)/backend-1a2b3c4d/ws-4. Outside the project, so git status, Files "
+                        + "and ⌘P stay clean; Spotlight and Time Machine skip it. Existing .worktrees stay where "
+                        + "they are and keep working until deleted.",
                     highlighted: lit("worktrees")
                 ) {
                     HStack(spacing: DesignTokens.Space.s8) {
                         SettingsTextField(
                             value: settings.worktreesFolder,
-                            placeholder: ".worktrees",
+                            placeholder: WorktreeLocation.defaultRoot,
                             width: nil,
                             commit: saveWorktreesFolder
                         )
                         SettingsButton(title: "Choose…") { chooseWorktreesFolder() }
+                        SettingsButton(title: "Reset") {
+                            model.update { $0.worktreesFolder = WorktreeLocation.defaultRoot }
+                        }
                     }
-                    .frame(maxWidth: SettingsMetrics.pathWidth)
+                    .frame(maxWidth: SettingsMetrics.locationWidth)
                 }
                 SettingsRow(
-                    label: "Branch prefix",
-                    hint:
-                        "Workspace fix-reattach works on branch \(settings.branchPrefix)fix-reattach, so workspace branches "
-                        + "stand apart from yours. Empty: plain fix-reattach.",
-                    highlighted: lit("prefix")
+                    label: "Branch types",
+                    hint: "New workspace and the push of a ws-N branch offer type/name, such as "
+                        + "\(settings.branchTypes.first ?? "feature")/login-redirect. The first is the default; "
+                        + "drag to reorder.",
+                    highlighted: lit("branchTypes")
                 ) {
-                    SettingsTextField(
-                        value: settings.branchPrefix,
-                        placeholder: "none",
-                        width: SettingsMetrics.prefixWidth,
-                        commit: savePrefix
-                    )
+                    BranchTypesField(types: settings.branchTypes) { types in
+                        model.update { $0.branchTypes = types }
+                    }
                 }
                 switchRow(
                     "deleteBranch",
                     label: "Delete workspace",
-                    text: "Also delete its branch when it is merged",
-                    hint: "An unmerged branch is never deleted silently: the confirmation asks.",
+                    text: "Delete its branch when it is merged",
+                    hint: "An unmerged branch stays; the confirmation offers to delete it and names the commits "
+                        + "that would be lost.",
                     value: settings.deleteBranchWhenMerged
                 ) { $0.deleteBranchWhenMerged = $1 }
+            }
+            SettingsGroup(title: "PROJECTS") {
+                ProjectWorkspaceList(model: model, highlighted: lit("projects"))
             }
             SettingsGroup(title: "GIT") {
                 switchRow(
@@ -538,8 +543,9 @@ struct SettingsPageView: View {
         model.update { $0.worktreesFolder = folder.isEmpty ? WorktreeLocation.defaultRoot : folder }
     }
 
-    private func savePrefix(_ text: String) {
-        model.update { $0.branchPrefix = text.trimmingCharacters(in: .whitespaces) }
+    /// The Location as the hint shows it, `~/…` for a folder in the home folder.
+    private var locationExample: String {
+        (settings.worktreesFolder.trimmingCharacters(in: .whitespaces) as NSString).abbreviatingWithTildeInPath
     }
 
     private func chooseWorktreesFolder() {

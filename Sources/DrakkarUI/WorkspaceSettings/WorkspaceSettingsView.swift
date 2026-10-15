@@ -1,0 +1,304 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import SwiftUI
+
+/// Sizes of Workspace settings, from the "Proposal — worktrees" block of `Settings.dc.html`: a
+/// 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with `gap: 14px`, source chip 20 tall,
+/// Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall.
+enum WorkspaceSettingsMetrics {
+    static let width: CGFloat = 470
+    static let titleHeight: CGFloat = 44
+    static let bodyInsets = EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16)
+    static let footerPadding: CGFloat = 14
+    static let chipHeight: CGFloat = 20
+    static let chipPadding: CGFloat = 7
+    static let chipRadius: CGFloat = 4
+    static let sharingWidth: CGFloat = 120
+    static let sharingHeight: CGFloat = 26
+    static let fieldInsets = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
+    static let fieldLine: CGFloat = 19
+    /// Setup gets three lines, teardown one.
+    static let setupMinHeight: CGFloat = 66
+    static let teardownMinHeight: CGFloat = 28
+    static let copyRowHeight: CGFloat = 28
+    static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
+    static let copyClose: CGFloat = 11
+    static let addIcon: CGFloat = 12
+    static let buttonHeight: CGFloat = 30
+    static let buttonPadding: CGFloat = 14
+    /// The card keeps this much of the window free around it.
+    static let windowMargin: CGFloat = 64
+}
+
+/// The Workspace settings card: where the settings come from, setup, teardown, files to copy.
+struct WorkspaceSettingsView: View {
+    @Bindable var form: WorkspaceSettingsForm
+    /// The body scrolls inside a card shorter than its content.
+    var scrolls: Bool
+    var done: () -> Void
+    var askClaude: () -> Void
+    var addFiles: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(spacing: 0) {
+            title
+            Theme.Color.borderDivider.color.frame(height: 1)
+            if scrolls {
+                ScrollView { content }
+            } else {
+                content
+            }
+            footer
+        }
+        .frame(width: WorkspaceSettingsMetrics.width)
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    private var title: some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text("Workspace settings").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text(form.projectName).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DesignTokens.Space.s16)
+        .frame(height: WorkspaceSettingsMetrics.titleHeight)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
+            source.zIndex(1)
+            field(
+                "Setup",
+                note: "runs in the new folder, before the agent",
+                text: $form.setup,
+                minHeight: WorkspaceSettingsMetrics.setupMinHeight
+            )
+            field(
+                "Teardown",
+                note: "runs before Delete removes the folder",
+                text: $form.teardown,
+                minHeight: WorkspaceSettingsMetrics.teardownMinHeight
+            )
+            copyList
+            envNote
+        }
+        .padding(WorkspaceSettingsMetrics.bodyInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Source
+
+    private var source: some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            if form.isFromRepository {
+                chip("from " + WorkspaceConfig.relativePath, color: Theme.Color.statusDone)
+                    .help("The repository's file wins over what Drakkar keeps for the project")
+                SettingsSelect(
+                    options: [
+                        SettingsOption(id: WorkspaceFileSharing.committed.rawValue, label: "Committed"),
+                        SettingsOption(id: WorkspaceFileSharing.keptLocal.rawValue, label: "Kept local"),
+                    ],
+                    selected: form.sharing.rawValue,
+                    footnote: "Kept local adds .drakkar/ to .git/info/exclude.",
+                    width: WorkspaceSettingsMetrics.sharingWidth,
+                    height: WorkspaceSettingsMetrics.sharingHeight,
+                    isOpen: $form.isSharingMenuOpen
+                ) { id in
+                    form.setSharing(WorkspaceFileSharing(rawValue: id) ?? .committed)
+                }
+            } else {
+                chip("saved in Drakkar", color: Theme.Color.textBody)
+                    .help("Kept in Drakkar's preferences for this project; runs without asking")
+                SettingsLink(title: "Save as \(WorkspaceConfig.relativePath)…") { form.saveToRepository() }
+                    .help("Writes these settings to the repository, to commit or keep local")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ text: String, color: RGBA) -> some View {
+        Text(text)
+            .font(fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size))
+            .foregroundStyle(color.color)
+            .lineLimit(1)
+            .padding(.horizontal, WorkspaceSettingsMetrics.chipPadding)
+            .frame(height: WorkspaceSettingsMetrics.chipHeight)
+            .overlay(
+                RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.chipRadius)
+                    .strokeBorder(Theme.Color.borderControl.color)
+            )
+    }
+
+    // MARK: - Fields
+
+    private func header(_ label: String, note: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+            Spacer(minLength: DesignTokens.Space.s8)
+            Text(note)
+        }
+        .font(fonts.small)
+        .foregroundStyle(Theme.Color.textMuted.color)
+    }
+
+    private func field(_ label: String, note: String, text: Binding<String>, minHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            header(label, note: note)
+            Group {
+                if form.isFromRepository {
+                    Text(text.wrappedValue)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .padding(WorkspaceSettingsMetrics.fieldInsets)
+                } else {
+                    TextEditor(text: text)
+                        .scrollContentBackground(.hidden)
+                        .scrollDisabled(true)
+                        .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
+                        .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
+                }
+            }
+            .font(fonts.mono)
+            .lineSpacing(WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .frame(minHeight: minHeight, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(SettingsFieldBackground())
+        }
+    }
+
+    // MARK: - Copy
+
+    private var copyList: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            header("Copy into new workspaces", note: "from your branch")
+            VStack(spacing: 0) {
+                ForEach(Array(form.copy.enumerated()), id: \.element) { index, pattern in
+                    copyRow(pattern)
+                    if index < form.copy.count - 1 || form.canEditCopy {
+                        Theme.Color.borderDivider.color.frame(height: 1)
+                    }
+                }
+                if form.canEditCopy {
+                    Button(action: addFiles) {
+                        HStack(spacing: DesignTokens.Space.s6) {
+                            SettingsIcon(data: Icon.plus.pathData)
+                                .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
+                            Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+                        .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .settingsButtonStyle()
+                    .help("Pick an untracked file or folder of the project")
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+            Text(copyNote)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var copyNote: String {
+        "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
+            + (form.snapshot.copyFromRepository
+                ? "The list comes from the repository: \(WorkspaceConfig.relativePath) or .worktreeinclude."
+                : "Also reads .worktreeinclude if there is one.")
+    }
+
+    private func copyRow(_ pattern: String) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(pattern)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(form.matchText(pattern))
+                .font(fonts.font(DesignTokens.Text.caption))
+                .foregroundStyle(Theme.Color.textMuted.color)
+            if form.canEditCopy {
+                Button {
+                    form.removeCopy(pattern)
+                } label: {
+                    SettingsIcon(data: Icon.close.pathData)
+                        .icon(
+                            size: WorkspaceSettingsMetrics.copyClose,
+                            color: Theme.Color.textMuted.color,
+                            lineWidth: Icon.close.strokeWidth
+                        )
+                        .frame(width: DesignTokens.Space.s16)
+                        .contentShape(Rectangle())
+                }
+                .settingsButtonStyle()
+                .help("Stop copying \(pattern)")
+            }
+        }
+        .padding(WorkspaceSettingsMetrics.copyRowInsets)
+        .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+    }
+
+    private var envNote: some View {
+        let mono = fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size)
+        let name = Text("$DRAKKAR_WORKSPACE").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        let index = Text("$DRAKKAR_WORKSPACE_INDEX").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        return Text("Both get \(name) (ws-4) and \(index) (4) — use the index for ports.")
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            Button(action: askClaude) {
+                HStack(spacing: DesignTokens.Space.s6) {
+                    Text("Ask")
+                    Text("✻").foregroundStyle(Theme.Color.accent.color)
+                    Text("claude to set up")
+                }
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
+                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
+                )
+                .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .help(
+                "Types a request in claude on your branch: it reads the project and writes "
+                    + "\(WorkspaceConfig.relativePath). You send it."
+            )
+            Spacer(minLength: 0)
+            Button(action: done) {
+                Text("Done")
+                    .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.backdrop.color)
+                    .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
+                    .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+                    .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .keyboardShortcut(.defaultAction)
+        }
+        .padding(WorkspaceSettingsMetrics.footerPadding)
+        .padding(.horizontal, DesignTokens.Space.s16 - WorkspaceSettingsMetrics.footerPadding)
+    }
+}

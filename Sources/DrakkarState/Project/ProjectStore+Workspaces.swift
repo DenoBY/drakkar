@@ -9,7 +9,8 @@ extension ProjectStore {
     /// `BranchName.compose` with the type, or `ws-N` itself. Setup, teardown and the copied files are
     /// the project's ``workspaceSettings()``. A setup from the repository that is not approved yet
     /// waits in ``setupApproval``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()``
-    /// answers.
+    /// answers. A failed setup keeps the agent from starting: a shell tab opens with the Setup failed
+    /// strip (``setupStatus(at:)``).
     ///
     /// Without commits the "needs a first commit" dialog opens instead. A failure replaces the
     /// "creating…" row with an error card; nothing is left behind.
@@ -62,18 +63,7 @@ extension ProjectStore {
             creatingWorkspace = nil
             creatingProgress = nil
             reportProblems(of: created)
-            if case .needsApproval(let command, let hash) = created.setup {
-                // An earlier question still open gives way: its agent starts without the setup.
-                skipSetup()
-                setupApproval = SetupApproval(
-                    workspace: created.workspace.path,
-                    command: command,
-                    hash: hash,
-                    agent: request.agent
-                )
-            } else {
-                startAgent(in: created.workspace.path, agent: request.agent)
-            }
+            finishSetup(created.setup, in: created.workspace.path, agent: request.agent, agentRuns: false)
             scheduleRefresh()
         } catch {
             creatingWorkspace = nil
@@ -148,18 +138,6 @@ extension ProjectStore {
         }
     }
 
-    /// Untracked files worth copying into a new workspace that exist in the project: `.env`, `.venv/`.
-    package func untrackedCopyCandidates() -> [String] {
-        let names = [".env", ".env.local", ".envrc", ".venv"]
-        return names.compactMap { name in
-            switch services.files.kind(of: project.root.appending(path: name)) {
-            case .file: name
-            case .folder: name + "/"
-            case nil: nil
-            }
-        }
-    }
-
     /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
     package func workspacesFolderToReveal() -> URL {
         let folder = project.root.appending(
@@ -167,12 +145,6 @@ extension ProjectStore {
             directoryHint: .isDirectory
         )
         return services.files.kind(of: folder) == .folder ? folder : project.root
-    }
-
-    /// Keeps the setup script for the next New workspace form of this project.
-    package func rememberSetupCommand(_ command: String?) {
-        setupCommand = command
-        updatePreferences { $0.setupCommand = command }
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
@@ -205,23 +177,12 @@ extension ProjectStore {
         return "\(name)-\(number)"
     }
 
+    /// Reports files that were not copied; a failed setup shows as the strip under the workspace's tab.
     func reportProblems(of created: CreatedWorkspace) {
-        var problems: [String] = []
-        if !created.failedCopies.isEmpty {
-            problems.append("Not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
-        }
-        switch created.setup {
-        case .finished(let result) where !result.succeeded:
-            problems.append("Setup script exited with code \(result.status)")
-        case .couldNotStart(let reason):
-            problems.append("Setup script did not start: \(reason)")
-        default:
-            break
-        }
-        guard !problems.isEmpty else { return }
+        guard !created.failedCopies.isEmpty else { return }
         notice = .failure(
             title: "\(created.workspace.name) created with problems",
-            detail: problems.joined(separator: " · ")
+            detail: "Not copied: " + created.failedCopies.map(\.path).joined(separator: ", ")
         )
     }
 

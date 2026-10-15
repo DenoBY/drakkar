@@ -179,20 +179,61 @@ struct WorkspaceSettingsTests {
         #expect(project.workspaceSettings().isApproved)
     }
 
-    @Test("A setup that fails after approval is reported")
+    @Test("A setup that fails keeps claude waiting in a shell tab with the Setup failed strip")
     func approvedSetupFails() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
         let project = await harness.open()
         let hash = try #require(project.workspaceSettings().commandHash)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
-        harness.worktrees.setupResult.withLock { $0 = .couldNotStart(reason: "no shell") }
-        await project.newWorkspace(agent: .shell)
+        harness.worktrees.setupResult.withLock {
+            $0 = .finished(ProcessResult(status: 2, stdout: Data("one\ntwo\n".utf8), stderr: Data("bad\n".utf8)))
+        }
+        await project.newWorkspace(agent: .claude)
         await project.approveSetup(hash: hash)
-        guard case .failure(_, let detail) = project.notice else {
-            Issue.record("expected a notice")
+        let workspace = project.workspaces[0]
+        guard case .failed(let failure) = project.setupStatus(at: workspace.path) else {
+            Issue.record("expected a failed setup")
             return
         }
-        #expect(detail.contains("no shell"))
+        #expect(failure.code == 2)
+        #expect(failure.output == "one\ntwo\nbad")
+        #expect(!failure.agentRuns)
+        let tab = try #require(project.tab(for: workspace))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        #expect(project.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+
+        harness.worktrees.setupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
+        await project.runFailedSetupAgain(in: workspace.path)
+        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.tabs(for: workspace).count == 1)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("Start claude anyway turns the waiting shell into claude; a shell that did not start says why")
+    func startAnyway() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.worktrees.createSetup.withLock { $0 = .couldNotStart(reason: "no shell") }
+        await project.newWorkspace(agent: .claude)
+        let workspace = project.workspaces[0]
+        guard case .failed(let failure) = project.setupStatus(at: workspace.path) else {
+            Issue.record("expected a failed setup")
+            return
+        }
+        #expect(failure.code == nil)
+        #expect(failure.output == "no shell")
+        project.startAgentDespiteSetup(in: workspace.path)
+        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("Setup output keeps its last 200 lines")
+    func outputTail() {
+        let text = (1...250).map(String.init).joined(separator: "\n") + "\n"
+        let tail = ProjectStore.tail(text).split(separator: "\n")
+        #expect(tail.count == 200)
+        #expect(tail.first == "51")
+        #expect(tail.last == "250")
     }
 
     @Test("Skip starts the agent without the setup and remembers the hash as skipped")
@@ -211,9 +252,23 @@ struct WorkspaceSettingsTests {
         let settings = project.workspaceSettings()
         #expect(settings.isSkipped)
         #expect(!settings.isApproved)
+        #expect(harness.store.preferences(for: project.project.root).skippedCommandHashes == [hash])
+        let workspace = project.workspaces[0]
+        guard case .skipped(let skipped) = project.setupStatus(at: workspace.path) else {
+            Issue.record("expected a skipped setup")
+            return
+        }
+        #expect(skipped.summary == "make up")
 
+        // Run setup now asks again, and its answer starts no second agent.
+        await project.runSkippedSetup(in: workspace.path)
+        let again = try #require(project.setupApproval)
+        #expect(!again.startsAgent)
         await project.approveSetup(hash: hash)
         #expect(!project.workspaceSettings().isSkipped)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
+        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.tabs(for: workspace).count == 1)
     }
 }
 

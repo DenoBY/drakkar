@@ -114,7 +114,8 @@ package final class WindowHooks {
     package var installInTerminal: ((ProjectStore, String) -> Void)?
     /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.
     package var typeInAgent: ((ProjectStore, PaneModel, String) -> Void)?
-    /// Workspace settings… of a project: setup, teardown and the files copied into new workspaces.
+    /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
+    /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
     package var openWorkspaceSettings: ((ProjectStore) -> Void)?
 
     /// Creates hooks that do nothing until they are set.

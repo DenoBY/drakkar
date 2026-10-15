@@ -33,6 +33,8 @@ package struct SetupApproval: Sendable, Hashable {
     package var command: String
     package var hash: String
     package var agent: AgentKind
+    /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
+    package var startsAgent = true
 }
 
 extension ProjectStore {
@@ -54,7 +56,7 @@ extension ProjectStore {
             snapshot.source = .repoFile
             snapshot.commandHash = hash
             snapshot.isApproved = preferences.approvedCommandHashes.contains(hash)
-            snapshot.isSkipped = skippedCommandHashes.contains(hash)
+            snapshot.isSkipped = preferences.skippedCommandHashes.contains(hash)
         }
         return snapshot
     }
@@ -89,28 +91,13 @@ extension ProjectStore {
     /// A setup waiting for it runs now and its agent starts. The teardown of the same file may run
     /// from now on.
     package func approveSetup(hash: String) async {
-        skippedCommandHashes.remove(hash)
         updatePreferences { entry in
+            entry.skippedCommandHashes.removeAll { $0 == hash }
             if !entry.approvedCommandHashes.contains(hash) { entry.approvedCommandHashes.append(hash) }
         }
         guard let pending = setupApproval, pending.hash == hash else { return }
         setupApproval = nil
-        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let outcome = await services.worktrees.setup(pending.workspace, in: project.root, preferences: preferences)
-        if let outcome, let workspace = workspaces.first(where: { $0.path == pending.workspace }) {
-            reportProblems(
-                of: CreatedWorkspace(
-                    workspace: Workspace(
-                        name: workspace.name,
-                        path: workspace.path,
-                        branch: workspace.branch,
-                        isMain: false
-                    ),
-                    setup: outcome
-                )
-            )
-        }
-        startAgent(in: pending.workspace, agent: pending.agent)
+        await runSetup(in: pending.workspace, agent: pending.agent, agentRuns: !pending.startsAgent)
     }
 
     /// Answers "Run this setup?" with Skip: the agent starts without the setup, and the teardown from
@@ -118,8 +105,11 @@ extension ProjectStore {
     package func skipSetup() {
         guard let pending = setupApproval else { return }
         setupApproval = nil
-        skippedCommandHashes.insert(pending.hash)
-        startAgent(in: pending.workspace, agent: pending.agent)
+        updatePreferences { entry in
+            if !entry.skippedCommandHashes.contains(pending.hash) { entry.skippedCommandHashes.append(pending.hash) }
+        }
+        setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: pending.workspace)
+        if pending.startsAgent { startAgent(in: pending.workspace, agent: pending.agent) }
     }
 
     // MARK: - Branch name

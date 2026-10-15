@@ -38,6 +38,7 @@ package final class WindowCoordinator {
         hooks.typeInAgent = { [weak pool] project, pane, text in
             pool?.terminal(for: pane, in: project)?.sendText(text)
         }
+        hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
     }
 
     /// Starts following the store's windows.
@@ -95,6 +96,14 @@ package final class WindowCoordinator {
         bringForward(target, in: controller)
         pool.typeAtPrompt(command, in: pane, project: target)
         return target.project.name
+    }
+
+    /// Shows a project's Workspace settings over its window and brings the window forward.
+    package func openWorkspaceSettings(for project: ProjectStore) {
+        guard let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === project } })
+        else { return }
+        bringForward(project, in: controller)
+        controller.showWorkspaceSettings(for: project)
     }
 
     /// Brings the pane of the last Install in terminal to the front, as See the pane does.

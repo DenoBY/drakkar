@@ -125,6 +125,13 @@ final class AppScreensHarness {
         await store.start(launchDirectory: nil)
         screens.start()
         if state.hasPrefix("settings") {
+            if state == "settings-git" {
+                // The PROJECTS list shows open projects; nothing is written into them.
+                let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
+                for name in ["drakkar", "kitty"] {
+                    await store.open(projects.appending(path: name, directoryHint: .isDirectory))
+                }
+            }
             showSettings()
             return
         }

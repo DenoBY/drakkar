@@ -302,7 +302,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         project.rename(project.workspaces[0], to: "reattach")
         project.rename(project.workspaces[1], to: "docs")
-        project.rememberSetupCommand("uv sync")
+        project.saveWorkspaceSettings(setup: "uv sync", teardown: nil, copy: WorkspaceConfig.defaultCopy)
         let state = harness.store.snapshot()
         #expect(state.projectPreferences.first?.workspaceNames.count == 2)
 
@@ -338,7 +338,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         #expect(project.workspaces.isEmpty)
         #expect(project.setupCommand == "uv sync")
-        project.rememberSetupCommand("make setup")
+        project.saveWorkspaceSettings(setup: "make setup", teardown: nil, copy: WorkspaceConfig.defaultCopy)
         await project.newWorkspace(NewWorkspaceRequest(agent: .shell))
         let saved = harness.store.snapshot().projectPreferences.first
         #expect(saved?.workspaceNames == [key("ws-1"): "reattach"])
