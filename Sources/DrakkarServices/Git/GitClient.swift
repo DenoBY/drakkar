@@ -153,13 +153,3 @@ package protocol GitClient: Sendable {
     /// Returns the git directory shared by all worktrees of the repository, as an absolute path.
     func commonDir(in repository: URL) async throws -> URL
 }
-
-/// How far `git worktree remove` may go.
-package enum WorktreeRemovalForce: Sendable, Equatable {
-    /// Refuses a worktree with uncommitted changes or a lock.
-    case none
-    /// Removes a worktree with uncommitted changes (`--force`).
-    case dirty
-    /// Also removes a locked worktree (`--force --force`).
-    case locked
-}

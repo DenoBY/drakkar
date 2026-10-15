@@ -176,6 +176,16 @@ package struct MergeTreeResult: Sendable, Hashable {
     }
 }
 
+/// How far `git worktree remove` may go.
+package enum WorktreeRemovalForce: Sendable, Equatable {
+    /// Refuses a worktree with uncommitted changes or a lock.
+    case none
+    /// Removes a worktree with uncommitted changes (`--force`).
+    case dirty
+    /// Also removes a locked worktree (`--force --force`).
+    case locked
+}
+
 /// An entry of `git worktree list --porcelain`.
 package struct Worktree: Sendable, Hashable {
     package var path: URL
