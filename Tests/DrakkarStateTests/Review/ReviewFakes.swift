@@ -69,6 +69,8 @@ struct ReviewRepository: Sendable {
     var remoteBranches: Set<String> = []
     /// Renames as `old -> new`.
     var renames: [String] = []
+    /// Runs once, after the next worktree list is read and before it is returned.
+    var afterInventoryRead: (@Sendable () async -> Void)?
 }
 
 /// A rollback git was asked for.
@@ -347,6 +349,11 @@ extension ReviewWorktrees: WorktreeInventory {
             )
         }
         let nested = state.nestedInMain.isEmpty ? [:] : [repository: state.nestedInMain]
+        let hold = git.state.withLock { state in
+            defer { state.afterInventoryRead = nil }
+            return state.afterInventoryRead
+        }
+        await hold?()
         return Inventory(entries: entries, nestedByCopy: nested)
     }
 }

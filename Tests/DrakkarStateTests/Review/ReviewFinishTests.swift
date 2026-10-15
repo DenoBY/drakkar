@@ -214,6 +214,27 @@ struct ReviewFinishTests {
         #expect(opened.review.proposedBranchName(for: opened.workspace) == nil)
     }
 
+    @Test("A git refresh that listed worktrees before the rename keeps the renamed branch")
+    func renameDuringRefresh() async throws {
+        let opened = try await open(Self.withChild { $0.branches = ["fix": "ws-4"] })
+        let (listed, listedSignal) = AsyncStream.makeStream(of: Void.self)
+        let (release, releaseSignal) = AsyncStream.makeStream(of: Void.self)
+        opened.harness.git.state.withLock { state in
+            state.afterInventoryRead = {
+                listedSignal.yield()
+                for await _ in release { break }
+            }
+        }
+        let refresh = Task { await opened.project.refreshGit() }
+        for await _ in listed { break }
+        #expect(await opened.review.renameAndPush(opened.workspace, type: "feature", name: "Login redirect"))
+        releaseSignal.yield()
+        await refresh.value
+        #expect(opened.workspace.branch == "feature/login-redirect")
+        await opened.project.refreshGit()
+        #expect(opened.workspace.branch == "feature/login-redirect")
+    }
+
     @Test("A name taken locally or on origin is refused before anything is renamed or pushed")
     func renameTakenName() async throws {
         let opened = try await open(

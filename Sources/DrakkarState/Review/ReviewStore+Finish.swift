@@ -573,7 +573,7 @@ extension ReviewStore {
             return "\(workspace.name) changed meanwhile. Try again."
         }
         try await project.services.git.renameBranch(current, to: name, in: workspace.path)
-        workspace.update(branch: name)
+        project.noteBranchRenamed(workspace, to: name)
         return nil
     }
 

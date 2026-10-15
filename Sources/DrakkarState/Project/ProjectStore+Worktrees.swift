@@ -160,6 +160,16 @@ extension ProjectStore {
         return model
     }
 
+    /// Takes the new name of a copy's branch, just renamed here.
+    ///
+    /// A git refresh that listed worktrees before the rename would put the old name back, so its list is
+    /// dropped and a fresh one is read.
+    func noteBranchRenamed(_ copy: WorkspaceModel, to branch: String) {
+        workspaceGeneration += 1
+        copy.update(branch: branch)
+        scheduleRefresh()
+    }
+
     // MARK: - Child workspaces
 
     /// The workspaces shown at the top of the list: every one whose parent is not listed.
