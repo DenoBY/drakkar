@@ -210,6 +210,9 @@ final class EditorLanguageController {
         guard let pane, let store, let document else { return }
         popup.show(ranked, selected: selected, server: store.languageFeatures(of: document)?.name ?? "")
         let size = popup.fittingSize
+        // Sized before the caret's place is looked up: a popup left at an older list's height
+        // shows a gap where rows used to be.
+        popup.setFrameSize(size)
         let wordOffset = pane.lineIndex.offset(line: askedLine, column: wordStart)
         guard let caret = pane.codeView.rects(for: NSRange(location: wordOffset, length: 0)).first else { return }
         let origin = pane.convert(caret.origin, from: pane.codeView)
@@ -376,7 +379,7 @@ private final class CompletionPopup: Surface {
     var onPick: ((Int) -> Void)?
     private var ranked: [RankedCompletion] = []
     private var selected = 0
-    private var first = 0
+    private var list = CompletionListLayout(count: 0, selected: 0, previousFirst: 0)
     private let footer = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let server = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let line = Surface(background: Theme.Color.borderDivider)
@@ -390,6 +393,9 @@ private final class CompletionPopup: Surface {
         )
         footer.stringValue = "↵ insert    ⇥ next    Esc close"
         server.alignment = .right
+        // Pinned to the top: a frame change never leaves the old rows drawn lower down.
+        rows.layerContentsRedrawPolicy = .duringViewResize
+        rows.layerContentsPlacement = .topLeft
         [rows, footer, server, line].forEach(addSubview)
     }
 
@@ -401,33 +407,28 @@ private final class CompletionPopup: Surface {
     func show(_ ranked: [RankedCompletion], selected: Int, server name: String) {
         self.ranked = ranked
         self.selected = selected
-        let visible = FilesMetrics.completionVisibleRows
-        if selected < first { first = selected }
-        if selected >= first + visible { first = selected - visible + 1 }
-        first = min(first, max(0, ranked.count - visible))
+        list = CompletionListLayout(count: ranked.count, selected: selected, previousFirst: list.first)
         server.stringValue = name
         rows.needsDisplay = true
         needsLayout = true
         window?.invalidateCursorRects(for: self)
     }
 
-    private var rowCount: Int { min(ranked.count, FilesMetrics.completionVisibleRows) }
-
     override var fittingSize: NSSize {
-        let pad = DesignTokens.Space.s4
-        return NSSize(
-            width: FilesMetrics.completionWidth,
-            height: pad * 2 + CGFloat(rowCount) * FilesMetrics.completionRow + FilesMetrics.completionFooter
-        )
+        NSSize(width: FilesMetrics.completionWidth, height: list.height)
     }
 
     override func layout() {
         super.layout()
-        let pad = DesignTokens.Space.s4
-        let top = pad + CGFloat(rowCount) * FilesMetrics.completionRow
-        rows.frame = bounds
-        line.frame = NSRect(x: pad, y: top + pad, width: bounds.width - pad * 2, height: 1)
-        let footerTop = top + pad + 1
+        let pad = CompletionListLayout.inset
+        let rowsFrame = NSRect(x: 0, y: 0, width: bounds.width, height: list.listBottom)
+        if rows.frame != rowsFrame {
+            rows.frame = rowsFrame
+            rows.needsDisplay = true
+        }
+        // The footer keeps to the bottom edge, the rows to the top.
+        let footerTop = bounds.height - FilesMetrics.completionFooter + 1
+        line.frame = NSRect(x: pad, y: footerTop - 1, width: bounds.width - pad * 2, height: 1)
         let height = bounds.height - footerTop - pad
         place(footer, x: DesignTokens.Space.s12, top: footerTop, height: height, width: bounds.width / 2)
         place(
@@ -443,8 +444,7 @@ private final class CompletionPopup: Surface {
         let pad = DesignTokens.Space.s4
         let row = FilesMetrics.completionRow
         let font = FilesFonts.codeSmall
-        for offset in 0..<rowCount {
-            let index = first + offset
+        for (offset, index) in list.visibleItems.enumerated() {
             guard ranked.indices.contains(index) else { break }
             let entry = ranked[index]
             let rect = NSRect(x: pad, y: pad + CGFloat(offset) * row, width: bounds.width - pad * 2, height: row)
@@ -520,15 +520,14 @@ private final class CompletionPopup: Surface {
     }
 
     override func resetCursorRects() {
-        let height = CGFloat(rowCount) * FilesMetrics.completionRow
-        addPointingHand(over: NSRect(x: 0, y: DesignTokens.Space.s4, width: bounds.width, height: height))
+        let top = CompletionListLayout.inset
+        addPointingHand(over: NSRect(x: 0, y: top, width: bounds.width, height: list.listBottom - top))
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let offset = Int((point.y - DesignTokens.Space.s4) / FilesMetrics.completionRow)
-        guard offset >= 0, offset < rowCount else { return }
-        onPick?(first + offset)
+        guard let index = list.item(atY: point.y), ranked.indices.contains(index) else { return }
+        onPick?(index)
     }
 }
 
