@@ -1,0 +1,201 @@
+import DrakkarCore
+import Foundation
+import os
+
+extension GitWorktreeManager {
+    private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+
+    package func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
+        var used = Set<String>()
+        for member in members {
+            used.formUnion(try await usedNames(in: member.project, layout: member.layout))
+        }
+        var number = 1
+        while used.contains("\(Self.namePrefix)\(number)") {
+            number += 1
+        }
+        return "\(Self.namePrefix)\(number)"
+    }
+
+    package func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
+        let members = options.members
+        guard let root = options.primary.layout.root else {
+            throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+        }
+        for member in members {
+            let hasCommits = try await refusal(by: member.project) {
+                try await gitCall { try await git.hasCommits(in: member.project) }
+            }
+            guard hasCommits else {
+                throw LinkedCreationError(project: member.project, error: .needsFirstCommit)
+            }
+        }
+        let name = try await chooseLinkName(options.name, members: members)
+        var branch = ""
+        // Checked in every member before anything is made: a taken branch then costs no rollback.
+        for member in members {
+            branch = try await refusal(by: member.project) {
+                try await chooseBranch(options.branch, name: name, in: member.project)
+            }
+        }
+        try await refusal(by: options.primary.project) { try Self.prepareRoot(root) }
+        let folders = WorktreeLayout.linkFolders(root: root, name: name, projects: members.map(\.project))
+        var added: [(project: URL, worktree: URL)] = []
+        for (member, folder) in zip(members, folders) {
+            do {
+                let marker = Self.marker(
+                    name: name,
+                    branch: branch,
+                    base: member.base,
+                    project: member.project,
+                    linkID: options.id
+                )
+                try await addWorktree(at: folder, project: member.project, marker: marker)
+                added.append((member.project, folder))
+            } catch {
+                let leftBehind = await rollBack(
+                    added,
+                    branch: branch,
+                    linkFolder: folders[0].deletingLastPathComponent()
+                )
+                throw LinkedCreationError(
+                    project: member.project,
+                    error: Self.worktreeError(error),
+                    leftBehind: leftBehind
+                )
+            }
+        }
+        var created: [CreatedWorkspace] = []
+        var copied = CopyProgress()
+        for (member, folder) in zip(members, folders) {
+            let before = copied
+            let report = progress.map { report in
+                { @Sendable (step: CopyProgress) in
+                    report(CopyProgress(files: before.files + step.files, bytes: before.bytes + step.bytes))
+                }
+            }
+            let result = await prepare(
+                Workspace(name: name, path: folder, branch: branch, isMain: false),
+                in: member.project,
+                preferences: member.preferences,
+                progress: report
+            )
+            copied.files += result.copied.files
+            copied.bytes += result.copied.bytes
+            created.append(result)
+        }
+        return CreatedLink(name: name, branch: branch, members: created)
+    }
+
+    package func setLinkID(_ id: UUID?, of worktree: URL) async throws {
+        guard var marker = try await markers.read(in: worktree), marker.linkID != id else { return }
+        marker.linkID = id
+        try await markers.write(marker, in: worktree)
+    }
+
+    /// The typed name, checked in every member, or the next free one.
+    private func chooseLinkName(
+        _ chosen: String?,
+        members: [LinkedMemberOptions]
+    ) async throws(LinkedCreationError) -> String {
+        guard let chosen else {
+            return try await refusal(by: members[0].project) { try await nextFreeLinkName(in: members) }
+        }
+        guard !chosen.isEmpty, chosen != ".", chosen != "..", !chosen.contains("/") else {
+            throw LinkedCreationError(
+                project: members[0].project,
+                error: .fileOperationFailed(path: chosen, reason: "A workspace name is one folder name.")
+            )
+        }
+        for member in members {
+            let used = try await refusal(by: member.project) {
+                try await usedNames(in: member.project, layout: member.layout)
+            }
+            if used.contains(chosen) {
+                throw LinkedCreationError(project: member.project, error: .nameTaken(chosen))
+            }
+        }
+        return chosen
+    }
+
+    /// Takes back the worktrees a failed linked creation added, newest first.
+    ///
+    /// - Returns: What could not be removed: a worktree stays as an ordinary workspace, without the link id.
+    private func rollBack(
+        _ added: [(project: URL, worktree: URL)],
+        branch: String,
+        linkFolder: URL
+    ) async -> [RollbackFailure] {
+        var failures: [RollbackFailure] = []
+        for (project, worktree) in added.reversed() {
+            do {
+                // Without force: the worktree was added a moment ago, so git refuses only when
+                // something else has written there since, and that is not ours to delete.
+                try await git.removeWorktree(at: worktree, force: .none, in: project)
+            } catch {
+                await forgetLink(of: worktree)
+                failures.append(
+                    RollbackFailure(project: project, worktree: worktree, branch: branch, reason: Self.reason(error))
+                )
+                continue
+            }
+            do {
+                // `-D` is safe: chooseBranch checked the branch did not exist, so this creation made it
+                // a moment ago and it holds no commit of anyone's.
+                try await git.deleteBranch(branch, force: true, in: project)
+            } catch {
+                failures.append(
+                    RollbackFailure(project: project, worktree: nil, branch: branch, reason: Self.reason(error))
+                )
+            }
+        }
+        Self.removeIfEmpty(linkFolder)
+        return failures
+    }
+
+    /// Clears the link id of a worktree that stays after a failed creation: its link was never saved.
+    private func forgetLink(of worktree: URL) async {
+        do {
+            try await setLinkID(nil, of: worktree)
+        } catch {
+            Self.linkLog.error(
+                "Clearing the link of a kept worktree failed: \(String(describing: error), privacy: .private)"
+            )
+        }
+    }
+
+    /// Removes the `links/<ws-N>` folder a rolled back creation leaves empty.
+    private static func removeIfEmpty(_ folder: URL) {
+        let path = folder.path(percentEncoded: false)
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path), entries.isEmpty else { return }
+        do {
+            try FileManager.default.removeItem(atPath: path)
+        } catch {
+            // An empty folder only takes a name: the next free ws-N skips it.
+            linkLog.error("Removing an empty link folder failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// Runs `body`, turning its error into a refusal by `project`.
+    private func refusal<T>(
+        by project: URL,
+        _ body: () async throws -> T
+    ) async throws(LinkedCreationError) -> T {
+        do {
+            return try await body()
+        } catch {
+            throw LinkedCreationError(project: project, error: Self.worktreeError(error))
+        }
+    }
+
+    private static func worktreeError(_ error: any Error) -> WorktreeError {
+        switch error {
+        case let error as WorktreeError: error
+        case let error as GitError: .git(error)
+        default: .fileOperationFailed(path: "", reason: error.localizedDescription)
+        }
+    }
+}

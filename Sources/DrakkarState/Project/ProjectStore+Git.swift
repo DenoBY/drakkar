@@ -51,6 +51,7 @@ extension ProjectStore {
                 adopt(inventory)
             }
             updateFolderWatches()
+            await app?.verifyLinks(touching: root)
             await refreshCounts()
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")

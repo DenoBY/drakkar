@@ -183,7 +183,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
-    /// The linked workspace the copy belongs to; `nil` until linked workspaces exist.
+    /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
     package internal(set) var linkID: UUID?
     /// Branch checked out there.
     package internal(set) var branch: String?
@@ -271,6 +271,7 @@ package final class WorkspaceModel: Identifiable {
         if parentPath != parent { parentPath = parent }
         if lock != entry.lock { lock = entry.lock }
         if self.availability != availability { self.availability = availability }
+        if let marker = entry.marker, linkID != marker.linkID { linkID = marker.linkID }
     }
 
     func markMissing() {

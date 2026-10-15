@@ -3,15 +3,15 @@ import Foundation
 
 /// `WorktreeManager` on `git worktree`.
 package struct GitWorktreeManager: WorktreeManager {
-    private static let namePrefix = WorkspaceEnvironment.namePrefix
+    static let namePrefix = WorkspaceEnvironment.namePrefix
     /// Hides the workspace root from Spotlight: agents' copies hold thousands of duplicate files.
     private static let noIndexFileName = ".metadata_never_index"
 
-    private let git: any GitClient
+    let git: any GitClient
     private let runner: any ProcessRunner
     private let shell: String
     private let home: URL
-    private let markers: WorktreeMarkerStore
+    let markers: WorktreeMarkerStore
     private let copier: WorkspaceCopier
 
     /// Creates a manager.
@@ -73,16 +73,57 @@ package struct GitWorktreeManager: WorktreeManager {
         } else {
             try await excludeFromStatus(layout.legacyFolder, in: project)
         }
-        try await gitCall { try await git.addWorktree(at: path, newBranch: branch, base: options.base, in: project) }
-        try await writeMarker(name: name, branch: branch, base: options.base, at: path, project: project)
-        // From here on the workspace exists: failures go into the result, never into a throw.
-        var created = CreatedWorkspace(workspace: Workspace(name: name, path: path, branch: branch, isMain: false))
+        let marker = Self.marker(name: name, branch: branch, base: options.base, project: project, linkID: nil)
+        try await addWorktree(at: path, project: project, marker: marker)
+        return await prepare(
+            Workspace(name: name, path: path, branch: branch, isMain: false),
+            in: project,
+            preferences: preferences,
+            progress: progress
+        )
+    }
+
+    /// Adds the worktree on the marker's new branch from its base and leaves the marker; nothing is
+    /// copied or run yet.
+    ///
+    /// - Throws: `WorktreeError`; when only the marker failed, the worktree is taken back first.
+    func addWorktree(at path: URL, project: URL, marker: DrakkarWorktreeMarker) async throws {
+        try await gitCall {
+            try await git.addWorktree(at: path, newBranch: marker.branch, base: marker.base, in: project)
+        }
+        try await writeMarker(marker, at: path, project: project)
+    }
+
+    /// Returns the marker of a new workspace of `project`.
+    static func marker(name: String, branch: String, base: String, project: URL, linkID: UUID?)
+        -> DrakkarWorktreeMarker
+    {
+        DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: project.resolvingSymlinksInPath().path(percentEncoded: false),
+            name: name,
+            branch: branch,
+            base: base,
+            linkID: linkID
+        )
+    }
+
+    /// Copies the chosen files into a worktree that was just added and runs the setup command.
+    ///
+    /// The workspace exists by then: failures go into the result, never into a throw.
+    func prepare(
+        _ workspace: Workspace,
+        in project: URL,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async -> CreatedWorkspace {
+        var created = CreatedWorkspace(workspace: workspace)
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
-        let copy = await copier.copy(settings.copy, from: project, to: path, progress: progress)
+        let copy = await copier.copy(settings.copy, from: project, to: workspace.path, progress: progress)
         created.copied = copy.copied
         created.failedCopies = copy.failures
         if let command = settings.setup {
-            created.setup = await run(command, settings: settings, preferences: preferences, in: path)
+            created.setup = await run(command, settings: settings, preferences: preferences, in: workspace.path)
         }
         return created
     }
@@ -108,7 +149,7 @@ package struct GitWorktreeManager: WorktreeManager {
         return chosen
     }
 
-    private func chooseBranch(_ chosen: String?, name: String, in project: URL) async throws -> String {
+    func chooseBranch(_ chosen: String?, name: String, in project: URL) async throws -> String {
         let branch = chosen ?? name
         guard BranchName.isValid(branch) else {
             throw chosen == nil ? WorktreeError.nameTaken(name) : WorktreeError.invalidBranch(branch)
@@ -120,7 +161,7 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// Creates the workspace root, hidden from Spotlight and Time Machine.
-    private static func prepareRoot(_ root: URL) throws {
+    static func prepareRoot(_ root: URL) throws {
         let fileManager = FileManager.default
         do {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
@@ -143,21 +184,14 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Leaves Drakkar's marker in the new worktree's gitdir, or takes the worktree back.
     ///
     /// Without the marker a workspace under the root would look like someone else's worktree.
-    private func writeMarker(name: String, branch: String, base: String, at path: URL, project: URL) async throws {
-        let marker = DrakkarWorktreeMarker(
-            id: UUID(),
-            projectRoot: project.resolvingSymlinksInPath().path(percentEncoded: false),
-            name: name,
-            branch: branch,
-            base: base
-        )
+    private func writeMarker(_ marker: DrakkarWorktreeMarker, at path: URL, project: URL) async throws {
         do {
             try await markers.write(marker, in: path)
         } catch {
             // The worktree and its branch were made a moment ago and hold nothing yet; the marker
             // error is the one to report, so a failed cleanup is not.
             try? await git.removeWorktree(at: path, force: .none, in: project)
-            try? await git.deleteBranch(branch, force: true, in: project)
+            try? await git.deleteBranch(marker.branch, force: true, in: project)
             if let error = error as? GitError {
                 throw WorktreeError.git(error)
             }
@@ -278,11 +312,15 @@ package struct GitWorktreeManager: WorktreeManager {
 
     // MARK: - Helpers
 
-    private func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
+    /// Returns the names a new `ws-N` must not take: folders in the workspace folders and the linked
+    /// workspaces' folder, worktrees and local branches.
+    func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
         var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
-        if layout.root != nil {
+        if let root = layout.root {
             folders.append(layout.workspacesFolder(project: project))
+            // One number per task: `DRAKKAR_WORKSPACE_INDEX` keeps ports apart across linked workspaces too.
+            folders.append(root.appending(path: WorktreeLocation.linksFolder, directoryHint: .isDirectory))
         }
         for folder in folders {
             if let entries = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) {
@@ -336,7 +374,7 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    private func gitCall<T>(_ body: () async throws -> T) async throws -> T {
+    func gitCall<T>(_ body: () async throws -> T) async throws -> T {
         do {
             return try await body()
         } catch let error as GitError {
@@ -345,7 +383,7 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// Returns the text a removal notice shows for a failed step.
-    private static func reason(_ error: any Error) -> String {
+    static func reason(_ error: any Error) -> String {
         switch error {
         case GitError.commandFailed(_, _, let message):
             message

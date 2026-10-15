@@ -742,6 +742,19 @@ private actor DemoWorktrees: WorktreeManager {
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
+    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
+        "ws-\(4 + created.count)"
+    }
+
+    func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
+        throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+    }
+
+    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
+
     func create(
         _ options: WorkspaceOptions,
         in project: URL,

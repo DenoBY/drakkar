@@ -14,17 +14,22 @@ extension ProjectStore {
     /// - Parameters:
     ///   - type: The branch type chosen in the form, `nil` for none.
     ///   - name: The name the user typed.
+    ///   - alsoIn: Roots of the other projects of a linked workspace: the name is free in all of them.
     /// - Returns: The first name whose branch no local branch or agent copy holds; `nil` when the
     ///   name has nothing a branch can keep or the branch list cannot be read.
-    package func freeBranchName(type: String?, name: String) async -> String? {
+    package func freeBranchName(type: String?, name: String, alsoIn: [URL] = []) async -> String? {
         let slug = BranchName.slug(from: name)
         guard !slug.isEmpty else { return nil }
-        var taken = Set(copies.compactMap(\.branch))
-        do {
-            taken.formUnion(try await services.git.refs(in: project.root).filter { $0.kind == .local }.map(\.name))
-        } catch {
-            Self.log.error("Branch list failed: \(String(describing: error), privacy: .private)")
-            return nil
+        var taken = Set<String>()
+        for root in [project.root] + alsoIn {
+            let store = projectStore(at: root)
+            taken.formUnion(store?.copies.compactMap(\.branch) ?? [])
+            do {
+                taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
+            } catch {
+                Self.log.error("Branch list failed: \(String(describing: error), privacy: .private)")
+                return nil
+            }
         }
         var candidate = Self.nextName(after: slug)
         for _ in 0..<Self.freeNameAttempts {

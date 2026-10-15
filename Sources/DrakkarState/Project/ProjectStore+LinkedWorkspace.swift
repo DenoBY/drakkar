@@ -1,0 +1,249 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension ProjectStore {
+    // MARK: - Create
+
+    /// Creates a linked workspace: a worktree here and one in each project of `request.alsoIn`, on one
+    /// branch, side by side in `<root>/links/<ws-N>/`; all of them or none.
+    ///
+    /// The name is the next `ws-N` free in every project; the branch must be free in every one. The
+    /// agent's tab opens here, `claude` reaching the other worktrees through `--add-dir`. The other
+    /// projects' rows appear in their windows when they are open, else when they open next. When any
+    /// project refuses, what the others made is removed again and the "creating…" row becomes the
+    /// rolled back card (`Errors.dc.html`).
+    ///
+    /// - Parameter request: The form's fields; `alsoIn` names projects other than this one.
+    func newLinkedWorkspace(_ request: NewWorkspaceRequest) async {
+        let others = request.alsoIn.map(\.projectRoot)
+        if let problem = await branchNameProblem(type: request.branchType, name: request.branchName, alsoIn: others) {
+            creatingWorkspace = nil
+            notice = .failure(title: "Workspace not created", detail: problem.message)
+            return
+        }
+        var options: LinkedWorkspaceOptions
+        do {
+            options = try await linkedOptions(for: request)
+            options.name = try await services.worktrees.nextFreeLinkName(in: options.members)
+        } catch {
+            creatingWorkspace = nil
+            notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
+            return
+        }
+        let name = options.name ?? ""
+        creatingWorkspace = PendingWorkspace(name: name, agent: request.agent)
+        do {
+            let created = try await services.worktrees.createLinked(
+                options,
+                progress: { [weak self] copied in
+                    Task { @MainActor in self?.noteCopyProgress(copied) }
+                }
+            )
+            adoptLink(created, options: options, agent: request.agent)
+        } catch {
+            creatingWorkspace = nil
+            creatingProgress = nil
+            workspaceError = linkedCreationError(error, options: options, request: request)
+            for failure in error.leftBehind {
+                projectStore(at: failure.project)?.scheduleRefresh()
+            }
+        }
+    }
+
+    /// "Create in <project> only" on the rolled back card: the same fields without Also in.
+    package func retryWorkspaceWithoutAlsoIn() async {
+        guard var request = workspaceError?.request else { return }
+        request.alsoIn = []
+        workspaceError = nil
+        await newWorkspace(request)
+    }
+
+    /// The name the next linked workspace with the projects at `alsoIn` gets: the next `ws-N` free in all.
+    package func suggestedLinkName(alsoIn: [AlsoIn]) async -> String {
+        do {
+            return try await services.worktrees.nextFreeLinkName(
+                in: try await linkedOptions(for: NewWorkspaceRequest(alsoIn: alsoIn)).members
+            )
+        } catch {
+            Self.log.error("Next linked workspace name failed: \(String(describing: error), privacy: .private)")
+            return await suggestedWorkspaceName()
+        }
+    }
+
+    /// The folders a linked workspace named `name` gets, this project's first, for the form's preview.
+    ///
+    /// - Returns: `nil` until a refresh has read where workspaces live, or when they live inside the
+    ///   repository, where linked workspaces cannot go.
+    package func newLinkFolders(named name: String, alsoIn: [URL]) -> [URL]? {
+        guard let root = worktreeLayout?.root else { return nil }
+        return WorktreeLayout.linkFolders(root: root, name: name, projects: [project.root] + otherProjects(in: alsoIn))
+    }
+
+    /// The projects of `alsoIn` other than this one, each once.
+    func otherProjects(in alsoIn: [AlsoIn]) -> [AlsoIn] {
+        var seen: Set<String> = [PathKey.normalized(project.root)]
+        return alsoIn.filter { seen.insert(PathKey.normalized($0.projectRoot)).inserted }
+    }
+
+    private func otherProjects(in roots: [URL]) -> [URL] {
+        otherProjects(in: roots.map { AlsoIn(projectRoot: $0) }).map(\.projectRoot)
+    }
+
+    /// This project when `root` is its own, else the open project at `root`.
+    func projectStore(at root: URL) -> ProjectStore? {
+        PathKey.normalized(root) == PathKey.normalized(project.root) ? self : app?.project(at: root)
+    }
+
+    /// What the service needs to create the linked workspace of `request`, this project as the primary.
+    private func linkedOptions(for request: NewWorkspaceRequest) async throws -> LinkedWorkspaceOptions {
+        let settings = app?.settings ?? Settings()
+        let primary = LinkedMemberOptions(
+            project: project.root,
+            layout: try await services.worktrees.layout(for: project.root, settings: settings),
+            base: request.base ?? main.branch ?? "HEAD",
+            preferences: app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        )
+        var others: [LinkedMemberOptions] = []
+        for also in request.alsoIn {
+            let root = also.projectRoot
+            let layout = try await services.worktrees.layout(for: root, settings: settings)
+            let base: String
+            if let chosen = also.base {
+                base = chosen
+            } else {
+                base = await checkedOutBranch(of: root)
+            }
+            others.append(
+                LinkedMemberOptions(
+                    project: root,
+                    layout: layout,
+                    base: base,
+                    preferences: app?.preferences(for: root) ?? ProjectPreferences(root: root)
+                )
+            )
+        }
+        return LinkedWorkspaceOptions(id: UUID(), branch: Self.branch(for: request), primary: primary, others: others)
+    }
+
+    /// The branch of a project's main checkout: Also in's "Based on" default.
+    private func checkedOutBranch(of root: URL) async -> String {
+        if let branch = projectStore(at: root)?.main.branch { return branch }
+        do {
+            return try await services.git.status(in: root).branch ?? "HEAD"
+        } catch {
+            Self.log.error("Reading a linked project's branch failed: \(String(describing: error), privacy: .private)")
+            return "HEAD"
+        }
+    }
+
+    /// Keeps the link, lists its members in the open projects and starts the agent here.
+    private func adoptLink(_ created: CreatedLink, options: LinkedWorkspaceOptions, agent: AgentKind) {
+        let members = zip(options.members, created.members).map { member, made in
+            // Resolved like git prints worktrees, so the link's check finds them in the lists.
+            WorkspaceLink.Member(
+                projectRoot: member.project,
+                worktree: made.workspace.path.resolvingSymlinksInPath(),
+                base: member.base
+            )
+        }
+        let link = WorkspaceLink(
+            id: options.id,
+            name: created.name,
+            branch: created.branch,
+            primary: project.root,
+            members: members
+        )
+        app?.addLink(link)
+        var problems: [String] = []
+        for (member, made) in zip(options.others, created.members.dropFirst()) {
+            let repository = member.project.standardizedFileURL.lastPathComponent
+            if let store = app?.project(at: member.project) {
+                store.workspaceGeneration += 1
+                store.adoptCreated(made.workspace, linkID: link.id)
+                store.reportProblems(of: made)
+                // The agent runs here; the other project only answers for its own setup.
+                store.finishSetup(made.setup, in: made.workspace.path, agent: agent, agentRuns: true)
+                store.scheduleRefresh()
+            } else if let problem = Self.setupProblem(of: made) {
+                problems.append("\(repository): \(problem)")
+            }
+        }
+        guard let primary = created.members.first else { return }
+        workspaceGeneration += 1
+        adoptCreated(primary.workspace, linkID: link.id)
+        creatingWorkspace = nil
+        creatingProgress = nil
+        if !problems.isEmpty {
+            notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
+        }
+        reportProblems(of: primary)
+        finishSetup(primary.setup, in: primary.workspace.path, agent: agent, agentRuns: false)
+        scheduleRefresh()
+    }
+
+    /// What went wrong with the copy or setup of a member whose project is not open to show it.
+    private static func setupProblem(of created: CreatedWorkspace) -> String? {
+        var problems: [String] = []
+        if !created.failedCopies.isEmpty {
+            problems.append("not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
+        }
+        switch created.setup {
+        case .needsApproval:
+            problems.append("its setup from .drakkar/workspace.json is not approved, so it did not run")
+        case .finished(let result) where !result.succeeded:
+            problems.append("its setup exited with code \(result.status)")
+        case .couldNotStart(let reason):
+            problems.append("its setup did not start: \(reason)")
+        case .finished, .cancelled, nil:
+            break
+        }
+        return problems.isEmpty ? nil : problems.joined(separator: "; ")
+    }
+
+    /// Turns a failed linked creation into the card: who refused, what was removed again, what stays.
+    func linkedCreationError(
+        _ failure: LinkedCreationError,
+        options: LinkedWorkspaceOptions,
+        request: NewWorkspaceRequest
+    ) -> WorkspaceCreationError {
+        let name = options.name ?? ""
+        var card = Self.creationError(failure.error, name: name, agent: request.agent, request: request)
+        if case .linksNeedWorkspaceRoot = failure.error {
+            card.explanation =
+                "Linked workspaces go in the workspace Location, which is inside the repository now. Nothing was created."
+            return card
+        }
+        let refusing = Self.repositoryName(failure.project)
+        let refusingKey = PathKey.normalized(failure.project)
+        card.gitMessage = card.gitMessage.map { "\(refusing): \($0)" }
+        let made = options.members.prefix { PathKey.normalized($0.project) != refusingKey }.map(\.project)
+        guard !made.isEmpty else {
+            if refusingKey != PathKey.normalized(project.root) {
+                card.explanation = "\(refusing): \(card.explanation)"
+            }
+            return card
+        }
+        let kept = failure.leftBehind.compactMap(\.worktree)
+        card.leftBehind = kept
+        let keptRoots = Set(failure.leftBehind.filter { $0.worktree != nil }.map { PathKey.normalized($0.project) })
+        let removed = made.filter { !keptRoots.contains(PathKey.normalized($0)) }
+        let owners = { (roots: [URL]) in roots.map(Self.repositoryName).joined(separator: ", ") }
+        if kept.isEmpty {
+            card.explanation = "\(refusing) refused, so \(owners(removed))’s copy and branch were removed too."
+            let strayBranches = failure.leftBehind.map(\.branch)
+            card.explanation +=
+                strayBranches.isEmpty
+                ? " Nothing was created." : " Branch \(strayBranches[0]) could not be deleted and stays."
+        } else {
+            let keptOwners = owners(made.filter { keptRoots.contains(PathKey.normalized($0)) })
+            card.explanation =
+                "\(refusing) refused, and \(keptOwners)’s copy could not be removed. It is left as an ordinary workspace."
+        }
+        return card
+    }
+
+    private static func repositoryName(_ root: URL) -> String {
+        root.standardizedFileURL.lastPathComponent
+    }
+}

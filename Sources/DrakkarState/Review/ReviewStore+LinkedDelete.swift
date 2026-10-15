@@ -1,0 +1,172 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension ReviewStore {
+    // MARK: - Linked workspace
+
+    /// Deletes or unlinks the linked workspace of the open Delete dialog.
+    ///
+    /// Unlink removes only the link: every member stays as an ordinary workspace and `claude` starts
+    /// without `--add-dir` next time. Delete both reads every member again; when one now holds work or
+    /// is busy beyond what the dialog showed, or needs a confirmation `choice` lacks, nothing is
+    /// removed and the dialog shows the new state. Otherwise the link goes first, then the other
+    /// members, each through its own repository's removal plan and teardown, then this workspace.
+    ///
+    /// - Parameters:
+    ///   - action: Delete both or Unlink.
+    ///   - choice: What the user confirmed and what happens to the branches; it applies to every member.
+    package func runLinkedDelete(_ action: LinkedDeleteAction, choice: RemovalChoice) async {
+        guard case .delete(let facts) = dialog, let link = facts.link, !isRunning, let app = project?.app else {
+            return
+        }
+        switch action {
+        case .unlink:
+            closeDialog()
+            await app.unlink(link.id)
+        case .deleteBoth:
+            await deleteBoth(facts, link: link, choice: choice, app: app)
+        }
+    }
+
+    /// Reads the other members of `link` as Delete both would remove them.
+    ///
+    /// A member git no longer lists is left out: only the link goes with it.
+    func linkedRemovals(of link: WorkspaceLink, besides workspace: WorkspaceModel) async throws -> [LinkedRemoval] {
+        guard let project, let app = project.app else { return [] }
+        var removals: [LinkedRemoval] = []
+        for member in link.others(than: workspace.path) {
+            let context = RemovalContext.at(member.projectRoot, base: member.base, app: app, services: project.services)
+            let snapshot: RemovalSnapshot
+            do {
+                snapshot = try await removalSnapshot(of: member.worktree, in: context, mergedTip: nil)
+            } catch RemovalReadError.notListed {
+                continue
+            }
+            guard let removed = snapshot.targetMember else { continue }
+            let store = app.project(at: member.projectRoot)
+            let model = store?.copies.first { PathKey.normalized($0.path) == PathKey.normalized(removed.path) }
+            let tabs = model.map { store?.tabs(for: $0) ?? [] } ?? []
+            removals.append(
+                LinkedRemoval(
+                    projectRoot: member.projectRoot,
+                    base: member.base,
+                    removed: removed,
+                    children: snapshot.members.filter { !snapshot.isTarget($0) },
+                    teardown: snapshot.teardown,
+                    agent: tabs.first?.primaryKind,
+                    agentBusy: tabs.contains(where: \.isBusy),
+                    snapshot: snapshot
+                )
+            )
+        }
+        return removals
+    }
+
+    private func deleteBoth(_ facts: DeleteFacts, link: WorkspaceLink, choice: RemovalChoice, app: AppStore) async {
+        let generation = dialogGeneration
+        let workspace = facts.workspace
+        isRunning = true
+        defer { isRunning = false }
+        let fresh: DeleteFacts
+        do {
+            fresh = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
+        } catch {
+            closeDialog(ifStill: generation)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            return
+        }
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(workspace) else { return }
+        if let change = Self.change(of: fresh, since: facts, choice: choice) {
+            show(.delete(fresh))
+            notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
+            return
+        }
+        let plans: [[RemovalStep]]
+        switch Self.plans(of: fresh, choice: choice) {
+        case .success(let steps):
+            plans = steps
+        case .failure(.needsConfirmation):
+            show(.delete(fresh))
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "Confirm the work that would be lost and the worktrees in use first."
+            )
+            return
+        case .failure(.blocked(let reason)):
+            closeDialog()
+            notice = .failure(title: "\(workspace.name) not deleted", detail: reason)
+            return
+        }
+        closeDialog()
+        // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
+        await app.unlink(link.id)
+        var memberNotice: ReviewNotice?
+        for (member, steps) in zip(fresh.linkedMembers, plans.dropLast()) {
+            let result = await removeMember(member, steps: steps, app: app)
+            notice = nil
+            _ = report(result, name: "\(workspace.name) in \(member.repository)")
+            memberNotice = memberNotice ?? notice
+        }
+        notice = nil
+        if let own = plans.last {
+            await executeRemoval(own, of: workspace, snapshot: fresh.snapshot)
+        }
+        if notice == nil { notice = memberNotice }
+    }
+
+    /// Closes the tabs in the member's worktrees, wherever its project is open, and runs its plan.
+    private func removeMember(_ member: LinkedRemoval, steps: [RemovalStep], app: AppStore) async -> RemovalResult {
+        let root = member.projectRoot
+        let keys = Set(member.snapshot.members.map { PathKey.normalized($0.path) })
+        if let store = app.project(at: root) {
+            // Agents must not keep running in folders that are about to disappear.
+            for tab in store.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
+                store.removeTab(tab)
+            }
+        }
+        guard let services = project?.services else { return RemovalResult(skipped: steps) }
+        let result = await services.worktrees.remove(plan: steps, in: root, preferences: app.preferences(for: root))
+        await app.project(at: root)?.refreshGit()
+        return result
+    }
+
+    /// Why Delete both cannot run now.
+    private enum BothBlocked: Error {
+        case needsConfirmation
+        case blocked(String)
+    }
+
+    /// The steps of every member, the other members first and this workspace last.
+    private static func plans(of facts: DeleteFacts, choice: RemovalChoice) -> Result<[[RemovalStep]], BothBlocked> {
+        var plans: [[RemovalStep]] = []
+        var needsConfirmation = false
+        for snapshot in facts.linkedMembers.map(\.snapshot) + [facts.snapshot] {
+            switch snapshot.plan(choice) {
+            case .success(.steps(let steps)):
+                plans.append(steps)
+            case .success(.needsConfirmation):
+                needsConfirmation = true
+            case .failure(let error):
+                return .failure(.blocked(RemovalSnapshot.reason(error)))
+            }
+        }
+        return needsConfirmation ? .failure(.needsConfirmation) : .success(plans)
+    }
+
+    /// Returns what got riskier in any member since `old` was shown, `nil` when nothing did.
+    private static func change(of fresh: DeleteFacts, since old: DeleteFacts, choice: RemovalChoice) -> String? {
+        if let change = fresh.snapshot.change(since: old.snapshot, choice: choice) { return change }
+        for member in fresh.linkedMembers {
+            let key = PathKey.normalized(member.removed.path)
+            guard let before = old.linkedMembers.first(where: { PathKey.normalized($0.removed.path) == key }) else {
+                return "\(member.repository) has a copy of it now."
+            }
+            if let change = member.snapshot.change(since: before.snapshot, choice: choice) {
+                return "\(member.repository): \(change)"
+            }
+        }
+        return nil
+    }
+}

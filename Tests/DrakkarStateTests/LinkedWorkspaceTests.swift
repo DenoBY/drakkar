@@ -88,6 +88,20 @@ struct LinkedWorkspaceTests {
         #expect(await harness.store.sessionStartContext(forAgent: "unknown") == nil)
     }
 
+    @Test("Sessions that start in a linked workspace are kept with the link, each once")
+    func recordsSessions() async {
+        let (harness, project) = await open()
+        let linked = project.addTab(in: project.workspaces[0].path, kind: .claude, start: .new(sessionID: UUID()))
+        let main = project.newTab(.claude)
+        for tab in [linked, linked, main] {
+            let agentID = tab.orderedPanes.first?.agentID ?? ""
+            harness.store.handle(
+                HookEvent(name: .sessionStart, sessionID: tab === main ? "other" : "s1", agentID: agentID)
+            )
+        }
+        #expect(harness.store.links.first?.sessions == ["s1"])
+    }
+
     @Test("Without a link a workspace pane gets no linked variables")
     func notLinked() async {
         let (harness, project) = await open(linked: false)

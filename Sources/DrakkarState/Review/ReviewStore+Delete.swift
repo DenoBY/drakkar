@@ -49,6 +49,15 @@ struct RemovalSnapshot {
         }
     }
 
+    /// Returns what the removal needs before it can run with `choice`.
+    func outcome(_ choice: RemovalChoice) -> DeleteOutcome {
+        switch plan(choice) {
+        case .success(.steps): .ready
+        case .success(.needsConfirmation(let summary)): .needsConfirmation(summary)
+        case .failure(let error): .blocked(Self.reason(error))
+        }
+    }
+
     /// Returns the paths of the worktrees a removal of `target` takes, deepest first, the target last.
     ///
     /// The plan decides which worktrees go with the target; it is asked with stand-in facts until it
@@ -121,6 +130,52 @@ struct RemovalSnapshot {
 enum RemovalReadError: Error {
     case notListed
     case plan(WorktreeRemovalPlanError)
+}
+
+/// The repository a removal reads, open in Drakkar or not: another member of a linked workspace may
+/// be in a project that is closed.
+struct RemovalContext {
+    var root: URL
+    var services: StoreServices
+    /// Where its workspaces live, `nil` to read it.
+    var layout: WorktreeLayout?
+    var settings: Settings
+    /// Its teardown command and approvals.
+    var preferences: ProjectPreferences
+    /// Normalized paths of its worktrees that have Drakkar tabs.
+    var tabPaths: Set<String>
+    /// The branch work is measured against: commits not in it are lost with a deleted branch.
+    var base: String
+
+    /// The context of an open project.
+    init(project: ProjectStore, base: String) {
+        root = project.project.root
+        services = project.services
+        layout = project.worktreeLayout
+        settings = project.app?.settings ?? Settings()
+        preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
+        tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
+        self.base = base
+    }
+
+    /// The context of a project that is not open: nothing is known yet and it has no tabs.
+    init(closedProjectAt root: URL, base: String, app: AppStore, services: StoreServices) {
+        self.root = root
+        self.services = services
+        layout = nil
+        settings = app.settings
+        preferences = app.preferences(for: root)
+        tabPaths = []
+        self.base = base
+    }
+
+    /// Returns the context of the project at `root`: the open one, else one read from disk.
+    static func at(_ root: URL, base: String, app: AppStore, services: StoreServices) -> RemovalContext {
+        if let project = app.project(at: root) {
+            return RemovalContext(project: project, base: base)
+        }
+        return RemovalContext(closedProjectAt: root, base: base, app: app, services: services)
+    }
 }
 
 extension ReviewStore {
@@ -214,6 +269,11 @@ extension ReviewStore {
             // `git branch -d` refuses a squashed branch; at the squashed tip every change is in main.
             choice.deleteBranch = .force
         }
+        let link = project.app?.link(of: workspace)
+        var linked: [LinkedRemoval] = []
+        if let link {
+            linked = try await linkedRemovals(of: link, besides: workspace)
+        }
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
         let tab = project.tab(for: workspace)
@@ -232,7 +292,8 @@ extension ReviewStore {
             removed: removed,
             children: snapshot.members.filter { !snapshot.isTarget($0) },
             teardown: snapshot.teardown,
-            linkedMembers: [],
+            link: link,
+            linkedMembers: linked,
             defaultChoice: choice,
             snapshot: snapshot
         )
@@ -241,20 +302,30 @@ extension ReviewStore {
     /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list.
     private func removalSnapshot(of workspace: WorkspaceModel, mergedTip: String?) async throws -> RemovalSnapshot {
         guard let project else { throw CancellationError() }
-        let services = project.services
-        let root = project.project.root
+        return try await removalSnapshot(
+            of: workspace.path,
+            in: RemovalContext(project: project, base: mainBranch),
+            mergedTip: mergedTip
+        )
+    }
+
+    /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
+    /// repository `context` describes, open in Drakkar or not.
+    func removalSnapshot(of path: URL, in context: RemovalContext, mergedTip: String?) async throws -> RemovalSnapshot {
+        let services = context.services
+        let root = context.root
         let layout: WorktreeLayout
-        if let known = project.worktreeLayout {
+        if let known = context.layout {
             layout = known
         } else {
-            layout = try await services.worktrees.layout(for: root, settings: project.app?.settings ?? Settings())
+            layout = try await services.worktrees.layout(for: root, settings: context.settings)
         }
         let inventory = try await services.inventory.inventory(
             of: root,
             legacyFolder: layout.legacyFolder,
             drakkarRoot: layout.root
         )
-        let key = PathKey.normalized(workspace.path)
+        let key = PathKey.normalized(path)
         guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
             throw RemovalReadError.notListed
         }
@@ -269,13 +340,22 @@ extension ReviewStore {
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
+            var reasons = busy[entry.worktree.path] ?? []
+            if context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
+                if isTarget {
+                    // Delete closes the workspace's own tabs first; their shells and agents are the processes inside.
+                    reasons.removeAll { if case .process = $0 { true } else { false } }
+                } else {
+                    reasons.append(.drakkarTab)
+                }
+            }
             members.append(
                 try await removedWorktree(
                     entry,
-                    isTarget: isTarget,
-                    busy: busy[entry.worktree.path] ?? [],
+                    busy: reasons,
                     inventory: inventory,
-                    mergedTip: isTarget ? mergedTip : nil
+                    mergedTip: isTarget ? mergedTip : nil,
+                    context: context
                 )
             )
         }
@@ -284,35 +364,28 @@ extension ReviewStore {
             worktrees: inventory.entries,
             target: target.worktree.path,
             members: members,
-            teardown: isWorkspace ? await Self.teardownCommand(of: project) : nil
+            teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
         )
     }
 
     /// Reads the work and the branch of one worktree of a removal.
     private func removedWorktree(
         _ entry: ClassifiedWorktree,
-        isTarget: Bool,
-        busy found: [BusyReason],
+        busy: [BusyReason],
         inventory: Inventory,
-        mergedTip: String?
+        mergedTip: String?,
+        context: RemovalContext
     ) async throws -> RemovedWorktree {
-        guard let project else { throw CancellationError() }
-        let git = project.services.git
-        let root = project.project.root
+        let git = context.services.git
+        let root = context.root
+        let base = context.base
         let path = entry.worktree.path
         let key = PathKey.normalized(path)
-        let hasTabs = project.tabs.contains { PathKey.normalized($0.workspacePath) == key }
-        var busy = found
-        if isTarget, hasTabs {
-            // Delete closes the workspace's own tabs first; their shells and agents are the processes inside.
-            busy.removeAll { if case .process = $0 { true } else { false } }
-        } else if hasTabs {
-            busy.append(.drakkarTab)
-        }
         var uncommitted: [String] = []
         var head = entry.worktree.head
         if !entry.worktree.isPrunable {
-            let status = try await git.status(in: path).excluding(nested: project.nested(in: inventory, of: path))
+            let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
+            let status = try await git.status(in: path).excluding(nested: nested)
             uncommitted = status.changes.map(\.path)
             head = status.head ?? head
         }
@@ -321,10 +394,10 @@ extension ReviewStore {
         var merged = false
         if let branch {
             unique = try await git.uniqueCommits(branch: branch, in: root)
-            merged = try await git.commitCount("\(mainBranch)..\(branch)", in: root) == 0
+            merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
         } else if let head {
             // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
-            unique = try await git.commitCount("\(mainBranch)..\(head)", in: root)
+            unique = try await git.commitCount("\(base)..\(head)", in: root)
         }
         if let mergedTip, head == mergedTip {
             unique = 0
@@ -345,15 +418,6 @@ extension ReviewStore {
     }
 
     /// The project's teardown command, read off the main actor: it may come from a file in the repository.
-    private static func teardownCommand(of project: ProjectStore) async -> String? {
-        let preferences =
-            project.app?.preferences(for: project.project.root)
-            ?? ProjectPreferences(
-                root: project.project.root
-            )
-        return await readTeardown(project: project.project.root, preferences: preferences)
-    }
-
     @concurrent
     private nonisolated static func readTeardown(project: URL, preferences: ProjectPreferences) async -> String? {
         ProjectWorkspaceSettings.read(project: project, preferences: preferences).teardown
@@ -382,7 +446,7 @@ extension ReviewStore {
     }
 
     /// Shows a notice for what went wrong or stayed; returns false when the removal stopped.
-    private func report(_ result: RemovalResult, name: String) -> Bool {
+    func report(_ result: RemovalResult, name: String) -> Bool {
         var title: String?
         var details: [String] = []
         var stopped: String?

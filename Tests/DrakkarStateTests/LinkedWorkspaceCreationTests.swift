@@ -1,0 +1,324 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// `FileProbe` on the real disk.
+private struct DiskProbe: FileProbe {
+    func kind(of url: URL) -> FileKind? {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
+            return nil
+        }
+        return isFolder.boolValue ? .folder : .file
+    }
+}
+
+/// Two repositories on disk, `backend` on `main` and `frontend` with a `develop` branch, opened in one
+/// app store on the real git client; workspaces go to `~/.drakkar/worktrees` of a home inside the
+/// temporary folder.
+@MainActor
+private final class TwoRepositories {
+    static let environment: [String: String] = {
+        var environment = ProcessInfo.processInfo.environment
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        environment["GIT_CONFIG_NOSYSTEM"] = "1"
+        environment["GIT_AUTHOR_NAME"] = "Test Author"
+        environment["GIT_AUTHOR_EMAIL"] = "author@example.com"
+        environment["GIT_COMMITTER_NAME"] = "Test Author"
+        environment["GIT_COMMITTER_EMAIL"] = "author@example.com"
+        return environment
+    }()
+
+    let base: URL
+    let backend: URL
+    let frontend: URL
+    let runner = SystemProcessRunner(environment: TwoRepositories.environment)
+    let client: CLIGitClient
+    let app: AppStore
+    let center: ReviewCenter
+
+    init() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-linked-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // git prints real paths; /var is a symlink to /private/var, which Foundation keeps.
+        let real =
+            realpath(folder.path(percentEncoded: false), nil).map { path in
+                defer { free(path) }
+                return String(cString: path)
+            } ?? folder.path(percentEncoded: false)
+        base = URL(filePath: real, directoryHint: .isDirectory)
+        backend = base.appending(path: "backend", directoryHint: .isDirectory)
+        frontend = base.appending(path: "frontend", directoryHint: .isDirectory)
+        client = CLIGitClient(runner: runner)
+        app = AppStore(
+            services: StoreServices(
+                git: client,
+                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+                claudeLocator: FakeLocator(),
+                hookServer: FakeHookServer(),
+                sessions: FakeSessions(),
+                settings: FakeSettings(),
+                appState: FakeAppState(),
+                notifier: FakeNotifier(),
+                fileWatcher: FakeWatcher(),
+                files: DiskProbe(),
+                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                environment: [:],
+                inventory: GitWorktreeInventory(
+                    git: client,
+                    claudeHome: ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory)),
+                    home: base
+                )
+            )
+        )
+        center = ReviewCenter(
+            services: ReviewServices(
+                github: ReviewGitHub(),
+                trash: { _ in },
+                readFile: { _ in nil },
+                rollBackBlocks: { _ in .changedOnDisk }
+            )
+        )
+        for repo in [backend, frontend] {
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            try await git("init", "--quiet", "--initial-branch=main", in: repo)
+            try "one\n".write(to: repo.appending(path: "shared.txt"), atomically: true, encoding: .utf8)
+            try await git("add", ".", in: repo)
+            try await git("commit", "--quiet", "-m", "initial", in: repo)
+        }
+        try await git("branch", "develop", in: frontend)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: base)
+    }
+
+    /// Opens both projects, backend first.
+    func open() async -> (backend: ProjectStore, frontend: ProjectStore) {
+        await app.start(launchDirectory: nil)
+        let backendProject = await app.open(backend)
+        let frontendProject = await app.open(frontend)
+        await backendProject.refreshGit()
+        await frontendProject.refreshGit()
+        return (backendProject, frontendProject)
+    }
+
+    /// A linked workspace `feature/login` from backend, frontend based on `develop`.
+    func request(frontendBase: String = "develop") -> NewWorkspaceRequest {
+        NewWorkspaceRequest(
+            branchType: "feature",
+            branchName: "login",
+            agent: .shell,
+            alsoIn: [AlsoIn(projectRoot: frontend, base: frontendBase)]
+        )
+    }
+
+    /// The folder of one repository of linked workspace `name`.
+    func linkFolder(_ name: String, _ repository: String) -> URL {
+        base.appending(path: ".drakkar/worktrees/links/\(name)/\(repository)", directoryHint: .isDirectory)
+    }
+
+    func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    @discardableResult
+    func git(_ arguments: String..., in folder: URL) async throws -> String {
+        let result = try await runner.run(
+            ProcessRequest(executable: "git", arguments: arguments, currentDirectory: folder)
+        )
+        guard result.succeeded else {
+            throw GitError.commandFailed(
+                command: arguments.joined(separator: " "),
+                status: result.status,
+                message: result.stderrText
+            )
+        }
+        return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+@Suite("Linked workspace across two repositories", .serialized)
+@MainActor
+struct LinkedWorkspaceCreationTests {
+    private func linkedModel(in project: ProjectStore) -> WorkspaceModel? {
+        project.workspaces.first { $0.linkID != nil }
+    }
+
+    private func deleteFacts(_ review: ReviewStore) throws -> DeleteFacts {
+        guard case .delete(let facts) = review.dialog else {
+            throw CancellationError()
+        }
+        return facts
+    }
+
+    @Test("Create makes both worktrees on one branch, keeps the link and opens the tab in the primary project")
+    func createsPair() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        #expect(backend.workspaceError == nil)
+        let link = try #require(repos.app.links.first)
+        #expect(link.name == "ws-1")
+        #expect(link.branch == "feature/login")
+        #expect(link.members.map(\.base) == ["main", "develop"])
+        #expect(link.members.map(\.worktree.lastPathComponent) == ["backend", "frontend"])
+        #expect(repos.exists(repos.linkFolder("ws-1", "frontend")))
+        #expect(
+            try await repos.git("rev-parse", "--abbrev-ref", "HEAD", in: repos.linkFolder("ws-1", "frontend"))
+                == "feature/login"
+        )
+
+        let primary = try #require(linkedModel(in: backend))
+        let other = try #require(linkedModel(in: frontend))
+        #expect(primary.linkID == link.id && other.linkID == link.id)
+        #expect(primary.folderName == "ws-1")
+        #expect(backend.tabs(for: primary).count == 1)
+        #expect(frontend.tabs(for: other).isEmpty)
+        #expect(repos.app.isLinkPrimary(primary))
+        #expect(!repos.app.isLinkPrimary(other))
+        #expect(repos.app.primaryWorkspace(of: other)?.workspace === primary)
+        #expect(repos.app.linkedDirectories(for: primary).map(\.lastPathComponent) == ["frontend"])
+
+        // A refresh reads the members from git and their markers, and finds the link whole.
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        #expect(linkedModel(in: frontend)?.folderName == "ws-1")
+        #expect(repos.app.state(of: link) == .linked)
+    }
+
+    @Test("When the second repository refuses, the first one's copy is removed and the card says so")
+    func secondFails() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, _) = await repos.open()
+        await backend.newWorkspace(repos.request(frontendBase: "no-such-branch"))
+        let card = try #require(backend.workspaceError)
+        #expect(
+            card.explanation == "frontend refused, so backend’s copy and branch were removed too. Nothing was created."
+        )
+        #expect(card.gitMessage?.hasPrefix("frontend: ") == true)
+        #expect(card.leftBehind.isEmpty)
+        #expect(repos.app.links.isEmpty)
+        #expect(!repos.exists(repos.linkFolder("ws-1", "backend")))
+        #expect(try await repos.git("branch", "--list", "feature/login", in: repos.backend).isEmpty)
+        await backend.refreshGit()
+        #expect(backend.workspaces.isEmpty)
+    }
+
+    @Test("A branch or name taken in either repository is a problem before anything is made")
+    func takenInEither() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, _) = await repos.open()
+        try await repos.git("branch", "feature/login", in: repos.frontend)
+        let others = [repos.frontend]
+        #expect(
+            await backend.branchNameProblem(type: "feature", name: "login", alsoIn: others)
+                == .takenIn(branch: "feature/login", repository: "frontend")
+        )
+        #expect(await backend.branchNameProblem(type: "feature", name: "login") == nil)
+        #expect(await backend.freeBranchName(type: "feature", name: "login", alsoIn: others) == "login-2")
+        await backend.newWorkspace(repos.request())
+        guard case .failure(_, let detail) = backend.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(detail == "Taken in frontend: branch feature/login exists")
+        #expect(repos.app.links.isEmpty)
+
+        try await repos.git("branch", "feature/signup", in: repos.backend)
+        #expect(
+            await backend.branchNameProblem(type: "feature", name: "signup", alsoIn: others)
+                == .taken("feature/signup")
+        )
+        // ws-1 is a branch in frontend, so the linked workspace takes ws-2 in both.
+        try await repos.git("branch", "ws-1", in: repos.frontend)
+        #expect(await backend.suggestedLinkName(alsoIn: [AlsoIn(projectRoot: repos.frontend)]) == "ws-2")
+    }
+
+    @Test("A member whose folder disappears leaves the link unlinked; the record stays and --add-dir drops it")
+    func unlinkedWhenMemberGone() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        let link = try #require(repos.app.links.first)
+        let primary = try #require(linkedModel(in: backend))
+        let gone = repos.linkFolder("ws-1", "frontend")
+        try FileManager.default.removeItem(at: gone)
+        await frontend.refreshGit()
+        await backend.refreshGit()
+        guard case .unlinked(let missing) = repos.app.state(of: link) else {
+            Issue.record("expected the link to be unlinked")
+            return
+        }
+        #expect(missing.map(\.lastPathComponent) == ["frontend"])
+        #expect(repos.app.links.count == 1)
+        #expect(repos.app.linkedDirectories(for: primary).isEmpty)
+    }
+
+    @Test("Delete both asks first when a member holds work, then removes both and the link")
+    func deleteBothConfirms() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        try "draft\n".write(
+            to: repos.linkFolder("ws-1", "frontend").appending(path: "draft.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let review = repos.center.store(for: backend)
+        let workspace = try #require(linkedModel(in: backend))
+        await review.beginDelete(workspace)
+        let facts = try deleteFacts(review)
+        #expect(facts.link?.name == "ws-1")
+        #expect(facts.linkedMembers.map(\.repository) == ["frontend"])
+        #expect(facts.linkedMembers.first?.removed.uncommitted == ["draft.txt"])
+        guard case .needsConfirmation(let summary) = facts.outcomeDeletingBoth(for: facts.defaultChoice) else {
+            Issue.record("expected Delete both to need a confirmation")
+            return
+        }
+        #expect(summary.losesWork)
+
+        await review.runLinkedDelete(.deleteBoth, choice: facts.defaultChoice)
+        #expect(repos.exists(repos.linkFolder("ws-1", "frontend")))
+        #expect(repos.exists(repos.linkFolder("ws-1", "backend")))
+        #expect(repos.app.links.count == 1)
+
+        var confirmed = try deleteFacts(review).defaultChoice
+        confirmed.confirmedLosingWork = true
+        await review.runLinkedDelete(.deleteBoth, choice: confirmed)
+        #expect(!repos.exists(repos.linkFolder("ws-1", "frontend")))
+        #expect(!repos.exists(repos.linkFolder("ws-1", "backend")))
+        #expect(repos.app.links.isEmpty)
+        #expect(backend.workspaces.isEmpty)
+        #expect(frontend.workspaces.isEmpty)
+    }
+
+    @Test("Unlink keeps both worktrees as ordinary workspaces and clears the link from their markers")
+    func unlinkKeepsBoth() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        let review = repos.center.store(for: backend)
+        let workspace = try #require(linkedModel(in: backend))
+        await review.beginDelete(workspace)
+        await review.runLinkedDelete(.unlink, choice: try deleteFacts(review).defaultChoice)
+        #expect(review.dialog == nil)
+        #expect(repos.app.links.isEmpty)
+        #expect(repos.exists(repos.linkFolder("ws-1", "backend")))
+        #expect(repos.exists(repos.linkFolder("ws-1", "frontend")))
+        let markers = WorktreeMarkerStore(git: repos.client)
+        #expect(try await markers.read(in: repos.linkFolder("ws-1", "frontend"))?.linkID == nil)
+        #expect(try await markers.read(in: repos.linkFolder("ws-1", "backend"))?.linkID == nil)
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        #expect(backend.workspaces.count == 1 && backend.workspaces.allSatisfy { $0.linkID == nil })
+        #expect(frontend.workspaces.count == 1 && frontend.workspaces.allSatisfy { $0.linkID == nil })
+    }
+}

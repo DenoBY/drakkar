@@ -13,7 +13,8 @@ extension ProjectStore {
     /// strip (``setupStatus(at:)``).
     ///
     /// Without commits the "needs a first commit" dialog opens instead. A failure replaces the
-    /// "creating…" row with an error card; nothing is left behind.
+    /// "creating…" row with an error card; nothing is left behind. Other projects in `request.alsoIn`
+    /// make it a linked workspace (``newLinkedWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
@@ -26,6 +27,13 @@ extension ProjectStore {
         creatingWorkspace = PendingWorkspace(name: "", agent: request.agent)
         creatingProgress = nil
         workspaceError = nil
+        let alsoIn = otherProjects(in: request.alsoIn)
+        if !alsoIn.isEmpty {
+            var linked = request
+            linked.alsoIn = alsoIn
+            await newLinkedWorkspace(linked)
+            return
+        }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
             creatingWorkspace = nil
             notice = .failure(title: "Workspace not created", detail: problem.message)
@@ -90,7 +98,7 @@ extension ProjectStore {
         addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
     }
 
-    private func noteCopyProgress(_ copied: CopyProgress) {
+    func noteCopyProgress(_ copied: CopyProgress) {
         // Updates hop to the main actor one by one and may arrive late or out of order.
         guard creatingWorkspace != nil, copied.files >= (creatingProgress?.files ?? 0) else { return }
         creatingProgress = copied

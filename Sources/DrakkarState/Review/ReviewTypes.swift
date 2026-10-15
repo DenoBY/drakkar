@@ -481,8 +481,11 @@ package struct DeleteFacts {
     package var children: [RemovedWorktree]
     /// The project's teardown command, run in the workspace first; `nil` without one.
     package var teardown: String?
-    /// Folders of the same linked workspace in other projects; empty until linked workspaces exist.
-    package var linkedMembers: [URL]
+    /// The linked workspace the workspace belongs to, `nil` for an ordinary one: Delete then offers
+    /// Delete both and Unlink (`ReviewRollback.dc.html`, block 5).
+    package var link: WorkspaceLink?
+    /// The link's members in other projects that git still lists, as Delete both would remove them.
+    package var linkedMembers: [LinkedRemoval]
     /// What Delete does unless the user picks otherwise: the branch as Settings say, nothing confirmed.
     package var defaultChoice: RemovalChoice
     /// What was read, for the check before anything is removed.
@@ -496,11 +499,31 @@ package struct DeleteFacts {
 
     /// Returns what the removal needs before it can run with `choice`.
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
-        switch snapshot.plan(choice) {
-        case .success(.steps): .ready
-        case .success(.needsConfirmation(let summary)): .needsConfirmation(summary)
-        case .failure(let error): .blocked(RemovalSnapshot.reason(error))
+        snapshot.outcome(choice)
+    }
+
+    /// Returns what Delete both needs before it can run with `choice`: every member's confirmations in
+    /// one summary, this workspace's last; blocked when any member is.
+    package func outcomeDeletingBoth(for choice: RemovalChoice) -> DeleteOutcome {
+        var merged: RemovalSummary?
+        for outcome in linkedMembers.map({ $0.outcome(for: choice) }) + [outcome(for: choice)] {
+            switch outcome {
+            case .ready:
+                continue
+            case .blocked:
+                return outcome
+            case .needsConfirmation(let summary):
+                guard var combined = merged else {
+                    merged = summary
+                    continue
+                }
+                combined.entries += summary.entries
+                combined.losesWork = combined.losesWork || summary.losesWork
+                combined.isBusy = combined.isBusy || summary.isBusy
+                merged = combined
+            }
         }
+        return merged.map(DeleteOutcome.needsConfirmation) ?? .ready
     }
 
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
@@ -513,6 +536,42 @@ package struct DeleteFacts {
         }
         return confirmed
     }
+}
+
+/// Another project's member of a linked workspace, as Delete both would remove it: by the rules of
+/// its own repository, against its own base.
+package struct LinkedRemoval {
+    /// Root of the member's project.
+    package var projectRoot: URL
+    /// The branch its work is measured against, the base it was made from.
+    package var base: String
+    /// The member's worktree as the removal sees it.
+    package var removed: RemovedWorktree
+    /// Agents' copies and other worktrees removed with it, deepest first.
+    package var children: [RemovedWorktree]
+    /// Its project's teardown command, run in the worktree first; `nil` without one.
+    package var teardown: String?
+    /// The agent of its tab when its project is open, `nil` without one.
+    package var agent: AgentKind?
+    /// True while that agent works or waits.
+    package var agentBusy: Bool
+    var snapshot: RemovalSnapshot
+
+    /// The repository's folder name, such as `frontend`.
+    package var repository: String { projectRoot.standardizedFileURL.lastPathComponent }
+
+    /// Returns what removing this member needs before it can run with `choice`.
+    package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
+        snapshot.outcome(choice)
+    }
+}
+
+/// What Delete does with a linked workspace (`ReviewRollback.dc.html`, block 5).
+package enum LinkedDeleteAction: Sendable, Hashable {
+    /// Every member goes, each by the rules of its repository, and the link with them.
+    case deleteBoth
+    /// Only the link goes: every member stays as an ordinary workspace.
+    case unlink
 }
 
 /// One worktree a Delete removes, with what removing it costs.

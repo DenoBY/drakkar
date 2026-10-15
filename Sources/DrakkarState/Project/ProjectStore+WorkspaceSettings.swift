@@ -116,16 +116,36 @@ extension ProjectStore {
 
     /// What is wrong with the branch a New workspace form would make, `nil` when it can be used.
     ///
-    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists.
-    package func branchNameProblem(type: String?, name: String?) async -> BranchNameProblem? {
+    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists,
+    /// here or, for a linked workspace, in any project of `alsoIn`.
+    ///
+    /// - Parameters:
+    ///   - type: The branch type chosen in the form, `nil` for none.
+    ///   - name: What the user typed.
+    ///   - alsoIn: Roots of the other projects of a linked workspace.
+    /// - Returns: The problem; `.takenIn` names the other repository that has the branch.
+    package func branchNameProblem(type: String?, name: String?, alsoIn: [URL] = []) async -> BranchNameProblem? {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        var taken = Set(copies.compactMap(\.branch))
+        let branch = BranchName.compose(type: type, name: name)
+        if let problem = BranchNameProblem.check(branch, existing: await takenBranches(in: project.root)) {
+            return problem
+        }
+        for root in alsoIn where await takenBranches(in: root).contains(branch) {
+            return .takenIn(branch: branch, repository: root.standardizedFileURL.lastPathComponent)
+        }
+        return nil
+    }
+
+    /// Local branches of the project at `root` and the branches its known copies have checked out.
+    func takenBranches(in root: URL) async -> Set<String> {
+        let store = projectStore(at: root)
+        var taken = Set(store?.copies.compactMap(\.branch) ?? [])
         do {
-            taken.formUnion(try await services.git.refs(in: project.root).filter { $0.kind == .local }.map(\.name))
+            taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
         } catch {
             // The manager refuses an existing branch itself; the form just cannot say so early.
             Self.log.error("Branch list failed: \(String(describing: error), privacy: .private)")
         }
-        return BranchNameProblem.check(BranchName.compose(type: type, name: name), existing: taken)
+        return taken
     }
 }

@@ -157,6 +157,19 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         return setupResult.withLock { $0 }
     }
 
+    func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
+        "ws-\(git.repository.withLock { $0.workspaces.count } + 1)"
+    }
+
+    func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
+        throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+    }
+
+    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
+
     func create(
         _ options: WorkspaceOptions,
         in project: URL,

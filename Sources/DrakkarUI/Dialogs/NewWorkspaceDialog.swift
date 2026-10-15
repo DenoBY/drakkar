@@ -272,6 +272,10 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 problemText.attributedStringValue = Self.problemText([
                     ("Taken: branch ", false), (branch, true), (" exists", false),
                 ])
+            case .takenIn(let branch, let repository):
+                problemText.attributedStringValue = Self.problemText([
+                    ("Taken in \(repository): branch ", false), (branch, true), (" exists", false),
+                ])
             case .noLetters, .invalid:
                 problemText.attributedStringValue = Self.problemText([(problem.problem.message, false)])
             }
