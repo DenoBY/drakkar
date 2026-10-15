@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
-/// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwadvanced,
+/// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
@@ -304,15 +304,11 @@ final class WindowHarness {
         window: NSWindow
     ) async {
         switch state {
-        case "nw", "nwtaken", "nwadvanced":
+        case "nw", "nwtaken", "nwname":
             controller.newWorkspaceWithOptions(nil)
-            if state == "nwadvanced" {
-                await settle()
-                pressButton(titled: "Advanced", in: window.contentView)
-            }
-            guard state == "nwtaken" else { return }
+            guard state != "nw" else { return }
             await settle()
-            typeName("ring-buffer", in: window)
+            typeName(state == "nwtaken" ? "login-redirect" : "login page", in: window)
         case "created":
             await project.newWorkspace(agent: .claude)
         case "notfound":
@@ -413,16 +409,6 @@ final class WindowHarness {
     private func typeName(_ text: String, in window: NSWindow) {
         guard let editor = window.firstResponder as? NSTextView else { return }
         editor.insertText(text, replacementRange: editor.selectedRange())
-    }
-
-    /// Runs the action of the button with `title`, as a click would.
-    private func pressButton(titled title: String, in view: NSView?) {
-        guard let view else { return }
-        if let button = view as? ChromeButton, button.title == title {
-            button.onPress?()
-            return
-        }
-        view.subviews.forEach { pressButton(titled: title, in: $0) }
     }
 
     private func settle(_ seconds: Double = 1.2) async {
@@ -565,6 +551,13 @@ private actor DemoGit: GitClient {
                 fullName: "refs/heads/worktree-ring-buffer",
                 kind: .local,
                 target: "d1"
+            ),
+            // Taken for the nwtaken state.
+            BranchRef(
+                name: "feature/login-redirect",
+                fullName: "refs/heads/feature/login-redirect",
+                kind: .local,
+                target: "f1"
             ),
             BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "a4"),
             BranchRef(
