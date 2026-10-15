@@ -315,8 +315,16 @@ struct ChildWorkspaceTests {
 
     // MARK: - Repositories of a linked parent
 
+    private struct LinkedFixture {
+        let disk: DiskWorkspaces
+        let backend: ProjectStore
+        let frontend: ProjectStore
+        /// The backend half of the parent.
+        let parent: WorkspaceModel
+    }
+
     /// Open backend and frontend with a linked parent `feature/login` across both.
-    private func linkedParentOnDisk() async throws -> (DiskWorkspaces, ProjectStore, ProjectStore, WorkspaceModel) {
+    private func linkedParentOnDisk() async throws -> LinkedFixture {
         let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
         await disk.app.start(launchDirectory: nil)
         let backend = await disk.open(disk.repo("backend"))
@@ -331,12 +339,18 @@ struct ChildWorkspaceTests {
         )
         await backend.refreshGit()
         await frontend.refreshGit()
-        return (disk, backend, frontend, try #require(backend.workspaces.first))
+        return LinkedFixture(
+            disk: disk,
+            backend: backend,
+            frontend: frontend,
+            parent: try #require(backend.workspaces.first)
+        )
     }
 
     @Test("repos of a linked parent: one makes a plain child there, both a pair, an unknown name fails")
     func linkedRepos() async throws {
-        let (disk, backend, frontend, parent) = try await linkedParentOnDisk()
+        let fixture = try await linkedParentOnDisk()
+        let (disk, backend, frontend, parent) = (fixture.disk, fixture.backend, fixture.frontend, fixture.parent)
         let parentHalf = try #require(frontend.workspaces.first)
         let results = await backend.newChildWorkspaces(
             parent: parent,
@@ -376,7 +390,8 @@ struct ChildWorkspaceTests {
 
     @Test("A merged linked child goes with both halves only when each half is merged and clean")
     func linkedMergedChild() async throws {
-        let (disk, backend, frontend, parent) = try await linkedParentOnDisk()
+        let fixture = try await linkedParentOnDisk()
+        let (disk, backend, frontend, parent) = (fixture.disk, fixture.backend, fixture.frontend, fixture.parent)
         let results = await backend.newChildWorkspaces(
             parent: parent,
             requests: [ChildWorkspaceRequest(task: "Form", name: "form", type: "feature")]

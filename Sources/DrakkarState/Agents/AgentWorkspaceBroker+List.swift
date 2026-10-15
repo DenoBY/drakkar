@@ -85,6 +85,7 @@ extension AgentWorkspaceBroker {
         ]
         if let branch = workspace.branch { object["branch"] = .string(branch) }
         if let task = workspace.task { object["task"] = .string(task) }
+        if let ports = workspace.ports { object["ports"] = .string(ports.label) }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
             object["uncommitted_files"] = .number(Double(uncommitted))

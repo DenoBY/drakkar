@@ -24,8 +24,9 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// Name of another project open in Drakkar that gets the second half of a new linked pair; ignored
     /// when the parent is linked, whose children are pairs already.
     package var alsoIn: String?
-    /// For a linked parent, the projects of its halves the task changes; `nil` for all of them. One
-    /// project makes an ordinary child of that project's half. Ignored for any other parent.
+    /// The projects of a linked parent's halves the task changes, `nil` for all of them.
+    ///
+    /// One project makes an ordinary child of that project's half. Ignored for any other parent.
     package var repos: [String]?
 
     package init(
@@ -131,14 +132,7 @@ extension ProjectStore {
         }
         guard hasCommits else { return requests.map { _ in .failure(.creation(.needsFirstCommit)) } }
         let routes: [ChildRoute] = requests.map { route($0, parent: parent) }
-        var planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>] = routes.map { route in
-            switch route {
-            case .here(let request): childRequest(request, parent: parent)
-            case .failed(let failure): .failure(failure)
-            // A placeholder: the other project makes it below, so it is never named or created here.
-            case .elsewhere: .failure(.parentGone)
-            }
-        }
+        var planned = routes.map { plan($0, parent: parent) }
         let roots = Set(planned.compactMap { try? $0.get() }.flatMap { [project.root] + $0.alsoIn.map(\.projectRoot) })
         var branches: [URL: Set<String>] = [:]
         for root in roots {
@@ -152,13 +146,30 @@ extension ProjectStore {
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
         async let made = create(planned)
-        var delegated: [Int: ChildWorkspaceResult] = [:]
-        for (index, route) in routes.enumerated() {
-            guard case .elsewhere(let store, let half, let request) = route else { continue }
-            delegated[index] = await store.newChildWorkspaces(parent: half, requests: [request]).first
-        }
+        let delegated = await createElsewhere(routes)
         var results = await made
         for (index, result) in delegated { results[index] = result }
+        return results
+    }
+
+    /// The creation request of a route made here; a failure for one that fails or is made elsewhere.
+    private func plan(_ route: ChildRoute, parent: WorkspaceModel) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure>
+    {
+        switch route {
+        case .here(let request): childRequest(request, parent: parent)
+        case .failed(let failure): .failure(failure)
+        // A placeholder: ``createElsewhere(_:)`` makes it, so it is never named or created here.
+        case .elsewhere: .failure(.parentGone)
+        }
+    }
+
+    /// Has the other projects make the children routed to them, returning each result by its index.
+    private func createElsewhere(_ routes: [ChildRoute]) async -> [Int: ChildWorkspaceResult] {
+        var results: [Int: ChildWorkspaceResult] = [:]
+        for (index, route) in routes.enumerated() {
+            guard case .elsewhere(let store, let half, let request) = route else { continue }
+            results[index] = await store.newChildWorkspaces(parent: half, requests: [request]).first
+        }
         return results
     }
 

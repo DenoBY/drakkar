@@ -212,9 +212,10 @@ package final class WorkspaceModel: Identifiable {
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
     /// checked it.
     package internal(set) var busyReasons: [BusyReason]?
-    /// Files with uncommitted changes, nested worktrees left out; `nil` until read. Agents' copies and
-    /// external worktrees get it from ``ProjectStore/refreshBusy()``, workspaces an agent made or that
-    /// have children with their line counts; other workspaces never.
+    /// Files with uncommitted changes, nested worktrees left out, `nil` until read.
+    ///
+    /// Agents' copies and external worktrees get it from ``ProjectStore/refreshBusy()``, workspaces an
+    /// agent made or that have children with their line counts; other workspaces never.
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?

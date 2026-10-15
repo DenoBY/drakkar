@@ -55,7 +55,7 @@ extension ProjectStore {
         return own + children(of: copy).filter { $0.createdBy == .agent }
     }
 
-    /// True when an agent in one of `workspace`'s tabs works or waits for an answer.
+    /// True when an agent in a tab of `workspace` works or waits for an answer.
     func agentWorks(in workspace: WorkspaceModel) -> Bool {
         tabs(for: workspace).contains(where: \.isBusy)
     }

@@ -83,8 +83,8 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// The line that says the new workspaces leave `parent`'s uncommitted changes behind; `nil` when it
-    /// has none or git cannot tell.
+    /// The line that says the new workspaces leave the uncommitted changes of `parent` behind, `nil`
+    /// when it has none or git cannot tell.
     private func uncommittedNote(of parent: WorkspaceModel, in project: ProjectStore) async -> String? {
         let inside = project.inventory.map { project.nested(in: $0, of: parent.path) } ?? []
         guard let status = try? await project.services.git.status(in: parent.path).excluding(nested: inside),

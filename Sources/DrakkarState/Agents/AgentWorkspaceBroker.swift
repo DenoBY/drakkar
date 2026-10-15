@@ -38,6 +38,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                 "Linked repository \(member.projectRoot.lastPathComponent): \(WorkspaceEnvironment.path(of: member.worktree))."
             )
         }
+        if let ports = workspace.ports {
+            lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
+        }
         let others = openProjects(besides: project)
         if !others.isEmpty {
             lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
@@ -127,6 +130,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
         if let key = info.environment[WorkspaceEnvironment.key] {
             object["workspace_key"] = .string(key)
+        }
+        if let ports = info.workspace.ports {
+            object["ports"] = ["base": .number(Double(ports.base)), "count": .number(Double(ports.count))]
         }
         if !info.workspace.isMain {
             let parent = info.project.parentWorkspace(of: info.workspace) ?? info.project.main

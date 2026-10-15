@@ -67,7 +67,15 @@ struct AgentWorkspaceToolsTests {
         let disk = fixture.disk
         try disk.write("form.txt", "form\n", in: child.path)
         try await disk.commitAll("form", in: child.path)
-        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", try #require(child.branch), in: fixture.parent.path)
+        try await disk.git(
+            "merge",
+            "--no-ff",
+            "--quiet",
+            "-m",
+            "merge",
+            try #require(child.branch),
+            in: fixture.parent.path
+        )
     }
 
     private func stopAgent(of child: WorkspaceModel, in fixture: Fixture) throws {
@@ -165,7 +173,9 @@ struct AgentWorkspaceToolsTests {
         #expect(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "nope"]).isError)
 
         let instructions = try #require(await fixture.broker.instructions(forAgent: fixture.agent))
-        #expect(instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect"))
+        #expect(
+            instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect")
+        )
         #expect(instructions.contains("Its parent is main on branch main"))
     }
 

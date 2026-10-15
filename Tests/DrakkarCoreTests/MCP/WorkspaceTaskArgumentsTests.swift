@@ -28,7 +28,9 @@ struct WorkspaceTaskArgumentsTests {
         #expect(message(of: ["tasks": [["name": "x"]]])?.hasPrefix("tasks[0].task") == true)
         #expect(message(of: ["tasks": [["task": "x", "name": " "]]])?.hasPrefix("tasks[0].name") == true)
         #expect(message(of: ["tasks": [["task": "x", "name": "y", "type": 3]]]) == "tasks[0].type must be a string.")
-        #expect(message(of: ["tasks": [["task": "x", "name": "y", "repos": "a"]]])?.hasPrefix("tasks[0].repos") == true)
+        #expect(
+            message(of: ["tasks": [["task": "x", "name": "y", "repos": "a"]]])?.hasPrefix("tasks[0].repos") == true
+        )
     }
 
     private func message(of arguments: [String: LSPAny]) -> String? {

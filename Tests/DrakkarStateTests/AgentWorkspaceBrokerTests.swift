@@ -50,6 +50,19 @@ struct AgentWorkspaceBrokerTests {
         #expect(info["linked"] == [["project": "frontend", "path": "/links/ws-3/frontend", "base": "develop"]])
     }
 
+    @Test("workspace_info and the instructions give the workspace's ports")
+    func ports() async throws {
+        let setup = await open()
+        let (broker, agent) = (setup.broker, setup.agent)
+        let workspace = try #require(setup.harness.store.projects.first?.workspaces.first)
+        #expect(await eventually { workspace.ports != nil })
+        let ports = try #require(workspace.ports)
+        let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
+        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(info["ports"]?["base"]?.intValue == ports.base)
+        #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are \(ports.label)") == true)
+    }
+
     @Test("Instructions name the caller's workspace; an unknown pane gets none and only error results")
     func unknownAgent() async {
         let setup = await open()
