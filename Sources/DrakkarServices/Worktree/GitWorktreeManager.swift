@@ -10,9 +10,10 @@ package struct GitWorktreeManager: WorktreeManager {
     let git: any GitClient
     private let runner: any ProcessRunner
     private let shell: String
-    private let home: URL
+    let home: URL
     let markers: WorktreeMarkerStore
     private let copier: WorkspaceCopier
+    let trash: WorktreeTrash
 
     /// Creates a manager.
     /// - Parameters:
@@ -20,12 +21,15 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - runner: Runner for the setup and teardown commands and the copy listing.
     ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
+    ///   - trash: Moves deleted worktrees aside for Undo.
     package init(
         git: any GitClient,
         runner: any ProcessRunner,
         shell: String,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        trash: WorktreeTrash = WorktreeTrash()
     ) {
+        self.trash = trash
         self.git = git
         self.runner = runner
         self.shell = shell
@@ -251,24 +255,35 @@ package struct GitWorktreeManager: WorktreeManager {
     package func remove(
         plan steps: [RemovalStep],
         in project: URL,
-        preferences: ProjectPreferences
+        preferences: ProjectPreferences,
+        trash request: TrashRequest?
     ) async -> RemovalResult {
         var result = RemovalResult()
+        var session = await trashSession(for: steps, in: project, request: request)
         for (index, step) in steps.enumerated() {
-            let done = await run(step, in: project, preferences: preferences)
+            let done = await run(step, in: project, preferences: preferences, session: &session)
             result.steps.append(done)
             if done.failed, !step.continuesOnFailure {
                 result.skipped = Array(steps[(index + 1)...])
                 break
             }
         }
+        result.trashed = session?.trashed ?? []
         return result
     }
 
-    private func run(_ step: RemovalStep, in project: URL, preferences: ProjectPreferences) async -> RemovalStepResult {
+    private func run(
+        _ step: RemovalStep,
+        in project: URL,
+        preferences: ProjectPreferences,
+        session: inout TrashSession?
+    ) async -> RemovalStepResult {
         let outcome: RemovalStepResult.Outcome
         do {
             switch step {
+            case .deleteBranch(let branch, _) where session?.deferredBranches.contains(branch) == true:
+                // The branch goes with the purge, so Undo finds the worktree's branch where it was.
+                outcome = .done
             case .teardown(let worktree):
                 let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
                 if let command = settings.teardown {
@@ -280,7 +295,12 @@ package struct GitWorktreeManager: WorktreeManager {
                 try await git.unlockWorktree(at: worktree, in: project)
                 outcome = .done
             case .remove(let worktree, let force):
-                try await git.removeWorktree(at: worktree, force: force, in: project)
+                // A rename that fails, such as across volumes, erases the folder as before: no Undo.
+                if var current = session, moveToTrash(worktree, session: &current) {
+                    session = current
+                } else {
+                    try await git.removeWorktree(at: worktree, force: force, in: project)
+                }
                 outcome = .done
             case .dropStaleEntry(let worktree):
                 try await dropEntry(of: worktree, in: project)
@@ -402,7 +422,7 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// A path to compare by, for folders that may be gone: symlinks cannot be resolved then, so the
     /// `/private` git prints for `/var` and `/tmp` is dropped instead.
-    private static func pathKey(_ url: URL) -> String {
+    static func pathKey(_ url: URL) -> String {
         var path = url.standardizedFileURL.path(percentEncoded: false)
         if path.hasPrefix("/private/") {
             path.removeFirst("/private".count)

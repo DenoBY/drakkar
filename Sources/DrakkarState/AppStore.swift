@@ -96,6 +96,8 @@ package final class AppStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     @ObservationIgnored let sleepKeeper: SleepKeeper
+    /// Deleted worktrees waiting for Undo or the purge.
+    @ObservationIgnored let trash: TrashKeeper
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -104,6 +106,7 @@ package final class AppStore {
     package init(services: StoreServices) {
         self.services = services
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
+        trash = TrashKeeper(services: services)
     }
 
     /// All open projects, window by window.
@@ -132,6 +135,9 @@ package final class AppStore {
         }
         restartFetch()
         watchAgentsForSleep()
+        trash.startSweeping { [weak self] in
+            (self?.settings ?? Settings(), self?.projects.map(\.project.root) ?? [])
+        }
         isReady = true
     }
 
@@ -141,6 +147,7 @@ package final class AppStore {
         fetchTask?.cancel()
         saveTask?.cancel()
         sleepKeeper.stop()
+        trash.stop()
         await save()
     }
 

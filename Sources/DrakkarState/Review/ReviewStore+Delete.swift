@@ -423,8 +423,17 @@ extension ReviewStore {
 
     /// Closes the tabs of every worktree of the removal, runs the steps and tells what happened; true when
     /// the target is gone.
+    ///
+    /// The folders go to the trash under `batch`, where Undo finds them until the purge; Undo links
+    /// the members of `link` again.
     @discardableResult
-    func executeRemoval(_ steps: [RemovalStep], of workspace: WorkspaceModel, snapshot: RemovalSnapshot) async -> Bool {
+    func executeRemoval(
+        _ steps: [RemovalStep],
+        of workspace: WorkspaceModel,
+        snapshot: RemovalSnapshot,
+        batch: UUID = UUID(),
+        link: WorkspaceLink? = nil
+    ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
         // Agents must not keep running in folders that are about to disappear.
@@ -438,13 +447,43 @@ extension ReviewStore {
         }
         let root = project.project.root
         let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
-        let result = await project.services.worktrees.remove(plan: steps, in: root, preferences: preferences)
+        let result = await project.services.worktrees.remove(
+            plan: steps,
+            in: root,
+            preferences: preferences,
+            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch)
+        )
+        project.app?.trash.keep(result.trashed, batch: batch, link: link)
         await project.refreshGit()
-        return report(result, name: workspace.name)
+        return report(
+            result,
+            name: workspace.name,
+            undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
+        )
     }
 
-    /// Shows a notice for what went wrong or stayed; returns false when the removal stopped.
-    func report(_ result: RemovalResult, name: String) -> Bool {
+    /// Undo on a Delete notice: moves the folders back from the trash and refreshes the projects.
+    ///
+    /// Teardown already ran and is not undone; tabs do not reopen.
+    package func undoDelete(_ undo: DeleteUndo) async {
+        guard let app = project?.app else { return }
+        guard let failures = await app.undoDelete(undo.batch) else {
+            notice = .failure(
+                title: "\(undo.name) not restored",
+                detail: "Undo lasts 2 minutes; the folder is erased for good."
+            )
+            return
+        }
+        guard !failures.isEmpty else { return }
+        notice = .failure(
+            title: "\(undo.name) not restored",
+            detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
+        )
+    }
+
+    /// Shows a notice for what happened, with Undo when the folders went to the trash; returns false
+    /// when the removal stopped.
+    func report(_ result: RemovalResult, name: String, undo: DeleteUndo?) -> Bool {
         var title: String?
         var details: [String] = []
         var stopped: String?
@@ -476,7 +515,14 @@ extension ReviewStore {
             return false
         }
         if let title {
-            notice = .deleted(title: title, detail: details.joined(separator: " "), teardownFailed: teardownFailed)
+            notice = .deleted(
+                title: title,
+                detail: details.joined(separator: " "),
+                teardownFailed: teardownFailed,
+                undo: undo
+            )
+        } else if let undo {
+            notice = .deleted(title: "\(name) deleted", detail: "", teardownFailed: false, undo: undo)
         }
         return true
     }

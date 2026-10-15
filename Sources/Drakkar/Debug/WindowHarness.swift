@@ -703,6 +703,7 @@ private actor DemoGit: GitClient {
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
+    func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
@@ -797,9 +798,20 @@ private actor DemoWorktrees: WorktreeManager {
             }
     }
 
-    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+    func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences,
+        trash: TrashRequest?
+    ) async -> RemovalResult {
         RemovalResult()
     }
+
+    func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] { [] }
+
+    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] { [] }
+
+    func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] { [] }
 }
 
 extension DemoWorktrees: WorktreeInventory {

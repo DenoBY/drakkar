@@ -123,6 +123,8 @@ enum ReviewMetrics {
     static let copyNotice: CGFloat = 380
     /// "Deleted ws-4 · teardown failed" stays until it is closed (`ReviewRollback.dc.html`); a day stands in for that.
     static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
+    /// "ws-3 deleted · Undo" lasts as long as Undo does (`ReviewRollback.dc.html`, `TrashKeeper.undoWindow`).
+    static let undoNoticeLifetime: Duration = .seconds(120)
 
     // MARK: - Dialogs
 

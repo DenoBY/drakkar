@@ -89,7 +89,8 @@ struct WorktreeEdgeServicesTests {
         let result = await manager.remove(
             plan: steps,
             in: fixture.repo.url,
-            preferences: ProjectPreferences(root: fixture.repo.url)
+            preferences: ProjectPreferences(root: fixture.repo.url),
+            trash: nil
         )
         #expect(result.completed)
         let after = try await TempRepository.client.worktrees(in: fixture.repo.url)

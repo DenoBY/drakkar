@@ -316,12 +316,25 @@ private final class Presenter {
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
-        case .deleted(let title, let detail, let teardownFailed):
-            view = NoticeView(dot: teardownFailed ? .waiting : .done, title: title, detail: detail)
+        case .deleted(let title, let detail, let teardownFailed, let undo):
+            let undoLink = undo.map { undo in
+                NoticeLink("Undo") { [weak store] in
+                    Task { await store?.undoDelete(undo) }
+                }
+            }
+            view = NoticeView(
+                dot: teardownFailed ? .waiting : .done,
+                title: title,
+                detail: detail.isEmpty ? nil : detail,
+                links: undoLink.map { [$0] } ?? []
+            )
             view.pausesOnHover = true
             width = ReviewMetrics.wideNotice
             // A failed teardown may have left containers or services running: it stays until closed.
-            lifetime = teardownFailed ? ReviewMetrics.teardownNoticeLifetime : lifetime
+            // Otherwise the notice lasts as long as Undo does.
+            lifetime =
+                teardownFailed
+                ? ReviewMetrics.teardownNoticeLifetime : undo == nil ? lifetime : ReviewMetrics.undoNoticeLifetime
         case .rolledBack(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
             // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
