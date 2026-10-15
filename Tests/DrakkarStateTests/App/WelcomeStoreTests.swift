@@ -96,6 +96,33 @@ struct WelcomeStoreTests {
         #expect(harness.store.savedLayout(for: harness.root) == nil)
     }
 
+    @Test("A project whose tabs were all closed opens with none from Welcome Open and from the picker")
+    func allTabsClosedStayClosed() async throws {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        let project = await harness.open()
+        project.requestClose(project.newTab(.shell))
+        #expect(project.tabs.isEmpty)
+        harness.store.closeWindow(try #require(harness.store.windows.first))
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
+
+        await welcome.open(harness.root)
+        let opened = try #require(harness.store.project(at: harness.root))
+        #expect(opened.tabs.isEmpty)
+        #expect(opened.activeTabID == nil)
+        #expect(opened.mode == .workspaces)
+        harness.store.select(opened)
+        opened.show(.workspaces)
+        #expect(opened.tabs.isEmpty)
+
+        let window = try #require(harness.store.window(of: opened))
+        let other = await harness.store.open(self.project("/p/other"), in: window)
+        harness.store.closeProject(opened)
+        #expect(await welcome.openRecent(harness.root, in: try #require(harness.store.window(of: other))))
+        let reopened = try #require(harness.store.project(at: harness.root))
+        #expect(reopened.tabs.isEmpty)
+        #expect(reopened.activeTabID == nil)
+    }
+
     @Test("Closing a project tab keeps its tabs for Welcome and shows the project next to it")
     func closeProjectTab() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))

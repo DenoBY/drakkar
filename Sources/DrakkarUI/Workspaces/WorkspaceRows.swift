@@ -72,6 +72,8 @@ package final class WorkspaceRowView: Surface {
     var onLink: (() -> Void)? {
         didSet { linkChip.onPress = onLink }
     }
+    /// The press began on this row as a single click; see `mouseDown(with:)`.
+    private var isPressed = false
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
@@ -184,10 +186,17 @@ package final class WorkspaceRowView: Surface {
     }
 
     override package func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpen?() }
+        let isClick = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if isClick { onOpen?() }
     }
 
-    override package func mouseDown(with event: NSEvent) {}
+    // Only a press that starts here as a single click opens the row. A double-click on a picker
+    // row or Welcome's Open opens the project on its first click; the second one lands on this
+    // project's rows, drawn under the pointer meanwhile, and opened a tab nobody asked for.
+    override package func mouseDown(with event: NSEvent) {
+        isPressed = event.clickCount == 1
+    }
 
     override package func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
