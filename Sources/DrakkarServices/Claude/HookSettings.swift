@@ -60,7 +60,11 @@ package enum HookSettings {
         for event in httpEvents {
             hooks[event] = [Matcher(hooks: [http])]
         }
-        hooks["SessionStart"] = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
+        // `SubagentStart` takes the same command: its reply adds context to the subagent, which
+        // does not inherit the `SessionStart` context of its parent.
+        let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
+        hooks["SessionStart"] = contextHook
+        hooks["SubagentStart"] = contextHook
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
