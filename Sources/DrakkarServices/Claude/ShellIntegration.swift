@@ -96,7 +96,7 @@ package struct ShellIntegration: Sendable, Hashable {
     /// Writes the zsh startup file; before any shell starts, as zsh reads its rc files from `ZDOTDIR`.
     ///
     /// A shim of an earlier launch is removed: it carries that launch's token, which the new hook
-    /// server refuses, until ``writeShim(endpoint:settingsFile:home:)`` replaces it.
+    /// server refuses, until ``writeShim(endpoint:settingsFile:mcpConfigFile:home:)`` replaces it.
     ///
     /// - Throws: `PersistenceError.writeFailed`.
     package func installShellFiles() throws(PersistenceError) {
@@ -109,16 +109,19 @@ package struct ShellIntegration: Sendable, Hashable {
     /// - Parameters:
     ///   - endpoint: The hook server; its token goes into the script, never into the shell's environment.
     ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote.
+    ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote; `nil` adds no MCP server.
     ///   - home: Home folder, for the install folders tried when `claude` is not on `PATH`.
     /// - Throws: `PersistenceError.writeFailed`.
     package func writeShim(
         endpoint: HookEndpoint,
         settingsFile: URL,
+        mcpConfigFile: URL? = nil,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws(PersistenceError) {
         let script = shimScript(
             endpoint: endpoint,
             settingsFile: settingsFile,
+            mcpConfigFile: mcpConfigFile,
             fallbacks: LoginShellClaudeLocator.knownPaths(home: home)
         )
         // Owner-only from the start: the script holds the token.
@@ -133,9 +136,17 @@ package struct ShellIntegration: Sendable, Hashable {
     /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
     /// that already reports. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
     /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
-    /// user passes `--add-dir` themselves.
-    func shimScript(endpoint: HookEndpoint, settingsFile: URL, fallbacks: [String]) -> String {
+    /// user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
+    /// `--mcp-config` of the user's.
+    func shimScript(endpoint: HookEndpoint, settingsFile: URL, mcpConfigFile: URL? = nil, fallbacks: [String])
+        -> String
+    {
         let quote = ShellQuote.word
+        // Before `--settings`, which ends the values of `--mcp-config`.
+        let mcpConfig =
+            mcpConfigFile.map {
+                "\(ClaudeLauncher.mcpConfigOption) \(quote($0.path(percentEncoded: false))) "
+            } ?? ""
         let loopback = ClaudeLauncher.loopbackHosts.joined(separator: ",")
         let addDir = ClaudeLauncher.addDirOption
         return """
@@ -187,7 +198,7 @@ package struct ShellIntegration: Sendable, Hashable {
             no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
-            set -- --settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
+            set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
             if [ -n "$add_dirs" ]; then
               export \(ClaudeEnvironment.additionalDirectoriesClaudeMD)=1
               kept=$#

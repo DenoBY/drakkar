@@ -51,6 +51,26 @@ struct ShellIntegrationTests {
         #expect(version.arguments == ["--settings", setup.settingsFile, "--version"])
     }
 
+    @Test("The shim adds Drakkar's MCP server before --settings, after the linked worktrees")
+    func mcpConfig() async throws {
+        let config = "/support/claude mcp.json"
+        let setup = try ShimSetup(mcpConfig: config)
+        let run = try await setup.run(["--mcp-config", "mine.json", "hi"])
+        #expect(
+            run.arguments == [
+                "--mcp-config", config, "--settings", setup.settingsFile, "--mcp-config", "mine.json", "hi",
+            ]
+        )
+        let linked = try await setup.run(["hi"], environment: ["DRAKKAR_ADD_DIRS": "/l/ws-3/front"])
+        #expect(
+            linked.arguments == [
+                "--add-dir", "/l/ws-3/front", "--mcp-config", config, "--settings", setup.settingsFile, "hi",
+            ]
+        )
+        let print = try await setup.run(["-p", "hi"])
+        #expect(print.arguments == ["-p", "hi"])
+    }
+
     @Test("Print runs, the user's own --settings, nested runs and runs outside a pane stay untouched")
     func untouched() async throws {
         let setup = try ShimSetup()
@@ -189,7 +209,8 @@ private struct ShimSetup {
     let home: URL
     let realBin: URL
 
-    init() throws {
+    /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server.
+    init(mcpConfig: String? = nil) throws {
         temp = try TempFolder()
         integration = ShellIntegration(folder: AppSupportFolder(url: temp.url.appending(path: "support")))
         endpoint = HookEndpoint(
@@ -199,7 +220,12 @@ private struct ShimSetup {
         settingsFile = temp.url.appending(path: "support/claude hooks.json").path(percentEncoded: false)
         home = try temp.folder("home")
         realBin = try temp.folder("real bin")
-        try integration.writeShim(endpoint: endpoint, settingsFile: URL(filePath: settingsFile), home: home)
+        try integration.writeShim(
+            endpoint: endpoint,
+            settingsFile: URL(filePath: settingsFile),
+            mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
+            home: home
+        )
     }
 
     /// A `claude` that writes its arguments and environment next to itself.

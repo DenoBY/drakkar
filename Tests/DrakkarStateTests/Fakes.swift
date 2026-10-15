@@ -335,6 +335,7 @@ struct FakeHookServer: HookServer {
 
     func stop() async {}
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
+    func provideMCPTools(_ handler: any MCPToolHandler) async {}
 }
 
 struct FakeSessions: SessionStore {

@@ -60,15 +60,20 @@ package struct ClaudeLaunch: Sendable, Hashable {
 /// Builds `claude` command lines that report status to Drakkar through hooks.
 ///
 /// Every start passes `--settings` with the hook file, resumes and forks included: the hooks live
-/// only in that file, never in the user's `~/.claude/settings.json`.
+/// only in that file, never in the user's `~/.claude/settings.json`. Every start also passes
+/// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools.
 package struct ClaudeLauncher: Sendable {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
     /// The option that gives `claude` access to one more folder.
     static let addDirOption = "--add-dir"
 
+    /// The option that adds MCP servers from a file; the user's own servers stay.
+    static let mcpConfigOption = "--mcp-config"
+
     private let endpoint: HookEndpoint
     private let settingsFile: URL
+    private let mcpConfigFile: URL?
     private let noProxy: String
 
     /// Creates a launcher.
@@ -76,14 +81,18 @@ package struct ClaudeLauncher: Sendable {
     /// - Parameters:
     ///   - endpoint: The running hook server.
     ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote for `endpoint`.
+    ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote for `endpoint`; `nil` starts
+    ///     agents without Drakkar's tools.
     ///   - environment: The environment panes inherit, for the user's proxy exceptions.
     package init(
         endpoint: HookEndpoint,
         settingsFile: URL,
+        mcpConfigFile: URL? = nil,
         environment: [String: String] = SessionEnvironment.current
     ) {
         self.endpoint = endpoint
         self.settingsFile = settingsFile
+        self.mcpConfigFile = mcpConfigFile
         noProxy = Self.noProxy(adding: Self.loopbackHosts, to: [environment["NO_PROXY"], environment["no_proxy"]])
     }
 
@@ -138,6 +147,8 @@ package struct ClaudeLauncher: Sendable {
         let directoryArguments = additionalDirectories.flatMap {
             [Self.addDirOption, $0.path(percentEncoded: false)]
         }
+        // `--mcp-config` takes several values too; `--settings` after it ends the list.
+        let mcpArguments = mcpConfigFile.map { [Self.mcpConfigOption, $0.path(percentEncoded: false)] } ?? []
         var environment = [
             ClaudeEnvironment.agentID: agentID,
             ClaudeEnvironment.token: endpoint.token,
@@ -153,7 +164,7 @@ package struct ClaudeLauncher: Sendable {
         return ClaudeLaunch(
             executable: claude,
             // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
-            arguments: sessionArguments + directoryArguments + [
+            arguments: sessionArguments + directoryArguments + mcpArguments + [
                 "--settings", settingsFile.path(percentEncoded: false),
             ] + (prompt.map { ["--", $0] } ?? []),
             environment: environment,

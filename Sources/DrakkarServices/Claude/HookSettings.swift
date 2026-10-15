@@ -10,12 +10,19 @@ package struct HookEndpoint: Sendable, Hashable {
         self.url = url
         self.token = token
     }
+
+    /// `http://127.0.0.1:<port>/mcp`, Drakkar's MCP server on the same listener.
+    package var mcpURL: URL {
+        url.deletingLastPathComponent().appending(path: "mcp")
+    }
 }
 
 /// The settings file passed to `claude --settings` that reports agent status to Drakkar.
 ///
 /// The file holds the hooks and `worktree.baseRef: "head"`, so worktrees of subagents and
-/// `--worktree` branch from the workspace HEAD instead of `origin/<default>`. `statusLine` and
+/// `--worktree` branch from the workspace HEAD instead of `origin/<default>`, and
+/// `permissions.allow` for Drakkar's MCP tools: without it Claude Code refuses their calls in its
+/// default permission mode, and the tools themselves never do anything destructive. `statusLine` and
 /// everything else stay with the user's own `~/.claude/settings.json`, which Claude Code merges
 /// with this file.
 package enum HookSettings {
@@ -68,8 +75,13 @@ package enum HookSettings {
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let file = File(
+            hooks: hooks,
+            worktree: Worktree(baseRef: "head"),
+            permissions: Permissions(allow: [MCPConfig.permission])
+        )
         // The value holds only strings and integers; encoding cannot fail.
-        return (try? encoder.encode(File(hooks: hooks, worktree: Worktree(baseRef: "head")))) ?? Data()
+        return (try? encoder.encode(file)) ?? Data()
     }
 
     /// Posts the hook input to `DRAKKAR_HOOK_URL` and prints the reply.
@@ -104,6 +116,12 @@ package enum HookSettings {
     private struct File: Encodable {
         var hooks: [String: [Matcher]]
         var worktree: Worktree
+        var permissions: Permissions
+    }
+
+    /// Rules Claude Code adds to the user's own; `allow` runs a tool without asking.
+    private struct Permissions: Encodable {
+        var allow: [String]
     }
 
     /// Claude Code's `worktree` settings; `baseRef` is `fresh` (origin/<default>) or `head`.

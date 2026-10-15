@@ -1,0 +1,162 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@Suite("MCP protocol")
+struct MCPProtocolTests {
+    private func step(_ body: String) -> MCPProtocol.Step {
+        MCPProtocol.step(for: Data(body.utf8))
+    }
+
+    private func json(_ data: Data) throws -> LSPAny {
+        try JSONDecoder().decode(LSPAny.self, from: data)
+    }
+
+    /// The JSON of a step answered without the handler.
+    private func reply(_ body: String) throws -> LSPAny {
+        guard case .reply(let data) = step(body) else {
+            Issue.record("expected a reply to \(body)")
+            return .null
+        }
+        return try json(data)
+    }
+
+    @Test("server/discover, which Claude Code sends first, is an unknown method")
+    func discover() throws {
+        let response = try reply(#"{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{}}"#)
+        #expect(response["id"] == 0)
+        #expect(response["error"]?["code"] == -32601)
+        #expect(response["result"] == nil)
+    }
+
+    @Test("initialize echoes a protocol version the server knows and falls back to the newest")
+    func initializeVersion() {
+        let known = step(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#)
+        #expect(known == .initialize(id: .number(1), protocolVersion: "2025-03-26"))
+        let future = step(
+            #"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2026-07-28"}}"#
+        )
+        #expect(future == .initialize(id: .string("a"), protocolVersion: "2025-11-25"))
+        let none = step(#"{"jsonrpc":"2.0","id":2,"method":"initialize"}"#)
+        #expect(none == .initialize(id: .number(2), protocolVersion: "2025-11-25"))
+    }
+
+    @Test("The initialize result carries the tools capability, the server info and the instructions")
+    func initializeResult() throws {
+        let data = MCPProtocol.initializeResponse(
+            id: .number(1),
+            protocolVersion: "2025-11-25",
+            serverVersion: "1.0",
+            instructions: "You are in ws-3."
+        )
+        #expect(
+            try json(data) == [
+                "jsonrpc": "2.0", "id": 1,
+                "result": [
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": ["tools": [:]],
+                    "serverInfo": ["name": "drakkar", "version": "1.0"],
+                    "instructions": "You are in ws-3.",
+                ],
+            ]
+        )
+        let bare = MCPProtocol.initializeResponse(
+            id: .number(1),
+            protocolVersion: "x",
+            serverVersion: "1",
+            instructions: ""
+        )
+        #expect(try json(bare)["result"]?["instructions"] == nil)
+    }
+
+    @Test("Notifications and responses are accepted without a reply")
+    func notifications() {
+        #expect(step(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == .accepted)
+        #expect(step(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#) == .accepted)
+        #expect(step(#"{"jsonrpc":"2.0","id":5,"result":{}}"#) == .accepted)
+    }
+
+    @Test("ping answers an empty object")
+    func ping() throws {
+        #expect(try reply(#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#) == ["jsonrpc": "2.0", "id": 7, "result": [:]])
+    }
+
+    @Test("tools/list lists every tool with a name, description and object schema")
+    func toolsList() throws {
+        #expect(step(#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#) == .listTools(id: .number(3)))
+        let data = MCPProtocol.toolsResponse(
+            id: .number(3),
+            tools: DrakkarMCPTools.definitions(branchTypes: ["feature"])
+        )
+        let tools = try #require(try json(data)["result"]?["tools"]?.arrayValue)
+        #expect(
+            tools.compactMap { $0["name"]?.stringValue }
+                == ["create_workspaces", "list_workspaces", "workspace_status", "workspace_info"]
+        )
+        for tool in tools {
+            #expect(tool["description"]?.stringValue?.isEmpty == false)
+            #expect(tool["inputSchema"]?["type"] == "object")
+        }
+    }
+
+    @Test("create_workspaces takes the branch types from Settings and also_in on each task")
+    func createSchema() throws {
+        let tool = try #require(
+            DrakkarMCPTools.definitions(branchTypes: ["feature", "hotfix"]).first { $0.name == "create_workspaces" }
+        )
+        let items = try #require(tool.inputSchema.value(atPath: "properties.tasks.items"))
+        #expect(items.value(atPath: "properties.type.enum") == ["feature", "hotfix"])
+        #expect(items.value(atPath: "properties.also_in.type") == "string")
+        #expect(items["required"] == ["task", "name", "type"])
+        #expect(tool.inputSchema.value(atPath: "properties.tasks.minItems") == 1)
+
+        let free = try #require(DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == "create_workspaces" })
+        #expect(free.inputSchema.value(atPath: "properties.tasks.items.properties.type.enum") == nil)
+    }
+
+    @Test("tools/call of a known tool hands over its arguments; missing arguments are an empty object")
+    func toolCall() {
+        let call = step(
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"workspace_status","arguments":{"workspace":"ws-4"}}}"#
+        )
+        #expect(call == .callTool(id: .number(4), name: "workspace_status", arguments: ["workspace": "ws-4"]))
+        let bare = step(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"workspace_info"}}"#)
+        #expect(bare == .callTool(id: .number(5), name: "workspace_info", arguments: [:]))
+    }
+
+    @Test("tools/call of an unknown tool, without a name or with non-object arguments is invalid params")
+    func badToolCall() throws {
+        for body in [
+            #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"merge_workspace"}}"#,
+            #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{}}"#,
+            #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"workspace_info","arguments":[1]}}"#,
+        ] {
+            let response = try reply(body)
+            #expect(response["id"] == 6)
+            #expect(response["error"]?["code"] == -32602)
+        }
+    }
+
+    @Test("A tool result is one text block, with isError only when the call failed")
+    func callResult() throws {
+        let ok = MCPProtocol.callResponse(id: .number(8), result: MCPToolResult(text: "done"))
+        #expect(try json(ok)["result"] == ["content": [["type": "text", "text": "done"]]])
+        let failed = MCPProtocol.callResponse(id: .number(8), result: .error("no"))
+        #expect(try json(failed)["result"] == ["content": [["type": "text", "text": "no"]], "isError": true])
+    }
+
+    @Test("Malformed JSON is a parse error and a batch an invalid request, both with a null id")
+    func malformed() throws {
+        for (body, code) in [
+            ("{not json", -32700), (#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#, -32600), ("{}", -32600),
+        ] {
+            guard case .rejected(let data) = step(body) else {
+                Issue.record("expected a rejection of \(body)")
+                continue
+            }
+            let response = try json(data)
+            #expect(response["id"] == .null)
+            #expect(response["error"]?["code"] == .number(Double(code)))
+        }
+    }
+}

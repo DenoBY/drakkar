@@ -28,6 +28,9 @@ package protocol HookServer: Sendable {
     ///
     /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async
+
+    /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
+    func provideMCPTools(_ handler: any MCPToolHandler) async
 }
 
 /// Why the hook server is not running.
@@ -38,9 +41,11 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `HookServer` on HTTP over TCP on 127.0.0.1, at a port the system picks.
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
-/// fake agent status. Every request gets an empty reply, Drakkar watches and never decides, except
-/// `SessionStart`: its reply may carry context for Claude, such as the other repositories of a
-/// linked workspace.
+/// fake agent status or call tools. `POST /hook` takes hook events: every one gets an empty reply,
+/// Drakkar watches and never decides, except `SessionStart`: its reply may carry context for
+/// Claude, such as the other repositories of a linked workspace. `POST /mcp` is Drakkar's MCP
+/// server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
+/// stream of server messages.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -49,6 +54,8 @@ package actor LocalHookServer: HookServer {
     private let token: String
     private let slots: ConnectionSlots
     private let contexts = SessionContextSource()
+    private let mcpTools = MCPToolSource()
+    private let version: String
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
@@ -59,8 +66,10 @@ package actor LocalHookServer: HookServer {
     /// - Parameters:
     ///   - token: Secret the requests must carry; a fresh random one by default.
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
-    package init(token: String = LocalHookServer.makeToken(), maxConnections: Int = 32) {
+    ///   - version: Drakkar's version, which the MCP server reports.
+    package init(token: String = LocalHookServer.makeToken(), maxConnections: Int = 32, version: String = "0.0.0") {
         self.token = token
+        self.version = version
         slots = ConnectionSlots(limit: maxConnections)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
     }
@@ -96,7 +105,12 @@ package actor LocalHookServer: HookServer {
         } catch {
             throw .listenFailed(reason: error.localizedDescription)
         }
-        let handler = RequestHandler(token: token, continuation: continuation, contexts: contexts)
+        let handler = RequestHandler(
+            token: token,
+            continuation: continuation,
+            contexts: contexts,
+            mcp: MCPResponder(tools: mcpTools, serverVersion: version)
+        )
         let queue = self.queue
         let slots = self.slots
         listener.newConnectionHandler = { connection in
@@ -115,7 +129,7 @@ package actor LocalHookServer: HookServer {
             }
             throw .listenFailed(reason: "stopped")
         }
-        guard let url = URL(string: "http://127.0.0.1:\(port)/hook") else {
+        guard let url = URL(string: "http://127.0.0.1:\(port)\(Route.hook.rawValue)") else {
             listener.cancel()
             throw .listenFailed(reason: "no URL for port \(port)")
         }
@@ -134,6 +148,10 @@ package actor LocalHookServer: HookServer {
 
     package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
         contexts.set(provider)
+    }
+
+    package func provideMCPTools(_ handler: any MCPToolHandler) {
+        mcpTools.set(handler)
     }
 
     package func stop() {
@@ -193,13 +211,26 @@ package actor LocalHookServer: HookServer {
     }
 }
 
-/// Checks a request and turns it into a hook event.
+/// The paths the server answers.
+enum Route: String, Sendable {
+    case hook = "/hook"
+    case mcp = "/mcp"
+
+    /// The route of a request target, the query left out; `nil` for any other path.
+    init?(target: String) {
+        let path = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        self.init(rawValue: String(path))
+    }
+}
+
+/// Checks a request and turns it into a hook event or an MCP message.
 struct RequestHandler: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     let token: String
     let continuation: AsyncStream<HookEvent>.Continuation
     let contexts: SessionContextSource
+    let mcp: MCPResponder
 
     /// What to answer a request with.
     enum Reply: Sendable, Hashable {
@@ -207,22 +238,28 @@ struct RequestHandler: Sendable {
         /// A session or subagent named `hookEventName` started in the pane `agentID`; the reply may
         /// carry context for it.
         case sessionStart(agentID: String, hookEventName: String)
+        /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
+        case mcp(HTTPRequest)
     }
 
     /// Refuses a request by its head, before its body is read.
     ///
     /// - Returns: The status to answer with, `nil` when the body may be read.
     func check(_ head: HTTPHead) -> HTTPStatus? {
-        guard head.method == "POST" else { return .methodNotAllowed }
+        guard Route(target: head.path) != nil else { return .notFound }
         guard let sent = head.header(HookSettings.tokenHeader), Self.constantTimeEqual(sent, token) else {
             Self.log.error("Hook request without a valid token refused")
             return .unauthorized
         }
+        guard head.method == "POST" else { return .methodNotAllowed }
         return nil
     }
 
     /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.
     func handle(_ request: HTTPRequest) -> Reply {
+        if Route(target: request.head.path) == .mcp {
+            return .mcp(request)
+        }
         let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
         do {
             let event = try HookEvent(json: request.body, agentID: agent)
@@ -327,14 +364,19 @@ final class ConnectionSlots: Sendable {
 
 /// One accepted connection: reads a request, answers, closes.
 private final class HookConnection: Sendable {
-    /// A hook that sends nothing for this long is dropped.
+    /// A request that is not read in full this long after the connection opened is dropped; so is
+    /// a hook's reply that is not sent by then.
     private static let requestTimeout = DispatchTimeInterval.seconds(10)
+    /// How long a read MCP request may take to answer: `create_workspaces` adds worktrees.
+    private static let toolTimeout = DispatchTimeInterval.seconds(120)
     private static let readSize = 64 * 1024
 
     private let connection: NWConnection
     private let handler: RequestHandler
     private let slots: ConnectionSlots
     private let reader: Mutex<HTTPRequestReader>
+    /// Set once an MCP request is read, so the request timeout leaves its answer to `toolTimeout`.
+    private let answeringTool = Mutex(false)
 
     init(connection: NWConnection, handler: RequestHandler, slots: ConnectionSlots) {
         self.connection = connection
@@ -358,12 +400,13 @@ private final class HookConnection: Sendable {
         }
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + Self.requestTimeout) { [weak self] in
-            self?.connection.cancel()
+            guard let self, !self.answeringTool.withLock({ $0 }) else { return }
+            self.connection.cancel()
         }
-        receive()
+        receive(on: queue)
     }
 
-    private func receive() {
+    private func receive(on queue: DispatchQueue) {
         // The pending receive keeps this object alive until the request is read or the connection ends.
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.readSize) { data, _, isComplete, error in
             if let data, !data.isEmpty {
@@ -383,6 +426,15 @@ private final class HookConnection: Sendable {
                             )
                             self.respond(reply)
                         }
+                    case .mcp(let request):
+                        self.answeringTool.withLock { $0 = true }
+                        queue.asyncAfter(deadline: .now() + Self.toolTimeout) { [weak self] in
+                            self?.connection.cancel()
+                        }
+                        let responder = self.handler.mcp
+                        Task {
+                            self.respond(await responder.response(to: request))
+                        }
                     }
                     return
                 case .failed(let status):
@@ -393,7 +445,7 @@ private final class HookConnection: Sendable {
             if isComplete || error != nil {
                 self.connection.cancel()
             } else {
-                self.receive()
+                self.receive(on: queue)
             }
         }
     }
