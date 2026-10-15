@@ -16,6 +16,8 @@ package struct GitWorktreeManager: WorktreeManager {
     let trash: WorktreeTrash
     /// Shared by every copy of the manager, so creations that run at once add their worktrees in turn.
     let addGate = WorktreeAddGate()
+    /// Hands out the workspaces' blocks of ports, inside the add gate.
+    let ports: PortLedger
 
     /// Creates a manager.
     /// - Parameters:
@@ -24,14 +26,17 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
     ///   - trash: Moves deleted worktrees aside for Undo.
+    ///   - ports: Hands out the workspaces' blocks of ports.
     package init(
         git: any GitClient,
         runner: any ProcessRunner,
         shell: String,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        trash: WorktreeTrash = WorktreeTrash()
+        trash: WorktreeTrash = WorktreeTrash(),
+        ports: PortLedger = PortLedger()
     ) {
         self.trash = trash
+        self.ports = ports
         self.git = git
         self.runner = runner
         self.shell = shell
@@ -72,18 +77,19 @@ package struct GitWorktreeManager: WorktreeManager {
             throw WorktreeError.needsFirstCommit
         }
         // Name, branch and the add in one turn: a creation alongside then sees this one's folder and branch.
-        let workspace = try await addGate.run {
+        let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
         }
-        return await prepare(workspace, in: project, preferences: preferences, progress: progress)
+        return await prepare(workspace, ports: block, in: project, preferences: preferences, progress: progress)
     }
 
-    /// Chooses the name and the branch and adds the worktree with its marker; nothing is copied or run.
+    /// Chooses the name, the branch and the ports and adds the worktree with its marker; nothing is
+    /// copied or run.
     private func addWorkspace(
         _ options: WorkspaceOptions,
         in project: URL,
         layout: WorktreeLayout
-    ) async throws -> Workspace {
+    ) async throws -> (Workspace, PortBlock?) {
         let name = try await chooseName(options.name, in: project, layout: layout)
         let branch = try await chooseBranch(options.branch, name: name, in: project)
         let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
@@ -96,7 +102,7 @@ package struct GitWorktreeManager: WorktreeManager {
         if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
             try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
         }
-        let marker = Self.marker(
+        var marker = Self.marker(
             name: name,
             branch: branch,
             base: options.base,
@@ -107,8 +113,9 @@ package struct GitWorktreeManager: WorktreeManager {
             task: options.task,
             createdBy: options.createdBy
         )
+        marker.ports = await allocatePorts(for: [project], layout: layout)
         try await addWorktree(at: path, project: project, marker: marker)
-        return Workspace(name: name, path: path, branch: branch, isMain: false)
+        return (Workspace(name: name, path: path, branch: branch, isMain: false), marker.ports)
     }
 
     /// Adds the worktree on the marker's new branch from its base and leaves the marker; nothing is
@@ -165,18 +172,25 @@ package struct GitWorktreeManager: WorktreeManager {
     /// The workspace exists by then: failures go into the result, never into a throw.
     func prepare(
         _ workspace: Workspace,
+        ports: PortBlock?,
         in project: URL,
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async -> CreatedWorkspace {
-        var created = CreatedWorkspace(workspace: workspace)
+        var created = CreatedWorkspace(workspace: workspace, ports: ports)
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
         let copy = await copier.copy(settings.copy, from: project, to: workspace.path, progress: progress)
         created.copied = copy.copied
         // `.drakkar/` always comes along, as the approved scripts, over what the checkout has of it.
         created.failedCopies = copy.failures + (await DrakkarFolder.mirror(from: project, to: workspace.path))
         if let command = settings.setup {
-            created.setup = await run(command, settings: settings, preferences: preferences, in: workspace.path)
+            created.setup = await run(
+                command,
+                settings: settings,
+                preferences: preferences,
+                in: workspace.path,
+                ports: ports
+            )
         }
         return created
     }
@@ -186,7 +200,13 @@ package struct GitWorktreeManager: WorktreeManager {
         guard let command = settings.setup else {
             return nil
         }
-        return await run(command, settings: settings, preferences: preferences, in: workspace)
+        return await run(
+            command,
+            settings: settings,
+            preferences: preferences,
+            in: workspace,
+            ports: await portsOf(workspace)
+        )
     }
 
     private func chooseName(_ chosen: String?, in project: URL, layout: WorktreeLayout) async throws -> String {
@@ -259,7 +279,8 @@ package struct GitWorktreeManager: WorktreeManager {
         _ command: String,
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
-        in workspace: URL
+        in workspace: URL,
+        ports: PortBlock?
     ) async -> SetupOutcome {
         if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
             return approval
@@ -269,6 +290,7 @@ package struct GitWorktreeManager: WorktreeManager {
             arguments: ["-l", "-c", command],
             currentDirectory: workspace,
             environment: WorkspaceEnvironment.variables(for: workspace)
+                .merging(WorkspaceEnvironment.variables(ports: ports)) { _, port in port }
         )
         do {
             return .finished(try await runner.run(request))
@@ -332,7 +354,10 @@ package struct GitWorktreeManager: WorktreeManager {
             case .teardown(let worktree):
                 let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
                 if let command = settings.teardown {
-                    outcome = .teardown(await run(command, settings: settings, preferences: preferences, in: worktree))
+                    let ports = await portsOf(worktree)
+                    outcome = .teardown(
+                        await run(command, settings: settings, preferences: preferences, in: worktree, ports: ports)
+                    )
                 } else {
                     outcome = .done
                 }

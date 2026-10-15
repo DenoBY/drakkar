@@ -102,6 +102,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var reservedBranches: Set<String> = []
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet.
     @ObservationIgnored var reservedChildNames: Set<String> = []
+    /// Workspaces asked for a block of ports this run, by normalized path.
+    @ObservationIgnored var portsAsked: Set<String> = []
     /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]

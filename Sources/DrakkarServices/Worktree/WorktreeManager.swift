@@ -136,17 +136,21 @@ package struct CreatedWorkspace: Sendable, Hashable {
     package var copied: CopyProgress
     /// How the setup command ended, `nil` when there was none.
     package var setup: SetupOutcome?
+    /// The workspace's block of ports, as its marker keeps it; `nil` when none was free.
+    package var ports: PortBlock?
 
     package init(
         workspace: Workspace,
         failedCopies: [FailedCopy] = [],
         copied: CopyProgress = CopyProgress(),
-        setup: SetupOutcome? = nil
+        setup: SetupOutcome? = nil,
+        ports: PortBlock? = nil
     ) {
         self.workspace = workspace
         self.failedCopies = failedCopies
         self.copied = copied
         self.setup = setup
+        self.ports = ports
     }
 }
 
@@ -282,8 +286,9 @@ package protocol WorktreeManager: Sendable {
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
     /// The folder is `<root>/<repo key>/<name>`, or `<project>/<legacy folder>/<name>` without a root;
-    /// Drakkar's marker goes into its gitdir. Creations may run at once: only adding the worktree
-    /// (shared refs and git's records) waits for the others; copy and setup run side by side.
+    /// Drakkar's marker goes into its gitdir, with a block of ports no other workspace holds. Creations
+    /// may run at once: only adding the worktree (shared refs, git's records and the ports) waits for
+    /// the others; copy and setup run side by side.
     /// Copy list and setup come from the repository's
     /// `.drakkar/workspace.json` (setup only once approved), else from `preferences`. Cancelling the
     /// task during copy or setup stops it and still returns the workspace.
@@ -390,9 +395,28 @@ package protocol WorktreeManager: Sendable {
     ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setLinkID(_ id: UUID?, of worktree: URL) async throws
+
+    // MARK: - Ports
+
+    /// Gives each workspace whose marker has no block of ports one and writes it into the marker.
+    ///
+    /// For workspaces made before ports; they keep the block from then on. A worktree without a marker
+    /// is left alone. Runs in turn with creations, so no two workspaces get the same block.
+    ///
+    /// - Parameters:
+    ///   - worktrees: The workspaces' folders.
+    ///   - project: Root of the main checkout.
+    ///   - layout: From `layout(for:settings:)`.
+    /// - Returns: The blocks given, by worktree; one that already had a block is not in it.
+    func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock]
 }
 
 extension WorktreeManager {
+    /// Gives no ports: for managers whose workspaces have no markers.
+    package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
+        [:]
+    }
+
     /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
     package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
         try await nextFreeName(in: project, layout: layout, excluding: [])

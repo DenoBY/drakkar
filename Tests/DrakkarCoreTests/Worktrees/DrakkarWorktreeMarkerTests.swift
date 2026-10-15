@@ -45,6 +45,29 @@ struct DrakkarWorktreeMarkerTests {
         #expect(marker.parent == "/r/ws-0/")
     }
 
+    @Test("A marker written before ports reads without a block; one with ports keeps it")
+    func ports() throws {
+        let old = """
+            {"version": 1, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+             "name": "ws-1", "branch": "ws-1", "base": "main"}
+            """
+        let legacy = try #require(DrakkarWorktreeMarker.decode(Data(old.utf8)))
+        #expect(legacy.ports == nil)
+        #expect(legacy.portBase == nil && legacy.portCount == nil)
+
+        let new = """
+            {"version": 1, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+             "name": "ws-1", "branch": "ws-1", "base": "main", "portBase": 41010, "portCount": 10}
+            """
+        let marker = try #require(DrakkarWorktreeMarker.decode(Data(new.utf8)))
+        #expect(marker.ports == PortBlock(base: 41010, count: 10))
+        #expect(DrakkarWorktreeMarker.decode(try marker.encoded()) == marker)
+
+        var given = legacy
+        given.ports = PortBlock(base: 41020, count: 10)
+        #expect(given.portBase == 41020 && given.portCount == 10)
+    }
+
     @Test("A marker of an agent's child workspace keeps its task, creator and parent branch")
     func newMarker() throws {
         let json = """

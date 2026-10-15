@@ -127,12 +127,19 @@ extension ProjectStore {
     ///     member, in `links/ws-N/<repository>`, does not end its path with.
     ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
     ///   - origin: Its parent, task and creator, as its marker has them; `nil` keeps what is known.
+    ///   - ports: Its block of ports, as its marker has it.
     /// - Returns: The workspace's row model.
     @discardableResult
-    func adoptCreated(_ created: Workspace, linkID: UUID? = nil, origin: WorkspaceOrigin? = nil) -> WorkspaceModel {
+    func adoptCreated(
+        _ created: Workspace,
+        linkID: UUID? = nil,
+        origin: WorkspaceOrigin? = nil,
+        ports: PortBlock? = nil
+    ) -> WorkspaceModel {
         let key = PathKey.normalized(created.path)
         if let known = workspaces.first(where: { PathKey.normalized($0.path) == key }) {
             known.linkID = linkID
+            if let ports { known.update(ports: ports) }
             if let origin { known.update(origin: origin) }
             rebuildWorkspaceTree()
             return known
@@ -144,6 +151,7 @@ extension ProjectStore {
             folderName: created.name
         )
         model.linkID = linkID
+        model.update(ports: ports)
         if let origin { model.update(origin: origin) }
         model.rename(app?.preferences(for: project.root).workspaceNames[key])
         workspaces.append(model)
@@ -539,15 +547,41 @@ extension ProjectStore {
 
     // MARK: - Environment
 
-    /// The variables a pane in `tab` gets on top of the inherited ones: in a workspace, its name and,
-    /// for `ws-N`, its number, which keeps ports and databases of workspaces apart; in a linked
-    /// workspace, also the paths of the other repositories' worktrees.
+    /// The variables a pane in `tab` gets on top of the inherited ones: in a workspace, its name, its
+    /// `ws-N` number and its block of ports, which keep databases and servers of workspaces apart; in a
+    /// linked workspace, also the paths of the other repositories' worktrees.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
         guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [:] }
+        let own: [String: String]
         if let link = app?.link(of: workspace) {
-            return link.environment(at: workspace.path)
+            own = link.environment(at: workspace.path)
+        } else if workspace.isWorkspace {
+            own = WorkspaceEnvironment.variables(for: workspace.path)
+        } else {
+            return [:]
         }
-        return workspace.isWorkspace ? WorkspaceEnvironment.variables(for: workspace.path) : [:]
+        return own.merging(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
+    }
+
+    // MARK: - Ports
+
+    /// Gives the workspaces made before ports a block each, in their markers, and shows it.
+    ///
+    /// Each workspace is asked once per run: one that gets no block, such as without a marker, is not
+    /// asked again on every refresh.
+    func assignMissingPorts() async {
+        guard let layout = worktreeLayout else { return }
+        let missing = workspaces.filter { workspace in
+            workspace.isWorkspace && workspace.availability == .present && workspace.ports == nil
+                && !portsAsked.contains(PathKey.normalized(workspace.path))
+        }
+        guard !missing.isEmpty else { return }
+        portsAsked.formUnion(missing.map { PathKey.normalized($0.path) })
+        let given = await services.worktrees.assignPorts(to: missing.map(\.path), in: project.root, layout: layout)
+        // The list may have changed meanwhile: only workspaces still listed take their block.
+        for (path, block) in given {
+            workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }?.update(ports: block)
+        }
     }
 
     /// The other repositories' worktrees of the linked workspace `tab` runs in; empty when it is not linked.

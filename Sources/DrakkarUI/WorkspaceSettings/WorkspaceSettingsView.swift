@@ -25,6 +25,7 @@ enum WorkspaceSettingsMetrics {
     static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
     static let copyClose: CGFloat = 11
     static let addIcon: CGFloat = 12
+    static let portsIcon: CGFloat = 13
     static let buttonHeight: CGFloat = 30
     static let buttonPadding: CGFloat = 14
     /// The card keeps this much of the window free around it.
@@ -70,12 +71,15 @@ struct WorkspaceSettingsView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             source.zIndex(1)
-            field(
-                "Setup",
-                note: "runs in the new folder, before the agent",
-                text: $form.setup,
-                minHeight: WorkspaceSettingsMetrics.setupMinHeight
-            )
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                field(
+                    "Setup",
+                    note: "runs in the new folder, before the agent",
+                    text: $form.setup,
+                    minHeight: WorkspaceSettingsMetrics.setupMinHeight
+                )
+                portsNote
+            }
             field(
                 "Teardown",
                 note: "runs before Delete removes the folder",
@@ -251,6 +255,22 @@ struct WorkspaceSettingsView: View {
         }
         .padding(WorkspaceSettingsMetrics.copyRowInsets)
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+    }
+
+    /// The block of ports each workspace gets, read-only under Setup.
+    private var portsNote: some View {
+        let mono = fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size)
+        let port = Text("$PORT").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        let last = Text("$DRAKKAR_PORT_BASE+9").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        return HStack(spacing: DesignTokens.Space.s6) {
+            SettingsIcon(data: Icon.info.pathData)
+                .icon(size: WorkspaceSettingsMetrics.portsIcon, color: Theme.Color.textMuted.color)
+            Text("Each workspace gets 10 ports: \(port), \(base)…\(last)")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var envNote: some View {
