@@ -78,7 +78,7 @@ extension ProjectStore {
     }
 
     @discardableResult
-    func addTab(in path: URL, kind: AgentKind, start: ClaudeStart?) -> TabModel {
+    func addTab(in path: URL, kind: AgentKind, start: ClaudeStart?, activating: Bool = true) -> TabModel {
         let tab = TabModel(workspacePath: path)
         let pane = PaneModel(kind: kind, directory: path)
         tab.add(pane, beside: nil, axis: .sideBySide)
@@ -89,7 +89,12 @@ extension ProjectStore {
             workspace.lastAgent = kind
             workspace.markStopped(nil)
         }
-        activate(tab)
+        if activating {
+            activate(tab)
+        } else {
+            // In the strip, running, but the user stays where he is.
+            app?.scheduleSave()
+        }
         return tab
     }
 

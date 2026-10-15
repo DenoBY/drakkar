@@ -146,6 +146,15 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var alsoIn: [AlsoIn]
     /// What the workspace is made to do, kept in its marker; the form has no field for it.
     package var task: String?
+    /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
+    package var parent: URL?
+    /// The branch of `parent` at creation, which its Merge goes back into.
+    package var parentBranch: String?
+    /// Who asked for the workspace.
+    package var createdBy: WorkspaceCreator
+    /// True when the agent's tab opens in the background, named after the workspace, with `task`
+    /// already sent: an agent's child workspace.
+    package var startsWithTask: Bool
 
     package init(
         branchType: String? = nil,
@@ -153,7 +162,11 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         base: String? = nil,
         agent: AgentKind = .claude,
         alsoIn: [AlsoIn] = [],
-        task: String? = nil
+        task: String? = nil,
+        parent: URL? = nil,
+        parentBranch: String? = nil,
+        createdBy: WorkspaceCreator = .user,
+        startsWithTask: Bool = false
     ) {
         self.branchType = branchType
         self.branchName = branchName
@@ -161,6 +174,10 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.agent = agent
         self.alsoIn = alsoIn
         self.task = task
+        self.parent = parent
+        self.parentBranch = parentBranch
+        self.createdBy = createdBy
+        self.startsWithTask = startsWithTask
     }
 }
 
@@ -170,10 +187,16 @@ package struct AlsoIn: Sendable, Hashable {
     package var projectRoot: URL
     /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
     package var base: String?
+    /// The worktree of that project the new one is made from, `nil` for its main checkout.
+    package var parent: URL?
+    /// The branch of `parent` at creation.
+    package var parentBranch: String?
 
-    package init(projectRoot: URL, base: String? = nil) {
+    package init(projectRoot: URL, base: String? = nil, parent: URL? = nil, parentBranch: String? = nil) {
         self.projectRoot = projectRoot
         self.base = base
+        self.parent = parent
+        self.parentBranch = parentBranch
     }
 }
 

@@ -1,0 +1,314 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// A project folder on disk with a `.drakkar/workspace.json` whose setup needs approval.
+private func folderWithSetup() throws -> URL {
+    let root = FileManager.default.temporaryDirectory
+        .appending(path: "drakkar-children-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = root.appending(path: ".drakkar", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(#"{"setup": "make up"}"#.utf8).write(to: folder.appending(path: "workspace.json"))
+    return root
+}
+
+@Suite("Child workspaces an agent asks for", .serialized)
+@MainActor
+struct ChildWorkspaceTests {
+    /// The repositories, the project and the workspace whose agent asks.
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let parent: WorkspaceModel
+    }
+
+    /// A repository on disk with the app started and one workspace `feature/login-redirect` holding a commit.
+    private func parentOnDisk() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
+        try disk.write("redirect.txt", "parent work\n", in: parent.path)
+        try await disk.commitAll("parent work", in: parent.path)
+        return Fixture(disk: disk, project: project, parent: parent)
+    }
+
+    private func created(_ results: [ChildWorkspaceResult]) throws -> [ChildWorkspace] {
+        try results.map { result in
+            switch result {
+            case .success(let child): return child
+            case .failure(let failure): throw failure
+            }
+        }
+    }
+
+    @Test("Three tasks make three children from the parent's branch, with markers, nesting and background tabs")
+    func threeChildren() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let activeBefore = try #require(project.activeTabID)
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: [
+                ChildWorkspaceRequest(task: "Build the login form", name: "Login Form", type: "feature"),
+                ChildWorkspaceRequest(task: "Retry the token refresh", name: "token-refresh", type: "fix"),
+                ChildWorkspaceRequest(task: "Document the API", name: "api-docs", type: "nonsense"),
+            ]
+        )
+        let children = try created(results)
+        #expect(children.map(\.branch) == ["feature/login-form", "fix/token-refresh", "feature/api-docs"])
+        #expect(children.map(\.name) == ["login-form", "token-refresh", "api-docs"])
+        let parentTip = try await disk.git("rev-parse", "HEAD", in: parent.path)
+        for child in children {
+            #expect(try await disk.git("rev-parse", "HEAD", in: child.workspace.path) == parentTip)
+            let marker = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: child.workspace.path))
+            #expect(
+                marker.parent.map { DiskWorkspaces.realPath(URL(filePath: $0)) } == DiskWorkspaces.realPath(parent.path)
+            )
+            #expect(marker.parentBranch == "feature/login-redirect")
+            #expect(marker.base == "feature/login-redirect")
+            #expect(marker.createdBy == .agent)
+            #expect(child.workspace.createdBy == .agent)
+            #expect(child.workspace.parentBranch == "feature/login-redirect")
+        }
+        #expect(Set(project.children(of: parent).map(\.path)) == Set(children.map(\.workspace.path)))
+        #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
+        #expect(project.workspaces.count == 4)
+        #expect(project.defaultBase(of: children[0].workspace) == "feature/login-redirect")
+
+        #expect(project.activeTabID == activeBefore)
+        let tab = try #require(project.tabs(for: children[0].workspace).first)
+        #expect(tab.customTitle == "login-form")
+        #expect(tab.isOpen)
+        #expect(children.allSatisfy { $0.stage == .agentStarted })
+        #expect(
+            await eventually { tab.agentPane?.command?.command?.hasSuffix(" -- 'Build the login form'") == true }
+        )
+    }
+
+    @Test("A name taken by a branch or by another task of the batch gets -2, then -3")
+    func nameCollisions() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        try await disk.git("branch", "feature/search", in: disk.repo())
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: [
+                ChildWorkspaceRequest(task: "One", name: "search", type: "feature"),
+                ChildWorkspaceRequest(task: "Two", name: "search", type: "fix"),
+                ChildWorkspaceRequest(task: "Three", name: "search", type: "fix"),
+                ChildWorkspaceRequest(task: "Four", name: "login-redirect", type: "fix"),
+            ]
+        )
+        let children = try created(results)
+        #expect(children.map(\.name) == ["search-2", "search", "search-3", "login-redirect-2"])
+        #expect(
+            children.map(\.branch) == ["feature/search-2", "fix/search", "fix/search-3", "fix/login-redirect-2"]
+        )
+    }
+
+    @Test("Base main starts from the main branch; the child stays under its parent")
+    func baseMain() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Clean up", name: "cleanup", type: "chore", base: .main)]
+        )
+        let child = try #require(try created(results).first)
+        let mainTip = try await disk.git("rev-parse", "main", in: disk.repo())
+        #expect(try await disk.git("rev-parse", "HEAD", in: child.workspace.path) == mainTip)
+        #expect(project.children(of: parent).count == 1)
+    }
+
+    @Test("Agents' workspaces turned off in Settings: every task fails as disabled, nothing is made")
+    func disabled() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        var settings = disk.app.settings
+        settings.agentsCanCreateWorkspaces = false
+        await disk.app.saveSettings(settings)
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "x", name: "x"), ChildWorkspaceRequest(task: "y", name: "y")]
+        )
+        for result in results {
+            guard case .failure(.disabled) = result else {
+                Issue.record("expected disabled, got \(result)")
+                continue
+            }
+        }
+        #expect(project.workspaces.count == 1)
+    }
+
+    @Test("Also in a project that is not open fails that task only")
+    func unknownProject() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: [
+                ChildWorkspaceRequest(task: "x", name: "pair", alsoIn: "frontend"),
+                ChildWorkspaceRequest(task: "y", name: "single"),
+            ]
+        )
+        guard case .failure(.unknownProject("frontend")) = results[0] else {
+            Issue.record("expected unknownProject, got \(results[0])")
+            return
+        }
+        if case .failure(let failure) = results[1] {
+            Issue.record("the other task failed: \(failure.message)")
+        }
+        // The repositories live as long as the fixture.
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("After a relaunch the children are read from their markers and nested again")
+    func nestingFromMarkers() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        _ = try created(
+            await project.newChildWorkspaces(
+                parent: parent,
+                requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
+            )
+        )
+        await disk.relaunch()
+        let reopened = try #require(disk.app.project(at: disk.repo()))
+        await reopened.refreshGit()
+        let newParent = try #require(reopened.workspaces.first { $0.branch == "feature/login-redirect" })
+        let child = try #require(reopened.children(of: newParent).first)
+        #expect(child.branch == "feature/form")
+        #expect(child.task == "Build the form")
+        #expect(child.createdBy == .agent)
+        #expect(child.parentBranch == "feature/login-redirect")
+        #expect(child.parentPath == newParent.path)
+        #expect(reopened.parentWorkspace(of: child) === newParent)
+        #expect(reopened.topLevelWorkspaces.map(\.path) == [newParent.path])
+    }
+
+    @Test("A child whose parent is gone becomes top-level and is measured against the main branch")
+    func parentGone() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let child = try #require(
+            try created(
+                await project.newChildWorkspaces(
+                    parent: parent,
+                    requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
+                )
+            ).first
+        ).workspace
+        try await disk.git("worktree", "remove", "--force", parent.path.path(percentEncoded: false), in: disk.repo())
+        await project.refreshGit()
+        project.forgetMissing(parent)
+        await project.refreshGit()
+        #expect(project.workspaces.map(\.path) == [child.path])
+        #expect(project.topLevelWorkspaces.map(\.path) == [child.path])
+        #expect(project.childWorkspaces.isEmpty)
+        #expect(child.parentPath == nil)
+        #expect(child.parentBranch == "feature/login-redirect")
+        #expect(project.defaultBase(of: child) == "main")
+    }
+
+    @Test("A linked parent's children are pairs, each half from its parent half")
+    func linkedParent() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
+        await disk.app.start(launchDirectory: nil)
+        let backend = await disk.open(disk.repo("backend"))
+        let frontend = await disk.open(disk.repo("frontend"))
+        await backend.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
+            )
+        )
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let parent = try #require(backend.workspaces.first)
+        let parentHalf = try #require(frontend.workspaces.first)
+        try disk.write("api.txt", "api\n", in: parent.path)
+        try await disk.commitAll("backend work", in: parent.path)
+        try disk.write("ui.txt", "ui\n", in: parentHalf.path)
+        try await disk.commitAll("frontend work", in: parentHalf.path)
+
+        let results = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
+        )
+        let child = try #require(try created(results).first)
+        let otherHalf = try #require(child.linkedPaths.first)
+        #expect(child.branch == "feature/form")
+        #expect(child.workspace.linkID != nil)
+        #expect(
+            try await disk.git("rev-parse", "HEAD", in: child.workspace.path)
+                == (try await disk.git("rev-parse", "HEAD", in: parent.path))
+        )
+        #expect(
+            try await disk.git("rev-parse", "HEAD", in: otherHalf)
+                == (try await disk.git("rev-parse", "HEAD", in: parentHalf.path))
+        )
+        let marker = try #require(try await WorktreeMarkerStore(git: disk.client).read(in: otherHalf))
+        #expect(
+            marker.parent.map { DiskWorkspaces.realPath(URL(filePath: $0)) } == DiskWorkspaces.realPath(parentHalf.path)
+        )
+        #expect(marker.task == "Build the form")
+        #expect(marker.createdBy == .agent)
+        #expect(backend.children(of: parent).map(\.path) == [child.workspace.path])
+        await frontend.refreshGit()
+        #expect(frontend.children(of: parentHalf).count == 1)
+    }
+
+    @Test("Also in an open project makes a new pair for a parent that is not linked")
+    func alsoInOpenProject() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
+        await disk.app.start(launchDirectory: nil)
+        let backend = await disk.open(disk.repo("backend"))
+        _ = await disk.open(disk.repo("frontend"))
+        let parent = try await disk.newWorkspace(in: backend, type: "feature", name: "login")
+        let results = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Pair", name: "pair", type: "feature", alsoIn: "frontend")]
+        )
+        let child = try #require(try created(results).first)
+        #expect(child.linkedPaths.count == 1)
+        #expect(
+            try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: try #require(child.linkedPaths.first))
+                == "feature/pair"
+        )
+    }
+
+    @Test("A setup that needs approval asks once for the batch; the agents start with their tasks after Run")
+    func setupApproval() async throws {
+        let harness = Harness(root: try folderWithSetup())
+        let project = await harness.open()
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        let shell = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let results = await project.newChildWorkspaces(
+            parent: project.main,
+            requests: [
+                ChildWorkspaceRequest(task: "One", name: "one", type: "feature"),
+                ChildWorkspaceRequest(task: "Two", name: "two", type: "fix"),
+            ]
+        )
+        let children = try created(results)
+        #expect(children.allSatisfy { $0.stage == .waitingForSetupApproval })
+        #expect(project.setupApprovals.count == 1)
+        #expect(project.workspaces.allSatisfy { project.tab(for: $0) == nil })
+        #expect(project.topLevelWorkspaces.count == 2)
+
+        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(project.activeTabID == shell.id)
+        for (child, task) in zip(children, ["One", "Two"]) {
+            let tab = try #require(project.tab(for: child.workspace))
+            #expect(tab.customTitle == child.name)
+            #expect(await eventually { tab.agentPane?.command?.command?.hasSuffix(" -- \(task)") == true })
+        }
+    }
+}

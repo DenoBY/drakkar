@@ -117,6 +117,7 @@ extension ProjectStore {
         if lists.external.map(\.path) != externalWorktrees.map(\.path) {
             externalWorktrees = lists.external
         }
+        rebuildWorkspaceTree()
     }
 
     /// Adds a workspace that was just created, before the next refresh lists it.
@@ -125,12 +126,15 @@ extension ProjectStore {
     ///   - created: The workspace; its name is the `ws-N` folder name, which a linked workspace's
     ///     member, in `links/ws-N/<repository>`, does not end its path with.
     ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
+    ///   - origin: Its parent, task and creator, as its marker has them; `nil` keeps what is known.
     /// - Returns: The workspace's row model.
     @discardableResult
-    func adoptCreated(_ created: Workspace, linkID: UUID? = nil) -> WorkspaceModel {
+    func adoptCreated(_ created: Workspace, linkID: UUID? = nil, origin: WorkspaceOrigin? = nil) -> WorkspaceModel {
         let key = PathKey.normalized(created.path)
         if let known = workspaces.first(where: { PathKey.normalized($0.path) == key }) {
             known.linkID = linkID
+            if let origin { known.update(origin: origin) }
+            rebuildWorkspaceTree()
             return known
         }
         let model = WorkspaceModel(
@@ -140,10 +144,67 @@ extension ProjectStore {
             folderName: created.name
         )
         model.linkID = linkID
+        if let origin { model.update(origin: origin) }
         model.rename(app?.preferences(for: project.root).workspaceNames[key])
         workspaces.append(model)
         restartSessionCount()
+        rebuildWorkspaceTree()
         return model
+    }
+
+    // MARK: - Child workspaces
+
+    /// The workspaces shown at the top of the list: every one whose parent is not listed.
+    package var topLevelWorkspaces: [WorkspaceModel] {
+        workspaces.filter { $0.parentPath == nil }
+    }
+
+    /// The child workspaces of `workspace`, in list order; empty for the main checkout and a copy without any.
+    package func children(of workspace: WorkspaceModel) -> [WorkspaceModel] {
+        childWorkspaces[workspace.path] ?? []
+    }
+
+    /// The listed copy `copy` is shown under and compared with: an agent's copy's parent, or a child
+    /// workspace's parent workspace; `nil` for any other copy.
+    package func parentWorkspace(of copy: WorkspaceModel) -> WorkspaceModel? {
+        guard let parentPath = copy.parentPath else { return nil }
+        let key = PathKey.normalized(parentPath)
+        return ([main] + workspaces).first { PathKey.normalized($0.path) == key }
+    }
+
+    /// Puts each workspace under the parent its marker names while that parent is listed; one whose
+    /// parent is gone, or the main checkout, is top-level.
+    func rebuildWorkspaceTree() {
+        let byKey = Dictionary(
+            workspaces.map { (PathKey.normalized($0.path), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var tree: [URL: [WorkspaceModel]] = [:]
+        for workspace in workspaces {
+            let parent = listedParent(of: workspace, in: byKey)
+            workspace.update(parentPath: parent?.path)
+            if let parent { tree[parent.path, default: []].append(workspace) }
+        }
+        if tree.mapValues({ $0.map(\.path) }) != childWorkspaces.mapValues({ $0.map(\.path) }) {
+            childWorkspaces = tree
+        }
+    }
+
+    /// The listed workspace the marker of `workspace` names as its parent; `nil` when it is gone or
+    /// the parents run in a loop.
+    private func listedParent(of workspace: WorkspaceModel, in byKey: [String: WorkspaceModel]) -> WorkspaceModel? {
+        let ownKey = PathKey.normalized(workspace.path)
+        guard let declared = workspace.markerParent.map(PathKey.normalized), declared != ownKey,
+            let parent = byKey[declared]
+        else { return nil }
+        // Bounded: markers are files on disk and may name each other.
+        var current: WorkspaceModel? = parent
+        for _ in 0..<byKey.count {
+            guard let step = current?.markerParent.map(PathKey.normalized) else { return parent }
+            if step == ownKey { return nil }
+            current = byKey[step]
+        }
+        return parent
     }
 
     /// Returns the path of the copy an agent's copy is shown under: the main checkout or a workspace.
@@ -202,8 +263,9 @@ extension ProjectStore {
 
     // MARK: - Counts
 
-    /// Reads the line counts of every copy: workspaces since their fork from the main branch, agents'
-    /// copies against their parent's branch, external worktrees against the main branch.
+    /// Reads the line counts of every copy: workspaces since their fork from the main branch (child
+    /// workspaces from their parent's branch), agents' copies against their parent's branch, external
+    /// worktrees against the main branch.
     ///
     /// One `git diff --numstat` per copy; uncommitted files and unique commits of agents' copies are read
     /// only by ``refreshBusy()``.
@@ -231,9 +293,11 @@ extension ProjectStore {
         app?.link(of: copy)?.member(at: copy.path)?.base
     }
 
-    /// The branch a copy is measured against by default: its link's base, else the main checkout's.
+    /// The branch a copy is measured against by default: a child workspace's parent branch, else its
+    /// link's base, else the main checkout's.
     package func defaultBase(of copy: WorkspaceModel) -> String {
-        linkedBase(of: copy) ?? main.branch ?? "HEAD"
+        if copy.isWorkspace, let parentPath = copy.parentPath { return countBase(of: parentPath) }
+        return linkedBase(of: copy) ?? main.branch ?? "HEAD"
     }
 
     /// Returns false when the counts could not be read or the copy left the lists meanwhile.
@@ -258,8 +322,9 @@ extension ProjectStore {
         return true
     }
 
-    /// The branch an agent's copy is compared with: its parent's branch, or the commit it is on when detached.
-    private func countBase(of parentPath: URL) -> String {
+    /// The branch a copy is compared with when it has a parent: the parent's branch, or the commit it
+    /// is on when detached.
+    func countBase(of parentPath: URL) -> String {
         if let branch = workspace(at: parentPath)?.branch { return branch }
         return entry(at: parentPath)?.worktree.head ?? "HEAD"
     }
@@ -332,6 +397,7 @@ extension ProjectStore {
         if workspaces.contains(where: { $0 === copy }) {
             workspaces.removeAll { $0 === copy }
             restartSessionCount()
+            rebuildWorkspaceTree()
             updatePreferences { $0.workspaceNames[key] = nil }
         }
         for (parent, agentCopies) in agentWorktrees where agentCopies.contains(where: { $0 === copy }) {

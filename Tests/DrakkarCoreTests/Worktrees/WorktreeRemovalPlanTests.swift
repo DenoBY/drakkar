@@ -2,6 +2,37 @@ import DrakkarCore
 import Foundation
 import Testing
 
+extension WorktreeRemovalPlanTests {
+    static let childPath = "/Users/me/.drakkar/worktrees/repo-0011aabb/ws-2"
+
+    func child(of parent: String) -> ClassifiedWorktree {
+        var worktree = classified(Self.childPath, kind: .workspace, parent: parent, branch: "feature/login-form")
+        worktree.marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: Self.mainPath,
+            name: "ws-2",
+            branch: "feature/login-form",
+            base: "ws-1",
+            parent: parent,
+            parentBranch: "ws-1",
+            createdBy: .agent
+        )
+        return worktree
+    }
+
+    @Test("Deleting a parent workspace keeps its child workspace and names it as kept")
+    func childWorkspaceStays() throws {
+        let worktrees = [main, workspace, child(of: Self.wsPath)]
+        let facts = [Self.wsPath: RemovalFacts(), Self.childPath: RemovalFacts()]
+        let steps = try #require(stepsOf(try plan(Self.wsPath, worktrees, facts: facts)))
+        #expect(steps.contains(.remove(url(Self.wsPath), force: .none)))
+        #expect(!steps.contains(.remove(url(Self.childPath), force: .none)))
+        let kept = WorktreeRemovalPlan.keptChildren(of: url(Self.wsPath), in: worktrees)
+        #expect(kept.map(\.worktree.path) == [url(Self.childPath)])
+        #expect(WorktreeRemovalPlan.keptChildren(of: url(Self.childPath), in: worktrees).isEmpty)
+    }
+}
+
 struct WorktreeRemovalPlanTests {
     static let mainPath = "/Users/me/repo"
     static let wsPath = "/Users/me/.drakkar/worktrees/repo-0011aabb/ws-1"
@@ -245,10 +276,10 @@ struct WorktreeRemovalPlanTests {
         #expect(stepsOf(confirmed) == [.unlock(url("/tmp/other")), .remove(url("/tmp/other"), force: .none)])
     }
 
-    @Test("Nested copies two deep are removed deepest first")
+    @Test("Nested copies two deep are removed deepest first; a child workspace elsewhere stays")
     func nestedOrder() throws {
         let nested = classified(Self.nestedPath, kind: claudeOwner, parent: Self.agentPath, branch: "worktree-agent-b2")
-        // The marker-parented workspace lives elsewhere but still belongs to ws-1.
+        // The marker-parented workspace lives elsewhere and outlives ws-1.
         let byMarker = classified(
             "/Users/me/.drakkar/worktrees/repo-0011aabb/ws-2",
             kind: .workspace,
@@ -273,7 +304,6 @@ struct WorktreeRemovalPlanTests {
             removed == [
                 url(Self.nestedPath),
                 url(Self.agentPath),
-                url("/Users/me/.drakkar/worktrees/repo-0011aabb/ws-2"),
                 url(Self.wsPath),
             ]
         )

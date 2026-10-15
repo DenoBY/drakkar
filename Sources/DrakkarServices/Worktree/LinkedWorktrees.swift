@@ -11,12 +11,25 @@ package struct LinkedMemberOptions: Sendable, Hashable {
     package var base: String
     /// The project's own setup, copy list and approvals.
     package var preferences: ProjectPreferences
+    /// The worktree of this project the member is made from, `nil` for the main checkout.
+    package var parent: URL?
+    /// The branch of `parent` at creation, which its Merge goes back into.
+    package var parentBranch: String?
 
-    package init(project: URL, layout: WorktreeLayout, base: String, preferences: ProjectPreferences) {
+    package init(
+        project: URL,
+        layout: WorktreeLayout,
+        base: String,
+        preferences: ProjectPreferences,
+        parent: URL? = nil,
+        parentBranch: String? = nil
+    ) {
         self.project = project
         self.layout = layout
         self.base = base
         self.preferences = preferences
+        self.parent = parent
+        self.parentBranch = parentBranch
     }
 }
 
@@ -32,19 +45,27 @@ package struct LinkedWorkspaceOptions: Sendable, Hashable {
     package var primary: LinkedMemberOptions
     /// The other repositories, in the order their folders are made.
     package var others: [LinkedMemberOptions]
+    /// What the workspace is made to do, kept in every member's marker.
+    package var task: String?
+    /// Who asked for the workspace.
+    package var createdBy: WorkspaceCreator
 
     package init(
         id: UUID,
         name: String? = nil,
         branch: String? = nil,
         primary: LinkedMemberOptions,
-        others: [LinkedMemberOptions]
+        others: [LinkedMemberOptions],
+        task: String? = nil,
+        createdBy: WorkspaceCreator = .user
     ) {
         self.id = id
         self.name = name
         self.branch = branch
         self.primary = primary
         self.others = others
+        self.task = task
+        self.createdBy = createdBy
     }
 
     /// Every member, the primary first.

@@ -115,7 +115,10 @@ extension ProjectStore {
             name: name,
             base: request.base ?? main.branch ?? "HEAD",
             branch: branch,
-            task: request.task
+            parent: request.parent,
+            parentBranch: request.parentBranch,
+            task: request.task,
+            createdBy: request.createdBy
         )
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let created: CreatedWorkspace
@@ -132,7 +135,7 @@ extension ProjectStore {
         } catch {
             return .failure(.refused(Self.creationError(error, name: name, agent: request.agent, request: request)))
         }
-        return .success(adoptNew(created, agent: request.agent, pending: pending.id))
+        return .success(adoptNew(created, request: request, pending: pending.id))
     }
 
     /// Why `request` cannot start at all, `nil` when it can.
@@ -152,13 +155,15 @@ extension ProjectStore {
     /// Puts a workspace just made in place of its "creating…" row and acts on how its setup ended.
     private func adoptNew(
         _ created: CreatedWorkspace,
-        agent: AgentKind,
+        request: NewWorkspaceRequest,
         pending: PendingWorkspace.ID
     ) -> WorkspaceModel {
+        let agent = request.agent
         workspaceGeneration += 1
-        let model = adoptCreated(created.workspace)
+        let model = adoptCreated(created.workspace, origin: Self.origin(of: request))
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
+        holdTask(of: request, for: model)
         finishSetup(created.setup, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)
         scheduleRefresh()
@@ -189,9 +194,17 @@ extension ProjectStore {
     }
 
     /// Opens the agent's tab in a workspace that was just made.
+    ///
+    /// A child workspace's claude starts with its task sent, in a tab named after the workspace that
+    /// opens in the background.
     func startAgent(in workspace: URL, agent: AgentKind) {
         let key = PathKey.normalized(workspace)
         guard let created = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        if agent == .claude, let task = agentTasks.removeValue(forKey: key) {
+            let tab = addTab(in: created.path, kind: .claude, start: task.start, activating: false)
+            tab.rename(task.title)
+            return
+        }
         addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
     }
 

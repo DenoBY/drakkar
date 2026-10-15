@@ -93,7 +93,11 @@ extension GitWorktreeManager {
                     branch: branch,
                     base: member.base,
                     project: member.project,
-                    linkID: options.id
+                    linkID: options.id,
+                    parent: member.parent,
+                    parentBranch: member.parentBranch,
+                    task: options.task,
+                    createdBy: options.createdBy
                 )
                 try await addWorktree(at: folder, project: member.project, marker: marker)
                 added.append((member.project, folder))

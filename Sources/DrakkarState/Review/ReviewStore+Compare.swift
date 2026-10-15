@@ -43,13 +43,10 @@ extension ReviewStore {
         return lookup.base(remote: Self.remote)
     }
 
-    /// The copy an agent's copy was made from, with the branch or the HEAD commit to compare with.
+    /// The copy an agent's copy or a child workspace was made from, with the branch or the HEAD commit
+    /// to compare with.
     private func parentOfAgentCopy(_ copy: WorkspaceModel) async -> ReviewBaseLookup.Parent? {
-        guard let project, case .agent = copy.kind, let parentPath = copy.parentPath else { return nil }
-        let parent = ([project.main] + project.workspaces).first {
-            PathKey.normalized($0.path) == PathKey.normalized(parentPath)
-        }
-        guard let parent else { return nil }
+        guard let project, let parent = project.parentWorkspace(of: copy) else { return nil }
         var ref = parent.branch
         if ref == nil {
             ref = try? await project.services.git.status(in: parent.path).head

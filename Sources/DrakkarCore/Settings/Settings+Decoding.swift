@@ -7,6 +7,7 @@ extension Settings {
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
+        case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, shortcutsFollowKeyPosition
         case keymap
     }
@@ -46,6 +47,7 @@ extension Settings {
         values.update(&branchTypes, .branchTypes)
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
+        values.update(&agentsCanCreateWorkspaces, .agentsCanCreateWorkspaces)
         values.update(&reviewOpenMode, .reviewOpenMode)
         values.update(&autosave, .autosave)
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
