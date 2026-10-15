@@ -65,10 +65,11 @@ private struct SessionsHarness {
         self.root = root
         files.add(root, .folder)
         let git = FakeGit(root: root, repository: FakeRepository(branch: branch, workspaces: workspaces))
+        let worktrees = FakeWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: FakeWorktrees(git: git),
+                worktrees: worktrees,
                 claudeLocator: FakeLocator(),
                 hookServer: FakeHookServer(),
                 sessions: sessions,
@@ -78,7 +79,8 @@ private struct SessionsHarness {
                 fileWatcher: FakeWatcher(),
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
-                environment: [:]
+                environment: [:],
+                inventory: FakeInventory(worktrees: worktrees)
             )
         )
     }

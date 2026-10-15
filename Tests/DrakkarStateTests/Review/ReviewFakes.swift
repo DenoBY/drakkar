@@ -212,6 +212,21 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
     }
 }
 
+extension ReviewWorktrees: WorktreeInventory {
+    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        let listed = try await workspaces(in: repository).map {
+            Worktree(path: $0.path, head: "abc", branch: $0.branch)
+        }
+        let context = ClassifierContext(
+            mainRoot: repository,
+            legacyFolder: legacyFolder,
+            drakkarRoot: drakkarRoot,
+            home: repository
+        )
+        return Inventory(entries: WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context))
+    }
+}
+
 /// `gh` that is ready and opens pull request #7.
 struct ReviewGitHub: GitHubClient {
     func availability(in repository: URL) async throws -> GitHubAvailability { .ready }
@@ -255,10 +270,11 @@ struct ReviewHarness {
         let files = FakeFiles()
         files.add(root, .folder)
         git = ReviewGit(root: root, state: repository)
+        let worktrees = ReviewWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: ReviewWorktrees(git: git),
+                worktrees: worktrees,
                 claudeLocator: FakeLocator(),
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
@@ -268,7 +284,8 @@ struct ReviewHarness {
                 fileWatcher: FakeWatcher(),
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
-                environment: [:]
+                environment: [:],
+                inventory: worktrees
             )
         )
         let git = self.git

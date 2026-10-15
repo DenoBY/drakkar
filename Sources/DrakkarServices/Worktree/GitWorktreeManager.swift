@@ -196,9 +196,11 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// The variables setup and teardown get on top of the user's: the workspace name and, for
-    /// `ws-N`, its number, which keeps ports and databases of workspaces apart.
-    static func environment(for workspace: URL) -> [String: String] {
+    /// Returns the variables setup, teardown and the workspace's panes get on top of the user's.
+    ///
+    /// They are the workspace name and, for `ws-N`, its number, which keeps ports and databases of
+    /// workspaces apart.
+    package static func environment(for workspace: URL) -> [String: String] {
         let name = workspace.lastPathComponent
         var environment = ["DRAKKAR_WORKSPACE": name]
         if name.hasPrefix(namePrefix), let index = Int(name.dropFirst(namePrefix.count)) {

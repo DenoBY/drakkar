@@ -54,7 +54,7 @@ extension ProjectStore {
                 progress: nil
             )
             workspaceGeneration += 1
-            adopt(workspaces.map(asWorkspace) + [created.workspace], listedByGit: false)
+            adoptCreated(created.workspace)
             creatingWorkspace = nil
             if let workspace = workspaces.first(where: {
                 PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path)
@@ -168,10 +168,6 @@ extension ProjectStore {
         var number = 2
         while isWorkspaceNameTaken("\(name)-\(number)") { number += 1 }
         return "\(name)-\(number)"
-    }
-
-    private func asWorkspace(_ model: WorkspaceModel) -> Workspace {
-        Workspace(name: model.folderName, path: model.path, branch: model.branch, isMain: false)
     }
 
     private func reportProblems(of created: CreatedWorkspace) {

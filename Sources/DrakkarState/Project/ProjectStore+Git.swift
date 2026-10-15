@@ -5,7 +5,7 @@ import Foundation
 extension ProjectStore {
     /// Pause after a burst of file changes before git is asked again.
     private static let refreshDelay = Duration.milliseconds(400)
-    private static let watchLatency = Duration.milliseconds(300)
+    static let watchLatency = Duration.milliseconds(300)
 
     /// Checks whether the folder is a repository, then reads branches, worktrees and changes.
     func refreshRepository() async {
@@ -30,8 +30,13 @@ extension ProjectStore {
         guard repository.isGit else { return }
         let root = project.root
         let git = services.git
+        let generation = workspaceGeneration
+        let inventory = await readInventory()
         do {
-            let status = try await git.status(in: root)
+            // Worktrees nested in the main checkout show up as untracked folders; they are not its work.
+            let status = try await git.status(in: root).excluding(
+                nested: inventory.map { nested(in: $0, of: root) } ?? []
+            )
             main.update(branch: status.branch)
             ahead = status.ahead
             behind = status.behind
@@ -40,98 +45,35 @@ extension ProjectStore {
             if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
             let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
             main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
-            guard case .git(true) = repository else { return }
-            let generation = workspaceGeneration
-            let found = try await services.worktrees.workspaces(in: root)
+            guard case .git(true) = repository, let inventory else { return }
             // A list read before a workspace was created would drop it again, and its tab with it.
             if creatingWorkspace == nil, generation == workspaceGeneration {
-                adopt(found.filter(isWorkspaceFolder), listedByGit: true)
+                adopt(inventory)
             }
-            let base = main.branch ?? "HEAD"
-            for workspace in workspaces {
-                let stats: [DiffStat]
-                do {
-                    stats = try await git.numstat(.sinceMergeBase(base: base), paths: [], in: workspace.path)
-                } catch {
-                    // One broken worktree must not hide the counts of the others.
-                    Self.log.error("Workspace counts failed: \(String(describing: error), privacy: .private)")
-                    continue
-                }
-                // Re-check after await: the workspace may have been removed meanwhile.
-                guard workspaces.contains(where: { $0 === workspace }) else { continue }
-                workspace.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal)
-                await forgetMergeIfMoved(workspace)
-            }
+            updateFolderWatches()
+            await refreshCounts()
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
         }
     }
 
-    /// True for a worktree under the workspace root or the project's `.worktrees` folder.
-    ///
-    /// Other worktrees of the repository, and the checkout the project was opened from when that is
-    /// itself a worktree, are not workspaces of this project.
-    func isWorkspaceFolder(_ workspace: Workspace) -> Bool {
-        let path = PathKey.normalized(workspace.path)
-        return workspacesFolderKeys.contains { path.hasPrefix($0 + "/") }
-    }
-
-    /// The normalized paths of the folders the project's workspaces live in, from Settings: the
-    /// in-repository folder and the workspace root, which only this repository's worktrees can be
-    /// listed under.
-    private var workspacesFolderKeys: [String] {
-        let settings = app?.settings ?? Settings()
-        let folder = project.root.appending(path: settings.inRepositoryWorktreesFolder, directoryHint: .isDirectory)
-        let root = settings.worktreesRoot(home: FileManager.default.homeDirectoryForCurrentUser)
-        return ([folder] + (root.map { [$0] } ?? [])).map(PathKey.normalized)
-    }
-
-    /// Updates the workspace list, keeping known models; new ones get their saved names.
-    ///
-    /// - Parameters:
-    ///   - found: The workspaces to show.
-    ///   - listedByGit: True when `found` is git's whole list; only then are saved names of folders
-    ///     that are gone forgotten.
-    func adopt(_ found: [Workspace], listedByGit: Bool) {
-        var result: [WorkspaceModel] = []
-        let paths = Set(found.map { PathKey.normalized($0.path) })
-        for workspace in workspaces where paths.contains(PathKey.normalized(workspace.path)) {
-            if let fresh = found.first(where: { PathKey.normalized($0.path) == PathKey.normalized(workspace.path) }) {
-                workspace.update(branch: fresh.branch)
+    /// Reads where the workspaces live and what worktrees the repository has; `nil` when git fails.
+    private func readInventory() async -> Inventory? {
+        let root = project.root
+        do {
+            let layout = try await services.worktrees.layout(for: root, settings: app?.settings ?? Settings())
+            worktreeLayout = layout
+            if commonDir == nil {
+                commonDir = try await services.git.commonDir(in: root)
             }
-            result.append(workspace)
-        }
-        let known = Set(result.map { PathKey.normalized($0.path) })
-        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
-        for workspace in found where !known.contains(PathKey.normalized(workspace.path)) {
-            let model = WorkspaceModel(
-                path: workspace.path,
-                isMain: false,
-                branch: workspace.branch,
-                folderName: workspace.path.lastPathComponent
+            return try await services.inventory.inventory(
+                of: root,
+                legacyFolder: layout.legacyFolder,
+                drakkarRoot: layout.root
             )
-            model.rename(savedNames[PathKey.normalized(workspace.path)])
-            result.append(model)
-        }
-        if result.map(\.path) != workspaces.map(\.path) {
-            // A workspace removed elsewhere loses its tabs too.
-            let removed = workspaces.filter { old in !result.contains { $0 === old } }
-            for workspace in removed {
-                tabs(for: workspace).forEach(removeTab)
-            }
-            workspaces = result
-            restartSessionCount()
-        }
-        // A name saved for a folder that is gone would pass to the next workspace made there. Names
-        // under another workspaces folder (Settings changed) are kept for when it comes back.
-        guard listedByGit else { return }
-        let folders = workspacesFolderKeys.map { $0 + "/" }
-        let gone = savedNames.keys.filter { key in
-            folders.contains(where: key.hasPrefix) && !paths.contains(key)
-        }
-        guard !gone.isEmpty else { return }
-        updatePreferences { entry in
-            for key in gone { entry.workspaceNames[key] = nil }
+        } catch {
+            Self.log.error("Worktree list failed: \(String(describing: error), privacy: .private)")
+            return nil
         }
     }
 
@@ -157,12 +99,13 @@ extension ProjectStore {
         guard watchTask == nil else { return }
         let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
         watchTask = Task { [weak self] in
-            for await _ in changes {
+            for await events in changes {
                 guard let self else { return }
                 if self.repository == .plainFolder { continue }
-                self.scheduleRefresh()
+                if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
             }
         }
+        updateFolderWatches()
         restartSessionCount()
     }
 

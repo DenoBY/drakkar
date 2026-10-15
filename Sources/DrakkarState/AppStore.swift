@@ -336,7 +336,7 @@ package final class AppStore {
         }
         let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
         // Re-check after await: the pane may have been closed meanwhile.
-        guard owner(of: pane) != nil else { return }
+        guard let (project, tab) = owner(of: pane) else { return }
         switch location {
         case .notFound(let configuredPath):
             pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
@@ -348,7 +348,7 @@ package final class AppStore {
             pane.command = PaneCommand(
                 command: launch.commandLine,
                 directory: launch.workingDirectory,
-                environment: launch.environment
+                environment: launch.environment.merging(project.workspaceEnvironment(of: tab)) { _, own in own }
             )
             pane.generation += 1
         }

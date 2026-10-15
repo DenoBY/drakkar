@@ -15,8 +15,13 @@ package final class ProjectStore: Identifiable {
     package internal(set) var repository: RepositoryState = .unknown
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
-    /// Worktrees of the project, in creation order.
+    /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
+    /// order; a missing one stays while it has tabs.
     package internal(set) var workspaces: [WorkspaceModel] = []
+    /// Agents' copies by the path of the copy they are shown under: ``main`` or one of ``workspaces``.
+    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
+    /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
+    package internal(set) var externalWorktrees: [WorkspaceModel] = []
     /// Every tab, open or running in the background, in creation order.
     package internal(set) var tabs: [TabModel] = []
     package internal(set) var activeTabID: UUID?
@@ -58,6 +63,16 @@ package final class ProjectStore: Identifiable {
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored var focusCount = 0
     @ObservationIgnored var watchTask: Task<Void, Never>?
+    /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
+    /// by normalized path.
+    @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
+    /// Leaves out the events of agents' copies and other worktrees inside the watched folders.
+    @ObservationIgnored var watchFilter = WorktreeEventFilter()
+    /// The worktrees as last read, for their gitdirs, locks and nesting.
+    @ObservationIgnored var inventory: Inventory?
+    /// Where the workspaces live with the current Settings, from the last refresh.
+    @ObservationIgnored var worktreeLayout: WorktreeLayout?
+    @ObservationIgnored var commonDir: URL?
     @ObservationIgnored var sessionsTask: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     @ObservationIgnored var refreshAgain = false
@@ -129,12 +144,22 @@ package final class ProjectStore: Identifiable {
 
     /// The working copy a tab runs in.
     package func workspace(of tab: TabModel) -> WorkspaceModel {
-        workspaces.first { $0.path == tab.workspacePath } ?? main
+        workspace(at: tab.workspacePath) ?? main
     }
 
-    /// The working copy at `path`: the main checkout or a workspace.
+    /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree.
     package func workspace(at path: URL) -> WorkspaceModel? {
-        path == main.path ? main : workspaces.first { $0.path == path }
+        path == main.path ? main : copies.first { $0.path == path }
+    }
+
+    /// Every working copy but the main checkout: workspaces, agents' copies, external worktrees.
+    var copies: [WorkspaceModel] {
+        workspaces + agentWorktrees.values.flatMap(\.self) + externalWorktrees
+    }
+
+    /// The agents' copies shown under `workspace`, in the order git lists them.
+    package func agentWorktrees(of workspace: WorkspaceModel) -> [WorkspaceModel] {
+        agentWorktrees[workspace.path] ?? []
     }
 
     /// The most important status of the whole project, for its tab in the title bar.
@@ -263,6 +288,8 @@ package final class ProjectStore: Identifiable {
         watchTask?.cancel()
         sessionsTask?.cancel()
         refreshTask?.cancel()
+        folderWatchTasks.values.forEach { $0.cancel() }
+        folderWatchTasks = [:]
         watchTask = nil
         sessionsTask = nil
     }
