@@ -424,15 +424,24 @@ package nonisolated enum MergeWay: Sendable, Hashable, CaseIterable {
 package struct MergeFacts {
     package var workspace: WorkspaceModel
     package var branch: String
-    /// The branch it goes into: the main checkout's.
+    /// The branch it goes into: the parent workspace's, else the main checkout's.
     package var target: String
+    /// Where it goes, with the folder git merges in.
+    package var into: MergeTarget
     /// Commits of the branch not in the target, newest first.
     package var commits: [Commit]
     package var fileCount: Int
     package var additions: Int
     package var deletions: Int
-    /// Uncommitted changes of the main checkout, put aside during the merge.
+    /// Uncommitted changes of the target's folder: put aside during a merge into main, a refusal for a
+    /// parent workspace.
     package var uncommittedInTarget: Int
+    /// Why Merge does not run, `nil` when it can.
+    package var refusal: MergeRefusal?
+    /// The message of a merge commit, prefilled with ``ChildMergeMessage``; the Merge dialog edits it.
+    package var message: String
+    /// What the workspace was made to do; a squash commit ends with it.
+    package var task: String?
     package var unsentNotes: Int
     /// Uncommitted files of the workspace, lost when it is deleted after the merge.
     package var uncommittedInWorkspace: [String]
@@ -732,7 +741,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     case pushed(remoteBranch: String, localBranch: String, workspace: URL)
     case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
-    case merged(name: String, commits: Int, files: Int, workspaceDeleted: Bool, stash: String?)
+    /// `target` is the branch it went into.
+    case merged(name: String, target: String, commits: Int, files: Int, workspaceDeleted: Bool, stash: String?)
     case failure(title: String, detail: String)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
     /// `teardownFailed` when the project's teardown failed before the folder went. `undo` is `nil`

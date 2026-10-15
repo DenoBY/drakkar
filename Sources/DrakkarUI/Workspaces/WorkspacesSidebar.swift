@@ -525,6 +525,8 @@ package final class WorkspacesSidebar: FlippedView {
         let openHint = "Switch to the ✻ \(workspace.name) tab"
         let reviewHint = "Changes of \(workspace.name) against main"
         let pushHint = "git push -u origin \(branch)"
+        let mergeTarget = project.mergeTarget(of: workspace)
+        let mergeInto = mergeTarget.isParent ? mergeTarget.name : "main"
         let entries: [MenuEntry] =
             [
                 .item(
@@ -541,7 +543,7 @@ package final class WorkspacesSidebar: FlippedView {
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem("Merge into main…", icon: .merge) { [weak project, weak workspace] in
+                        MenuItem("Merge into \(mergeInto)…", icon: .merge) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.merge?(project, workspace)
                         },
