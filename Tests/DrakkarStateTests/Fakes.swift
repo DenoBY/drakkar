@@ -96,7 +96,13 @@ final class FakeGit: GitClient, Sendable {
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
-    func removeWorktree(at path: URL, force: Bool, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
+    func unlockWorktree(at path: URL, in repository: URL) async throws {}
+    func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
+    func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
+    func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
+    func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
+    func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
 }
 
 /// Worktrees from the fake repository; `failNext` makes the next creation fail like git does.

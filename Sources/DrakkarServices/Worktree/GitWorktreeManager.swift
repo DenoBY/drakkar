@@ -96,7 +96,8 @@ package struct GitWorktreeManager: WorktreeManager {
         guard let worktree = worktrees.dropFirst().first(where: { Self.canonicalPath($0.path) == target }) else {
             throw WorktreeError.notAWorkspace(workspace)
         }
-        try await gitCall { try await git.removeWorktree(at: worktree.path, force: force, in: project) }
+        let removal: WorktreeRemovalForce = force ? .dirty : .none
+        try await gitCall { try await git.removeWorktree(at: worktree.path, force: removal, in: project) }
         guard let branch = worktree.branch, deletion != .keep else { return }
         try await gitCall { try await git.deleteBranch(branch, force: deletion == .force, in: project) }
     }
