@@ -14,8 +14,10 @@ package struct HookEndpoint: Sendable, Hashable {
 
 /// The settings file passed to `claude --settings` that reports agent status to Drakkar.
 ///
-/// The file holds only hooks; `statusLine` and everything else stay with the user's own
-/// `~/.claude/settings.json`, which Claude Code merges with this file.
+/// The file holds the hooks and `worktree.baseRef: "head"`, so worktrees of subagents and
+/// `--worktree` branch from the workspace HEAD instead of `origin/<default>`. `statusLine` and
+/// everything else stay with the user's own `~/.claude/settings.json`, which Claude Code merges
+/// with this file.
 package enum HookSettings {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-hooks.json"
@@ -63,7 +65,7 @@ package enum HookSettings {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         // The value holds only strings and integers; encoding cannot fail.
-        return (try? encoder.encode(File(hooks: hooks))) ?? Data()
+        return (try? encoder.encode(File(hooks: hooks, worktree: Worktree(baseRef: "head")))) ?? Data()
     }
 
     /// Posts the hook input to `DRAKKAR_HOOK_URL`.
@@ -95,6 +97,12 @@ package enum HookSettings {
 
     private struct File: Encodable {
         var hooks: [String: [Matcher]]
+        var worktree: Worktree
+    }
+
+    /// Claude Code's `worktree` settings; `baseRef` is `fresh` (origin/<default>) or `head`.
+    private struct Worktree: Encodable {
+        var baseRef: String
     }
 
     /// A matcher group; without `matcher` it fires on every occurrence of the event.
