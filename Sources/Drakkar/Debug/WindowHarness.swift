@@ -623,11 +623,23 @@ private actor DemoWorktrees: WorktreeManager {
 
     func failNext() { failing = true }
 
+    func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
+        WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
+    }
+
     func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
         "ws-\(4 + created.count)"
     }
 
-    func create(_ options: WorkspaceOptions, in project: URL, layout: WorktreeLayout) async throws -> CreatedWorkspace {
+    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-4"
         if failing {
             failing = false
@@ -660,7 +672,9 @@ private actor DemoWorktrees: WorktreeManager {
             }
     }
 
-    func remove(_ workspace: URL, branch: BranchDeletion, force: Bool, in project: URL) async throws {}
+    func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
+        RemovalResult()
+    }
 }
 
 /// When the agents last worked in the recent projects, for their ages in the picker.

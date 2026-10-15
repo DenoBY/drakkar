@@ -67,18 +67,23 @@ extension ProjectStore {
         }
     }
 
-    /// True for a worktree inside the project's workspaces folder (`<root>/.worktrees/…`).
+    /// True for a worktree under the workspace root or the project's `.worktrees` folder.
     ///
     /// Other worktrees of the repository, and the checkout the project was opened from when that is
     /// itself a worktree, are not workspaces of this project.
     func isWorkspaceFolder(_ workspace: Workspace) -> Bool {
-        PathKey.normalized(workspace.path).hasPrefix(workspacesFolderKey + "/")
+        let path = PathKey.normalized(workspace.path)
+        return workspacesFolderKeys.contains { path.hasPrefix($0 + "/") }
     }
 
-    /// The normalized path of the folder the project's workspaces live in, from Settings.
-    private var workspacesFolderKey: String {
-        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
-        return PathKey.normalized(project.root.appending(path: folder, directoryHint: .isDirectory))
+    /// The normalized paths of the folders the project's workspaces live in, from Settings: the
+    /// in-repository folder and the workspace root, which only this repository's worktrees can be
+    /// listed under.
+    private var workspacesFolderKeys: [String] {
+        let settings = app?.settings ?? Settings()
+        let folder = project.root.appending(path: settings.inRepositoryWorktreesFolder, directoryHint: .isDirectory)
+        let root = settings.worktreesRoot(home: FileManager.default.homeDirectoryForCurrentUser)
+        return ([folder] + (root.map { [$0] } ?? [])).map(PathKey.normalized)
     }
 
     /// Updates the workspace list, keeping known models; new ones get their saved names.
@@ -120,8 +125,10 @@ extension ProjectStore {
         // A name saved for a folder that is gone would pass to the next workspace made there. Names
         // under another workspaces folder (Settings changed) are kept for when it comes back.
         guard listedByGit else { return }
-        let folder = workspacesFolderKey + "/"
-        let gone = savedNames.keys.filter { $0.hasPrefix(folder) && !paths.contains($0) }
+        let folders = workspacesFolderKeys.map { $0 + "/" }
+        let gone = savedNames.keys.filter { key in
+            folders.contains(where: key.hasPrefix) && !paths.contains(key)
+        }
         guard !gone.isEmpty else { return }
         updatePreferences { entry in
             for key in gone { entry.workspaceNames[key] = nil }

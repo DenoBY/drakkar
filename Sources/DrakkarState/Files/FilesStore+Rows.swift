@@ -41,7 +41,7 @@ extension FilesStore {
     func tree(of copy: URL) -> FileTree? {
         guard let listing = listings[copy] else { return nil }
         // The workspaces' folder holds the other copies; the copy picker shows them, not the tree.
-        let worktrees = project?.app?.settings.worktreesFolder ?? ".worktrees"
+        let worktrees = project?.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
         return FileTree(
             contents: listing.contents,
             files: listing.files,

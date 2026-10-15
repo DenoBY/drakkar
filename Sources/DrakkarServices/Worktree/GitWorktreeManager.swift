@@ -4,20 +4,44 @@ import Foundation
 /// `WorktreeManager` on `git worktree`.
 package struct GitWorktreeManager: WorktreeManager {
     private static let namePrefix = "ws-"
+    /// Hides the workspace root from Spotlight: agents' copies hold thousands of duplicate files.
+    private static let noIndexFileName = ".metadata_never_index"
 
     private let git: any GitClient
     private let runner: any ProcessRunner
     private let shell: String
+    private let home: URL
+    private let markers: WorktreeMarkerStore
+    private let copier: WorkspaceCopier
 
     /// Creates a manager.
     /// - Parameters:
     ///   - git: Client for the git commands.
-    ///   - runner: Runner for the setup command.
-    ///   - shell: Login shell for the setup command, so it sees the user's `PATH`.
-    package init(git: any GitClient, runner: any ProcessRunner, shell: String) {
+    ///   - runner: Runner for the setup and teardown commands and the copy listing.
+    ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
+    ///   - home: The user's home folder, for a Location setting starting with `~/`.
+    package init(
+        git: any GitClient,
+        runner: any ProcessRunner,
+        shell: String,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) {
         self.git = git
         self.runner = runner
         self.shell = shell
+        self.home = home
+        markers = WorktreeMarkerStore(git: git)
+        copier = WorkspaceCopier(runner: runner)
+    }
+
+    package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
+        let commonDir = try await gitCall { try await git.commonDir(in: project) }
+        return WorktreeLayout(
+            settings: settings,
+            repoName: project.standardizedFileURL.lastPathComponent,
+            commonDir: commonDir.resolvingSymlinksInPath(),
+            home: home
+        )
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
@@ -29,41 +53,136 @@ package struct GitWorktreeManager: WorktreeManager {
         return "\(Self.namePrefix)\(number)"
     }
 
+    // MARK: - Create
+
     package func create(
         _ options: WorkspaceOptions,
         in project: URL,
-        layout: WorktreeLayout
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
-        let name: String
-        if let chosen = options.name {
-            guard try await !usedNames(in: project, layout: layout).contains(chosen) else {
-                throw WorktreeError.nameTaken(chosen)
-            }
-            name = chosen
+        let name = try await chooseName(options.name, in: project, layout: layout)
+        let branch = try await chooseBranch(options.branch, name: name, in: project)
+        let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
+        if let root = layout.root {
+            try Self.prepareRoot(root)
         } else {
-            name = try await nextFreeName(in: project, layout: layout)
+            try await excludeFromStatus(layout.legacyFolder, in: project)
         }
-        let copied = try options.copiedPaths.map(Self.relativeInsideProject)
-        let folder = project.appending(path: layout.folder, directoryHint: .isDirectory)
-        let path = folder.appending(path: name, directoryHint: .isDirectory)
-        let branch = layout.branchPrefix + name
-
-        try await excludeFromStatus(layout.folder, in: project)
         try await gitCall { try await git.addWorktree(at: path, newBranch: branch, base: options.base, in: project) }
+        try await writeMarker(name: name, branch: branch, base: options.base, at: path, project: project)
         // From here on the workspace exists: failures go into the result, never into a throw.
         var created = CreatedWorkspace(workspace: Workspace(name: name, path: path, branch: branch, isMain: false))
-        copy(copied, from: project, to: path, into: &created)
-        if let command = options.setupCommand, !command.isEmpty {
-            created.setup = await runSetup(command, in: path)
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let copy = await copier.copy(settings.copy, from: project, to: path, progress: progress)
+        created.copied = copy.copied
+        created.failedCopies = copy.failures
+        if let command = settings.setup {
+            created.setup = await run(command, settings: settings, preferences: preferences, in: path)
         }
         return created
     }
 
-    private func runSetup(_ command: String, in workspace: URL) async -> SetupOutcome {
-        let request = ProcessRequest(executable: shell, arguments: ["-l", "-c", command], currentDirectory: workspace)
+    package func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        guard let command = settings.setup else {
+            return nil
+        }
+        return await run(command, settings: settings, preferences: preferences, in: workspace)
+    }
+
+    private func chooseName(_ chosen: String?, in project: URL, layout: WorktreeLayout) async throws -> String {
+        guard let chosen else {
+            return try await nextFreeName(in: project, layout: layout)
+        }
+        guard !chosen.isEmpty, chosen != ".", chosen != "..", !chosen.contains("/") else {
+            throw WorktreeError.fileOperationFailed(path: chosen, reason: "A workspace name is one folder name.")
+        }
+        guard try await !usedNames(in: project, layout: layout).contains(chosen) else {
+            throw WorktreeError.nameTaken(chosen)
+        }
+        return chosen
+    }
+
+    private func chooseBranch(_ chosen: String?, name: String, in project: URL) async throws -> String {
+        let branch = chosen ?? name
+        guard BranchName.isValid(branch) else {
+            throw chosen == nil ? WorktreeError.nameTaken(name) : WorktreeError.invalidBranch(branch)
+        }
+        guard try await !gitCall({ try await git.branchExists(branch, in: project) }) else {
+            throw chosen == nil ? WorktreeError.nameTaken(name) : WorktreeError.branchTaken(branch)
+        }
+        return branch
+    }
+
+    /// Creates the workspace root, hidden from Spotlight and Time Machine.
+    private static func prepareRoot(_ root: URL) throws {
+        let fileManager = FileManager.default
+        do {
+            try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+            let noIndex = root.appending(path: noIndexFileName)
+            if !fileManager.fileExists(atPath: noIndex.path(percentEncoded: false)) {
+                try Data().write(to: noIndex)
+            }
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var url = root
+            try url.setResourceValues(values)
+        } catch {
+            throw WorktreeError.fileOperationFailed(
+                path: root.path(percentEncoded: false),
+                reason: error.localizedDescription
+            )
+        }
+    }
+
+    /// Leaves Drakkar's marker in the new worktree's gitdir, or takes the worktree back.
+    ///
+    /// Without the marker a workspace under the root would look like someone else's worktree.
+    private func writeMarker(name: String, branch: String, base: String, at path: URL, project: URL) async throws {
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: project.resolvingSymlinksInPath().path(percentEncoded: false),
+            name: name,
+            branch: branch,
+            base: base
+        )
+        do {
+            try await markers.write(marker, in: path)
+        } catch {
+            // The worktree and its branch were made a moment ago and hold nothing yet; the marker
+            // error is the one to report, so a failed cleanup is not.
+            try? await git.removeWorktree(at: path, force: .none, in: project)
+            try? await git.deleteBranch(branch, force: true, in: project)
+            if let error = error as? GitError {
+                throw WorktreeError.git(error)
+            }
+            throw error
+        }
+    }
+
+    // MARK: - Setup and teardown
+
+    /// Runs a setup or teardown command in a workspace, unless it needs an approval it lacks.
+    private func run(
+        _ command: String,
+        settings: ProjectWorkspaceSettings,
+        preferences: ProjectPreferences,
+        in workspace: URL
+    ) async -> SetupOutcome {
+        if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
+            return approval
+        }
+        let request = ProcessRequest(
+            executable: shell,
+            arguments: ["-l", "-c", command],
+            currentDirectory: workspace,
+            environment: Self.environment(for: workspace)
+        )
         do {
             return .finished(try await runner.run(request))
         } catch is CancellationError {
@@ -77,6 +196,19 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
+    /// The variables setup and teardown get on top of the user's: the workspace name and, for
+    /// `ws-N`, its number, which keeps ports and databases of workspaces apart.
+    static func environment(for workspace: URL) -> [String: String] {
+        let name = workspace.lastPathComponent
+        var environment = ["DRAKKAR_WORKSPACE": name]
+        if name.hasPrefix(namePrefix), let index = Int(name.dropFirst(namePrefix.count)) {
+            environment["DRAKKAR_WORKSPACE_INDEX"] = String(index)
+        }
+        return environment
+    }
+
+    // MARK: - List and remove
+
     package func workspaces(in project: URL) async throws -> [Workspace] {
         let worktrees = try await gitCall { try await git.worktrees(in: project) }
         return worktrees.enumerated().compactMap { index, worktree in
@@ -89,38 +221,100 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    package func remove(_ workspace: URL, branch deletion: BranchDeletion, force: Bool, in project: URL) async throws {
-        let worktrees = try await gitCall { try await git.worktrees(in: project) }
-        let target = Self.canonicalPath(workspace)
-        // The first entry is the main checkout, which is never removed.
-        guard let worktree = worktrees.dropFirst().first(where: { Self.canonicalPath($0.path) == target }) else {
-            throw WorktreeError.notAWorkspace(workspace)
+    package func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences
+    ) async -> RemovalResult {
+        var result = RemovalResult()
+        for (index, step) in steps.enumerated() {
+            let done = await run(step, in: project, preferences: preferences)
+            result.steps.append(done)
+            if done.failed, !step.continuesOnFailure {
+                result.skipped = Array(steps[(index + 1)...])
+                break
+            }
         }
-        let removal: WorktreeRemovalForce = force ? .dirty : .none
-        try await gitCall { try await git.removeWorktree(at: worktree.path, force: removal, in: project) }
-        guard let branch = worktree.branch, deletion != .keep else { return }
-        try await gitCall { try await git.deleteBranch(branch, force: deletion == .force, in: project) }
+        return result
+    }
+
+    private func run(_ step: RemovalStep, in project: URL, preferences: ProjectPreferences) async -> RemovalStepResult {
+        let outcome: RemovalStepResult.Outcome
+        do {
+            switch step {
+            case .teardown(let worktree):
+                let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+                if let command = settings.teardown {
+                    outcome = .teardown(await run(command, settings: settings, preferences: preferences, in: worktree))
+                } else {
+                    outcome = .done
+                }
+            case .unlock(let worktree):
+                try await git.unlockWorktree(at: worktree, in: project)
+                outcome = .done
+            case .remove(let worktree, let force):
+                try await git.removeWorktree(at: worktree, force: force, in: project)
+                outcome = .done
+            case .dropStaleEntry(let worktree):
+                try await dropEntry(of: worktree, in: project)
+                outcome = .done
+            case .deleteBranch(let branch, let force):
+                try await git.deleteBranch(branch, force: force, in: project)
+                outcome = .done
+            case .keepBranch(_, let uniqueCommits):
+                outcome = .keptBranch(uniqueCommits: uniqueCommits)
+            }
+        } catch {
+            outcome = .failed(reason: Self.reason(error))
+        }
+        return RemovalStepResult(step: step, outcome: outcome)
+    }
+
+    /// Drops the gitdir entry whose `gitdir` file names `worktree`.
+    private func dropEntry(of worktree: URL, in project: URL) async throws {
+        let commonDir = try await git.commonDir(in: project)
+        let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
+        let target = Self.pathKey(worktree)
+        let id = ids.first { id in
+            let gitdir = entries.appending(path: id, directoryHint: .isDirectory)
+            return WorktreeAdmin.worktreeDotGit(gitdir: gitdir).map { Self.pathKey($0.deletingLastPathComponent()) }
+                == target
+        }
+        guard let id else {
+            throw WorktreeAdminError.entryNotFound(id: worktree.lastPathComponent)
+        }
+        try WorktreeAdmin().dropEntry(id: id, commonDir: commonDir)
     }
 
     // MARK: - Helpers
 
     private func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
-        let folder = project.appending(path: layout.folder, directoryHint: .isDirectory)
-        if let entries = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) {
-            used.formUnion(entries)
+        var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
+        if layout.root != nil {
+            folders.append(layout.workspacesFolder(project: project))
+        }
+        for folder in folders {
+            if let entries = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) {
+                used.formUnion(entries)
+            }
         }
         let worktrees = try await gitCall { try await git.worktrees(in: project) }
         used.formUnion(worktrees.dropFirst().map(\.path.lastPathComponent))
         let refs = try await gitCall { try await git.refs(in: project) }
-        for ref in refs where ref.kind == .local && ref.name.hasPrefix(layout.branchPrefix) {
-            used.insert(String(ref.name.dropFirst(layout.branchPrefix.count)))
+        for ref in refs where ref.kind == .local {
+            used.insert(ref.name)
+            // Older versions named the branch of `ws-3` `worktree-ws-3`.
+            if ref.name.hasPrefix(Settings.legacyBranchPrefix) {
+                used.insert(String(ref.name.dropFirst(Settings.legacyBranchPrefix.count)))
+            }
         }
         return used
     }
 
-    /// Adds `/<folder>/` to `info/exclude`: the worktrees sit inside the project and would
-    /// otherwise show up as untracked files of the main checkout.
+    /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as
+    /// untracked files of the main checkout.
     private func excludeFromStatus(_ folder: String, in project: URL) async throws {
         let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
         let pattern = "/\(folder.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/"
@@ -153,39 +347,6 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Returns `path` relative to the project, or throws when it is empty or climbs out with `..`.
-    private static func relativeInsideProject(_ path: String) throws -> String {
-        let relative = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !relative.isEmpty, !relative.split(separator: "/").contains("..") else {
-            throw WorktreeError.fileOperationFailed(path: path, reason: "The path must stay inside the project.")
-        }
-        return relative
-    }
-
-    /// Copies `paths` from the project into the workspace, recording missing and failed ones in `created`.
-    private func copy(_ paths: [String], from project: URL, to workspace: URL, into created: inout CreatedWorkspace) {
-        let fileManager = FileManager.default
-        for path in paths {
-            let source = project.appending(path: path)
-            let destination = workspace.appending(path: path)
-            guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else {
-                created.missingPaths.append(path)
-                continue
-            }
-            // A tracked file is already checked out; the copy must not overwrite it.
-            guard !fileManager.fileExists(atPath: destination.path(percentEncoded: false)) else { continue }
-            do {
-                try fileManager.createDirectory(
-                    at: destination.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try fileManager.copyItem(at: source, to: destination)
-            } catch {
-                created.failedCopies.append(FailedCopy(path: path, reason: error.localizedDescription))
-            }
-        }
-    }
-
     private func gitCall<T>(_ body: () async throws -> T) async throws -> T {
         do {
             return try await body()
@@ -194,9 +355,27 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Path with symlinks resolved: git prints `/private/var/…` for a folder opened as `/var/…`.
-    private static func canonicalPath(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    /// Returns the text a removal notice shows for a failed step.
+    private static func reason(_ error: any Error) -> String {
+        switch error {
+        case GitError.commandFailed(_, _, let message):
+            message
+        case GitError.gitNotFound:
+            "git is not installed"
+        case let error as WorktreeAdminError:
+            String(describing: error)
+        default:
+            error.localizedDescription
+        }
+    }
+
+    /// A path to compare by, for folders that may be gone: symlinks cannot be resolved then, so the
+    /// `/private` git prints for `/var` and `/tmp` is dropped instead.
+    private static func pathKey(_ url: URL) -> String {
+        var path = url.standardizedFileURL.path(percentEncoded: false)
+        if path.hasPrefix("/private/") {
+            path.removeFirst("/private".count)
+        }
+        return path.hasSuffix("/") ? path : path + "/"
     }
 }

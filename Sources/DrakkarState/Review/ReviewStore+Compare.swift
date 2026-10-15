@@ -53,7 +53,7 @@ extension ReviewStore {
     package func baseChoices() async -> [BaseBranch] {
         guard let project, let target else { return [] }
         let refs = await project.branchRefs()
-        let prefix = project.app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
+        let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
         return Self.baseChoices(refs, prefix: prefix, branch: target.branch, found: foundBase?.name)

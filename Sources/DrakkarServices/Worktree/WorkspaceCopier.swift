@@ -1,0 +1,203 @@
+import DrakkarCore
+import Foundation
+
+/// Copies the untracked files a project names into a new workspace, cloning them on APFS.
+struct WorkspaceCopier: Sendable {
+    /// What a copy did.
+    struct Result: Sendable, Hashable {
+        var copied = CopyProgress()
+        var failures: [FailedCopy] = []
+    }
+
+    let runner: any ProcessRunner
+
+    /// Copies the untracked files of the main checkout that match `patterns` into `workspace`.
+    ///
+    /// Git matches the patterns (gitignore syntax, `!` negations included) and names a wholly
+    /// matched folder once, so `node_modules/` is one clone call, not a listing of every file.
+    /// Nested repositories and worktrees are never entered. A path the workspace already has
+    /// is left alone.
+    ///
+    /// - Parameters:
+    ///   - patterns: Patterns relative to the project root.
+    ///   - project: Root of the main checkout.
+    ///   - workspace: The new worktree.
+    ///   - progress: Called at most every 100 ms and once at the end.
+    /// - Returns: What was copied and what failed; cancellation stops the copy early.
+    @concurrent
+    func copy(
+        _ patterns: [String],
+        from project: URL,
+        to workspace: URL,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async -> Result {
+        guard !patterns.isEmpty else {
+            return Result()
+        }
+        let paths: [String]
+        do {
+            paths = try await matchingUntracked(patterns, in: project)
+        } catch {
+            let reason = (error as? WorktreeError).map(String.init(describing:)) ?? error.localizedDescription
+            return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
+        }
+        let tally = CopyTally(root: project, report: progress)
+        for path in paths {
+            if Task.isCancelled {
+                break
+            }
+            Self.copy(path, from: project, to: workspace, tally: tally)
+        }
+        progress?(tally.progress)
+        return Result(copied: tally.progress, failures: tally.failures)
+    }
+
+    /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
+    private func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
+        let arguments =
+            ["-c", "core.quotepath=off", "ls-files", "-z", "--others", "--ignored", "--directory"]
+            + patterns.map { "--exclude=\($0)" }
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "git",
+                arguments: arguments,
+                currentDirectory: project,
+                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+                timeout: .seconds(30)
+            )
+        )
+        guard result.succeeded else {
+            throw WorktreeError.git(
+                .commandFailed(command: "ls-files", status: result.status, message: result.stderrText)
+            )
+        }
+        return Self.wholeEntries(GitParser.paths(result.stdoutText))
+    }
+
+    /// Drops the folders git lists only because a matched file lies inside them.
+    static func wholeEntries(_ paths: [String]) -> [String] {
+        let sorted = paths.sorted()
+        return sorted.enumerated().compactMap { index, path in
+            guard path.hasSuffix("/"), index + 1 < sorted.count, sorted[index + 1].hasPrefix(path) else {
+                return path
+            }
+            return nil
+        }
+    }
+
+    private static func copy(_ path: String, from project: URL, to workspace: URL, tally: CopyTally) {
+        let relative = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let source = project.appending(path: relative).path(percentEncoded: false)
+        let destination = workspace.appending(path: relative)
+        // A tracked file is already checked out; the copy must not overwrite it.
+        guard !FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) else {
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+        } catch {
+            tally.fail(relative, reason: error.localizedDescription)
+            return
+        }
+        var info = stat()
+        guard lstat(source, &info) == 0 else {
+            tally.fail(relative, reason: String(cString: strerror(errno)))
+            return
+        }
+        let isFolder = (info.st_mode & S_IFMT) == S_IFDIR
+        let state = copyfile_state_alloc()
+        defer { copyfile_state_free(state) }
+        // COPYFILE_CLONE falls back to a plain copy off APFS; in a folder it clones file by file.
+        var flags = copyfile_flags_t(COPYFILE_CLONE)
+        if isFolder {
+            flags |= copyfile_flags_t(COPYFILE_RECURSIVE)
+            copyfile_state_set(
+                state,
+                UInt32(COPYFILE_STATE_STATUS_CB),
+                unsafeBitCast(copyStatus, to: UnsafeRawPointer.self)
+            )
+        }
+        let failuresBefore = tally.failures.count
+        let (status, failure) = withExtendedLifetime(tally) {
+            copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(tally).toOpaque())
+            let status = copyfile(source, destination.path(percentEncoded: false), state, flags)
+            return (status, errno)
+        }
+        if status != 0 {
+            // The callback has named the files that failed inside a folder already.
+            if !Task.isCancelled, tally.failures.count == failuresBefore {
+                tally.fail(relative, reason: String(cString: strerror(failure)))
+            }
+        } else if !isFolder {
+            tally.add(bytes: Int64(info.st_size))
+        }
+    }
+}
+
+/// Counts what a copy did; `copyfile` hands it to `copyStatus` as the context.
+///
+/// Only touched synchronously by the one copy that owns it.
+private final class CopyTally {
+    /// The shortest pause between two progress reports.
+    private static let reportInterval: Duration = .milliseconds(100)
+
+    private(set) var progress = CopyProgress()
+    private(set) var failures: [FailedCopy] = []
+    private let rootPath: String
+    private let report: (@Sendable (CopyProgress) -> Void)?
+    private var lastReport = ContinuousClock.now
+
+    init(root: URL, report: (@Sendable (CopyProgress) -> Void)?) {
+        var path = root.path(percentEncoded: false)
+        if !path.hasSuffix("/") {
+            path += "/"
+        }
+        rootPath = path
+        self.report = report
+    }
+
+    func add(bytes: Int64) {
+        progress.files += 1
+        progress.bytes += bytes
+        let now = ContinuousClock.now
+        if let report, now - lastReport >= Self.reportInterval {
+            lastReport = now
+            report(progress)
+        }
+    }
+
+    /// Records a failure; an absolute path inside the project becomes relative to it.
+    func fail(_ path: String, reason: String) {
+        let relative = path.hasPrefix(rootPath) ? String(path.dropFirst(rootPath.count)) : path
+        failures.append(FailedCopy(path: relative, reason: reason))
+    }
+}
+
+/// `copyfile` status callback of a folder copy: counts finished files, records failed ones and
+/// stops when the task is cancelled.
+private let copyStatus: copyfile_callback_t = { what, stage, _, source, _, context in
+    guard let context else {
+        return COPYFILE_CONTINUE
+    }
+    let tally = Unmanaged<CopyTally>.fromOpaque(context).takeUnretainedValue()
+    if Task.isCancelled {
+        return COPYFILE_QUIT
+    }
+    switch (what, stage) {
+    case (COPYFILE_RECURSE_FILE, COPYFILE_FINISH):
+        var info = stat()
+        let size = source.map { lstat($0, &info) == 0 ? Int64(info.st_size) : 0 } ?? 0
+        tally.add(bytes: size)
+    case (_, COPYFILE_ERR), (COPYFILE_RECURSE_ERROR, _):
+        let path = source.map { String(cString: $0) } ?? ""
+        tally.fail(path, reason: String(cString: strerror(errno)))
+        // One unreadable file must not cost the rest of the folder.
+        return COPYFILE_SKIP
+    default:
+        break
+    }
+    return COPYFILE_CONTINUE
+}

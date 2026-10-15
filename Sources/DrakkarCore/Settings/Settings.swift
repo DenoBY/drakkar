@@ -36,8 +36,16 @@ package struct Settings: Sendable, Hashable, Codable {
     package var dockBadge = true
 
     // Workspaces & Git
-    package var worktreesFolder = ".worktrees"
-    package var branchPrefix = "worktree-"
+    /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the
+    /// repository for the in-repository layout of older versions.
+    package var worktreesFolder = WorktreeLocation.defaultRoot
+    /// Prefix of the workspace branches older versions made, such as `worktree-ws-3`.
+    ///
+    /// New workspaces get `type/name` or `ws-N`; the prefix is only recognized.
+    package var branchPrefix = Settings.legacyBranchPrefix
+    /// The types offered before a branch name in New workspace, such as `feature` in `feature/login`.
+    package var branchTypes = BranchName.defaultTypes
+    /// Whether Delete removes a merged workspace branch unless the user picks otherwise.
     package var deleteBranchWhenMerged = true
     package var fetchIntervalMinutes = 10
     package var reviewOpenMode: ReviewOpenMode = .diff
@@ -50,4 +58,34 @@ package struct Settings: Sendable, Hashable, Codable {
     package var keymap: [String: String] = [:]
 
     package init() {}
+}
+
+extension Settings {
+    /// The workspaces folder of older versions, inside the repository.
+    package static let oldDefaultWorktreesFolder = ".worktrees"
+    /// The branch prefix of older versions.
+    package static let legacyBranchPrefix = "worktree-"
+
+    /// Returns the root new workspaces go to, `nil` when the setting names a folder inside the repository.
+    package func worktreesRoot(home: URL) -> URL? {
+        WorktreeLocation.root(setting: worktreesFolder, home: home)
+    }
+
+    /// The folder inside the repository that holds in-repository workspaces.
+    ///
+    /// The setting itself when it is relative, else the old default, where workspaces made by older
+    /// versions still live.
+    package var inRepositoryWorktreesFolder: String {
+        let folder = worktreesFolder.trimmingCharacters(in: .whitespaces)
+        guard !folder.hasPrefix("/"), folder != "~", !folder.hasPrefix("~/") else {
+            return Self.oldDefaultWorktreesFolder
+        }
+        let trimmed = folder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return trimmed.isEmpty ? Self.oldDefaultWorktreesFolder : trimmed
+    }
+
+    /// What Delete does with a workspace branch unless the user picks otherwise.
+    package var defaultBranchChoice: BranchChoice {
+        deleteBranchWhenMerged ? .ifMerged : .keep
+    }
 }

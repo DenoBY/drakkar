@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -7,81 +8,264 @@ import Testing
 @Suite("GitWorktreeManager", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorktreeManagerTests {
     let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
-    let layout = WorktreeLayout()
 
-    private func project() async throws -> TempRepository {
+    /// A repository with one commit, its workspace layout under a root next to it, and empty preferences.
+    private struct Project {
+        let repo: TempRepository
+        let layout: WorktreeLayout
+        var preferences: ProjectPreferences
+
+        var url: URL { repo.url }
+        var root: URL { repo.sibling("root") }
+    }
+
+    private func project(settings: ((URL) -> Settings)? = nil) async throws -> Project {
         let repo = try await TempRepository()
         try repo.write("README.md", "readme\n")
         try await repo.commitAll("init")
-        return repo
+        var defaults = Settings()
+        defaults.worktreesFolder = repo.sibling("root").path(percentEncoded: false)
+        let chosen = settings?(repo.sibling("root")) ?? defaults
+        let layout = try await manager.layout(for: repo.url, settings: chosen)
+        return Project(repo: repo, layout: layout, preferences: ProjectPreferences(root: repo.url))
     }
 
-    @Test("Next free name skips names used by folders, branches and worktrees")
+    private func create(
+        _ options: WorkspaceOptions = WorkspaceOptions(),
+        in project: Project,
+        progress: (@Sendable (CopyProgress) -> Void)? = nil
+    ) async throws -> CreatedWorkspace {
+        try await manager.create(
+            options,
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: progress
+        )
+    }
+
+    // MARK: - Names and layout
+
+    @Test("Next free name skips folders in the root and the old folder, branches old and new, and worktrees")
     func nextFreeName() async throws {
-        let repo = try await project()
-        #expect(try await manager.nextFreeName(in: repo.url, layout: layout) == "ws-1")
-        try await repo.git("branch", "worktree-ws-1")
-        try FileManager.default.createDirectory(
-            at: repo.url.appending(path: ".worktrees/ws-2"),
+        let project = try await project()
+        #expect(try await manager.nextFreeName(in: project.url, layout: project.layout) == "ws-1")
+        try await project.repo.git("branch", "worktree-ws-1")
+        try await project.repo.git("branch", "ws-2")
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: project.url.appending(path: ".worktrees/ws-3"),
             withIntermediateDirectories: true
         )
-        #expect(try await manager.nextFreeName(in: repo.url, layout: layout) == "ws-3")
+        try fileManager.createDirectory(
+            at: project.layout.workspacesFolder(project: project.url).appending(path: "ws-4"),
+            withIntermediateDirectories: true
+        )
+        #expect(try await manager.nextFreeName(in: project.url, layout: project.layout) == "ws-5")
     }
 
-    @Test("Create adds the worktree on a prefixed branch, hides the folder, copies files, runs setup")
-    func create() async throws {
-        let repo = try await project()
-        try repo.write(".env", "SECRET=1\n")
-        try repo.write(".venv/bin/python", "#!/bin/sh\n")
-        let options = WorkspaceOptions(
-            copiedPaths: [".env", ".venv/", "missing.txt"],
-            setupCommand: "echo ready > setup.txt"
-        )
+    @Test("Create puts the workspace under the root with a marker, hidden from Spotlight and Time Machine")
+    func createUnderRoot() async throws {
+        let project = try await project()
+        #expect(project.layout.repoKey.hasPrefix("repo-"))
 
-        let created = try await manager.create(options, in: repo.url, layout: layout)
-        let path = repo.url.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
-        #expect(created.workspace == Workspace(name: "ws-1", path: path, branch: "worktree-ws-1", isMain: false))
-        #expect(created.missingPaths == ["missing.txt"])
-        guard case .finished(let setup) = created.setup else {
-            Issue.record("Expected the setup to run, got \(String(describing: created.setup))")
-            return
+        let created = try await create(WorkspaceOptions(base: "main"), in: project)
+        let path = project.root.appending(path: project.layout.repoKey).appending(
+            path: "ws-1",
+            directoryHint: .isDirectory
+        )
+        #expect(created.workspace == Workspace(name: "ws-1", path: path, branch: "ws-1", isMain: false))
+        #expect(try await project.repo.git("rev-parse", "--abbrev-ref", "HEAD", in: path) == "ws-1")
+
+        let marker = try #require(try await WorktreeMarkerStore(git: TempRepository.client).read(in: path))
+        #expect(marker.name == "ws-1")
+        #expect(marker.branch == "ws-1")
+        #expect(marker.base == "main")
+        #expect(marker.projectRoot == project.url.resolvingSymlinksInPath().path(percentEncoded: false))
+
+        #expect(project.repo.exists(".metadata_never_index", in: project.root))
+        let values = try project.root.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+        #expect(!(project.repo.read(".git/info/exclude") ?? "").contains("/.worktrees/"))
+    }
+
+    @Test("A relative Location keeps workspaces in the repository and hides the folder from status")
+    func legacyLayout() async throws {
+        let project = try await project { _ in
+            var settings = Settings()
+            settings.worktreesFolder = ".wt"
+            return settings
         }
-        #expect(setup.succeeded)
-        #expect(created.failedCopies.isEmpty)
-        #expect(repo.read(".env", in: path) == "SECRET=1\n")
-        #expect(repo.exists(".venv/bin/python", in: path))
-        #expect(repo.read("setup.txt", in: path) == "ready\n")
-        #expect(try await repo.git("rev-parse", "--abbrev-ref", "HEAD", in: path) == "worktree-ws-1")
-        #expect(
-            try await TempRepository.client.status(in: repo.url).changes.map(\.path) == [".env", ".venv/bin/python"]
-        )
+        #expect(project.layout.root == nil)
+        _ = try await create(in: project)
+        let created = try await create(in: project)
+        #expect(created.workspace.path == project.url.appending(path: ".wt/ws-2", directoryHint: .isDirectory))
+        let exclude = try #require(project.repo.read(".git/info/exclude"))
+        #expect(exclude.components(separatedBy: "\n").filter { $0 == "/.wt/" }.count == 1)
+    }
 
-        _ = try await manager.create(WorkspaceOptions(), in: repo.url, layout: layout)
-        let exclude = try #require(repo.read(".git/info/exclude"))
-        #expect(exclude.components(separatedBy: "\n").filter { $0 == "/.worktrees/" }.count == 1)
+    @Test("A chosen branch is used as given; an invalid or existing one is refused")
+    func chosenBranch() async throws {
+        let project = try await project()
+        let branch = BranchName.compose(type: "feature", name: "Login form")
+        let created = try await create(WorkspaceOptions(branch: branch), in: project)
+        #expect(created.workspace.branch == "feature/login-form")
+        #expect(created.workspace.name == "ws-1")
+        await #expect(throws: WorktreeError.invalidBranch("bad..name")) {
+            try await create(WorkspaceOptions(branch: "bad..name"), in: project)
+        }
+        await #expect(throws: WorktreeError.branchTaken("feature/login-form")) {
+            try await create(WorkspaceOptions(branch: "feature/login-form"), in: project)
+        }
+    }
+
+    @Test("Create refuses a project without commits and a taken name")
+    func createErrors() async throws {
+        let empty = try await TempRepository()
+        await #expect(throws: WorktreeError.needsFirstCommit) {
+            try await manager.create(
+                WorkspaceOptions(),
+                in: empty.url,
+                layout: WorktreeLayout(root: nil, repoKey: "empty"),
+                preferences: ProjectPreferences(root: empty.url),
+                progress: nil
+            )
+        }
+        let project = try await project()
+        _ = try await create(WorkspaceOptions(name: "fix"), in: project)
+        await #expect(throws: WorktreeError.nameTaken("fix")) {
+            try await create(WorkspaceOptions(name: "fix"), in: project)
+        }
+    }
+
+    // MARK: - Copy
+
+    @Test("Without settings the default files are copied; tracked files are left alone")
+    func defaultCopy() async throws {
+        let project = try await project()
+        try project.repo.write(".env", "SECRET=1\n")
+        try project.repo.write(".env.local", "LOCAL=1\n")
+        try project.repo.write(".claude/settings.local.json", "{}\n")
+        try project.repo.write("CLAUDE.local.md", "notes\n")
+        try project.repo.write(".env.example", "TRACKED=1\n")
+        try project.repo.write("other.txt", "not copied\n")
+        try await project.repo.git("add", ".env.example")
+        try await project.repo.git("commit", "--quiet", "-m", "example")
+        try project.repo.write(".env.example", "CHANGED=1\n")
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read(".env", in: path) == "SECRET=1\n")
+        #expect(project.repo.read(".env.local", in: path) == "LOCAL=1\n")
+        #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
+        #expect(project.repo.read("CLAUDE.local.md", in: path) == "notes\n")
+        #expect(project.repo.read(".env.example", in: path) == "TRACKED=1\n")
+        #expect(!project.repo.exists("other.txt", in: path))
+        #expect(created.failedCopies.isEmpty)
+        #expect(created.copied.files == 4)
+    }
+
+    @Test("A folder is copied whole with progress; the project's list wins over the defaults")
+    func copyFolderWithProgress() async throws {
+        var project = try await project()
+        for index in 0..<50 {
+            try project.repo.write("node_modules/pkg\(index)/index.js", String(repeating: "x", count: 100))
+        }
+        try project.repo.write(".env", "SECRET=1\n")
+        project.preferences.copyPaths = ["node_modules/"]
+        let reports = Mutex<[CopyProgress]>([])
+
+        let created = try await create(in: project) { progress in reports.withLock { $0.append(progress) } }
+        #expect(project.repo.exists("node_modules/pkg49/index.js", in: created.workspace.path))
+        #expect(!project.repo.exists(".env", in: created.workspace.path))
+        #expect(created.copied == CopyProgress(files: 50, bytes: 5_000))
+        #expect(reports.withLock { $0.last } == CopyProgress(files: 50, bytes: 5_000))
+    }
+
+    @Test("The repository's .worktreeinclude decides what is copied")
+    func worktreeInclude() async throws {
+        var project = try await project()
+        try project.repo.write(".worktreeinclude", "# local\nconfig/*.local\n")
+        try project.repo.write("config/app.local", "1\n")
+        try project.repo.write(".env", "SECRET=1\n")
+        project.preferences.copyPaths = [".env"]
+
+        let created = try await create(in: project)
+        #expect(project.repo.exists("config/app.local", in: created.workspace.path))
+        #expect(!project.repo.exists(".env", in: created.workspace.path))
+    }
+
+    // MARK: - Setup
+
+    @Test("Setup typed in Drakkar runs with the workspace name and number in its environment")
+    func preferencesSetup() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = #"echo "$DRAKKAR_WORKSPACE $DRAKKAR_WORKSPACE_INDEX $HOME" > setup.txt"#
+        let created = try await create(in: project)
+        #expect(created.setup?.succeeded == true)
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? ""
+        #expect(project.repo.read("setup.txt", in: created.workspace.path) == "ws-1 1 \(home)\n")
+    }
+
+    @Test("Setup from .drakkar/workspace.json runs only once its hash is approved")
+    func repositorySetupNeedsApproval() async throws {
+        var project = try await project()
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch ran.txt"}"#)
+        try await project.repo.commitAll("workspace settings")
+        project.preferences.setupCommand = "touch preferences.txt"
+        let hash = WorkspaceConfig.commandHash(setup: "touch ran.txt", teardown: nil)
+
+        let first = try await create(in: project)
+        #expect(first.setup == .needsApproval(command: "touch ran.txt", hash: hash))
+        #expect(!project.repo.exists("ran.txt", in: first.workspace.path))
+        #expect(!project.repo.exists("preferences.txt", in: first.workspace.path))
+
+        project.preferences.approvedCommandHashes = [hash]
+        let second = try await create(in: project)
+        #expect(second.setup?.succeeded == true)
+        #expect(project.repo.exists("ran.txt", in: second.workspace.path))
+
+        let later = await manager.setup(first.workspace.path, in: project.url, preferences: project.preferences)
+        #expect(later?.succeeded == true)
+        #expect(project.repo.exists("ran.txt", in: first.workspace.path))
     }
 
     @Test("A setup shell that cannot start is reported with the created workspace")
     func setupCannotStart() async throws {
-        let repo = try await project()
+        var project = try await project()
+        project.preferences.setupCommand = "true"
         let broken = GitWorktreeManager(
             git: TempRepository.client,
             runner: TempRepository.runner,
             shell: "/nonexistent/drakkar-shell"
         )
-        let created = try await broken.create(WorkspaceOptions(setupCommand: "true"), in: repo.url, layout: layout)
+        let created = try await broken.create(
+            WorkspaceOptions(),
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: nil
+        )
         #expect(created.setup == .couldNotStart(reason: "/nonexistent/drakkar-shell was not found."))
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
     @Test("Cancelling during setup stops the command and still returns the workspace")
     func setupCancelled() async throws {
-        let repo = try await project()
+        var project = try await project()
+        project.preferences.setupCommand = "touch started; sleep 20"
         let started = ContinuousClock.now
-        let options = WorkspaceOptions(setupCommand: "touch started; sleep 20")
-        let project = repo.url
-        let task = Task { [manager, layout] in try await manager.create(options, in: project, layout: layout) }
-        let marker = repo.url.appending(path: ".worktrees/ws-1/started")
+        let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let task = Task { [manager] in
+            try await manager.create(
+                WorkspaceOptions(),
+                in: url,
+                layout: layout,
+                preferences: preferences,
+                progress: nil
+            )
+        }
+        let marker = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1/started")
         for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path()) {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -92,58 +276,76 @@ struct WorktreeManagerTests {
         #expect(ContinuousClock.now - started < .seconds(10))
     }
 
-    @Test("Create refuses a project without commits and a taken name")
-    func createErrors() async throws {
-        let empty = try await TempRepository()
-        await #expect(throws: WorktreeError.needsFirstCommit) {
-            try await manager.create(WorkspaceOptions(), in: empty.url, layout: layout)
-        }
-        let repo = try await project()
-        _ = try await manager.create(WorkspaceOptions(name: "fix"), in: repo.url, layout: layout)
-        await #expect(throws: WorktreeError.nameTaken("fix")) {
-            try await manager.create(WorkspaceOptions(name: "fix"), in: repo.url, layout: layout)
-        }
-    }
-
-    @Test("Copied paths cannot leave the project")
-    func copyOutside() async throws {
-        let repo = try await project()
-        await #expect(throws: WorktreeError.self) {
-            try await manager.create(WorkspaceOptions(copiedPaths: ["../outside"]), in: repo.url, layout: layout)
-        }
-    }
-
     @Test("Workspaces lists the main checkout first, then the worktrees")
     func workspaces() async throws {
-        let repo = try await project()
-        _ = try await manager.create(WorkspaceOptions(), in: repo.url, layout: layout)
-        let list = try await manager.workspaces(in: repo.url)
+        let project = try await project()
+        _ = try await create(in: project)
+        let list = try await manager.workspaces(in: project.url)
         #expect(list.map(\.name) == ["main", "ws-1"])
         #expect(list.map(\.isMain) == [true, false])
     }
 
-    @Test("Remove deletes the folder and, when asked, the branch")
-    func remove() async throws {
-        let repo = try await project()
-        let first = try await manager.create(WorkspaceOptions(), in: repo.url, layout: layout)
-        let second = try await manager.create(WorkspaceOptions(), in: repo.url, layout: layout)
-        try repo.write("dirty.txt", "x", in: second.workspace.path)
+    // MARK: - Remove
 
-        try await manager.remove(first.workspace.path, branch: .ifMerged, force: false, in: repo.url)
-        #expect(!FileManager.default.fileExists(atPath: first.workspace.path.path()))
-        await #expect(throws: WorktreeError.self) {
-            try await manager.remove(second.workspace.path, branch: .keep, force: false, in: repo.url)
-        }
-        try await manager.remove(second.workspace.path, branch: .keep, force: true, in: repo.url)
-        let branches = try await TempRepository.client.refs(in: repo.url).map(\.name).sorted()
-        #expect(branches == ["main", "worktree-ws-2"])
+    @Test("A failed teardown is reported and the removal goes on; a kept branch is reported")
+    func teardownFailureContinues() async throws {
+        var project = try await project()
+        let log = project.root.appending(path: "teardown.txt")
+        project.preferences.teardownCommand =
+            #"echo "$DRAKKAR_WORKSPACE" > "\#(log.path(percentEncoded: false))"; exit 3"#
+        let created = try await create(in: project)
+        let path = created.workspace.path
+
+        let result = await manager.remove(
+            plan: [.teardown(path), .remove(path, force: .none), .keepBranch("ws-1", uniqueCommits: 2)],
+            in: project.url,
+            preferences: project.preferences
+        )
+        #expect(result.steps.map(\.failed) == [true, false, false])
+        #expect(result.steps.last?.outcome == .keptBranch(uniqueCommits: 2))
+        #expect(!result.completed)
+        #expect(!result.stopped)
+        #expect((try? String(contentsOf: log, encoding: .utf8)) == "ws-1\n")
+        #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
     }
 
-    @Test("The main checkout is not a removable workspace")
-    func removeMain() async throws {
-        let repo = try await project()
-        await #expect(throws: WorktreeError.notAWorkspace(repo.url)) {
-            try await manager.remove(repo.url, branch: .keep, force: true, in: repo.url)
-        }
+    @Test("A failed removal stops the plan; the rest is skipped")
+    func failedRemovalStops() async throws {
+        let project = try await project()
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        try project.repo.write("dirty.txt", "x", in: path)
+
+        let steps: [RemovalStep] = [.remove(path, force: .none), .deleteBranch("ws-1", force: true)]
+        let result = await manager.remove(plan: steps, in: project.url, preferences: project.preferences)
+        #expect(result.steps.count == 1)
+        #expect(result.steps.first?.failed == true)
+        #expect(result.skipped == [.deleteBranch("ws-1", force: true)])
+        #expect(FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
+        #expect(try await TempRepository.client.branchExists("ws-1", in: project.url))
+    }
+
+    @Test("Unlock, forced removal, stale entry drop and branch deletion all run")
+    func fullPlan() async throws {
+        let project = try await project()
+        let locked = try await create(in: project).workspace.path
+        let gone = try await create(in: project).workspace.path
+        try project.repo.write("dirty.txt", "x", in: locked)
+        try await project.repo.git("worktree", "lock", locked.path(percentEncoded: false))
+        try FileManager.default.removeItem(at: gone)
+
+        let result = await manager.remove(
+            plan: [
+                .unlock(locked), .remove(locked, force: .dirty), .dropStaleEntry(gone),
+                .deleteBranch("ws-1", force: false), .deleteBranch("ws-2", force: false),
+            ],
+            in: project.url,
+            preferences: project.preferences
+        )
+        #expect(result.completed)
+        let list = try await TempRepository.client.worktrees(in: project.url)
+        #expect(list.count == 1)
+        let branches = try await TempRepository.client.refs(in: project.url).map(\.name)
+        #expect(branches == ["main"])
     }
 }

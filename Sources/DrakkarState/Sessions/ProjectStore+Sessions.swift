@@ -14,7 +14,7 @@ extension ProjectStore {
     /// The folders whose sessions the Sessions mode lists: the project root, every workspace, and
     /// workspaces removed from the workspaces folder.
     var sessionScope: SessionScope {
-        let folder = app?.settings.worktreesFolder ?? WorktreeLayout().folder
+        let folder = app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
         return SessionScope(
             directories: [main.path] + workspaces.map(\.path),
             workspacesFolder: project.root.appending(path: folder, directoryHint: .isDirectory)
@@ -118,7 +118,7 @@ struct SessionPlaces {
     init(project: ProjectStore) {
         workspaces = project.workspaces.map { (PathKey.normalized($0.path), $0) }
         root = PathKey.normalized(project.project.root)
-        let folder = project.app?.settings.worktreesFolder ?? WorktreeLayout().folder
+        let folder = project.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
         workspacesRoot = PathKey.normalized(project.project.root.appending(path: folder, directoryHint: .isDirectory))
     }
 

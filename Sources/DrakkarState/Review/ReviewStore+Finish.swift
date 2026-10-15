@@ -344,7 +344,7 @@ extension ReviewStore {
     }
 
     /// Closes the workspace's tabs, then removes its folder; true when it is gone.
-    func remove(_ workspace: WorkspaceModel, branch: BranchDeletion) async -> Bool {
+    func remove(_ workspace: WorkspaceModel, branch: BranchChoice) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
         // The agent must not keep running in a folder that is about to disappear.
         for tab in project.tabs where tab.workspacePath == workspace.path {
@@ -355,19 +355,23 @@ extension ReviewStore {
         if target === workspace {
             pick(project.main)
         }
-        do {
-            try await project.services.worktrees.remove(
-                workspace.path,
-                branch: branch,
-                force: true,
-                in: project.project.root
-            )
-        } catch {
-            notice = .failure(title: "Workspace not deleted", detail: ProjectStore.message(of: error))
-            await project.refreshGit()
-            return false
+        var steps: [RemovalStep] = [.remove(workspace.path, force: .dirty)]
+        if let name = workspace.branch, branch != .keep {
+            steps.append(.deleteBranch(name, force: branch == .force))
         }
+        let preferences = project.app?.preferences(for: project.project.root)
+        let result = await project.services.worktrees.remove(
+            plan: steps,
+            in: project.project.root,
+            preferences: preferences ?? ProjectPreferences(root: project.project.root)
+        )
         await project.refreshGit()
+        for step in result.steps {
+            guard case .failed(let reason) = step.outcome else { continue }
+            let title = if case .deleteBranch = step.step { "Branch not deleted" } else { "Workspace not deleted" }
+            notice = .failure(title: title, detail: reason)
+            if case .remove = step.step { return false }
+        }
         return true
     }
 
@@ -460,7 +464,7 @@ extension ReviewStore {
                 return
             }
             let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
-            let prefix = project.app?.settings.branchPrefix ?? WorktreeLayout().branchPrefix
+            let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
             let refs = await project.branchRefs()
             let repository = await originName()
             let title =

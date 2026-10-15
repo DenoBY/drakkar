@@ -52,6 +52,31 @@ struct SettingsDecodingTests {
         #expect(try decode(#"{"shell": "/bin/zsh"}"#).shell == "/bin/zsh")
     }
 
+    @Test("The old .worktrees default moves to the new root; a custom relative folder stays in the repository")
+    func worktreesFolderMapping() throws {
+        let home = URL(filePath: "/Users/me", directoryHint: .isDirectory)
+        let old = try decode(#"{"worktreesFolder": ".worktrees"}"#)
+        #expect(old.worktreesFolder == WorktreeLocation.defaultRoot)
+        #expect(old.worktreesRoot(home: home)?.path(percentEncoded: false) == "/Users/me/.drakkar/worktrees/")
+        #expect(old.inRepositoryWorktreesFolder == ".worktrees")
+
+        let custom = try decode(#"{"worktreesFolder": "wt/"}"#)
+        #expect(custom.worktreesRoot(home: home) == nil)
+        #expect(custom.inRepositoryWorktreesFolder == "wt")
+
+        let absolute = try decode(#"{"worktreesFolder": "/Volumes/fast/ws"}"#)
+        #expect(absolute.worktreesRoot(home: home)?.path(percentEncoded: false) == "/Volumes/fast/ws/")
+        #expect(absolute.inRepositoryWorktreesFolder == ".worktrees")
+    }
+
+    @Test("Branch types default to BranchName's and read back; the merged-branch choice follows its setting")
+    func branchSettings() throws {
+        #expect(Settings().branchTypes == BranchName.defaultTypes)
+        #expect(try decode(#"{"branchTypes": ["feat", "bug"]}"#).branchTypes == ["feat", "bug"])
+        #expect(Settings().defaultBranchChoice == .ifMerged)
+        #expect(try decode(#"{"deleteBranchWhenMerged": false}"#).defaultBranchChoice == .keep)
+    }
+
     @Test("Data that is not an object fails")
     func notAnObject() {
         #expect(throws: DecodingError.self) { try decode("[1, 2]") }
