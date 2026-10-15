@@ -19,22 +19,29 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var copy: [String]
     /// True when `copy` comes from the repository (`.drakkar/workspace.json` or `.worktreeinclude`).
     package var copyFromRepository: Bool
-    /// The hash of the repository's commands; `nil` for Drakkar's own.
-    package var commandHash: String?
+    /// The repository's commands as written in its file; `nil` for Drakkar's own.
+    package var repositoryCommands: WorkspaceCommands?
     /// True when the repository's commands are approved.
     package var isApproved: Bool
     /// True when the user answered "Run this setup?" with Skip: the commands are not run and not asked again.
     package var isSkipped: Bool
+
+    /// An id of the repository's commands for display; `nil` for Drakkar's own.
+    package var commandHash: String? { repositoryCommands?.hash }
 }
 
 /// A repository setup waiting for "Run this setup?"; the new workspace's agent waits with it.
 package struct SetupApproval: Sendable, Hashable {
     package var workspace: URL
     package var command: String
-    package var hash: String
+    /// The setup and teardown the question shows; Run approves exactly this text.
+    package var commands: WorkspaceCommands
     package var agent: AgentKind
     /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
     package var startsAgent = true
+
+    /// The id the dialog answers with.
+    package var hash: String { commands.hash }
 }
 
 extension ProjectStore {
@@ -48,15 +55,15 @@ extension ProjectStore {
             teardown: settings.teardown,
             copy: settings.copy,
             copyFromRepository: settings.copyFromRepository,
-            commandHash: nil,
+            repositoryCommands: nil,
             isApproved: true,
             isSkipped: false
         )
-        if case .repository(let hash) = settings.commandSource {
+        if case .repository(let commands) = settings.commandSource {
             snapshot.source = .repoFile
-            snapshot.commandHash = hash
-            snapshot.isApproved = preferences.approvedCommandHashes.contains(hash)
-            snapshot.isSkipped = preferences.skippedCommandHashes.contains(hash)
+            snapshot.repositoryCommands = commands
+            snapshot.isApproved = preferences.approvedCommands.contains(commands)
+            snapshot.isSkipped = preferences.skippedCommands.contains(commands)
         }
         return snapshot
     }
@@ -86,16 +93,19 @@ extension ProjectStore {
         return trimmed
     }
 
-    /// Approves the repository's commands with this hash.
+    /// Answers "Run this setup?" with Run: approves the exact commands that question showed.
     ///
-    /// A setup waiting for it runs now and its agent starts. The teardown of the same file may run
-    /// from now on.
+    /// The setup waiting for it runs now and its agent starts. The teardown of the same file may run
+    /// from now on. An answer to a question no longer pending approves nothing.
+    ///
+    /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
-        updatePreferences { entry in
-            entry.skippedCommandHashes.removeAll { $0 == hash }
-            if !entry.approvedCommandHashes.contains(hash) { entry.approvedCommandHashes.append(hash) }
-        }
         guard let pending = setupApproval, pending.hash == hash else { return }
+        let commands = pending.commands
+        updatePreferences { entry in
+            entry.skippedCommands.removeAll { $0 == commands }
+            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+        }
         setupApproval = nil
         await runSetup(in: pending.workspace, agent: pending.agent, agentRuns: !pending.startsAgent)
     }
@@ -106,7 +116,7 @@ extension ProjectStore {
         guard let pending = setupApproval else { return }
         setupApproval = nil
         updatePreferences { entry in
-            if !entry.skippedCommandHashes.contains(pending.hash) { entry.skippedCommandHashes.append(pending.hash) }
+            if !entry.skippedCommands.contains(pending.commands) { entry.skippedCommands.append(pending.commands) }
         }
         setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: pending.workspace)
         if pending.startsAgent { startAgent(in: pending.workspace, agent: pending.agent) }

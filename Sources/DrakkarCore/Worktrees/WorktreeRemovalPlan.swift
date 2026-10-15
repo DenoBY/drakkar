@@ -91,7 +91,7 @@ package struct RemovalSummary: Sendable, Hashable {
 
 /// One thing the executor does to remove a worktree.
 package enum RemovalStep: Sendable, Hashable {
-    /// Runs the project's teardown command in the target.
+    /// Runs the project's teardown command in the target, after the worktrees nested in it are gone.
     case teardown(URL)
     /// Clears the worktree's lock (`git worktree unlock`).
     case unlock(URL)
@@ -185,9 +185,14 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         if (summary.losesWork && !choice.confirmedLosingWork) || (summary.isBusy && !choice.confirmedBusy) {
             return .needsConfirmation(summary)
         }
-        var steps: [RemovalStep] = hasTeardown ? [.teardown(targetWorktree.worktree.path)] : []
+        var steps: [RemovalStep] = []
         for entry in entries {
             let url = entry.worktree.worktree.path
+            // Teardown goes right before the target: a nested copy that fails to go stops the plan
+            // and leaves the workspace whole, its database and services still there.
+            if entry.isTarget, hasTeardown {
+                steps.append(.teardown(targetWorktree.worktree.path))
+            }
             if entry.worktree.lock != nil {
                 steps.append(.unlock(url))
             }

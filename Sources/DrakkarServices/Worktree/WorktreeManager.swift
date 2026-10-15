@@ -92,8 +92,8 @@ package enum SetupOutcome: Sendable, Hashable {
     /// The command comes from the repository's `.drakkar/workspace.json` and the user has not
     /// approved it; it did not run.
     ///
-    /// Approving means adding `hash` to `ProjectPreferences.approvedCommandHashes`.
-    case needsApproval(command: String, hash: String)
+    /// Approving means adding `commands` to `ProjectPreferences.approvedCommands`.
+    case needsApproval(command: String, commands: WorkspaceCommands)
 
     /// True when the command ran and succeeded.
     package var succeeded: Bool {

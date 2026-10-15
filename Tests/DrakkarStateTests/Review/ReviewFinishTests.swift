@@ -115,7 +115,7 @@ struct ReviewFinishTests {
         #expect(facts.outcome == .ready)
         await opened.review.runDelete(choice: facts.defaultChoice)
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
-        #expect(steps.first == .teardown(facts.removed.path))
+        #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
         #expect(removedFolders(opened) == ["agent-1", "fix"])
         guard case .deleted(let title, let detail, let teardownFailed) = opened.review.notice else {
             Issue.record("expected a teardown notice")

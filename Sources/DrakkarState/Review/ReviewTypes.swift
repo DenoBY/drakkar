@@ -479,7 +479,7 @@ package struct DeleteFacts {
     package var removed: RemovedWorktree
     /// Agents' copies and other worktrees removed with it, deepest first.
     package var children: [RemovedWorktree]
-    /// The project's teardown command, run in the workspace first; `nil` without one.
+    /// The project's teardown command, run in the workspace right before its folder goes; `nil` without one.
     package var teardown: String?
     /// The linked workspace the workspace belongs to, `nil` for an ordinary one: Delete then offers
     /// Delete both and Unlink (`ReviewRollback.dc.html`, block 5).
@@ -493,6 +493,10 @@ package struct DeleteFacts {
 
     /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
     package var lostWithBranch: Int { removed.uniqueCommits }
+
+    /// True when the workspace is at the tip a squash merge took: "when merged" deletes its branch
+    /// with `-D`, and only its own; the members of a link keep their branch unless merged or ticked.
+    package var isSquashedAtTip: Bool { snapshot.squashedAtTip }
 
     /// What the removal needs before it can run with ``defaultChoice``.
     package var outcome: DeleteOutcome { outcome(for: defaultChoice) }
@@ -549,7 +553,7 @@ package struct LinkedRemoval {
     package var removed: RemovedWorktree
     /// Agents' copies and other worktrees removed with it, deepest first.
     package var children: [RemovedWorktree]
-    /// Its project's teardown command, run in the worktree first; `nil` without one.
+    /// Its project's teardown command, run in the worktree right before its folder goes; `nil` without one.
     package var teardown: String?
     /// The agent of its tab when its project is open, `nil` without one.
     package var agent: AgentKind?

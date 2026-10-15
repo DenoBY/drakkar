@@ -12,6 +12,11 @@ struct RemovalSnapshot {
     var members: [RemovedWorktree]
     /// The project's teardown command when the target is a workspace.
     var teardown: String?
+    /// True when the target sits at the tip a squash merge took, with nothing outside it.
+    ///
+    /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
+    /// verified so; a linked member in another repository never is.
+    var squashedAtTip = false
 
     var hasTeardown: Bool { teardown != nil }
 
@@ -23,8 +28,18 @@ struct RemovalSnapshot {
         PathKey.normalized(member.path) == PathKey.normalized(target)
     }
 
+    /// `choice` as this removal applies it: "when merged" becomes `-D` at a verified squashed tip,
+    /// since `git branch -d` refuses a squashed branch.
+    func effective(_ choice: RemovalChoice) -> RemovalChoice {
+        guard squashedAtTip, choice.deleteBranch == .ifMerged else { return choice }
+        var forced = choice
+        forced.deleteBranch = .force
+        return forced
+    }
+
     /// Plans the removal with `choice`.
     func plan(_ choice: RemovalChoice) -> Result<WorktreeRemovalPlan, WorktreeRemovalPlanError> {
+        let choice = effective(choice)
         var facts: [URL: RemovalFacts] = [:]
         for member in members {
             facts[member.path] = RemovalFacts(
@@ -103,7 +118,7 @@ struct RemovalSnapshot {
             if !added.isEmpty {
                 return "New uncommitted files in \(member.name): " + added.sorted().joined(separator: ", ")
             }
-            let losesCommits = member.branch == nil || (isTarget(member) && choice.deleteBranch == .force)
+            let losesCommits = member.branch == nil || (isTarget(member) && effective(choice).deleteBranch == .force)
             if losesCommits, member.uniqueCommits > 0,
                 member.head != previous?.head || member.uniqueCommits > previous?.uniqueCommits ?? 0
             {
@@ -250,13 +265,11 @@ extension ReviewStore {
     func deleteFacts(of workspace: WorkspaceModel, mergedTip: String?) async throws -> DeleteFacts {
         guard let project else { throw CancellationError() }
         let facts = try await copyFacts(of: workspace, base: mainBranch)
-        let snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
+        var snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
         guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
-        var choice = RemovalChoice(deleteBranch: project.app?.settings.defaultBranchChoice ?? .ifMerged)
-        if choice.deleteBranch == .ifMerged, let mergedTip, removed.head == mergedTip, removed.uniqueCommits == 0 {
-            // `git branch -d` refuses a squashed branch; at the squashed tip every change is in main.
-            choice.deleteBranch = .force
-        }
+        let choice = RemovalChoice(deleteBranch: project.app?.settings.defaultBranchChoice ?? .ifMerged)
+        // At the squashed tip every change is in main; the members of a link keep `choice` as it is.
+        snapshot.squashedAtTip = mergedTip != nil && removed.head == mergedTip && removed.uniqueCommits == 0
         let link = project.app?.link(of: workspace)
         var linked: [LinkedRemoval] = []
         if let link {
@@ -328,14 +341,11 @@ extension ReviewStore {
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
+            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
             var reasons = busy[entry.worktree.path] ?? []
-            if context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
-                if isTarget {
-                    // Delete closes the workspace's own tabs first; their shells and agents are the processes inside.
-                    reasons.removeAll { if case .process = $0 { true } else { false } }
-                } else {
-                    reasons.append(.drakkarTab)
-                }
+            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
+            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
+                reasons.append(.drakkarTab)
             }
             members.append(
                 try await removedWorktree(

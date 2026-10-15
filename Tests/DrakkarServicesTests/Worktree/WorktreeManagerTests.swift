@@ -182,6 +182,25 @@ struct WorktreeManagerTests {
         #expect(reports.withLock { $0.last } == CopyProgress(files: 50, bytes: 5_000))
     }
 
+    @Test("A folder with a .git entry is never copied, even inside a matched folder; it is reported")
+    func nestedRepositoryNotCopied() async throws {
+        var project = try await project()
+        try project.repo.write(".claude/settings.local.json", "{}\n")
+        try project.repo.write(".claude/worktrees/agent-a1/.git", "gitdir: /elsewhere\n")
+        try project.repo.write(".claude/worktrees/agent-a1/draft.txt", "draft\n")
+        try project.repo.write("vendor/lib/.git/HEAD", "ref: refs/heads/main\n")
+        try project.repo.write("vendor/lib/code.txt", "code\n")
+        project.preferences.copyPaths = [".claude/", "vendor/lib/"]
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
+        #expect(!project.repo.exists(".claude/worktrees/agent-a1", in: path))
+        #expect(!project.repo.exists("vendor/lib", in: path))
+        let skipped = created.failedCopies.filter { $0.reason == WorkspaceCopier.nestedRepositoryReason }.map(\.path)
+        #expect(skipped.sorted() == [".claude/worktrees/agent-a1", "vendor/lib"])
+    }
+
     @Test("The repository's .worktreeinclude decides what is copied")
     func worktreeInclude() async throws {
         var project = try await project()
@@ -207,20 +226,25 @@ struct WorktreeManagerTests {
         #expect(project.repo.read("setup.txt", in: created.workspace.path) == "ws-1 1 \(home)\n")
     }
 
-    @Test("Setup from .drakkar/workspace.json runs only once its hash is approved")
+    @Test("Setup from .drakkar/workspace.json runs only once its exact text is approved")
     func repositorySetupNeedsApproval() async throws {
         var project = try await project()
         try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch ran.txt"}"#)
         try await project.repo.commitAll("workspace settings")
         project.preferences.setupCommand = "touch preferences.txt"
-        let hash = WorkspaceConfig.commandHash(setup: "touch ran.txt", teardown: nil)
+        let commands = WorkspaceCommands(setup: "touch ran.txt", teardown: nil)
 
         let first = try await create(in: project)
-        #expect(first.setup == .needsApproval(command: "touch ran.txt", hash: hash))
+        #expect(first.setup == .needsApproval(command: "touch ran.txt", commands: commands))
         #expect(!project.repo.exists("ran.txt", in: first.workspace.path))
         #expect(!project.repo.exists("preferences.txt", in: first.workspace.path))
 
-        project.preferences.approvedCommandHashes = [hash]
+        // Other text is not an approval, however close.
+        project.preferences.approvedCommands = [WorkspaceCommands(setup: "touch ran.txt ", teardown: nil)]
+        let refused = try await create(in: project)
+        #expect(refused.setup == .needsApproval(command: "touch ran.txt", commands: commands))
+
+        project.preferences.approvedCommands = [commands]
         let second = try await create(in: project)
         #expect(second.setup?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: second.workspace.path))

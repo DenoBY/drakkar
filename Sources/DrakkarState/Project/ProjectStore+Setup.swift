@@ -87,13 +87,13 @@ extension ProjectStore {
     func finishSetup(_ outcome: SetupOutcome?, in path: URL, agent: AgentKind, agentRuns: Bool) {
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
-        case .needsApproval(let command, let hash):
+        case .needsApproval(let command, let commands):
             // An earlier question still open gives way: its agent starts without the setup.
             skipSetup()
             setupApproval = SetupApproval(
                 workspace: path,
                 command: command,
-                hash: hash,
+                commands: commands,
                 agent: agent,
                 startsAgent: !agentRuns
             )
@@ -173,12 +173,12 @@ extension ProjectStore {
         let agent = AgentKind.claude
         let settings = workspaceSettings()
         // Run setup now is not "Run this setup?": the repository's commands are asked about again.
-        if settings.source == .repoFile, let hash = settings.commandHash, !settings.isApproved {
+        if settings.source == .repoFile, let commands = settings.repositoryCommands, !settings.isApproved {
             skipSetup()
             setupApproval = SetupApproval(
                 workspace: path,
                 command: settings.setup ?? skipped.command,
-                hash: hash,
+                commands: commands,
                 agent: agent,
                 startsAgent: false
             )

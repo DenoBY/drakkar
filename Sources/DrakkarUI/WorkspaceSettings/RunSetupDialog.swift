@@ -21,7 +21,6 @@ private enum RunSetupMetrics {
 enum RunSetupDialog {
     /// "Run this setup?": the repository's setup and teardown, Run or Skip.
     static func make(_ approval: SetupApproval, project: ProjectStore) -> DialogView {
-        let settings = project.workspaceSettings()
         let name = project.workspace(at: approval.workspace)?.name ?? approval.workspace.lastPathComponent
         let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
         let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
@@ -31,7 +30,11 @@ enum RunSetupDialog {
             " in the repository, not from you. Drakkar runs them in \(name) \(when), and the teardown before Delete."
         )
         var parts: [NSView] = [intro, LabeledCode(label: "Setup", code: approval.command)]
-        if let teardown = settings.teardown { parts.append(LabeledCode(label: "Teardown", code: teardown)) }
+        // The teardown Run approves, not one read later: the file may have changed since.
+        if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            parts.append(LabeledCode(label: "Teardown", code: teardown))
+        }
         parts.append(
             TextLabel(
                 "Remembered for \(project.project.name). Ask again when the command changes.",

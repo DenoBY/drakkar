@@ -26,6 +26,62 @@ struct WorkspaceFilesTests {
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n/.worktrees/\n")
     }
 
+    @Test("An info/exclude that cannot be read, or is not text, is left as it was")
+    func excludeUnreadable() async throws {
+        let exclude = try folder().appending(path: "exclude")
+        let binary = Data([0x2F, 0xFF, 0xFE, 0x0A])
+        try binary.write(to: exclude)
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+        }
+        #expect(try Data(contentsOf: exclude) == binary)
+
+        try Data("# mine\n".utf8).write(to: exclude)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o000],
+            ofItemAtPath: exclude.path(percentEncoded: false)
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o644],
+                ofItemAtPath: exclude.path(percentEncoded: false)
+            )
+        }
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+        }
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644],
+            ofItemAtPath: exclude.path(percentEncoded: false)
+        )
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n")
+    }
+
+    @Test("A symlinked info/exclude is written at its target, which keeps its permissions")
+    func excludeSymlink() async throws {
+        let base = try folder()
+        let target = base.appending(path: "shared-exclude")
+        try Data("# mine\n".utf8).write(to: target)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o640],
+            ofItemAtPath: target.path(percentEncoded: false)
+        )
+        let link = base.appending(path: "info/exclude")
+        try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        try await WorkspaceFiles.setExcluded(true, excludeFile: link)
+        let linkPath = link.path(percentEncoded: false)
+        #expect(
+            try FileManager.default.destinationOfSymbolicLink(atPath: linkPath) == target.path(percentEncoded: false)
+        )
+        #expect(try String(contentsOf: target, encoding: .utf8) == "# mine\n/.drakkar/\n")
+        let permissions = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))[
+            .posixPermissions
+        ]
+        #expect((permissions as? NSNumber)?.intValue == 0o640)
+    }
+
     @Test("A new workspace.json is written once and never overwritten")
     func createConfig() async throws {
         let project = try folder()

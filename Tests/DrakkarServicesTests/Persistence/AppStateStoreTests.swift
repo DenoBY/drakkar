@@ -95,6 +95,25 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(folder: app).load() == state)
     }
 
+    @Test("Approved and skipped commands survive as exact text; hash-only approvals of older builds are dropped")
+    func commandApprovals() throws {
+        let approved = WorkspaceCommands(setup: "make up", teardown: "make down")
+        let skipped = WorkspaceCommands(setup: "npm ci", teardown: nil)
+        let entry = ProjectPreferences(root: Self.root, approvedCommands: [approved], skippedCommands: [skipped])
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded.approvedCommands == [approved])
+        #expect(decoded.skippedCommands == [skipped])
+
+        let old = #"""
+            {"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync",
+             "approvedCommandHashes": ["\#(approved.hash)"], "skippedCommandHashes": ["\#(skipped.hash)"]}
+            """#
+        let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(migrated.approvedCommands.isEmpty)
+        #expect(migrated.skippedCommands.isEmpty)
+        #expect(migrated.setupCommand == "uv sync")
+    }
+
     @Test("Tabs of closed projects survive a save and load")
     func closedProjects() async throws {
         let folder = try TempFolder()

@@ -100,6 +100,7 @@ extension ReviewStore {
             return
         }
         closeDialog()
+        closeTabs(in: fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members, app: app)
         // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
         await app.unlink(link.id)
         var memberNotice: ReviewNotice?
@@ -116,16 +117,22 @@ extension ReviewStore {
         if notice == nil { notice = memberNotice }
     }
 
-    /// Closes the tabs in the member's worktrees, wherever its project is open, and runs its plan.
-    private func removeMember(_ member: LinkedRemoval, steps: [RemovalStep], app: AppStore) async -> RemovalResult {
-        let root = member.projectRoot
-        let keys = Set(member.snapshot.members.map { PathKey.normalized($0.path) })
-        if let store = app.project(at: root) {
-            // Agents must not keep running in folders that are about to disappear.
+    /// Closes every tab in `worktrees`, in whichever open project holds it.
+    ///
+    /// Done for all members before the first step: the primary's claude writes into the other
+    /// members through `--add-dir`, so it must not run while any of them is torn down.
+    private func closeTabs(in worktrees: [RemovedWorktree], app: AppStore) {
+        let keys = Set(worktrees.map { PathKey.normalized($0.path) })
+        for store in app.projects {
             for tab in store.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
                 store.removeTab(tab)
             }
         }
+    }
+
+    /// Runs the plan of a member whose tabs are already closed.
+    private func removeMember(_ member: LinkedRemoval, steps: [RemovalStep], app: AppStore) async -> RemovalResult {
+        let root = member.projectRoot
         guard let services = project?.services else { return RemovalResult(skipped: steps) }
         let result = await services.worktrees.remove(plan: steps, in: root, preferences: app.preferences(for: root))
         await app.project(at: root)?.refreshGit()

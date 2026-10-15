@@ -3,7 +3,7 @@ import Foundation
 /// A project's workspace settings: what to run when a workspace is made and removed, what to copy into it.
 ///
 /// Read from `.drakkar/workspace.json`, plus `.worktreeinclude` for the copy list. Commands from the
-/// repository run only after the user approves them; `commandHash` remembers that approval.
+/// repository run only after the user approves them; ``WorkspaceCommands`` is what is remembered.
 package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package var setup: String?
     package var teardown: String?
@@ -54,10 +54,35 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
 
-    /// Returns a stable key for a setup and teardown pair; a changed command gets a new key.
+    /// The setup and teardown pair as written in the file, the unit the user approves.
+    package var commands: WorkspaceCommands {
+        WorkspaceCommands(setup: setup, teardown: teardown)
+    }
+
+    /// Returns a short key for a setup and teardown pair; a changed command gets a new key.
+    ///
+    /// Only an id for a pending question: a 64-bit hash can be forged, so approvals compare the text.
     package static func commandHash(setup: String?, teardown: String?) -> String {
         // The length prefix keeps a text moved from one command to the other from hashing the same.
         let setup = setup ?? ""
         return FNV1a.hex64("\(setup.utf8.count):\(setup)\(teardown ?? "")")
+    }
+}
+
+/// The setup and teardown of `.drakkar/workspace.json` exactly as the user saw them in "Run this setup?".
+///
+/// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again.
+package struct WorkspaceCommands: Sendable, Hashable, Codable {
+    package var setup: String?
+    package var teardown: String?
+
+    package init(setup: String?, teardown: String?) {
+        self.setup = setup
+        self.teardown = teardown
+    }
+
+    /// `WorkspaceConfig.commandHash` of the pair, an id for the question, never a proof of approval.
+    package var hash: String {
+        WorkspaceConfig.commandHash(setup: setup, teardown: teardown)
     }
 }

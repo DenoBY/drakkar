@@ -58,9 +58,9 @@ extension ProjectStore {
             notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
-        let hash = WorkspaceConfig.commandHash(setup: settings.setup, teardown: settings.teardown)
+        let commands = config.commands
         updatePreferences { entry in
-            if !entry.approvedCommandHashes.contains(hash) { entry.approvedCommandHashes.append(hash) }
+            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
         return true
     }
@@ -93,6 +93,10 @@ extension ProjectStore {
     private static func fileMessage(of error: any Error) -> String {
         if case WorkspaceFilesError.writeFailed(let path, let reason) = error {
             return "Could not write \((path as NSString).abbreviatingWithTildeInPath): \(reason)"
+        }
+        if case WorkspaceFilesError.readFailed(let path, let reason) = error {
+            return
+                "Could not read \((path as NSString).abbreviatingWithTildeInPath), so it was left as it was: \(reason)"
         }
         return message(of: error)
     }

@@ -130,6 +130,26 @@ struct WorktreeEdgeCaseTests {
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
     }
 
+    @Test("A process Drakkar started in the folder, as a tab's shell or a setup, is not a reason to ask")
+    func ownProcessInside() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        // Without a tab nothing tells the process apart but its parent.
+        for tab in project.tabs(for: workspace) { project.removeTab(tab) }
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["300"]
+        child.currentDirectoryURL = workspace.path
+        try child.run()
+        defer { child.terminate() }
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(!facts.removed.busy.contains { if case .process = $0 { true } else { false } })
+        #expect(facts.outcome == .ready)
+    }
+
     @Test("A process started outside Drakkar in a workspace with a Drakkar tab still needs a confirmation")
     func outsideProcessWithTab() async throws {
         let disk = try await DiskWorkspaces()
@@ -141,15 +161,8 @@ struct WorktreeEdgeCaseTests {
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
         let facts = try review.deleteDialog()
-        withKnownIssue(
-            """
-            removalSnapshot (ReviewStore+Delete.swift:332) drops every process inside the target when it has \
-            a Drakkar tab, assuming they are the tab's shell and agent; a dev server started in another \
-            terminal goes without a question. Telling them apart needs the process tree (children of Drakkar).
-            """
-        ) {
-            #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == server } else { false } })
-        }
+        #expect(facts.removed.busy.contains { if case .process(let pid, _) = $0 { pid == server } else { false } })
+        #expect(facts.outcome != .ready)
     }
 
     @Test("A nested copy whose folder is gone goes with the workspace, git's entry for it too")

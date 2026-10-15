@@ -348,6 +348,19 @@ struct ReviewStoreTests {
         #expect(detail.contains("new.py"))
     }
 
+    @Test("Delete after a merge keeps a workspace whose files appear between the last check and the removal read")
+    func deleteAfterMergeWithLateFiles() async throws {
+        let result = try await mergeAndDelete(.mergeCommit) { $0.untrackedOnRemovalRead = ["late.py"] }
+        #expect(result.removed.isEmpty)
+        #expect(result.workspaces == 1)
+        guard case .failure(let title, let detail) = result.notice else {
+            Issue.record("expected a notice that the workspace was kept")
+            return
+        }
+        #expect(title == "Merged; fix kept")
+        #expect(detail.contains("late.py"))
+    }
+
     @Test("Delete does nothing when the workspace changed after the dialog listed what is lost")
     func deleteChangedWorkspace() async throws {
         let setup = try #require(await reviewed())

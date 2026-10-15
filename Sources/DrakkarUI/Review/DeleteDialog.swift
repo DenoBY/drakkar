@@ -77,7 +77,7 @@ final class DeleteDialog {
 
     /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
     private var isBranchMerged: Bool {
-        facts.removed.mergedIntoBase || facts.defaultChoice.deleteBranch == .force
+        facts.removed.mergedIntoBase || facts.isSquashedAtTip
     }
 
     /// The other members of a linked workspace whose branch is not in their base.

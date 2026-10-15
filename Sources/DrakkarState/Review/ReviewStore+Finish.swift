@@ -228,6 +228,16 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return false }
+        // The agent may have written files since the check above: only what the Merge dialog listed is
+        // agreed to be lost. Nested copies' folders it listed are not the workspace's own files here.
+        let unseen = Set(removal.removed.uncommitted).subtracting(facts.uncommittedInWorkspace)
+        if !unseen.isEmpty {
+            notice = .failure(
+                title: "Merged; \(workspace.name) kept",
+                detail: "New uncommitted files: " + unseen.sorted().joined(separator: ", ")
+            )
+            return false
+        }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
         guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
             notice = .failure(

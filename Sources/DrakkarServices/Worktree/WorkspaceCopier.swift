@@ -11,12 +11,22 @@ struct WorkspaceCopier: Sendable {
 
     let runner: any ProcessRunner
 
+    /// The reason given for a folder skipped because it is a repository or a worktree of its own.
+    static let nestedRepositoryReason = "a git repository or worktree of its own; not copied"
+
+    /// True when `folder` has a `.git` file, folder or link: another checkout, not the project's files.
+    static func holdsRepository(_ folder: String) -> Bool {
+        var info = stat()
+        return lstat(folder + "/.git", &info) == 0
+    }
+
     /// Copies the untracked files of the main checkout that match `patterns` into `workspace`.
     ///
     /// Git matches the patterns (gitignore syntax, `!` negations included) and names a wholly
     /// matched folder once, so `node_modules/` is one clone call, not a listing of every file.
-    /// Nested repositories and worktrees are never entered. A path the workspace already has
-    /// is left alone.
+    /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
+    /// even inside a matched folder such as `.claude/`: it is listed in the failures with
+    /// ``nestedRepositoryReason``. A path the workspace already has is left alone.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.
@@ -108,6 +118,10 @@ struct WorkspaceCopier: Sendable {
             return
         }
         let isFolder = (info.st_mode & S_IFMT) == S_IFDIR
+        if isFolder, holdsRepository(source) {
+            tally.fail(relative, reason: nestedRepositoryReason)
+            return
+        }
         let state = copyfile_state_alloc()
         defer { copyfile_state_free(state) }
         // COPYFILE_CLONE falls back to a plain copy off APFS; in a folder it clones file by file.
@@ -125,6 +139,10 @@ struct WorkspaceCopier: Sendable {
             copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(tally).toOpaque())
             let status = copyfile(source, destination.path(percentEncoded: false), state, flags)
             return (status, errno)
+        }
+        // `copyfile` makes a skipped folder before it asks; an empty one is all that is left of it.
+        for skipped in tally.takeSkippedFolders() where skipped.hasPrefix(source + "/") {
+            rmdir(destination.path(percentEncoded: false) + skipped.dropFirst(source.count))
         }
         if status != 0 {
             // The callback has named the files that failed inside a folder already.
@@ -146,6 +164,8 @@ private final class CopyTally {
 
     private(set) var progress = CopyProgress()
     private(set) var failures: [FailedCopy] = []
+    /// Absolute paths of the folders the callback skipped as repositories, since the last take.
+    private var skippedFolders: [String] = []
     private let rootPath: String
     private let report: (@Sendable (CopyProgress) -> Void)?
     private var lastReport = ContinuousClock.now
@@ -169,6 +189,17 @@ private final class CopyTally {
         }
     }
 
+    /// Records a folder skipped as a repository: a failure, and an empty folder to remove afterwards.
+    func skipRepository(_ path: String) {
+        skippedFolders.append(path)
+        fail(path, reason: WorkspaceCopier.nestedRepositoryReason)
+    }
+
+    func takeSkippedFolders() -> [String] {
+        defer { skippedFolders = [] }
+        return skippedFolders
+    }
+
     /// Records a failure; an absolute path inside the project becomes relative to it.
     func fail(_ path: String, reason: String) {
         let relative = path.hasPrefix(rootPath) ? String(path.dropFirst(rootPath.count)) : path
@@ -187,6 +218,12 @@ private let copyStatus: copyfile_callback_t = { what, stage, _, source, _, conte
         return COPYFILE_QUIT
     }
     switch (what, stage) {
+    case (COPYFILE_RECURSE_DIR, COPYFILE_START):
+        // An agent's worktree under a copied `.claude/` would be a second checkout sharing the git data.
+        if let source, WorkspaceCopier.holdsRepository(String(cString: source)) {
+            tally.skipRepository(String(cString: source))
+            return COPYFILE_SKIP
+        }
     case (COPYFILE_RECURSE_FILE, COPYFILE_FINISH):
         var info = stat()
         let size = source.map { lstat($0, &info) == 0 ? Int64(info.st_size) : 0 } ?? 0
