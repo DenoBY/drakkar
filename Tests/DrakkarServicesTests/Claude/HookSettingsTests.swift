@@ -24,9 +24,15 @@ struct HookSettingsTests {
         return handlers[0]
     }
 
-    @Test("The file holds only hooks: no statusLine or other settings")
-    func onlyHooks() throws {
-        #expect(Array(try settings().keys) == ["hooks"])
+    @Test("The file holds only hooks and worktree: no statusLine or other settings")
+    func onlyHooksAndWorktree() throws {
+        #expect(try settings().keys.sorted() == ["hooks", "worktree"])
+    }
+
+    @Test("Worktrees branch from the workspace HEAD, not origin/<default>")
+    func worktreeBaseRef() throws {
+        let worktree = try #require(try settings()["worktree"] as? [String: Any])
+        #expect(worktree["baseRef"] as? String == "head")
     }
 
     @Test("Status events are http hooks to the endpoint with env-interpolated headers")
