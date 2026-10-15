@@ -41,20 +41,40 @@ final class DiskWorkspaces {
     let settings = FakeSettings()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
+    /// The services' hook server and process runner; a silent fake and the harness's runner unless a test passes its own.
+    private let hookServer: any HookServer
+    private let serviceRunner: any ProcessRunner
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Creates the repositories, each with one commit on `main`.
     ///
-    /// - Parameter repositories: Folder names; a name may hold `/` for a repository deeper down.
+    /// - Parameters:
+    ///   - repositories: Folder names; a name may hold `/` for a repository deeper down.
+    ///   - hookServer: The app's hook server; a fake that never reports by default.
+    ///   - serviceRunner: The runner of the app's services; the harness's own by default.
     /// - Throws: When a folder or a git command fails.
-    init(repositories: [String] = ["repo"]) async throws {
+    init(
+        repositories: [String] = ["repo"],
+        hookServer: any HookServer = FakeHookServer(),
+        serviceRunner: (any ProcessRunner)? = nil
+    ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
-        app = AppStore(services: Self.services(base: base, runner: runner, settings: settings, appState: appState))
+        self.hookServer = hookServer
+        self.serviceRunner = serviceRunner ?? runner
+        app = AppStore(
+            services: Self.services(
+                base: base,
+                runner: self.serviceRunner,
+                hookServer: hookServer,
+                settings: settings,
+                appState: appState
+            )
+        )
         center = Self.reviewCenter()
         for name in repositories {
             let repo = base.appending(path: name, directoryHint: .isDirectory)
@@ -72,7 +92,8 @@ final class DiskWorkspaces {
 
     private static func services(
         base: URL,
-        runner: SystemProcessRunner,
+        runner: any ProcessRunner,
+        hookServer: any HookServer,
         settings: FakeSettings,
         appState: FakeAppState
     ) -> StoreServices {
@@ -82,7 +103,7 @@ final class DiskWorkspaces {
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
             claudeLocator: FakeLocator(),
-            hookServer: FakeHookServer(),
+            hookServer: hookServer,
             sessions: FakeSessions(),
             settings: settings,
             appState: appState,
@@ -110,7 +131,15 @@ final class DiskWorkspaces {
     /// Starts a new app store on what the current one saved, as a relaunch does.
     func relaunch() async {
         appState.saved.withLock { $0 = app.snapshot() }
-        app = AppStore(services: Self.services(base: base, runner: runner, settings: settings, appState: appState))
+        app = AppStore(
+            services: Self.services(
+                base: base,
+                runner: serviceRunner,
+                hookServer: hookServer,
+                settings: settings,
+                appState: appState
+            )
+        )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
     }
