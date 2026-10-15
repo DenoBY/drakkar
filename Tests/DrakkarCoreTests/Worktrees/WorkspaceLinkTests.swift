@@ -43,6 +43,23 @@ struct WorkspaceLinkTests {
         #expect(Self.link.state(worktrees: [:]) == .unlinked(missing: [Self.backTree, Self.frontTree]))
     }
 
+    @Test("The session context names every other member, its repository, branch and changed files when counted")
+    func sessionContext() {
+        #expect(
+            Self.link.sessionContext(at: Self.backTree, changedFiles: [Self.frontTree: 1])
+                == """
+                This is a linked workspace ws-3.
+                Also part of this task: /Users/dev/.drakkar/worktrees/links/ws-3/frontend (repository frontend, \
+                branch feature/auth, 1 file changed). It is a separate git repository: commit its changes there.
+                """
+        )
+        let uncounted = Self.link.sessionContext(at: Self.frontTree, changedFiles: [:])
+        #expect(uncounted?.contains("(repository backend, branch feature/auth).") == true)
+        var alone = Self.link
+        alone.members.removeLast()
+        #expect(alone.sessionContext(at: Self.backTree, changedFiles: [:]) == nil)
+    }
+
     @Test("A pane in a member gets the link's name and number and the other members' paths")
     func environment() {
         #expect(

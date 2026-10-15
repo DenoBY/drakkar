@@ -297,6 +297,7 @@ struct FakeHookServer: HookServer {
     }
 
     func stop() async {}
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
 }
 
 struct FakeSessions: SessionStore {

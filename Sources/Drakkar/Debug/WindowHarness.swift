@@ -728,6 +728,7 @@ private struct DemoHookServer: HookServer {
     }
 
     func stop() async {}
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
 }
 
 private struct DemoSessions: SessionStore {

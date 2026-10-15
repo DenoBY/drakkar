@@ -64,6 +64,32 @@ package struct WorkspaceLink: Sendable, Hashable, Codable, Identifiable {
         WorkspaceEnvironment.variables(name: name, linked: others(than: worktree))
     }
 
+    /// Returns what Claude learns when a session starts in `worktree`: the other members of the task.
+    ///
+    /// `--add-dir` gives Claude the folders and their `CLAUDE.md`, not the fact that each is its own
+    /// repository on the link's branch, so this says it.
+    ///
+    /// - Parameters:
+    ///   - worktree: The member the session runs in.
+    ///   - changedFiles: Uncommitted files by member worktree; a member without a count is told without one.
+    /// - Returns: The text, `nil` when no other member is in the link.
+    package func sessionContext(at worktree: URL, changedFiles: [URL: Int]) -> String? {
+        let others = others(than: worktree)
+        guard !others.isEmpty else { return nil }
+        let lines = others.map { member in
+            var facts = [
+                "repository \(member.projectRoot.standardizedFileURL.lastPathComponent)",
+                "branch \(branch)",
+            ]
+            if let count = changedFiles[member.worktree] {
+                facts.append(count == 1 ? "1 file changed" : "\(count) files changed")
+            }
+            return "Also part of this task: \(WorkspaceEnvironment.path(of: member.worktree))"
+                + " (\(facts.joined(separator: ", "))). It is a separate git repository: commit its changes there."
+        }
+        return (["This is a linked workspace \(name)."] + lines).joined(separator: "\n")
+    }
+
     /// Checks that every member's worktree is still a worktree of its repository.
     ///
     /// The branch is not compared: Push renames `ws-N` before the link learns the new name.

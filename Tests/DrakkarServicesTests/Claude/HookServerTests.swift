@@ -168,6 +168,34 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("SessionStart of a pane with context gets it as the hook's JSON output; other events and panes get empty replies")
+    func sessionContext() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideSessionContext { agentID in agentID == "linked" ? "This is a linked workspace ws-3." : nil }
+        let start = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"startup"}"#.utf8)
+
+        let (status, reply) = try await post(start, to: endpoint, token: "t0k", agent: "linked")
+        #expect(status == 200)
+        let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
+        let output = try #require(json["hookSpecificOutput"] as? [String: String])
+        #expect(output == ["hookEventName": "SessionStart", "additionalContext": "This is a linked workspace ws-3."])
+        #expect(await nextEvent(of: server)?.name == .sessionStart)
+
+        #expect(try await post(start, to: endpoint, token: "t0k", agent: "plain").1.isEmpty)
+        #expect(try await post(body, to: endpoint, token: "t0k", agent: "linked").1.isEmpty)
+        await server.stop()
+    }
+
+    @Test("The SessionStart output is the documented hookSpecificOutput object")
+    func sessionStartOutput() {
+        let output = RequestHandler.sessionStartOutput("Also \"here\"/there")
+        #expect(
+            String(bytes: output, encoding: .utf8)
+                == #"{"hookSpecificOutput":{"additionalContext":"Also \"here\"/there","hookEventName":"SessionStart"}}"#
+        )
+    }
+
     /// The next event, `nil` when none arrives within `limit`.
     private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> HookEvent? {
         await withTaskGroup(of: HookEvent?.self) { group in

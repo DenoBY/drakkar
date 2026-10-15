@@ -31,6 +31,8 @@ package struct ShellIntegration: Sendable, Hashable {
     package static let paneID = "DRAKKAR_PANE_ID"
     /// Folder of the shim, for the shell functions.
     package static let binVariable = "DRAKKAR_BIN"
+    /// The other worktrees of a linked workspace, one per line; the shim passes each with `--add-dir`.
+    package static let addDirsVariable = "DRAKKAR_ADD_DIRS"
     /// Shim paths a run already went through, so two Drakkars' shims never call each other forever.
     static let visitedShims = "DRAKKAR_SHIMS"
     /// bash imports a function `claude` from this variable in every mode, `--posix` included.
@@ -48,9 +50,15 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - paneID: The pane's `agentID`, which hook requests carry back.
     ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
     ///   - inherited: The environment the pane would get otherwise.
+    ///   - additionalDirectories: The other worktrees of the linked workspace the pane runs in.
     /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
     ///   included; `.zshenv` here passes control back to Ghostty's integration.
-    package func environment(paneID: String, shell: String?, inherited: [String: String]) -> [String: String] {
+    package func environment(
+        paneID: String,
+        shell: String?,
+        inherited: [String: String],
+        additionalDirectories: [URL] = []
+    ) -> [String: String] {
         let bin = binDirectory.path(percentEncoded: false).trimmingSuffix("/")
         var variables = [
             Self.paneID: paneID,
@@ -60,6 +68,8 @@ package struct ShellIntegration: Sendable, Hashable {
             // A Drakkar started from a claude pane inherits that pane's id; the shim would take the
             // shell for a nested run and skip the hooks. libghostty cannot unset, so it is emptied.
             ClaudeEnvironment.agentID: "",
+            // Emptied when not linked, for the same reason: a Drakkar started from a linked pane has it.
+            Self.addDirsVariable: additionalDirectories.map { $0.path(percentEncoded: false) }.joined(separator: "\n"),
         ]
         if Self.isZsh(shell ?? inherited["SHELL"]) {
             variables["ZDOTDIR"] = zshDirectory.path(percentEncoded: false).trimmingSuffix("/")
@@ -122,9 +132,12 @@ package struct ShellIntegration: Sendable, Hashable {
     /// to runs that can be a session in this pane: not to `-p`/`--print`, not when the user passes
     /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
     /// that already reports. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
+    /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
+    /// user passes `--add-dir` themselves.
     func shimScript(endpoint: HookEndpoint, settingsFile: URL, fallbacks: [String]) -> String {
         let quote = ShellQuote.word
         let loopback = ClaudeLauncher.loopbackHosts.joined(separator: ",")
+        let addDir = ClaudeLauncher.addDirOption
         return """
             #!/bin/sh
             # Written by Drakkar on every launch; do not edit. Runs your claude with Drakkar's hooks
@@ -159,10 +172,12 @@ package struct ShellIntegration: Sendable, Hashable {
             if [ -z "${\(Self.paneID)-}" ] || [ -n "${\(ClaudeEnvironment.agentID)-}" ]; then
               exec "$real" "$@"
             fi
+            add_dirs=${\(Self.addDirsVariable)-}
             for arg in "$@"; do
               case $arg in
                 --) break ;;
                 --settings | --settings=* | -p | --print) exec "$real" "$@" ;;
+                \(addDir) | \(addDir)=*) add_dirs= ;;
               esac
             done
             export \(ClaudeEnvironment.agentID)="$\(Self.paneID)"
@@ -172,7 +187,19 @@ package struct ShellIntegration: Sendable, Hashable {
             no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
-            exec "$real" --settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
+            set -- --settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
+            if [ -n "$add_dirs" ]; then
+              export \(ClaudeEnvironment.additionalDirectoriesClaudeMD)=1
+              kept=$#
+              set -f
+              IFS='\n'
+              for dir in $add_dirs; do set -- "$@" \(addDir) "$dir"; done
+              IFS=$old_ifs
+              set +f
+              # The folders go first: --add-dir takes several values, and the option after them ends the list.
+              while [ "$kept" -gt 0 ]; do set -- "$@" "$1"; shift; kept=$((kept - 1)); done
+            fi
+            exec "$real" "$@"
 
             """
     }

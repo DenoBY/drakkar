@@ -62,7 +62,7 @@ struct HookSettingsTests {
         #expect(hooks["Notification"] == nil)
     }
 
-    @Test("SessionStart, which has no http hooks, posts with curl and prints nothing")
+    @Test("SessionStart, which has no http hooks, posts with curl")
     func sessionStartCommand() throws {
         let hook = try handler("SessionStart")
         #expect(hook["type"] as? String == "command")
@@ -72,10 +72,11 @@ struct HookSettingsTests {
         #expect(command.contains(#"header = "X-Drakkar-Token: ${DRAKKAR_TOKEN}""#))
         #expect(command.contains("-K /dev/fd/3"))
         #expect(command.contains("--data-binary @-"))
+        #expect(command.contains("curl -s -f "))
         #expect(command.hasSuffix("exit 0"))
     }
 
-    @Test("The SessionStart command passes the token in a config, not in the arguments")
+    @Test("The SessionStart command passes the token in a config, not in the arguments, and prints only the reply")
     func sessionStartCommandRuns() async throws {
         let folder = try TempFolder()
         let arguments = folder.url.appending(path: "arguments.txt").path(percentEncoded: false)
@@ -86,7 +87,8 @@ struct HookSettingsTests {
             printf '%s\\n' "$@" > '\(arguments)'
             while [ $# -gt 0 ]; do [ "$1" = -K ] && cat "$2" > '\(captured)'; shift; done
             cat >> '\(captured)'
-            echo noise
+            printf '%s' '{"hookSpecificOutput":{}}'
+            echo noise >&2
             """
         try folder.write(script + "\n", to: "bin/curl")
         let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
@@ -106,7 +108,8 @@ struct HookSettingsTests {
             )
         )
         #expect(result.succeeded)
-        #expect(result.stdout.isEmpty)
+        #expect(String(bytes: result.stdout, encoding: .utf8) == #"{"hookSpecificOutput":{}}"#)
+        #expect(result.stderr.isEmpty)
         let argv = try String(contentsOfFile: arguments, encoding: .utf8)
         #expect(!argv.contains("t0k"))
         #expect(argv.contains("http://127.0.0.1:1/hook"))

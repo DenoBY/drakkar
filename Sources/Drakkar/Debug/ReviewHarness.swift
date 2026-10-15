@@ -635,6 +635,7 @@ private struct HarnessHookServer: HookServer {
     }
 
     func stop() async {}
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
 }
 
 private struct HarnessSessions: SessionStore {

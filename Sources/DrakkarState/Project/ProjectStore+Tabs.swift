@@ -103,13 +103,15 @@ extension ProjectStore {
             pane.isStarting = false
             pane.status = .idle
             let shell = app?.settings.shell
+            let tab = tab(of: pane)
             let integration =
                 services.shellIntegration?.environment(
                     paneID: pane.agentID,
                     shell: shell,
-                    inherited: services.environment
+                    inherited: services.environment,
+                    additionalDirectories: tab.map(linkedDirectories(of:)) ?? []
                 ) ?? [:]
-            let workspace = tab(of: pane).map(workspaceEnvironment(of:)) ?? [:]
+            let workspace = tab.map(workspaceEnvironment(of:)) ?? [:]
             let environment = integration.merging(workspace) { _, own in own }
             pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
             pane.generation += 1
