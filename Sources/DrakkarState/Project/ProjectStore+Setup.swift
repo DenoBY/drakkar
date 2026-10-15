@@ -99,7 +99,8 @@ extension ProjectStore {
                 command: command,
                 commands: commands,
                 agent: agent,
-                startsAgent: !agentRuns
+                startsAgent: !agentRuns,
+                changedFiles: changedFiles(of: commands)
             )
             if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
         case .finished(let result) where !result.succeeded:
@@ -191,7 +192,8 @@ extension ProjectStore {
                 command: settings.setup ?? skipped.command,
                 commands: commands,
                 agent: agent,
-                startsAgent: false
+                startsAgent: false,
+                changedFiles: changedFiles(of: commands)
             )
             return
         }

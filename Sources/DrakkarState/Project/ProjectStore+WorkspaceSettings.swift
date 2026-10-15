@@ -39,6 +39,8 @@ package struct SetupApproval: Sendable, Hashable {
     package var agent: AgentKind
     /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
     package var startsAgent = true
+    /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
+    package var changedFiles: [String] = []
 
     /// The id the dialog answers with.
     package var hash: String { commands.hash }
@@ -66,6 +68,12 @@ extension ProjectStore {
             snapshot.isSkipped = preferences.skippedCommands.contains(commands)
         }
         return snapshot
+    }
+
+    /// The files of `.drakkar/` that changed since the user last approved commands of this project.
+    func changedFiles(of commands: WorkspaceCommands) -> [String] {
+        let approved = app?.preferences(for: project.root).approvedCommands ?? []
+        return commands.changedFiles(since: approved)
     }
 
     /// Keeps the commands and the copy list typed in Drakkar.

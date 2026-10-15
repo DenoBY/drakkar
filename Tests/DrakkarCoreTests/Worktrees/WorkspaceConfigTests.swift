@@ -47,4 +47,25 @@ struct WorkspaceConfigTests {
                 != WorkspaceConfig.commandHash(setup: "a", teardown: "bc")
         )
     }
+
+    @Test("Commands compare and hash with their file fingerprints; old records decode without them")
+    func commandsWithFiles() throws {
+        let plain = WorkspaceCommands(setup: "sh .drakkar/s.sh", teardown: nil)
+        let withFile = WorkspaceCommands(setup: "sh .drakkar/s.sh", teardown: nil, files: [".drakkar/s.sh": "aa"])
+        #expect(plain != withFile)
+        #expect(plain.hash != withFile.hash)
+        let old = try JSONDecoder().decode(WorkspaceCommands.self, from: Data(#"{"setup": "x"}"#.utf8))
+        #expect(old.files.isEmpty)
+        let round = try JSONDecoder().decode(WorkspaceCommands.self, from: JSONEncoder().encode(withFile))
+        #expect(round == withFile)
+    }
+
+    @Test("Changed files are listed against the last approval of the same commands")
+    func changedFiles() {
+        let approved = WorkspaceCommands(setup: "s", teardown: nil, files: ["a": "1", "b": "1", "gone": "1"])
+        let current = WorkspaceCommands(setup: "s", teardown: nil, files: ["a": "1", "b": "2", "new": "1"])
+        #expect(current.changedFiles(since: [approved]) == ["b", "gone", "new"])
+        #expect(current.changedFiles(since: []).isEmpty)
+        #expect(approved.changedFiles(since: [approved]).isEmpty)
+    }
 }

@@ -129,7 +129,8 @@ package struct GitWorktreeManager: WorktreeManager {
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
         let copy = await copier.copy(settings.copy, from: project, to: workspace.path, progress: progress)
         created.copied = copy.copied
-        created.failedCopies = copy.failures
+        // `.drakkar/` always comes along, as the approved scripts, over what the checkout has of it.
+        created.failedCopies = copy.failures + (await DrakkarFolder.mirror(from: project, to: workspace.path))
         if let command = settings.setup {
             created.setup = await run(command, settings: settings, preferences: preferences, in: workspace.path)
         }

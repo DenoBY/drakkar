@@ -59,7 +59,13 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         if let config {
             settings.setup = nonEmpty(config.setup)
             settings.teardown = nonEmpty(config.teardown)
-            settings.commandSource = .repository(config.commands)
+            settings.commandSource = .repository(
+                WorkspaceCommands(
+                    setup: config.setup,
+                    teardown: config.teardown,
+                    files: DrakkarFolder.fingerprints(in: project)
+                )
+            )
         } else {
             settings.setup = nonEmpty(preferences.setupCommand)
             settings.teardown = nonEmpty(preferences.teardownCommand)

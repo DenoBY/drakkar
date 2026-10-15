@@ -58,7 +58,11 @@ extension ProjectStore {
             notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
-        let commands = config.commands
+        let commands = WorkspaceCommands(
+            setup: config.setup,
+            teardown: config.teardown,
+            files: DrakkarFolder.fingerprints(in: project.root)
+        )
         updatePreferences { entry in
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
