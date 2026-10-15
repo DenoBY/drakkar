@@ -189,6 +189,27 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("SessionStart of any source and SubagentStart get the context under their own event name")
+    func contextForEverySource() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideSessionContext { agentID in agentID == "linked" ? "ctx" : nil }
+        for source in ["startup", "resume", "clear", "compact"] {
+            let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)
+            let reply = try await post(body, to: endpoint, token: "t0k", agent: "linked").1
+            #expect(String(bytes: reply, encoding: .utf8)?.contains(#""hookEventName":"SessionStart""#) == true)
+        }
+        let sub = Data(
+            #"{"hook_event_name":"SubagentStart","session_id":"s-1","agent_id":"a-1","agent_type":"Explore"}"#.utf8
+        )
+        let reply = try await post(sub, to: endpoint, token: "t0k", agent: "linked").1
+        let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
+        let output = try #require(json["hookSpecificOutput"] as? [String: String])
+        #expect(output == ["hookEventName": "SubagentStart", "additionalContext": "ctx"])
+        #expect(try await post(sub, to: endpoint, token: "t0k", agent: "plain").1.isEmpty)
+        await server.stop()
+    }
+
     @Test("The SessionStart output is the documented hookSpecificOutput object")
     func sessionStartOutput() {
         let output = RequestHandler.sessionStartOutput("Also \"here\"/there")

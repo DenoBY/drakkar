@@ -204,8 +204,9 @@ struct RequestHandler: Sendable {
     /// What to answer a request with.
     enum Reply: Sendable, Hashable {
         case status(HTTPStatus)
-        /// A session started in the pane `agentID`; the reply may carry context for it.
-        case sessionStart(agentID: String)
+        /// A session or subagent named `hookEventName` started in the pane `agentID`; the reply may
+        /// carry context for it.
+        case sessionStart(agentID: String, hookEventName: String)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -226,8 +227,12 @@ struct RequestHandler: Sendable {
         do {
             let event = try HookEvent(json: request.body, agentID: agent)
             continuation.yield(event)
-            if event.name == .sessionStart, let agent, contexts.isSet {
-                return .sessionStart(agentID: agent)
+            if let agent, contexts.isSet {
+                switch event.name {
+                case .sessionStart: return .sessionStart(agentID: agent, hookEventName: "SessionStart")
+                case .other("SubagentStart"): return .sessionStart(agentID: agent, hookEventName: "SubagentStart")
+                default: break
+                }
             }
             return .status(.ok)
         } catch {
@@ -236,19 +241,20 @@ struct RequestHandler: Sendable {
         }
     }
 
-    /// The reply to a `SessionStart` in the pane `agentID`: the context as the hook's JSON output,
-    /// or an empty reply when there is none.
-    func sessionStartResponse(agentID: String) async -> Data {
+    /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
+    /// hook's JSON output, or an empty reply when there is none.
+    func sessionStartResponse(agentID: String, hookEventName: String = "SessionStart") async -> Data {
         guard let context = await contexts.context(for: agentID), !context.isEmpty else {
             return HTTPStatus.ok.response
         }
-        return HTTPStatus.ok.response(json: Self.sessionStartOutput(context))
+        return HTTPStatus.ok.response(json: Self.sessionStartOutput(context, hookEventName: hookEventName))
     }
 
-    /// The JSON output of a `SessionStart` command hook that adds `context` before the first prompt.
-    static func sessionStartOutput(_ context: String) -> Data {
+    /// The JSON output of a `SessionStart` or `SubagentStart` command hook that adds `context`
+    /// before the first prompt.
+    static func sessionStartOutput(_ context: String, hookEventName: String = "SessionStart") -> Data {
         let output = SessionStartOutput(
-            hookSpecificOutput: .init(hookEventName: "SessionStart", additionalContext: context)
+            hookSpecificOutput: .init(hookEventName: hookEventName, additionalContext: context)
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -368,9 +374,15 @@ private final class HookConnection: Sendable {
                     switch self.handler.handle(request) {
                     case .status(let status):
                         self.respond(status.response)
-                    case .sessionStart(let agentID):
+                    case .sessionStart(let agentID, let hookEventName):
                         let handler = self.handler
-                        Task { self.respond(await handler.sessionStartResponse(agentID: agentID)) }
+                        Task {
+                            let reply = await handler.sessionStartResponse(
+                                agentID: agentID,
+                                hookEventName: hookEventName
+                            )
+                            self.respond(reply)
+                        }
                     }
                     return
                 case .failed(let status):

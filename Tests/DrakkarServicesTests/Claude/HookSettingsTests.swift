@@ -76,6 +76,13 @@ struct HookSettingsTests {
         #expect(command.hasSuffix("exit 0"))
     }
 
+    @Test("SubagentStart uses the same curl command as SessionStart")
+    func subagentStartCommand() throws {
+        let hook = try handler("SubagentStart")
+        #expect(hook["type"] as? String == "command")
+        #expect(hook["command"] as? String == HookSettings.sessionStartCommand)
+    }
+
     @Test("The SessionStart command passes the token in a config, not in the arguments, and prints only the reply")
     func sessionStartCommandRuns() async throws {
         let folder = try TempFolder()
