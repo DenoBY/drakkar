@@ -421,6 +421,21 @@ struct LinkedWorkspaceCreationTests {
         #expect(try await repos.git("branch", "--list", "feature/login", in: repos.frontend).contains("feature/login"))
     }
 
+    @Test("Each project watches its own member folder of a linked workspace, not the other's")
+    func watchesLinkedMembers() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let backendKey = PathKey.normalized(repos.linkFolder("ws-1", "backend"))
+        let frontendKey = PathKey.normalized(repos.linkFolder("ws-1", "frontend"))
+        #expect(backend.folderWatchTasks[backendKey] != nil)
+        #expect(backend.folderWatchTasks[frontendKey] == nil)
+        #expect(frontend.folderWatchTasks[frontendKey] != nil)
+        #expect(frontend.folderWatchTasks[backendKey] == nil)
+    }
+
     @Test("Unlink keeps both worktrees as ordinary workspaces and clears the link from their markers")
     func unlinkKeepsBoth() async throws {
         let repos = try await TwoRepositories()

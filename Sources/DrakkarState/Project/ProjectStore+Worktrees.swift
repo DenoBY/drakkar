@@ -399,25 +399,13 @@ extension ProjectStore {
     }
 
     /// Watches the folders outside the project that hold its worktrees: the workspaces folder under the
-    /// workspace root, and `<common dir>/worktrees` when the project is a linked worktree.
+    /// workspace root, `<common dir>/worktrees` when the project is a linked worktree, and its own
+    /// member `<root>/links/ws-N/<repo>` of each linked workspace.
     ///
     /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
     func updateFolderWatches() {
         guard watchTask != nil else { return }
-        let rootKey = PathKey.normalized(project.root) + "/"
-        var folders: [URL] = []
-        if let layout = worktreeLayout, layout.root != nil {
-            folders.append(layout.workspacesFolder(project: project.root))
-        }
-        if let commonDir {
-            folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
-        }
-        var wanted: [String: URL] = [:]
-        for folder in folders where services.files.kind(of: folder) == .folder {
-            let key = PathKey.normalized(folder)
-            // The root's own stream already sees what is inside it.
-            if !(key + "/").hasPrefix(rootKey) { wanted[key] = folder }
-        }
+        let wanted = watchedFolders()
         for (key, task) in folderWatchTasks where wanted[key] == nil {
             task.cancel()
             folderWatchTasks[key] = nil
@@ -431,6 +419,31 @@ extension ProjectStore {
                 }
             }
         }
+    }
+
+    /// The folders ``updateFolderWatches()`` watches, by normalized path; only those that exist.
+    func watchedFolders() -> [String: URL] {
+        let rootKey = PathKey.normalized(project.root) + "/"
+        var folders: [URL] = []
+        if let layout = worktreeLayout, layout.root != nil {
+            folders.append(layout.workspacesFolder(project: project.root))
+        }
+        if let commonDir {
+            folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
+        }
+        // A linked member lives under `<root>/links`, outside the workspaces folder: without its own
+        // stream an agent's edits there would not refresh the sidebar counts or Review.
+        let ownRoot = PathKey.normalized(project.root)
+        for link in app?.links ?? [] {
+            folders += link.members.filter { PathKey.normalized($0.projectRoot) == ownRoot }.map(\.worktree)
+        }
+        var wanted: [String: URL] = [:]
+        for folder in folders where services.files.kind(of: folder) == .folder {
+            let key = PathKey.normalized(folder)
+            // The root's own stream already sees what is inside it.
+            if !(key + "/").hasPrefix(rootKey) { wanted[key] = folder }
+        }
+        return wanted
     }
 
     // MARK: - Environment
