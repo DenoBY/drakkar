@@ -308,7 +308,7 @@ final class DeleteDialog {
                 row(
                     IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
                     teardown,
-                    "teardown runs first",
+                    "teardown runs before the folder goes",
                     color: Theme.Color.textMuted
                 )
             )
@@ -375,7 +375,7 @@ final class DeleteDialog {
                 row(
                     IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
                     teardown,
-                    "teardown runs first",
+                    "teardown runs before the folder goes",
                     color: Theme.Color.textMuted
                 )
             )
