@@ -6,8 +6,8 @@ import os
 package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Where the setup and teardown commands come from.
     package enum CommandSource: Sendable, Hashable {
-        /// `.drakkar/workspace.json`: the commands run only once the user approves `commandHash`.
-        case repository(commandHash: String)
+        /// `.drakkar/workspace.json`: the commands run only once the user approves exactly this text.
+        case repository(WorkspaceCommands)
         /// Typed by the user in Drakkar: they run without asking.
         case preferences
     }
@@ -59,9 +59,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         if let config {
             settings.setup = nonEmpty(config.setup)
             settings.teardown = nonEmpty(config.teardown)
-            settings.commandSource = .repository(
-                commandHash: WorkspaceConfig.commandHash(setup: config.setup, teardown: config.teardown)
-            )
+            settings.commandSource = .repository(config.commands)
         } else {
             settings.setup = nonEmpty(preferences.setupCommand)
             settings.teardown = nonEmpty(preferences.teardownCommand)
@@ -73,10 +71,10 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     ///
     /// - Returns: `nil` when the command may run.
     package func approvalNeeded(for command: String, preferences: ProjectPreferences) -> SetupOutcome? {
-        guard case .repository(let hash) = commandSource, !preferences.approvedCommandHashes.contains(hash) else {
+        guard case .repository(let commands) = commandSource, !preferences.approvedCommands.contains(commands) else {
             return nil
         }
-        return .needsApproval(command: command, hash: hash)
+        return .needsApproval(command: command, commands: commands)
     }
 
     private static func repositoryConfig(project: URL) -> WorkspaceConfig? {

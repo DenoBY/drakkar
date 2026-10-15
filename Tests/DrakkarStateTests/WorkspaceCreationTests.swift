@@ -155,13 +155,14 @@ struct WorkspaceSettingsTests {
         #expect(project.workspaceSettings().setup == "make up")
     }
 
-    @Test("Approving stores the hash, runs the waiting setup and starts the agent")
+    @Test("Approving stores the exact commands, runs the waiting setup and starts the agent")
     func approve() async throws {
         let config = #"{"setup": "make up"}"#
         let harness = Harness(root: try repositoryFolder(config: config))
         let project = await harness.open()
-        let hash = try #require(project.workspaceSettings().commandHash)
-        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let hash = commands.hash
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
 
         let pending = try #require(project.setupApproval)
@@ -173,7 +174,7 @@ struct WorkspaceSettingsTests {
 
         await project.approveSetup(hash: hash)
         #expect(project.setupApproval == nil)
-        #expect(harness.store.preferences(for: project.project.root).approvedCommandHashes == [hash])
+        #expect(harness.store.preferences(for: project.project.root).approvedCommands == [commands])
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [pending.workspace])
         #expect(project.tab(for: project.workspaces[0]) != nil)
         #expect(project.workspaceSettings().isApproved)
@@ -183,8 +184,9 @@ struct WorkspaceSettingsTests {
     func approvedSetupFails() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
         let project = await harness.open()
-        let hash = try #require(project.workspaceSettings().commandHash)
-        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let hash = commands.hash
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         harness.worktrees.setupResult.withLock {
             $0 = .finished(ProcessResult(status: 2, stdout: Data("one\ntwo\n".utf8), stderr: Data("bad\n".utf8)))
         }
@@ -236,23 +238,24 @@ struct WorkspaceSettingsTests {
         #expect(tail.last == "250")
     }
 
-    @Test("Skip starts the agent without the setup and remembers the hash as skipped")
+    @Test("Skip starts the agent without the setup and remembers the commands as skipped")
     func skip() async throws {
         let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up", "teardown": "make down"}"#))
         let project = await harness.open()
-        let hash = try #require(project.workspaceSettings().commandHash)
-        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", hash: hash) }
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        let hash = commands.hash
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         #expect(project.setupApproval != nil)
         project.skipSetup()
         #expect(project.setupApproval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(project.tab(for: project.workspaces[0]) != nil)
-        #expect(harness.store.preferences(for: project.project.root).approvedCommandHashes.isEmpty)
+        #expect(harness.store.preferences(for: project.project.root).approvedCommands.isEmpty)
         let settings = project.workspaceSettings()
         #expect(settings.isSkipped)
         #expect(!settings.isApproved)
-        #expect(harness.store.preferences(for: project.project.root).skippedCommandHashes == [hash])
+        #expect(harness.store.preferences(for: project.project.root).skippedCommands == [commands])
         let workspace = project.workspaces[0]
         guard case .skipped(let skipped) = project.setupStatus(at: workspace.path) else {
             Issue.record("expected a skipped setup")

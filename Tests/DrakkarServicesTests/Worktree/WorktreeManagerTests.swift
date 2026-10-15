@@ -207,20 +207,25 @@ struct WorktreeManagerTests {
         #expect(project.repo.read("setup.txt", in: created.workspace.path) == "ws-1 1 \(home)\n")
     }
 
-    @Test("Setup from .drakkar/workspace.json runs only once its hash is approved")
+    @Test("Setup from .drakkar/workspace.json runs only once its exact text is approved")
     func repositorySetupNeedsApproval() async throws {
         var project = try await project()
         try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch ran.txt"}"#)
         try await project.repo.commitAll("workspace settings")
         project.preferences.setupCommand = "touch preferences.txt"
-        let hash = WorkspaceConfig.commandHash(setup: "touch ran.txt", teardown: nil)
+        let commands = WorkspaceCommands(setup: "touch ran.txt", teardown: nil)
 
         let first = try await create(in: project)
-        #expect(first.setup == .needsApproval(command: "touch ran.txt", hash: hash))
+        #expect(first.setup == .needsApproval(command: "touch ran.txt", commands: commands))
         #expect(!project.repo.exists("ran.txt", in: first.workspace.path))
         #expect(!project.repo.exists("preferences.txt", in: first.workspace.path))
 
-        project.preferences.approvedCommandHashes = [hash]
+        // Other text is not an approval, however close.
+        project.preferences.approvedCommands = [WorkspaceCommands(setup: "touch ran.txt ", teardown: nil)]
+        let refused = try await create(in: project)
+        #expect(refused.setup == .needsApproval(command: "touch ran.txt", commands: commands))
+
+        project.preferences.approvedCommands = [commands]
         let second = try await create(in: project)
         #expect(second.setup?.succeeded == true)
         #expect(project.repo.exists("ran.txt", in: second.workspace.path))

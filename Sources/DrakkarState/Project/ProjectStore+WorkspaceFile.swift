@@ -58,9 +58,9 @@ extension ProjectStore {
             notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
-        let hash = WorkspaceConfig.commandHash(setup: settings.setup, teardown: settings.teardown)
+        let commands = config.commands
         updatePreferences { entry in
-            if !entry.approvedCommandHashes.contains(hash) { entry.approvedCommandHashes.append(hash) }
+            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
         return true
     }

@@ -481,8 +481,8 @@ final class WindowHarness {
             guard let controller = coordinator.frontController ?? anyController() else { return true }
             controller.showWorkspaceSettings(for: drakkar)
         case "runsetup", "setupskipped":
-            guard let hash = drakkar.workspaceSettings().commandHash else { return true }
-            await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", hash: hash))
+            guard let commands = drakkar.workspaceSettings().repositoryCommands else { return true }
+            await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
             if state == "setupskipped" {
                 drakkar.skipSetup()
