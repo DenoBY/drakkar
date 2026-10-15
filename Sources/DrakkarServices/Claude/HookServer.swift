@@ -267,7 +267,7 @@ struct RequestHandler: Sendable {
             if let agent, contexts.isSet {
                 switch event.name {
                 case .sessionStart: return .sessionStart(agentID: agent, hookEventName: "SessionStart")
-                case .other("SubagentStart"): return .sessionStart(agentID: agent, hookEventName: "SubagentStart")
+                case .subagentStart: return .sessionStart(agentID: agent, hookEventName: "SubagentStart")
                 default: break
                 }
             }

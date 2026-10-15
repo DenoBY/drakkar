@@ -21,6 +21,9 @@ package enum WorkspaceEnvironment {
     package static let portCount = "DRAKKAR_PORT_COUNT"
     /// Prefix of the names Drakkar gives workspaces.
     package static let namePrefix = "ws-"
+    /// The folder the `worktree-create` hook puts subagents' copies in, `WorktreeLocation.agentsPath`;
+    /// every pane of a project under a workspace root gets it, the main checkout's too.
+    package static let agentWorktrees = "DRAKKAR_AGENT_WORKTREES"
 
     /// Returns the variables of the workspace in `folder`, named after the folder.
     package static func variables(for folder: URL) -> [String: String] {

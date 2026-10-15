@@ -46,6 +46,7 @@ struct HookSettingsTests {
     func httpHooks() throws {
         for event in [
             "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Elicitation", "Stop", "StopFailure", "SessionEnd",
+            "SubagentStop",
         ] {
             let hook = try handler(event)
             #expect(hook["type"] as? String == "http")
@@ -133,11 +134,44 @@ struct HookSettingsTests {
         #expect(request.contains(#"{"hook_event_name":"SessionStart"}"#))
     }
 
-    @Test("The file is written into the Application Support folder")
+    @Test("The file is written into the Application Support folder, with the worktree hook scripts")
     func writesFile() throws {
         let folder = try TempFolder()
-        let file = try HookSettings.write(for: try endpoint(), in: AppSupportFolder(url: folder.url))
+        let support = AppSupportFolder(url: folder.url)
+        let file = try HookSettings.write(for: try endpoint(), in: support)
         #expect(file.lastPathComponent == "claude-hooks.json")
-        #expect(try Data(contentsOf: file) == HookSettings.json(for: try endpoint()))
+        let scripts = WorktreeHooks.paths(in: support)
+        #expect(try Data(contentsOf: file) == HookSettings.json(for: try endpoint(), worktreeHooks: scripts))
+        #expect(FileManager.default.isExecutableFile(atPath: scripts.create.path(percentEncoded: false)))
+        #expect(FileManager.default.isExecutableFile(atPath: scripts.remove.path(percentEncoded: false)))
+    }
+
+    @Test("WorktreeCreate and WorktreeRemove run Drakkar's scripts, their paths quoted for the shell")
+    func worktreeHooks() throws {
+        let scripts = WorktreeHooks.Paths(
+            create: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-create"),
+            remove: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-remove")
+        )
+        let data = HookSettings.json(for: try endpoint(), worktreeHooks: scripts)
+        let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let hooks = try #require(file["hooks"] as? [String: Any])
+        for (event, script) in [("WorktreeCreate", "worktree-create"), ("WorktreeRemove", "worktree-remove")] {
+            let groups = try #require(hooks[event] as? [[String: Any]])
+            let handler = try #require((groups.first?["hooks"] as? [[String: Any]])?.first)
+            #expect(handler["type"] as? String == "command")
+            #expect(
+                handler["command"] as? String == "'/Users/me/Library/Application Support/Drakkar/hooks/\(script)'"
+            )
+            #expect((handler["timeout"] as? Int ?? 0) >= 60)
+        }
+        // Still in the file, though the script decides the base itself.
+        #expect((file["worktree"] as? [String: Any])?["baseRef"] as? String == "head")
+    }
+
+    @Test("Without the scripts Claude Code keeps its own worktrees")
+    func noWorktreeHooksWithoutScripts() throws {
+        let hooks = try #require(try settings()["hooks"] as? [String: Any])
+        #expect(hooks["WorktreeCreate"] == nil)
+        #expect(hooks["WorktreeRemove"] == nil)
     }
 }

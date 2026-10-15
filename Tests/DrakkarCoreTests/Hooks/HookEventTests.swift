@@ -80,6 +80,39 @@ struct HookEventTests {
         #expect(try event(name, fields).agentStatus == expected)
     }
 
+    @Test("PostToolUse of Agent carries the subagent's copy and id from tool_response (claude 2.1.301)")
+    func agentToolResponse() throws {
+        let decoded = try event(
+            "PostToolUse",
+            #""tool_name":"Agent","tool_input":{"isolation":"worktree"},"tool_response":{"status":"completed","#
+                + #""agentId":"a69a147c9ee25803e","content":[{"type":"text","text":"done"}],"totalTokens":20245,"#
+                + #""worktreePath":"\/Users\/me\/.drakkar\/worktrees\/r-1\/agents\/main\/agent-a69a147c9ee25803e"}"#
+        )
+        #expect(decoded.toolName == "Agent")
+        #expect(decoded.toolAgentID == "a69a147c9ee25803e")
+        #expect(decoded.toolStatus == "completed")
+        #expect(
+            decoded.toolWorktreePath?.path == "/Users/me/.drakkar/worktrees/r-1/agents/main/agent-a69a147c9ee25803e"
+        )
+        #expect(decoded.agentStatus == .working)
+        // A tool_response that is not an object, as for most tools, only leaves the fields empty.
+        let bash = try event("PostToolUse", #""tool_name":"Bash","tool_response":"ok""#)
+        #expect(bash.toolWorktreePath == nil)
+        #expect(bash.toolAgentID == nil)
+    }
+
+    @Test("SubagentStart and SubagentStop carry the subagent's id and say nothing about the status")
+    func subagentEvents() throws {
+        let start = try event("SubagentStart", #""agent_id":"a69a147c9ee25803e","agent_type":"general-purpose""#)
+        #expect(start.name == .subagentStart)
+        #expect(start.subagentID == "a69a147c9ee25803e")
+        #expect(start.agentStatus == nil)
+        let stop = try event("SubagentStop", #""agent_id":"a69a147c9ee25803e","stop_hook_active":false"#)
+        #expect(stop.name == .subagentStop)
+        #expect(stop.subagentID == "a69a147c9ee25803e")
+        #expect(stop.agentStatus == nil)
+    }
+
     @Test("Unknown events keep their name")
     func unknownEvent() throws {
         #expect(try event("TeammateIdle").name == .other("TeammateIdle"))
