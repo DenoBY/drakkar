@@ -35,6 +35,10 @@ package final class WindowCoordinator {
         self.pool = pool
         self.hooks = hooks
         self.projectList = projectList
+        hooks.typeInAgent = { [weak pool] project, pane, text in
+            pool?.terminal(for: pane, in: project)?.sendText(text)
+        }
+        hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
     }
 
     /// Starts following the store's windows.

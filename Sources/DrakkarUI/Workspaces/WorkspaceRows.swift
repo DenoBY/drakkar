@@ -47,11 +47,16 @@ struct WorkspaceRowContent: Equatable {
     /// `nil` hides the `+a −d` chip.
     var diff: (additions: Int, deletions: Int)?
     var hint: String?
+    /// Colour of the ring of an idle dot: red for a workspace whose folder is gone.
+    var ringColor = Theme.Color.statusIdle
+    /// A lock after the name: git keeps a lock on the worktree.
+    var isLocked = false
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
-            && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint
+            && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
+            && lhs.isLocked == rhs.isLocked
     }
 }
 
@@ -65,13 +70,15 @@ package final class WorkspaceRowView: Surface {
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let chip = DiffStatChip()
+    private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
     private var content: WorkspaceRowContent?
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         chip.onPress = { [weak self] in self?.onReview?() }
-        [dot, name, note, chip].forEach(addSubview)
+        lock.isHidden = true
+        [dot, name, note, chip, lock].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -83,6 +90,8 @@ package final class WorkspaceRowView: Surface {
         guard content != self.content else { return }
         self.content = content
         dot.style = content.status
+        dot.ringColor = content.ringColor
+        lock.isHidden = !content.isLocked
         name.stringValue = content.name
         name.color = content.isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
         note.stringValue = content.note
@@ -118,7 +127,18 @@ package final class WorkspaceRowView: Surface {
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
         let top = (height - nameHeight - noteHeight) / 2
-        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
+        var nameWidth = textWidth
+        if !lock.isHidden {
+            typealias Worktree = WorktreeRowMetrics
+            nameWidth = min(name.fittingWidth, max(0, textWidth - Worktree.lockGap - Worktree.lockSize))
+            lock.frame = NSRect(
+                x: textX + nameWidth + Worktree.lockGap,
+                y: top + (nameHeight - Worktree.lockSize) / 2,
+                width: Worktree.lockSize,
+                height: Worktree.lockSize
+            )
+        }
+        name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
     }
 

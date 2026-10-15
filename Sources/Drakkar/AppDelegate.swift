@@ -78,9 +78,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        hooks.openWorkspaceSettings = { [weak coordinator] project in
-            coordinator?.openWorkspaceSettings(for: project)
-        }
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
         self.review = review
