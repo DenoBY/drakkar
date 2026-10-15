@@ -78,6 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
+        hooks.openWorkspaceSettings = { [weak coordinator] project in
+            coordinator?.openWorkspaceSettings(for: project)
+        }
         let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
         review.install(in: hooks)
         self.review = review
@@ -98,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
+        screens.settingsModel.openWorkspaceSettings = { [weak coordinator] project in
+            coordinator?.openWorkspaceSettings(for: project)
+        }
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,

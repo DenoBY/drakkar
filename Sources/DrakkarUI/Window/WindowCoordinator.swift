@@ -94,6 +94,14 @@ package final class WindowCoordinator {
         return target.project.name
     }
 
+    /// Shows a project's Workspace settings over its window and brings the window forward.
+    package func openWorkspaceSettings(for project: ProjectStore) {
+        guard let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === project } })
+        else { return }
+        bringForward(project, in: controller)
+        controller.showWorkspaceSettings(for: project)
+    }
+
     /// Brings the pane of the last Install in terminal to the front, as See the pane does.
     package func showInstallPane() {
         guard let project = lastInstall.project, let pane = lastInstall.pane,

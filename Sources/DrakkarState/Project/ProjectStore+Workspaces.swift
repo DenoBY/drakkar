@@ -137,18 +137,6 @@ extension ProjectStore {
         }
     }
 
-    /// Untracked files worth copying into a new workspace that exist in the project: `.env`, `.venv/`.
-    package func untrackedCopyCandidates() -> [String] {
-        let names = [".env", ".env.local", ".envrc", ".venv"]
-        return names.compactMap { name in
-            switch services.files.kind(of: project.root.appending(path: name)) {
-            case .file: name
-            case .folder: name + "/"
-            case nil: nil
-            }
-        }
-    }
-
     /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
     package func workspacesFolderToReveal() -> URL {
         let folder = project.root.appending(
@@ -156,12 +144,6 @@ extension ProjectStore {
             directoryHint: .isDirectory
         )
         return services.files.kind(of: folder) == .folder ? folder : project.root
-    }
-
-    /// Keeps the setup script for the next New workspace form of this project.
-    package func rememberSetupCommand(_ command: String?) {
-        setupCommand = command
-        updatePreferences { $0.setupCommand = command }
     }
 
     /// Changes what is kept about the project, starting from the saved entry.

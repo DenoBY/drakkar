@@ -22,6 +22,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let titleBar: TitleBarView
     private var projectViews: [URL: ProjectView] = [:]
     private var presentedDialog: (ProjectDialog, DialogView)?
+    /// "Run this setup?" on screen and the question it answers.
+    private var presentedSetup: (SetupApproval, DialogView)?
+    private lazy var setupAssistant = SetupAssistant(pool: pool)
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
@@ -111,6 +114,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         root.needsLayout = true
         window?.title = selected?.project.name ?? "Drakkar"
         updateDialog(selected)
+        updateSetupApproval(selected)
         showNotice(selected)
         agentNotices.update(store.notices(in: model))
         if store.windowToFocus == model.id {
@@ -135,6 +139,26 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         guard let dialog else { return }
         dialog.show(in: window)
         presentedDialog = (wanted, dialog)
+    }
+
+    private func updateSetupApproval(_ project: ProjectStore?) {
+        let wanted = project?.setupApproval
+        if presentedSetup?.0 == wanted { return }
+        presentedSetup?.1.close()
+        presentedSetup = nil
+        guard let project, let wanted, let window else { return }
+        let dialog = RunSetupDialog.make(wanted, project: project)
+        dialog.show(in: window)
+        presentedSetup = (wanted, dialog)
+    }
+
+    /// Shows the Workspace settings of `project` over this window.
+    package func showWorkspaceSettings(for project: ProjectStore) {
+        guard let window else { return }
+        WorkspaceSettingsSheet(project: project) { [weak self] project in
+            self?.setupAssistant.ask(in: project, window: self?.window)
+        }
+        .show(in: window)
     }
 
     private func showNotice(_ project: ProjectStore?) {
@@ -180,8 +204,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let refs = await project.branchRefs()
             guard let self, let window = self.window else { return }
             let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs)
-            // Workspaces & Git until the project's own Workspace settings window exists.
-            dialog.onOpenWorkspaceSettings = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
+                guard let self, let project else { return }
+                self.showWorkspaceSettings(for: project)
+            }
             dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
             dialog.show(in: window)
         }

@@ -49,6 +49,7 @@ package final class PaneView: Surface {
     private let status = StatusWordView(diameter: Metrics.dotSmall)
     private let content = FlippedView()
     private let exitStrip = ExitStrip()
+    private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
     private weak var terminal: TerminalView?
     private var loop: ObservationLoop?
@@ -67,6 +68,9 @@ package final class PaneView: Surface {
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
+        addSubview(setupStrip)
+        setupStrip.isHidden = true
+        setupStrip.actions = makeSetupActions()
         header.onPress = { [weak self] event in
             guard let self else { return }
             if let delegate = self.delegate {
@@ -153,6 +157,9 @@ package final class PaneView: Surface {
         updateFrameMark()
         exitStrip.isHidden = pane.exit == nil
         if let exit = pane.exit { exitStrip.show(exit) }
+        let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
+        setupStrip.isHidden = setup == nil
+        if let setup { setupStrip.show(setup) }
         updateContent(project)
         needsLayout = true
     }
@@ -184,6 +191,37 @@ package final class PaneView: Surface {
             terminal = view
             if isFocused, window != nil { window?.makeFirstResponder(view) }
         }
+    }
+
+    private func makeSetupActions() -> SetupStripActions {
+        let path = { [weak self] in self?.tab?.workspacePath }
+        return SetupStripActions(
+            runSkipped: { [weak self] in
+                guard let project = self?.project, let path = path() else { return }
+                Task { await project.runSkippedSetup(in: path) }
+            },
+            runAgain: { [weak self] in
+                guard let project = self?.project, let path = path() else { return }
+                Task { await project.runFailedSetupAgain(in: path) }
+            },
+            startAnyway: { [weak self] in
+                guard let path = path() else { return }
+                self?.project?.startAgentDespiteSetup(in: path)
+            },
+            editSettings: { [weak self] in
+                guard let self, let project = self.project else { return }
+                self.hooks.openWorkspaceSettings?(project)
+            },
+            showOutput: { [weak self] failure in
+                guard let self, let window = self.window, let project = self.project, let path = path() else { return }
+                let name = project.workspace(at: path)?.name ?? path.lastPathComponent
+                RunSetupDialog.output(failure, workspace: name).show(in: window)
+            },
+            dismiss: { [weak self] in
+                guard let path = path() else { return }
+                self?.project?.dismissSetupStatus(at: path)
+            }
+        )
     }
 
     private func makeNotFound(_ missing: ClaudeMissing) -> EmptyStateView {
@@ -244,8 +282,16 @@ package final class PaneView: Surface {
         let headerHeight = header.isHidden ? 0 : Metrics.paneHeaderHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         layoutHeader()
-        let stripHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
-        exitStrip.frame = NSRect(x: 0, y: bounds.height - stripHeight, width: bounds.width, height: stripHeight)
+        let exitHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        exitStrip.frame = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
+        let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
+        setupStrip.frame = NSRect(
+            x: 0,
+            y: bounds.height - exitHeight - setupHeight,
+            width: bounds.width,
+            height: setupHeight
+        )
+        let stripHeight = exitHeight + setupHeight
         let inset: CGFloat = 1
         content.frame = NSRect(
             x: inset,

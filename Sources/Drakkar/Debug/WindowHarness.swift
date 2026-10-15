@@ -14,7 +14,7 @@ import Foundation
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
-/// dropswap, drophover, dropopened.
+/// dropswap, drophover, dropopened, wssettings, wssettings-repo, runsetup, setupskipped, setupfailed.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -73,6 +73,7 @@ final class WindowHarness {
             await nogit(notes)
             return
         }
+        prepareWorkspaceFiles()
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
@@ -83,6 +84,7 @@ final class WindowHarness {
             await showPicker(drakkar)
             return
         }
+        if await showSetup(drakkar) { return }
         await apply(state, to: drakkar)
     }
 
@@ -411,6 +413,71 @@ final class WindowHarness {
         editor.insertText(text, replacementRange: editor.selectedRange())
     }
 
+    // MARK: - Workspace settings and setup
+
+    /// The demo project's `.drakkar/workspace.json` and the files its copy list finds.
+    private func prepareWorkspaceFiles() {
+        let manager = FileManager.default
+        let config = path("drakkar/.drakkar")
+        try? manager.removeItem(at: config)
+        for name in [".env", ".env.example"] {
+            manager.createFile(atPath: path("drakkar/\(name)").path(percentEncoded: false), contents: nil)
+        }
+        try? manager.createDirectory(at: path("drakkar/node_modules"), withIntermediateDirectories: true)
+        let json: String? =
+            switch state {
+            case "wssettings-repo": #"{"setup": "uv sync\ncp .env.example .env"}"#
+            case "runsetup", "setupskipped":
+                #"{"setup": "uv sync\ncp .env.example .env", "#
+                    + #""teardown": "docker compose -p drakkar-$DRAKKAR_WORKSPACE_INDEX down"}"#
+            default: nil
+            }
+        guard let json else { return }
+        try? manager.createDirectory(at: config, withIntermediateDirectories: true)
+        manager.createFile(
+            atPath: config.appending(path: "workspace.json").path(percentEncoded: false),
+            contents: Data(json.utf8)
+        )
+    }
+
+    /// Workspace settings, "Run this setup?" and the setup strips; false for other states.
+    private func showSetup(_ drakkar: ProjectStore) async -> Bool {
+        switch state {
+        case "wssettings", "wssettings-repo":
+            if state == "wssettings" {
+                drakkar.saveWorkspaceSettings(
+                    setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
+                    teardown: "./vendor/bin/sail down -v",
+                    copy: WorkspaceConfig.defaultCopy + ["node_modules/"]
+                )
+            }
+            guard let controller = coordinator.frontController ?? anyController() else { return true }
+            controller.showWorkspaceSettings(for: drakkar)
+        case "runsetup", "setupskipped":
+            guard let hash = drakkar.workspaceSettings().commandHash else { return true }
+            await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", hash: hash))
+            await drakkar.newWorkspace(agent: .claude)
+            if state == "setupskipped" {
+                drakkar.skipSetup()
+                await settle()
+            }
+        case "setupfailed":
+            let output = "$ cp .env.example .env\n$ composer install\nInstalling dependencies from lock file\n"
+                + "Your requirements could not be resolved to an installable set of packages.\n"
+                + "  Problem 1\n    - ext-redis * is missing from your system.\n"
+            await demo.setCreateSetup(.finished(ProcessResult(status: 2, stdout: Data(output.utf8))))
+            await drakkar.newWorkspace(agent: .claude)
+            await settle()
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func anyController() -> ProjectWindowController? {
+        NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
+    }
+
     private func settle(_ seconds: Double = 1.2) async {
         try? await Task.sleep(for: .seconds(seconds))
     }
@@ -449,6 +516,10 @@ private final class DemoServices: Sendable {
 
     func failNextWorkspace() async {
         await worktrees.failNext()
+    }
+
+    func setCreateSetup(_ outcome: SetupOutcome?) async {
+        await worktrees.setCreateSetup(outcome)
     }
 }
 
@@ -617,6 +688,10 @@ private actor DemoWorktrees: WorktreeManager {
 
     func failNext() { failing = true }
 
+    private var createSetup: SetupOutcome?
+
+    func setCreateSetup(_ outcome: SetupOutcome?) { createSetup = outcome }
+
     func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
         WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
     }
@@ -649,7 +724,10 @@ private actor DemoWorktrees: WorktreeManager {
         let path = project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
         created.append(name)
-        return CreatedWorkspace(workspace: Workspace(name: name, path: path, branch: "worktree-\(name)", isMain: false))
+        return CreatedWorkspace(
+            workspace: Workspace(name: name, path: path, branch: "worktree-\(name)", isMain: false),
+            setup: createSetup
+        )
     }
 
     func workspaces(in project: URL) async throws -> [Workspace] {
