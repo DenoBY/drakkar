@@ -120,7 +120,20 @@ extension FilesStore {
 
     func languageServerSaved(_ document: EditorDocument) async {
         guard let server = document.server else { return }
-        try? await server.session.save(path: Self.serverPath(of: document))
+        let path = Self.serverPath(of: document)
+        // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
+        // text it saved.
+        document.syncTask?.cancel()
+        try? await server.session.synchronize(path: path, text: document.buffer)
+        try? await server.session.save(path: path)
+    }
+
+    /// Moves the squiggles with an edit, until the server publishes for the new text: a
+    /// squiggle the edit cut into goes, the others keep to the text they marked.
+    func moveDiagnostics(of document: EditorDocument, to text: String) {
+        guard !document.diagnostics.isEmpty else { return }
+        let moved = Self.diagnostics(document.diagnostics, from: document.buffer, to: text)
+        if moved != document.diagnostics { document.diagnostics = moved }
     }
 
     func closeLanguageServer(of document: EditorDocument) async {
@@ -306,13 +319,31 @@ extension FilesStore {
                 let status = Self.status(state, name: name)
                 if document.languageStatus != status { document.languageStatus = status }
             }
-        case .diagnostics(let key, let params):
+        case .diagnostics(let key, let params, let text):
             for document in tabs where document.server?.key == key {
                 guard DocumentURI(path: Self.serverPath(of: document)) == params.uri,
                     let encoding = document.server?.capabilities.positionEncoding
                 else { continue }
-                document.diagnostics = Self.diagnostics(params.diagnostics, in: document.buffer, encoding: encoding)
+                // The ranges are in the text the server has, which typing may have left behind.
+                document.diagnostics = Self.diagnostics(
+                    Self.diagnostics(params.diagnostics, in: text, encoding: encoding),
+                    from: text,
+                    to: document.buffer
+                )
             }
+        }
+    }
+
+    /// Diagnostics of `old` placed in `new`; the ones an edit cut into are dropped.
+    static func diagnostics(_ items: [EditorDiagnostic], from old: String, to new: String) -> [EditorDiagnostic] {
+        guard !items.isEmpty, let change = BufferChange(from: old, to: new) else { return items }
+        return items.compactMap { item in
+            let range = min(item.start, item.end)..<max(item.start, item.end)
+            guard let moved = change.map(range) else { return nil }
+            var item = item
+            item.start = moved.lowerBound
+            item.end = moved.upperBound
+            return item
         }
     }
 

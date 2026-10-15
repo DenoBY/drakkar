@@ -56,6 +56,15 @@ package struct PublishDiagnosticsParams: Sendable, Hashable, Codable {
         self.version = version
         self.diagnostics = diagnostics
     }
+
+    /// Whether the diagnostics are for a version older than `sent`, the last one the server got.
+    ///
+    /// The server publishes again for the newer text. Diagnostics without a version are taken as
+    /// being for the latest text: many servers leave it out.
+    package func isStale(sent: Int) -> Bool {
+        guard let version else { return false }
+        return version < sent
+    }
 }
 
 // MARK: - Definition

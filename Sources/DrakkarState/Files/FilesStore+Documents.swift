@@ -86,6 +86,7 @@ extension FilesStore {
 
     /// Takes the editor's text after an edit; it is saved after a pause in typing.
     package func edited(_ document: EditorDocument, text: String) {
+        moveDiagnostics(of: document, to: text)
         document.buffer = text
         let dirty = text != document.savedText
         if document.isDirty != dirty { document.isDirty = dirty }

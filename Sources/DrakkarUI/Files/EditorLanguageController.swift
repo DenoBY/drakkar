@@ -17,6 +17,8 @@ final class EditorLanguageController {
     private var wordStart = 0
     private var requestTask: Task<Void, Never>?
     private var signatureTask: Task<Void, Never>?
+    /// The argument list the signature hint belongs to, while it is asked for or shown.
+    private var hintScope: HintScope?
     private var placeholders: [NSRange] = []
     private var ranker = CompletionRanker()
     /// Set while the controller edits the text itself, so its own edits do not ask again.
@@ -43,9 +45,15 @@ final class EditorLanguageController {
     func closePopups() -> Bool {
         let wasOpen = popup.superview != nil || hint.superview != nil
         closeCompletion()
-        hint.removeFromSuperview()
-        signatureTask?.cancel()
+        closeHint()
         return wasOpen
+    }
+
+    /// Closes the signature hint and drops its pending request.
+    func closeHint() {
+        signatureTask?.cancel()
+        hint.removeFromSuperview()
+        hintScope = nil
     }
 
     private func closeCompletion() {
@@ -63,7 +71,7 @@ final class EditorLanguageController {
     func handle(_ key: CodeTextView.CompletionKey) -> Bool {
         guard isCompletionOpen, !ranked.isEmpty else {
             if key == .cancel, hint.superview != nil {
-                hint.removeFromSuperview()
+                closeHint()
                 return true
             }
             return false
@@ -111,9 +119,9 @@ final class EditorLanguageController {
         placeholders = placeholders.filter { NSMaxRange($0) <= text.length }
         if features.hasSignatureHelp {
             if features.signatureTriggers.contains(typed) {
-                requestSignature(character: typed, retrigger: false)
-            } else if typed == ")" {
-                hint.removeFromSuperview()
+                requestSignature(character: typed, retrigger: hint.superview != nil)
+            } else if !isCaretInHintScope() {
+                closeHint()
             } else if hint.superview != nil, features.signatureRetriggers.contains(typed) {
                 requestSignature(character: typed, retrigger: true)
             }
@@ -133,6 +141,7 @@ final class EditorLanguageController {
     }
 
     func selectionChanged() {
+        if hintScope != nil, !isCaretInHintScope() { closeHint() }
         guard isCompletionOpen, let pane else { return }
         let caret = pane.caret
         if caret.line != askedLine || caret.column < wordStart { closeCompletion() }
@@ -201,6 +210,9 @@ final class EditorLanguageController {
         guard let pane, let store, let document else { return }
         popup.show(ranked, selected: selected, server: store.languageFeatures(of: document)?.name ?? "")
         let size = popup.fittingSize
+        // Sized before the caret's place is looked up: a popup left at an older list's height
+        // shows a gap where rows used to be.
+        popup.setFrameSize(size)
         let wordOffset = pane.lineIndex.offset(line: askedLine, column: wordStart)
         guard let caret = pane.codeView.rects(for: NSRange(location: wordOffset, length: 0)).first else { return }
         let origin = pane.convert(caret.origin, from: pane.codeView)
@@ -299,6 +311,15 @@ final class EditorLanguageController {
         guard let pane, let store, let document else { return }
         signatureTask?.cancel()
         let position = pane.caret
+        let text = pane.codeView.string as NSString
+        let caret = pane.codeView.selectedRange().location
+        // The innermost open `(` is the call asked about; a `,` in a call begun on a line above
+        // keeps the scope the hint already has.
+        if let paren = SignatureScope.openParen(at: caret, in: text) {
+            hintScope = .call(paren)
+        } else if hintScope == nil {
+            hintScope = .line(position.line)
+        }
         signatureTask = Task { [weak self] in
             let signature = await store.signature(
                 for: document,
@@ -308,8 +329,9 @@ final class EditorLanguageController {
                 isRetrigger: retrigger
             )
             guard !Task.isCancelled, let self, let pane = self.pane else { return }
-            guard let signature else {
-                self.hint.removeFromSuperview()
+            // Re-check after await: the caret may have left the call while the server answered.
+            guard let signature, self.isCaretInHintScope() else {
+                self.closeHint()
                 return
             }
             self.hint.show(signature)
@@ -320,6 +342,22 @@ final class EditorLanguageController {
             let y = max(0, origin.y - size.height - DesignTokens.Space.s4)
             let x = min(max(0, origin.x - DesignTokens.Space.s16), pane.bounds.width - size.width)
             self.hint.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        }
+    }
+
+    /// Whether the caret is still inside the argument list of the signature hint.
+    private func isCaretInHintScope() -> Bool {
+        guard let pane, let hintScope else { return false }
+        switch hintScope {
+        case .call(let paren):
+            // The selection start: a snippet placeholder selected inside the parentheses counts as inside.
+            return SignatureScope.contains(
+                caret: pane.codeView.selectedRange().location,
+                paren: paren,
+                in: pane.codeView.string as NSString
+            )
+        case .line(let line):
+            return pane.caret.line == line
         }
     }
 
@@ -341,7 +379,7 @@ private final class CompletionPopup: Surface {
     var onPick: ((Int) -> Void)?
     private var ranked: [RankedCompletion] = []
     private var selected = 0
-    private var first = 0
+    private var list = CompletionListLayout(count: 0, selected: 0, previousFirst: 0)
     private let footer = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let server = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let line = Surface(background: Theme.Color.borderDivider)
@@ -355,6 +393,9 @@ private final class CompletionPopup: Surface {
         )
         footer.stringValue = "↵ insert    ⇥ next    Esc close"
         server.alignment = .right
+        // Pinned to the top: a frame change never leaves the old rows drawn lower down.
+        rows.layerContentsRedrawPolicy = .duringViewResize
+        rows.layerContentsPlacement = .topLeft
         [rows, footer, server, line].forEach(addSubview)
     }
 
@@ -366,33 +407,28 @@ private final class CompletionPopup: Surface {
     func show(_ ranked: [RankedCompletion], selected: Int, server name: String) {
         self.ranked = ranked
         self.selected = selected
-        let visible = FilesMetrics.completionVisibleRows
-        if selected < first { first = selected }
-        if selected >= first + visible { first = selected - visible + 1 }
-        first = min(first, max(0, ranked.count - visible))
+        list = CompletionListLayout(count: ranked.count, selected: selected, previousFirst: list.first)
         server.stringValue = name
         rows.needsDisplay = true
         needsLayout = true
         window?.invalidateCursorRects(for: self)
     }
 
-    private var rowCount: Int { min(ranked.count, FilesMetrics.completionVisibleRows) }
-
     override var fittingSize: NSSize {
-        let pad = DesignTokens.Space.s4
-        return NSSize(
-            width: FilesMetrics.completionWidth,
-            height: pad * 2 + CGFloat(rowCount) * FilesMetrics.completionRow + FilesMetrics.completionFooter
-        )
+        NSSize(width: FilesMetrics.completionWidth, height: list.height)
     }
 
     override func layout() {
         super.layout()
-        let pad = DesignTokens.Space.s4
-        let top = pad + CGFloat(rowCount) * FilesMetrics.completionRow
-        rows.frame = bounds
-        line.frame = NSRect(x: pad, y: top + pad, width: bounds.width - pad * 2, height: 1)
-        let footerTop = top + pad + 1
+        let pad = CompletionListLayout.inset
+        let rowsFrame = NSRect(x: 0, y: 0, width: bounds.width, height: list.listBottom)
+        if rows.frame != rowsFrame {
+            rows.frame = rowsFrame
+            rows.needsDisplay = true
+        }
+        // The footer keeps to the bottom edge, the rows to the top.
+        let footerTop = bounds.height - FilesMetrics.completionFooter + 1
+        line.frame = NSRect(x: pad, y: footerTop - 1, width: bounds.width - pad * 2, height: 1)
         let height = bounds.height - footerTop - pad
         place(footer, x: DesignTokens.Space.s12, top: footerTop, height: height, width: bounds.width / 2)
         place(
@@ -408,8 +444,7 @@ private final class CompletionPopup: Surface {
         let pad = DesignTokens.Space.s4
         let row = FilesMetrics.completionRow
         let font = FilesFonts.codeSmall
-        for offset in 0..<rowCount {
-            let index = first + offset
+        for (offset, index) in list.visibleItems.enumerated() {
             guard ranked.indices.contains(index) else { break }
             let entry = ranked[index]
             let rect = NSRect(x: pad, y: pad + CGFloat(offset) * row, width: bounds.width - pad * 2, height: row)
@@ -485,15 +520,14 @@ private final class CompletionPopup: Surface {
     }
 
     override func resetCursorRects() {
-        let height = CGFloat(rowCount) * FilesMetrics.completionRow
-        addPointingHand(over: NSRect(x: 0, y: DesignTokens.Space.s4, width: bounds.width, height: height))
+        let top = CompletionListLayout.inset
+        addPointingHand(over: NSRect(x: 0, y: top, width: bounds.width, height: list.listBottom - top))
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let offset = Int((point.y - DesignTokens.Space.s4) / FilesMetrics.completionRow)
-        guard offset >= 0, offset < rowCount else { return }
-        onPick?(first + offset)
+        guard let index = list.item(atY: point.y), ranked.indices.contains(index) else { return }
+        onPick?(index)
     }
 }
 
@@ -542,4 +576,12 @@ private final class SignatureHintView: Surface {
         super.layout()
         place(label, x: DesignTokens.Space.s10, height: bounds.height, width: bounds.width - DesignTokens.Space.s10 * 2)
     }
+}
+
+/// The argument list a signature hint belongs to.
+private enum HintScope {
+    /// The list opened by the `(` at this text offset.
+    case call(Int)
+    /// No `(` on the caret line (the call began on a line above): the hint keeps to the line.
+    case line(Int)
 }

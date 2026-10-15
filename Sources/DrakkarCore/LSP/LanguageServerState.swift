@@ -29,8 +29,9 @@ package struct LanguageServerKey: Sendable, Hashable {
 /// Something a language server reported on its own, outside a request.
 package enum LanguageServerEvent: Sendable, Hashable {
     case state(LanguageServerKey, LanguageServerState)
-    /// The full current diagnostics of one document.
-    case diagnostics(LanguageServerKey, PublishDiagnosticsParams)
+    /// The full current diagnostics of one document, with the text of the document their
+    /// ranges refer to: the version the server last received, which the editor may have left.
+    case diagnostics(LanguageServerKey, PublishDiagnosticsParams, text: String)
 }
 
 /// Whether a file can get a language server, checked without starting one.

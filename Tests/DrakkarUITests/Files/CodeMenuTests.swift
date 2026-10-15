@@ -22,6 +22,7 @@ struct CodeMenuTests {
         func codeViewNextPlaceholder() -> Bool { false }
         func codeViewMenuWillOpen() -> CodeMenuContext { context }
         func codeViewOpenInReview() {}
+        func codeViewFocusLost() {}
     }
 
     private static let systemTitles = [
