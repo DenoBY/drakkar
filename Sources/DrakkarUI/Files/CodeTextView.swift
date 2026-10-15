@@ -223,21 +223,27 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     /// The line band at a text offset: full width, one line high.
     func lineBand(at offset: Int) -> NSRect? {
-        guard let layout = textLayoutManager, let content = layout.textContentManager,
-            let location = content.location(content.documentRange.location, offsetBy: offset)
-        else { return nil }
+        guard let layout = textLayoutManager, let content = layout.textContentManager else { return nil }
+        let text = string as NSString
+        // Past the last character the caret is still on the last line, unless that character is a
+        // newline: only then does it stand on the empty line after it.
+        let endsOnEmptyLine = text.length == 0 || text.character(at: text.length - 1) == 0x0A
+        let lineOffset = offset >= text.length && !endsOnEmptyLine ? text.length - 1 : offset
         var band: NSRect?
-        if let fragment = layout.textLayoutFragment(for: location), offset < (string as NSString).length {
+        if lineOffset < text.length,
+            let location = content.location(content.documentRange.location, offsetBy: lineOffset),
+            let fragment = layout.textLayoutFragment(for: location)
+        {
             // Lines do not wrap, so a paragraph's fragment is one line.
             let frame = fragment.layoutFragmentFrame
             band = NSRect(x: 0, y: frame.minY + textContainerOrigin.y, width: bounds.width, height: frame.height)
-        }
-        if band == nil, offset >= (string as NSString).length {
-            // The empty line after a final newline has no fragment yet.
-            let last = rects(for: NSRange(location: max(0, offset - 1), length: 0)).last
-            if let last {
-                band = NSRect(x: 0, y: last.maxY, width: bounds.width, height: FilesMetrics.codeLineHeight)
-            }
+        } else if text.length == 0 {
+            band = rects(for: NSRange(location: 0, length: 0)).first
+        } else if lineOffset >= text.length,
+            let last = rects(for: NSRange(location: text.length - 1, length: 0)).last
+        {
+            // The empty line after a final newline has no fragment yet: it starts under the newline's line.
+            band = NSRect(x: 0, y: last.maxY, width: bounds.width, height: FilesMetrics.codeLineHeight)
         }
         return band.map { NSRect(x: 0, y: $0.minY, width: bounds.width, height: FilesMetrics.codeLineHeight) }
     }
