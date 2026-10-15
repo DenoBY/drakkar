@@ -34,6 +34,8 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case mainCheckout
         /// The branch (or HEAD) of the copy an agent's copy was made from.
         case parentWorkspace
+        /// The ref a member of a linked workspace was made from, kept in the link.
+        case linkedBase
     }
 
     /// A branch name as git takes it: `main`, `origin/main`.
@@ -56,6 +58,7 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case .defaultBranch: "default branch"
         case .mainCheckout: "merges here"
         case .parentWorkspace: "parent"
+        case .linkedBase: "linked workspace base"
         }
     }
 }
@@ -82,6 +85,8 @@ nonisolated struct ReviewBaseLookup {
     var defaultBranch: String?
     /// The main checkout's branch.
     var mainBranch: String?
+    /// The base stored for the copy in its linked workspace, `nil` for a copy outside any link.
+    var linkedBase: String?
     /// Local and remote branch names of the repository.
     var branches: Set<String>
 
@@ -96,7 +101,9 @@ nonisolated struct ReviewBaseLookup {
     /// - Returns: The base, `nil` when the branch is its own base and has no copy on the remote.
     func base(remote: String) -> ReviewBase? {
         let byDefault = defaultBranch.map { ReviewBase(name: $0, source: .defaultBranch) }
-        let byMerge = mainBranch.map { ReviewBase(name: $0, source: .mainCheckout) }
+        let byMerge = (linkedBase ?? mainBranch).map {
+            ReviewBase(name: $0, source: linkedBase == nil ? .mainCheckout : .linkedBase)
+        }
         if let parent, parent.ref != branch {
             return ReviewBase(name: parent.ref, source: .parentWorkspace, label: "vs \(parent.name) (parent)")
         }
@@ -107,7 +114,8 @@ nonisolated struct ReviewBaseLookup {
                 return branches.contains(remoteCopy) ? ReviewBase(name: remoteCopy, source: .notPushed) : nil
             }
             // The main checkout's branch is checked out, so it is there even when refs were not read.
-            if candidate.source == .mainCheckout || branches.contains(candidate.name) { return candidate }
+            let isCheckedOut = candidate.source == .mainCheckout || candidate.source == .linkedBase
+            if isCheckedOut || branches.contains(candidate.name) { return candidate }
             if branches.contains(remoteCopy) { return ReviewBase(name: remoteCopy, source: candidate.source) }
         }
         return nil

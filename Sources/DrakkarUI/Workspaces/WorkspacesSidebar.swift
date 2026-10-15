@@ -264,7 +264,7 @@ package final class WorkspacesSidebar: FlippedView {
     ) -> WorkspaceRowContent {
         let tab = project.tab(for: workspace)
         let isCurrent = tab != nil && activeTab === tab
-        return WorkspaceRowContent(
+        var content = WorkspaceRowContent(
             name: workspace.name,
             note: project.note(for: workspace),
             status: tab == nil ? .idle : status.dotStyle,
@@ -276,6 +276,11 @@ package final class WorkspacesSidebar: FlippedView {
                 ? "Merged into main. Delete it from Review or its menu when you are done."
                 : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
         )
+        if case .failed = project.setupStatus(at: workspace.path) {
+            content.note = "setup failed"
+            content.noteColor = Theme.Color.statusError
+        }
+        return content
     }
 
     // MARK: - Row factories

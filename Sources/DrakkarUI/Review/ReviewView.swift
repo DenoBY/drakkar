@@ -474,6 +474,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.copyMain.onPress = { [weak self] in self?.copyNotes(from: self?.footer.copyMain) }
         footer.clear.onPress = { [weak store] in store?.clearNotes() }
         footer.delete.onPress = { [weak self] in self?.beginDelete() }
+        footer.openTerminal.onPress = { [weak self] in
+            guard let self, let target = self.store.target else { return }
+            self.project?.openShell(in: target)
+        }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
         footer.split.main.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
@@ -802,6 +806,7 @@ private final class ReviewFooter: Surface {
     let copy = ChromeButton("Copy as markdown", style: .secondary)
     let clear = ChromeButton("Clear notes", style: .plain)
     let delete = ChromeButton("Delete workspace…", style: .plain)
+    let openTerminal = ChromeButton("Open terminal here", style: .secondary)
     let split = FooterSplitButton("Merge into main…", onMain: {}, onMore: { _ in })
     let copyMain = ChromeButton("Copy notes as markdown", style: .secondary)
     let deleteMerged = ChromeButton("Delete workspace…", style: .secondary)
@@ -825,14 +830,14 @@ private final class ReviewFooter: Surface {
         dividers = [.top]
         clear.textColor = Theme.Color.textMuted
         delete.textColor = Theme.Color.textMuted
-        for button in [copy, copyMain, deleteMerged] {
+        for button in [copy, copyMain, deleteMerged, openTerminal] {
             button.textColor = Theme.Color.textPrimary
         }
         send.toolTip = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
         deleteMerged.toolTip = "Remove the worktree, its branch and the agent tab"
         split.more.toolTip = "Merge, push or create a PR"
         [
-            notesLabel, send, copy, clear, delete, split, copyMain, mergedDot, mergedLabel, deleteMerged,
+            notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, mergedDot, mergedLabel, deleteMerged,
         ]
         .forEach(addSubview)
     }
@@ -846,6 +851,7 @@ private final class ReviewFooter: Surface {
         kind = Self.kind(of: target, store: store)
         delete.isHidden = kind != .workspace && kind != .copy
         split.isHidden = kind != .workspace
+        openTerminal.isHidden = kind != .copy
         let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
         mergedViews.forEach { $0.isHidden = kind != .merged }
         switch target.kind {
@@ -926,6 +932,7 @@ private final class ReviewFooter: Surface {
             left(clear)
             if kind == .workspace { trailing(split) }
             trailing(delete)
+            if kind == .copy { trailing(openTerminal) }
         case .main:
             left(notesLabel)
             left(send)

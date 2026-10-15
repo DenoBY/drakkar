@@ -96,6 +96,28 @@ struct ReviewCompareTests {
         #expect(fromHead?.name == "9f3c2ab")
     }
 
+    @Test("A member of a linked workspace compares with the base kept in its link")
+    func linkedBase() {
+        let base = ReviewBaseLookup(
+            branch: "feature/x",
+            isMain: false,
+            defaultBranch: "main",
+            mainBranch: "develop",
+            linkedBase: "release",
+            branches: ["main", "develop", "release"]
+        ).base(remote: "origin")
+        #expect(base == ReviewBase(name: "release", source: .linkedBase))
+        let target = ReviewBaseLookup(
+            branch: "feature/x",
+            isMain: false,
+            pullRequest: Self.pullRequest,
+            mainBranch: "develop",
+            linkedBase: "staging",
+            branches: ["release"]
+        ).base(remote: "origin")
+        #expect(target?.name == "release")
+    }
+
     @Test("An external worktree takes the main checkout's branch; agents' copies and externals start on vs")
     func externalAndInitial() {
         #expect(find(branch: "topic") == ReviewBase(name: "develop", source: .mainCheckout))

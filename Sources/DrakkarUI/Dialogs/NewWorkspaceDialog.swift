@@ -148,8 +148,10 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         self.suggestedName = suggestedName
         self.refs = refs
         base = project.main.branch ?? "HEAD"
-        branchTypes = project.app?.settings.branchTypes ?? BranchName.defaultTypes
-        branchType = branchTypes.first
+        let types = project.app?.settings.branchTypes ?? BranchName.defaultTypes
+        branchTypes = types
+        // The last type chosen for this project, while it is still in the list.
+        branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
         alsoInRow = AlsoInRow(project: project)
         super.init(frame: .zero)
         nameField.field.placeholderAttributedString = NSAttributedString(
@@ -317,9 +319,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         guard let project else { return }
         let ref = refs.first { $0.name == base }
         let isWorkspaceBranch = project.workspaces.contains { $0.branch == base }
-        let extra =
-            base == project.main.branch
-            ? ref.map { String($0.target.prefix(7)) } : (isWorkspaceBranch ? "workspace" : nil)
+        let extra: String?
+        if base == project.main.branch {
+            extra = "branch of the main folder"
+        } else if project.main.branch == nil, base == "HEAD" {
+            // Detached: there is no branch to name, the commit is all there is.
+            extra = ref.map { String($0.target.prefix(7)) }
+        } else {
+            extra = isWorkspaceBranch ? "workspace" : nil
+        }
         baseButton.show(name: base, extra: extra ?? "")
         baseNote.attributedStringValue = baseNoteText(project)
         typeButton.show(name: branchType ?? "no type", muted: branchType == nil)

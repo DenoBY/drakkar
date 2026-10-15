@@ -519,7 +519,7 @@ extension ReviewStore {
     package func beginPullRequest(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), let project, openPullRequest(of: workspace) == nil else { return }
         do {
-            let base = mainBranch
+            let base = baseBranch(of: workspace)
             let facts = try await copyFacts(of: workspace, base: base)
             guard let branch = facts.branch else {
                 notice = .failure(title: "No pull request", detail: "\(workspace.name) has no branch checked out.")

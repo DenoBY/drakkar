@@ -13,6 +13,12 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     private let statusBar = AppStatusBar()
     private var loop: ObservationLoop?
 
+    /// Opens the Workspace settings of the project rooted at the URL, from a project's menu.
+    package var onWorkspaceSettings: ((URL) -> Void)? {
+        get { list.onWorkspaceSettings }
+        set { list.onWorkspaceSettings = newValue }
+    }
+
     /// Creates the window.
     ///
     /// - Parameters:
