@@ -50,7 +50,7 @@ final class ListedSessions: SessionStore, Sendable {
 
 /// An app store on fakes whose sessions come from ``ListedSessions``.
 @MainActor
-private struct SessionsHarness {
+struct SessionsHarness {
     let store: AppStore
     let sessions = ListedSessions()
     let files = FakeFiles()

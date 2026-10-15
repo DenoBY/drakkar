@@ -88,8 +88,14 @@ package struct MenuItem {
     package var searchText: String?
     /// Title in mono, as branch names are.
     package var monoTitle = false
+    /// Colour of an enabled title in place of the primary text colour, such as the body colour of
+    /// All N sessions….
+    package var titleColor: RGBA?
     /// A key that picks the item while the menu is open, such as `1`.
     package var accessKey: Character?
+    /// A ⌘ key that picks the item while the menu is open, such as `2` for ⌘2; without it the
+    /// shortcut closes the menu and runs as usual.
+    package var commandKey: Character?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
     /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
@@ -174,6 +180,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private let hintLine: MenuHintLine?
     private let footnote: TextLabel?
     private let footnoteDivider = Surface(background: Theme.Color.borderDivider)
+    private let highlightsFirst: Bool
 
     /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
     ///
@@ -183,15 +190,18 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - searchPlaceholder: Adds a search field that filters the items.
     ///   - keyHints: Adds a hint line about the keys at the bottom.
     ///   - footnote: Adds a muted note under a divider at the bottom, wrapped to the width.
+    ///   - highlightsFirst: Opens with the first enabled row highlighted, so Return picks it.
     package init(
         _ entries: [MenuEntry],
         width: CGFloat,
         searchPlaceholder: String? = nil,
         keyHints: MenuKeyHints? = nil,
-        footnote: String? = nil
+        footnote: String? = nil,
+        highlightsFirst: Bool = false
     ) {
         self.entries = entries
         menuWidth = width
+        self.highlightsFirst = highlightsFirst
         hintLine = keyHints.map(MenuHintLine.init)
         self.footnote = footnote.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
@@ -350,6 +360,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             dismissOnOutsideClick: { [weak self] in self?.close() },
             focus: searchField ?? self
         )
+        if highlightsFirst { highlight(rows.firstIndex { $0.item.isEnabled }) }
     }
 
     /// The height that shows every row: the list, the search row and the padding.
@@ -620,6 +631,16 @@ package final class PopupMenu: Surface, OverlayMenu {
         close()
     }
 
+    // The overlay host offers ⌘ keys here before it closes the menu and lets them run.
+    override package func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard flags == .command, let character = event.charactersIgnoringModifiers?.first,
+            let row = rows.first(where: { $0.item.commandKey == character && $0.item.isEnabled })
+        else { return super.performKeyEquivalent(with: event) }
+        pick(row)
+        return true
+    }
+
     fileprivate func handleKey(_ event: NSEvent) -> Bool {
         switch event.keyCode {
         case KeyCode.down:
@@ -692,7 +713,8 @@ final class MenuRowView: Surface {
             : nil
         let foreground =
             item.isDestructive
-            ? Theme.Color.statusError : (item.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted)
+            ? Theme.Color.statusError
+            : (item.isEnabled ? item.titleColor ?? Theme.Color.textPrimary : Theme.Color.textMuted)
         let iconColor = item.isDestructive ? Theme.Color.statusError : item.iconColor
         if let icon = item.icon {
             iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor, fill: item.iconFill)

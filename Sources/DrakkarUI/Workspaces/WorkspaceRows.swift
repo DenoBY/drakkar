@@ -83,6 +83,10 @@ package final class WorkspaceRowView: Surface {
     private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let projectTag = ProjectTag()
     private var content: WorkspaceRowContent?
+    /// The row's menu is open under it (a click on a row without tabs): the row looks selected.
+    var isMenuOpen = false {
+        didSet { if isMenuOpen != oldValue { applySelection() } }
+    }
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -110,10 +114,9 @@ package final class WorkspaceRowView: Surface {
         if let link = content.link { linkChip.show(link) }
         byAgent.isHidden = !content.byAgent
         name.stringValue = content.name
-        name.color = content.isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
         note.stringValue = content.note
         note.color = content.noteColor
-        background = content.isCurrent ? Theme.Color.surfaceSelected : nil
+        applySelection()
         projectTag.isHidden = content.elsewhere == nil
         projectTag.text = content.elsewhere ?? ""
         alphaValue = content.elsewhere == nil ? 1 : RowMetrics.elsewhereOpacity
@@ -123,6 +126,12 @@ package final class WorkspaceRowView: Surface {
         }
         toolTip = content.hint
         needsLayout = true
+    }
+
+    private func applySelection() {
+        let isSelected = content?.isCurrent == true || isMenuOpen
+        name.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+        background = isSelected ? Theme.Color.surfaceSelected : nil
     }
 
     override package func layout() {

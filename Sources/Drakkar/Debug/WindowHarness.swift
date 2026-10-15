@@ -16,7 +16,9 @@ import Foundation
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
 /// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), wssettings, wssettings-repo, runsetup, setupskipped,
-/// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup).
+/// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
+/// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
+/// main checkout's tabs closed, its row clicked: no sessions).
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -31,7 +33,12 @@ final class WindowHarness {
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
-        demo = DemoServices(root: root, claude: claude, withCopies: state.hasPrefix("worktrees"))
+        demo = DemoServices(
+            root: root,
+            claude: claude,
+            withCopies: state.hasPrefix("worktrees"),
+            withSessions: state.hasPrefix("rowmenu")
+        )
         store = AppStore(services: demo.services)
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         let pool = TerminalPool(app: terminalApp, store: store)
@@ -179,6 +186,10 @@ final class WindowHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         // These need no key window: the harness may run behind the apps the user works in.
         if changeTabs(state, project: project) { return }
+        if state.hasPrefix("rowmenu") {
+            showRowMenu(state == "rowmenu" ? "docs-update" : nil, project: project)
+            return
+        }
         if state.hasPrefix("worktrees") {
             await showWorktrees(project, open: state == "worktrees-open")
             return
@@ -380,6 +391,21 @@ final class WindowHarness {
         return true
     }
 
+    /// Closes the tabs of a row and clicks it: the menu of a row without tabs.
+    private func showRowMenu(_ folderName: String?, project: ProjectStore) {
+        let workspace = folderName.map { name in project.workspaces.first { $0.folderName == name } } ?? project.main
+        guard let workspace else { return }
+        for tab in project.tabs(for: workspace) {
+            project.requestClose(tab)
+            if project.dialog != nil { project.answerClose(.stop) }
+        }
+        Task {
+            await settle()
+            let root = NSApp.windows.first { $0.windowController is ProjectWindowController }?.contentView
+            views(of: WorkspacesSidebar.self, in: root).first?.showRowMenu(forWorkspace: folderName)
+        }
+    }
+
     /// The Git log open in another mode, or with the sidebar hidden (⌘B).
     private func showGitLogState(_ state: String, project: ProjectStore) {
         switch state {
@@ -527,7 +553,7 @@ private final class DemoServices: Sendable {
     private let locator: DemoLocator
     private let worktrees: DemoWorktrees
 
-    init(root: URL, claude: URL, withCopies: Bool) {
+    init(root: URL, claude: URL, withCopies: Bool, withSessions: Bool) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies)
@@ -536,7 +562,9 @@ private final class DemoServices: Sendable {
             worktrees: worktrees,
             claudeLocator: locator,
             hookServer: DemoHookServer(),
-            sessions: DemoSessions(),
+            sessions: DemoSessions(
+                rowMenuFolder: withSessions ? root.appending(path: "drakkar/.worktrees/docs-update") : nil
+            ),
             settings: DemoSettings(),
             appState: DemoAppState(),
             notifier: DemoNotifier(),
@@ -903,7 +931,33 @@ private struct DemoHookServer: HookServer {
 }
 
 private struct DemoSessions: SessionStore {
-    func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
+    /// The folder whose sessions the row menu states list; `nil` lists none.
+    var rowMenuFolder: URL?
+
+    /// The sessions of the row menu block in `Main.dc.html`, then older ones up to seven.
+    func sessions(in scope: SessionScope) async -> [SessionSummary] {
+        guard let folder = rowMenuFolder else { return [] }
+        let titles = [
+            "Add login form validation", "Show server errors on fields", "Login form: first draft",
+            "Password strength meter", "Remember me checkbox", "Login page layout", "Form tests",
+        ]
+        let hoursAgo: [Double] = [2, 5, 26, 50, 75, 100, 140]
+        let messages = [14, 9, 32, 6, 11, 21, 4]
+        return titles.indices.map { index in
+            SessionSummary(
+                id: "row-menu-\(index)",
+                cwd: folder,
+                title: titles[index],
+                titleSource: .generated,
+                branch: "worktree-docs-update",
+                messageCount: messages[index],
+                startedAt: nil,
+                updatedAt: Date().addingTimeInterval(-hoursAgo[index] * 3600 - 300),
+                entrypoint: "cli",
+                transcript: URL(filePath: "/")
+            )
+        }
+    }
 
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         AsyncStream { continuation in

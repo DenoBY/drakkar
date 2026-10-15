@@ -298,6 +298,18 @@ package nonisolated enum SessionDates {
         }
     }
 
+    /// How long ago, short, for the row menu: `now`, `5m`, `2h`, `3d`, then the date.
+    package static func shortAgo(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let seconds = Int(now.timeIntervalSince(date))
+        switch seconds {
+        case ..<60: return "now"
+        case ..<3600: return "\(seconds / 60)m"
+        case ..<86_400: return "\(seconds / 3600)h"
+        case ..<(86_400 * 7): return "\(seconds / 86_400)d"
+        default: return self.date(date, now: now, calendar: calendar)
+        }
+    }
+
     /// `12 Oct, 14:02 – 15:20`, or with both dates when the session spans days.
     package static func span(from start: Date?, to end: Date, now: Date, calendar: Calendar) -> String {
         let endText = "\(self.date(end, now: now, calendar: calendar)), \(time(end, calendar: calendar))"

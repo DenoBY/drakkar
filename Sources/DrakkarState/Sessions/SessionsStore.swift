@@ -71,6 +71,7 @@ package final class SessionsStore {
     package func resume() {
         guard !isFollowing else { return }
         isFollowing = true
+        takeBranchRequest()
         followGeneration += 1
         followSummaries(generation: followGeneration)
         followListing(generation: followGeneration)
@@ -82,6 +83,20 @@ package final class SessionsStore {
             }
         }
         viewer?.resume()
+    }
+
+    /// Lists what All N sessions… of a sidebar row asked for: that branch alone, every other filter
+    /// that narrows cleared so the list holds the N sessions, and the list rather than a session.
+    private func takeBranchRequest() {
+        guard let branch = project.sessionsBranchRequest else { return }
+        project.sessionsBranchRequest = nil
+        var request = filter
+        request.text = ""
+        request.liveOnly = false
+        request.favouritesOnly = false
+        request.branch = branch
+        filter = request
+        if viewer != nil { closeViewer() }
     }
 
     /// Stops following the files while the mode is off screen; what was read stays.

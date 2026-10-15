@@ -93,7 +93,7 @@ extension WorkspacesSidebar {
         guard let app = project.app, let link = app.link(of: workspace), app.state(of: link) == .linked,
             !app.isLinkPrimary(workspace)
         else {
-            project.open(workspace)
+            clickRow(workspace, project: project)
             return
         }
         let primaryKey = LinkNames.pathKey(link.primary)
