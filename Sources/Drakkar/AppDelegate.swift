@@ -63,7 +63,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
-        let welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
+        let welcome = WelcomeStore(
+            app: store,
+            finder: ClaudeProjectScanner(
+                home: ClaudeHome(),
+                worktreesRoot: { @MainActor [store] in
+                    store.settings.worktreesRoot(home: FileManager.default.homeDirectoryForCurrentUser)
+                }
+            )
+        )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
         let locator = LanguageServerLocator.standard()
         installFiles(locator: locator)

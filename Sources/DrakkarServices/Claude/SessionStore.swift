@@ -6,13 +6,15 @@ import os
 package struct SessionScope: Sendable, Hashable {
     /// A project root and its worktrees.
     package var directories: [URL]
-    /// Where the project keeps its workspaces, such as `<root>/.worktrees`; sessions of workspaces
-    /// removed from it are listed too. `nil` lists `directories` only.
-    package var workspacesFolder: URL?
+    /// Folders that hold the project's copies.
+    ///
+    /// Such as `~/.drakkar/worktrees/<repoKey>`, `<root>/.worktrees` and `<root>/.claude/worktrees`;
+    /// sessions of copies removed from them are listed too. Empty lists `directories` only.
+    package var workspacesFolders: [URL]
 
-    package init(directories: [URL], workspacesFolder: URL? = nil) {
+    package init(directories: [URL], workspacesFolders: [URL] = []) {
         self.directories = directories
-        self.workspacesFolder = workspacesFolder
+        self.workspacesFolders = workspacesFolders
     }
 }
 
@@ -107,11 +109,11 @@ package actor ClaudeSessionStore: SessionStore {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, IndexEntry?)] = []
         let direct = directFolders(for: scope.directories)
-        let byPrefix = (scope.workspacesFolder.map(workspaceFolders) ?? []).filter { !direct.contains($0) }
+        let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter { !direct.contains($0) }
         let folders = direct + byPrefix
         let filter = WorkspaceFilter(
             folderNames: Set(byPrefix.map(\.lastPathComponent)),
-            workspacesFolders: scope.workspacesFolder.map(ClaudeHome.spellings(ofFolder:)) ?? []
+            workspacesFolders: scope.workspacesFolders.flatMap(ClaudeHome.spellings(ofFolder:))
         )
         let files = folders.flatMap(Self.transcripts)
         let present = Set(files.map(\.url))
@@ -167,7 +169,7 @@ package actor ClaudeSessionStore: SessionStore {
         // of removed workspaces match by prefix and are listed later, inside the actor.
         let names = FolderNames(
             names: Set(scope.directories.flatMap(home.projectFolders).map(\.lastPathComponent)),
-            prefixes: scope.workspacesFolder.map(home.projectFolderPrefixes) ?? []
+            prefixes: scope.workspacesFolders.flatMap(home.projectFolderPrefixes)
         )
         let root = Self.existingFolder(home.projects) ?? home.root
         let watcher = self.watcher
@@ -193,11 +195,12 @@ package actor ClaudeSessionStore: SessionStore {
         return folders
     }
 
-    /// Transcript folders of sessions that ran in any workspace inside `workspacesFolder`, removed ones included.
+    /// Transcript folders of sessions that ran in any copy inside `workspacesFolders`, removed ones included.
     ///
     /// Lists `~/.claude/projects`, so it runs inside the actor, never on the caller's thread.
-    private func workspaceFolders(inside workspacesFolder: URL) -> [URL] {
-        let prefixes = home.projectFolderPrefixes(inside: workspacesFolder)
+    private func workspaceFolders(inside workspacesFolders: [URL]) -> [URL] {
+        guard !workspacesFolders.isEmpty else { return [] }
+        let prefixes = workspacesFolders.flatMap(home.projectFolderPrefixes(inside:))
         let folders: [URL]
         do {
             folders = try FileManager.default.contentsOfDirectory(

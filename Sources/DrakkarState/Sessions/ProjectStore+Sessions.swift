@@ -12,13 +12,26 @@ package enum SessionReopen: Sendable, Hashable {
 
 extension ProjectStore {
     /// The folders whose sessions the Sessions mode lists: the project root, every workspace, and
-    /// workspaces removed from the workspaces folder.
+    /// copies removed from the folders that hold them.
     var sessionScope: SessionScope {
-        let folder = app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
-        return SessionScope(
-            directories: [main.path] + workspaces.map(\.path),
-            workspacesFolder: project.root.appending(path: folder, directoryHint: .isDirectory)
-        )
+        SessionScope(directories: [main.path] + workspaces.map(\.path), workspacesFolders: copyFolders)
+    }
+
+    /// The folders that hold the project's copies: its folder under the workspace root and the root's
+    /// `links` folder, the in-repository workspaces folder, and the copies Claude Code makes in the
+    /// main checkout, which belong to the project.
+    var copyFolders: [URL] {
+        var folders: [URL] = []
+        if let layout = worktreeLayout, let root = layout.root {
+            folders.append(layout.workspacesFolder(project: project.root))
+            folders.append(root.appending(path: "links", directoryHint: .isDirectory))
+        }
+        let legacy =
+            worktreeLayout?.legacyFolder
+            ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
+        folders.append(project.root.appending(path: legacy, directoryHint: .isDirectory))
+        folders.append(project.root.appending(path: ".claude/worktrees", directoryHint: .isDirectory))
+        return folders
     }
 
     /// Where a session ran, from its working directory.

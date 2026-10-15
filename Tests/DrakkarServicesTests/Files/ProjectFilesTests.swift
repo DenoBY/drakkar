@@ -248,6 +248,21 @@ struct ProjectFilesTests {
         #expect(capped.count == 1)
     }
 
+    @Test("Ignored files are not listed from inside folders with their own .git, file or directory")
+    func ignoredSkipsRepositories() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write(".claude/worktrees/a/.git", "gitdir: /elsewhere\n")
+        try folder.write(".claude/worktrees/a/src/x.swift", "x\n")
+        try folder.write(".claude/worktrees/b/.git/HEAD", "ref\n")
+        try folder.write(".claude/worktrees/b/y.swift", "y\n")
+        try folder.write(".claude/settings.local.json", "{}\n")
+        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10)
+        #expect(all == [".claude/settings.local.json"])
+        // The ignored entry may itself be a nested worktree.
+        let own = try await files.ignoredFiles([".claude/worktrees/a/"], in: folder.url, limit: 10)
+        #expect(own.isEmpty)
+    }
+
     @Test("Include ignored searches what git ignores; a plain folder skips tool folders unless asked")
     func searchIgnored() async throws {
         let repository = try await TempRepository()

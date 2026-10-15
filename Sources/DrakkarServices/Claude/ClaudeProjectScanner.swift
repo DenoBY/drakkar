@@ -36,9 +36,15 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
     private static let worktreeMarkers = ["/.worktrees/", "/.claude/worktrees/"]
 
     private let home: ClaudeHome
+    /// The configured workspace root; copies under it are not projects either.
+    private let worktreesRoot: @Sendable () async -> URL?
 
-    package init(home: ClaudeHome) {
+    /// - Parameters:
+    ///   - home: Where Claude Code keeps its files.
+    ///   - worktreesRoot: Reads the workspace root setting; asked at every scan, as the setting changes.
+    package init(home: ClaudeHome, worktreesRoot: @escaping @Sendable () async -> URL? = { nil }) {
         self.home = home
+        self.worktreesRoot = worktreesRoot
     }
 
     @concurrent
@@ -55,10 +61,11 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
             Self.log.info("No Claude Code projects: \(ErrorKind.of(error), privacy: .public)")
             return []
         }
+        let root = await worktreesRoot()
         // Two transcript folders can name the same directory (a symlinked path, an old name).
         var found: [String: ClaudeProject] = [:]
         for folder in folders {
-            guard let project = Self.project(in: folder) else { continue }
+            guard let project = Self.project(in: folder, worktreesRoot: root) else { continue }
             let key = project.folder.standardizedFileURL.path(percentEncoded: false)
             if let known = found[key] {
                 found[key] = ClaudeProject(
@@ -73,13 +80,13 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
         return found.values.sorted { $0.lastActivity > $1.lastActivity }
     }
 
-    private static func project(in folder: URL) -> ClaudeProject? {
+    private static func project(in folder: URL, worktreesRoot: URL?) -> ClaudeProject? {
         let transcripts = transcripts(in: folder)
         guard let newest = transcripts.first else { return nil }
         for (file, date) in transcripts.prefix(attempts) {
             guard let cwd = workingDirectory(of: file, modifiedAt: date) else { continue }
             let path = cwd.path(percentEncoded: false)
-            if worktreeMarkers.contains(where: path.contains) { return nil }
+            if worktreeMarkers.contains(where: path.contains) || isUnder(worktreesRoot, path) { return nil }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
                 return nil
@@ -87,6 +94,12 @@ package struct ClaudeProjectScanner: ClaudeProjectFinder {
             return ClaudeProject(folder: cwd, sessions: transcripts.count, lastActivity: newest.1)
         }
         return nil
+    }
+
+    private static func isUnder(_ root: URL?, _ path: String) -> Bool {
+        guard let root else { return false }
+        let spellings = [root.path(percentEncoded: false), root.resolvingSymlinksInPath().path(percentEncoded: false)]
+        return spellings.contains { path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
     }
 
     /// The `.jsonl` files of a folder with their modification dates, newest first.

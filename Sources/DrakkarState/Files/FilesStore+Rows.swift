@@ -40,15 +40,24 @@ extension FilesStore {
     /// The listing of `copy` as a tree; `nil` before anything of it was read.
     func tree(of copy: URL) -> FileTree? {
         guard let listing = listings[copy] else { return nil }
-        // The workspaces' folder holds the other copies; the copy picker shows them, not the tree.
-        let worktrees = project?.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
         return FileTree(
             contents: listing.contents,
             files: listing.files,
             ignored: listing.ignored,
             marks: listing.marks,
-            hidden: [worktrees.hasSuffix("/") ? String(worktrees.dropLast()) : worktrees]
+            hidden: hiddenPaths(of: copy)
         )
+    }
+
+    /// Folders of `copy` the tree and Open file leave out: worktrees nested in it (the other copies are
+    /// shown by the copy picker, not the tree) and, in the main checkout, the in-repository workspaces folder.
+    func hiddenPaths(of copy: URL) -> Set<String> {
+        guard let project else { return [] }
+        var hidden = Set(project.inventory.map { project.nested(in: $0, of: copy) } ?? [])
+        if PathKey.normalized(copy) == PathKey.normalized(project.main.path) {
+            hidden.insert(project.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder)
+        }
+        return hidden.subtracting([""])
     }
 
     /// Number of changed files in the shown copy, for the Changes hint.
