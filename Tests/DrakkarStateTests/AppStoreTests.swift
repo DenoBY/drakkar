@@ -31,16 +31,17 @@ extension Harness {
 @MainActor
 @Suite("Project store")
 struct ProjectStoreTests {
-    @Test("Opening a repository adds a shell tab and lists only worktrees in .worktrees")
+    @Test("Opening a repository opens no tab and lists only worktrees in .worktrees")
     func openRepository() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
         #expect(project.repository == .git(hasCommits: true))
         #expect(project.workspaces.map(\.folderName) == ["fix"])
-        #expect(project.tabs.count == 1)
-        #expect(project.activeTab?.primaryKind == .shell)
+        #expect(project.tabs.isEmpty)
+        #expect(project.activeTabID == nil)
+        #expect(project.mode == .workspaces)
         #expect(project.mainName == "main")
-        #expect(project.mainNote == "uncommitted · 1 tab")
+        #expect(project.mainNote == "uncommitted · no tabs open")
         #expect(project.main.additions == 5)
     }
 
@@ -276,7 +277,7 @@ struct ProjectStoreTests {
     func customTabsNotMain() async {
         let harness = Harness()
         let project = await harness.open()
-        let shell = project.activeTab
+        let shell = project.newTab(.shell)
         project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         #expect(project.mainTabs.count == 1)
         #expect(project.mainNote == "uncommitted · 1 tab")
@@ -288,6 +289,7 @@ struct ProjectStoreTests {
     func customTabsLast() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
+        project.newTab(.shell)
         let diff = project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         let claude = project.newTab(.claude)
         project.open(project.workspaces[0])
@@ -372,6 +374,7 @@ struct ProjectStoreTests {
     func restore() async throws {
         let harness = Harness()
         let project = await harness.open()
+        project.newTab(.shell)
         let tab = project.newTab(.claude)
         project.split(.sideBySide, kind: .shell, in: tab)
         project.setSplitRatios([0.3], in: tab)
@@ -395,6 +398,27 @@ struct ProjectStoreTests {
         #expect(agent?.orderedPanes.count == 2)
         #expect(agent?.tree?.ratios == [0.3])
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
+    }
+
+    @Test("A project without saved tabs opens none, on open and at launch: the empty state offers shell or claude")
+    func noSavedTabs() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        #expect(project.tabs.isEmpty)
+        let state = harness.store.snapshot()
+        #expect(state.windows.first?.projects.first?.workspaces.flatMap(\.tabs).isEmpty != false)
+
+        let again = Harness()
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows[0].projects[0].root = again.root
+            value = moved
+        }
+        await again.store.start(launchDirectory: nil)
+        let restored = try #require(again.store.projects.first)
+        #expect(restored.tabs.isEmpty)
+        #expect(restored.activeTabID == nil)
+        #expect(restored.mode == .workspaces)
     }
 
     @Test("Dragged sidebar and Git log sizes are saved, restored, and reset to the default")

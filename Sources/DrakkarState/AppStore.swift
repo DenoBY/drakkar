@@ -198,7 +198,6 @@ package final class AppStore {
         remember(store.project)
         await store.load()
         if let layout = takeSavedLayout(for: root) { store.restore(layout) }
-        if store.tabs.isEmpty { store.newTab(.shell) }
         scheduleSave()
         return store
     }
@@ -756,7 +755,6 @@ package final class AppStore {
                 window.projects.append(store)
                 await store.load()
                 store.restore(projectLayout)
-                if store.tabs.isEmpty { store.newTab(.shell) }
             }
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }

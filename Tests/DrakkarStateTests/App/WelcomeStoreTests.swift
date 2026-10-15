@@ -89,10 +89,10 @@ struct WelcomeStoreTests {
             Issue.record("expected a project row")
             return
         }
-        #expect(row.tabs.count == 2)
+        #expect(row.tabs.count == 1)
         #expect(row.restoreNote == "Opens with the tabs it had when you closed it")
         let reopened = await harness.store.open(harness.root)
-        #expect(reopened.tabs.count == 2)
+        #expect(reopened.tabs.count == 1)
         #expect(harness.store.savedLayout(for: harness.root) == nil)
     }
 
@@ -103,6 +103,7 @@ struct WelcomeStoreTests {
         first.newTab(.shell)
         let window = try #require(harness.store.window(of: first))
         let second = await harness.store.open(project("/p/second"), in: window)
+        second.newTab(.shell)
         let third = await harness.store.open(project("/p/third"), in: window)
         harness.store.select(second)
         harness.store.closeProject(second)
@@ -141,7 +142,7 @@ struct WelcomeStoreTests {
         #expect(harness.store.windows.isEmpty)
         #expect(project.tabs.isEmpty)
         let reopened = await harness.store.open(harness.root)
-        #expect(reopened.tabs.count == 2)
+        #expect(reopened.tabs.count == 1)
     }
 
     @Test("Tabs of a closed project are saved and listed again on the next launch, also with Show Welcome")
@@ -159,9 +160,9 @@ struct WelcomeStoreTests {
         await relaunched.start(launchDirectory: nil)
         #expect(relaunched.windows.isEmpty)
         let layout = try #require(relaunched.savedLayout(for: harness.root))
-        #expect(layout.workspaces.flatMap(\.tabs).count == 2)
+        #expect(layout.workspaces.flatMap(\.tabs).count == 1)
         let reopened = await relaunched.open(harness.root)
-        #expect(reopened.tabs.count == 2)
+        #expect(reopened.tabs.count == 1)
     }
 
     @Test("Found folders skip home and listed projects; paths show ~ for home")
