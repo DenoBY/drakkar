@@ -17,8 +17,8 @@ final class EditorLanguageController {
     private var wordStart = 0
     private var requestTask: Task<Void, Never>?
     private var signatureTask: Task<Void, Never>?
-    /// The argument list the signature hint belongs to, while it is asked for or shown.
-    private var hintScope: HintScope?
+    /// The `(` of the argument list the signature hint belongs to, while it is asked for or shown.
+    private var hintParen: Int?
     private var placeholders: [NSRange] = []
     private var ranker = CompletionRanker()
     /// Set while the controller edits the text itself, so its own edits do not ask again.
@@ -53,7 +53,7 @@ final class EditorLanguageController {
     func closeHint() {
         signatureTask?.cancel()
         hint.removeFromSuperview()
-        hintScope = nil
+        hintParen = nil
     }
 
     private func closeCompletion() {
@@ -141,7 +141,7 @@ final class EditorLanguageController {
     }
 
     func selectionChanged() {
-        if hintScope != nil, !isCaretInHintScope() { closeHint() }
+        if hintParen != nil, !isCaretInHintScope() { closeHint() }
         guard isCompletionOpen, let pane else { return }
         let caret = pane.caret
         if caret.line != askedLine || caret.column < wordStart { closeCompletion() }
@@ -311,15 +311,18 @@ final class EditorLanguageController {
         guard let pane, let store, let document else { return }
         signatureTask?.cancel()
         let position = pane.caret
-        let text = pane.codeView.string as NSString
-        let caret = pane.codeView.selectedRange().location
-        // The innermost open `(` is the call asked about; a `,` in a call begun on a line above
-        // keeps the scope the hint already has.
-        if let paren = SignatureScope.openParen(at: caret, in: text) {
-            hintScope = .call(paren)
-        } else if hintScope == nil {
-            hintScope = .line(position.line)
+        // The innermost open `(` is the call asked about. Outside any, as with the caret after
+        // the `)` of an inserted `after()`, there is no call to show and nothing to keep it.
+        guard
+            let paren = SignatureScope.openParen(
+                at: pane.codeView.selectedRange().location,
+                in: pane.codeView.string as NSString
+            )
+        else {
+            closeHint()
+            return
         }
+        hintParen = paren
         signatureTask = Task { [weak self] in
             let signature = await store.signature(
                 for: document,
@@ -347,18 +350,13 @@ final class EditorLanguageController {
 
     /// Whether the caret is still inside the argument list of the signature hint.
     private func isCaretInHintScope() -> Bool {
-        guard let pane, let hintScope else { return false }
-        switch hintScope {
-        case .call(let paren):
-            // The selection start: a snippet placeholder selected inside the parentheses counts as inside.
-            return SignatureScope.contains(
-                caret: pane.codeView.selectedRange().location,
-                paren: paren,
-                in: pane.codeView.string as NSString
-            )
-        case .line(let line):
-            return pane.caret.line == line
-        }
+        guard let pane, let hintParen else { return false }
+        // The selection start: a snippet placeholder selected inside the parentheses counts as inside.
+        return SignatureScope.contains(
+            caret: pane.codeView.selectedRange().location,
+            paren: hintParen,
+            in: pane.codeView.string as NSString
+        )
     }
 
     // MARK: - Definition
@@ -576,12 +574,4 @@ private final class SignatureHintView: Surface {
         super.layout()
         place(label, x: DesignTokens.Space.s10, height: bounds.height, width: bounds.width - DesignTokens.Space.s10 * 2)
     }
-}
-
-/// The argument list a signature hint belongs to.
-private enum HintScope {
-    /// The list opened by the `(` at this text offset.
-    case call(Int)
-    /// No `(` on the caret line (the call began on a line above): the hint keeps to the line.
-    case line(Int)
 }
