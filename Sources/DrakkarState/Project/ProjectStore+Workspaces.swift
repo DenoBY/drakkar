@@ -62,18 +62,7 @@ extension ProjectStore {
             creatingWorkspace = nil
             creatingProgress = nil
             reportProblems(of: created)
-            if case .needsApproval(let command, let hash) = created.setup {
-                // An earlier question still open gives way: its agent starts without the setup.
-                skipSetup()
-                setupApproval = SetupApproval(
-                    workspace: created.workspace.path,
-                    command: command,
-                    hash: hash,
-                    agent: request.agent
-                )
-            } else {
-                startAgent(in: created.workspace.path, agent: request.agent)
-            }
+            finishSetup(created.setup, in: created.workspace.path, agent: request.agent, agentRuns: false)
             scheduleRefresh()
         } catch {
             creatingWorkspace = nil
@@ -205,23 +194,12 @@ extension ProjectStore {
         return "\(name)-\(number)"
     }
 
+    /// Reports files that were not copied; a failed setup shows as the strip under the workspace's tab.
     func reportProblems(of created: CreatedWorkspace) {
-        var problems: [String] = []
-        if !created.failedCopies.isEmpty {
-            problems.append("Not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
-        }
-        switch created.setup {
-        case .finished(let result) where !result.succeeded:
-            problems.append("Setup script exited with code \(result.status)")
-        case .couldNotStart(let reason):
-            problems.append("Setup script did not start: \(reason)")
-        default:
-            break
-        }
-        guard !problems.isEmpty else { return }
+        guard !created.failedCopies.isEmpty else { return }
         notice = .failure(
             title: "\(created.workspace.name) created with problems",
-            detail: problems.joined(separator: " · ")
+            detail: "Not copied: " + created.failedCopies.map(\.path).joined(separator: ", ")
         )
     }
 

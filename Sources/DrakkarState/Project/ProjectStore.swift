@@ -52,8 +52,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var creatingProgress: CopyProgress?
     /// A repository setup waiting for "Run this setup?"; the new workspace's agent starts after the answer.
     package internal(set) var setupApproval: SetupApproval?
-    /// Hashes of repository commands the user skipped this run: their teardown is not asked about either.
-    package internal(set) var skippedCommandHashes: Set<String> = []
+    /// What happened to the setup of each workspace whose strip is showing, by normalized path.
+    package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
     package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
     /// True when the main checkout has uncommitted changes.

@@ -109,6 +109,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// `WorkspaceConfig.commandHash` of each setup and teardown pair from the repository the user
     /// allowed to run.
     package var approvedCommandHashes: [String]
+    /// `WorkspaceConfig.commandHash` of each pair from the repository the user answered with Skip:
+    /// neither runs, and "Run this setup?" does not come back for them until the commands change.
+    package var skippedCommandHashes: [String]
     /// Names the user gave workspaces with Rename, by the workspace's folder path.
     package var workspaceNames: [String: String]
     /// Ids of the Claude Code sessions starred in the Sessions list, sorted.
@@ -120,7 +123,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     private enum CodingKeys: String, CodingKey {
-        case root, setupCommand, teardownCommand, copyPaths, approvedCommandHashes
+        case root, setupCommand, teardownCommand, copyPaths, approvedCommandHashes, skippedCommandHashes
         case workspaceNames, favouriteSessions, favouritesOnly
     }
 
@@ -130,6 +133,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         teardownCommand: String? = nil,
         copyPaths: [String]? = nil,
         approvedCommandHashes: [String] = [],
+        skippedCommandHashes: [String] = [],
         workspaceNames: [String: String] = [:],
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false
@@ -139,6 +143,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.teardownCommand = teardownCommand
         self.copyPaths = copyPaths
         self.approvedCommandHashes = approvedCommandHashes
+        self.skippedCommandHashes = skippedCommandHashes
         self.workspaceNames = workspaceNames
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
@@ -152,6 +157,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
         copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
         approvedCommandHashes = (try? container.decodeIfPresent([String].self, forKey: .approvedCommandHashes)) ?? []
+        skippedCommandHashes = (try? container.decodeIfPresent([String].self, forKey: .skippedCommandHashes)) ?? []
         workspaceNames = try container.decodeIfPresent([String: String].self, forKey: .workspaceNames) ?? [:]
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
@@ -161,7 +167,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommandHashes.isEmpty
-            && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
+            && skippedCommandHashes.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
     }
 }
 

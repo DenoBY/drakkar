@@ -33,12 +33,14 @@ enum SettingsMetrics {
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
     static let menuMaxHeight: CGFloat = 320
+    /// A narrow dropdown, such as Committed in Workspace settings, still opens a list this wide.
+    static let menuMinWidth: CGFloat = 200
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
     static let pathWidth: CGFloat = 480
-    /// Text fields: Scrollback 110 wide, Branch prefix 160.
+    /// Scrollback is 110 wide; Location with its two buttons up to 520.
     static let scrollbackWidth: CGFloat = 110
-    static let prefixWidth: CGFloat = 160
+    static let locationWidth: CGFloat = 520
     /// The steppers' ranges: interface 12–15, terminal 10–18 points.
     static let interfaceSizes: ClosedRange<Double> = 12...15
     static let terminalSizes: ClosedRange<Double> = 10...18
@@ -253,6 +255,8 @@ struct SettingsSelect: View {
     var options: [SettingsOption]
     var selected: String
     var footnote: String?
+    var width: CGFloat = SettingsMetrics.selectWidth
+    var height: CGFloat = DesignTokens.Size.control
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -282,14 +286,14 @@ struct SettingsSelect: View {
                     )
             }
             .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(width: SettingsMetrics.selectWidth, height: DesignTokens.Size.control)
+            .frame(width: width, height: height)
             .modifier(SettingsFieldBackground(highlighted: isOpen))
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
         .overlay(alignment: .topLeading) {
             if isOpen {
-                list.offset(y: DesignTokens.Size.control + DesignTokens.Space.s4)
+                list.offset(y: height + DesignTokens.Space.s4)
             }
         }
     }
@@ -348,7 +352,7 @@ struct SettingsSelect: View {
             }
         }
         .padding(DesignTokens.Space.s6)
-        .frame(width: SettingsMetrics.selectWidth, alignment: .leading)
+        .frame(width: max(width, SettingsMetrics.menuMinWidth), alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))

@@ -1,0 +1,218 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// What happened to a workspace's setup, for the strip under its tab (`Errors.dc.html`, block 3).
+package enum WorkspaceSetupStatus: Sendable, Hashable {
+    /// "Run this setup?" was answered with Skip: the agent runs, the commands did not.
+    case skipped(SkippedSetup)
+    /// The setup failed; the agent waits unless it already ran.
+    case failed(SetupFailure)
+}
+
+/// A repository setup the user skipped.
+package struct SkippedSetup: Sendable, Hashable {
+    /// The setup command as the file has it.
+    package var command: String
+    /// True while Run setup now runs it.
+    package var isRunning = false
+
+    /// The commands on one line, as the strip lists them: `uv sync, cp .env.example .env`.
+    package var summary: String {
+        command.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
+}
+
+/// A setup that exited with an error or did not start.
+package struct SetupFailure: Sendable, Hashable {
+    /// The exit status; `nil` when the shell did not start.
+    package var code: Int32?
+    package var date: Date
+    /// The end of what the setup printed, stdout then stderr, or why it did not start.
+    package var output: String
+    /// The agent the workspace was made for.
+    package var agent: AgentKind
+    /// True when the agent was already running, as after Run setup now.
+    package var agentRuns: Bool
+    /// The shell pane that stands in for the agent until the setup passes or the user starts it anyway.
+    package var shellPaneID: UUID?
+    /// True while Run again runs the setup.
+    package var isRunning = false
+}
+
+extension ProjectStore {
+    /// Lines of setup output kept for Show output.
+    static let setupOutputLines = 200
+
+    /// The setup status of the workspace at `path`, `nil` when its strip is not shown.
+    package func setupStatus(at path: URL) -> WorkspaceSetupStatus? {
+        guard !setupStatuses.isEmpty else { return nil }
+        return setupStatuses[PathKey.normalized(path)]
+    }
+
+    /// The pane of `tab` that carries the setup strip, with the status it shows.
+    ///
+    /// Only the workspace's first tab has the strip: under the agent after a skip, under the shell
+    /// that waits in its place after a failure.
+    package func setupStrip(in tab: TabModel) -> (pane: PaneModel, status: WorkspaceSetupStatus)? {
+        guard let status = setupStatus(at: tab.workspacePath),
+            let workspace = workspace(at: tab.workspacePath), tabs(for: workspace).first === tab
+        else { return nil }
+        let panes = tab.orderedPanes
+        let pane: PaneModel? =
+            switch status {
+            case .skipped: tab.agentPane ?? panes.first
+            case .failed(let failure): panes.first { $0.id == failure.shellPaneID } ?? panes.first
+            }
+        return pane.map { ($0, status) }
+    }
+
+    func setSetupStatus(_ status: WorkspaceSetupStatus?, at path: URL) {
+        setupStatuses[PathKey.normalized(path)] = status
+    }
+
+    /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
+    ///
+    /// A failed setup opens a shell tab in place of the agent with the Setup failed strip; a setup
+    /// from the repository that needs approval waits in ``setupApproval``.
+    ///
+    /// - Parameters:
+    ///   - outcome: How the setup ended; `nil` when the project has none.
+    ///   - path: The workspace.
+    ///   - agent: The agent the workspace was made for.
+    ///   - agentRuns: True when the agent already runs, as after Run setup now.
+    func finishSetup(_ outcome: SetupOutcome?, in path: URL, agent: AgentKind, agentRuns: Bool) {
+        let shellPaneID = currentFailure(at: path)?.shellPaneID
+        switch outcome {
+        case .needsApproval(let command, let hash):
+            // An earlier question still open gives way: its agent starts without the setup.
+            skipSetup()
+            setupApproval = SetupApproval(
+                workspace: path,
+                command: command,
+                hash: hash,
+                agent: agent,
+                startsAgent: !agentRuns
+            )
+            if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
+        case .finished(let result) where !result.succeeded:
+            let output = Self.tail(result.stdoutText + result.stderrText)
+            failSetup(code: result.status, output: output, in: path, agent: agent, agentRuns: agentRuns)
+        case .couldNotStart(let reason):
+            failSetup(code: nil, output: reason, in: path, agent: agent, agentRuns: agentRuns)
+        case .finished, .cancelled, nil:
+            setSetupStatus(nil, at: path)
+            guard !agentRuns else { return }
+            startAgent(at: path, agent: agent, replacing: shellPaneID)
+        }
+    }
+
+    private func failSetup(code: Int32?, output: String, in path: URL, agent: AgentKind, agentRuns: Bool) {
+        var shellPaneID = currentFailure(at: path)?.shellPaneID
+        if !agentRuns, shellPane(shellPaneID) == nil {
+            let key = PathKey.normalized(path)
+            guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+            shellPaneID = addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first?.id
+        }
+        let failure = SetupFailure(
+            code: code,
+            date: Date(),
+            output: output,
+            agent: agent,
+            agentRuns: agentRuns,
+            shellPaneID: shellPaneID
+        )
+        setSetupStatus(.failed(failure), at: path)
+    }
+
+    private func currentFailure(at path: URL) -> SetupFailure? {
+        if case .failed(let failure) = setupStatus(at: path) { return failure }
+        return nil
+    }
+
+    /// The shell pane a failed setup opened, while it is still a shell.
+    private func shellPane(_ id: UUID?) -> PaneModel? {
+        guard let id else { return nil }
+        return tabs.lazy.compactMap { $0.panes[id] }.first { $0.kind == .shell }
+    }
+
+    /// Starts the agent in the shell pane that waited for it, or in a new tab.
+    private func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
+        if agent == .claude, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
+            restart(pane)
+            activate(tab)
+            workspace(of: tab).lastAgent = agent
+        } else {
+            startAgent(in: path, agent: agent)
+        }
+    }
+
+    /// Runs the project's setup in a workspace and finishes as a new workspace would.
+    func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async {
+        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let outcome = await services.worktrees.setup(path, in: project.root, preferences: preferences)
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        let key = PathKey.normalized(path)
+        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }) else {
+            setSetupStatus(nil, at: path)
+            return
+        }
+        finishSetup(outcome, in: path, agent: agent, agentRuns: agentRuns)
+    }
+
+    // MARK: - Strip actions
+
+    /// Run setup now on the Setup skipped strip: runs the setup in the background under the running
+    /// agent, asking "Run this setup?" again first.
+    package func runSkippedSetup(in path: URL) async {
+        guard case .skipped(var skipped) = setupStatus(at: path), !skipped.isRunning else { return }
+        // A skip happens only when the agent starts, and v1 starts only claude.
+        let agent = AgentKind.claude
+        let settings = workspaceSettings()
+        // Run setup now is not "Run this setup?": the repository's commands are asked about again.
+        if settings.source == .repoFile, let hash = settings.commandHash, !settings.isApproved {
+            skipSetup()
+            setupApproval = SetupApproval(
+                workspace: path,
+                command: settings.setup ?? skipped.command,
+                hash: hash,
+                agent: agent,
+                startsAgent: false
+            )
+            return
+        }
+        skipped.isRunning = true
+        setSetupStatus(.skipped(skipped), at: path)
+        await runSetup(in: path, agent: agent, agentRuns: true)
+    }
+
+    /// Run again on the Setup failed strip: the same commands, then the agent when they pass.
+    package func runFailedSetupAgain(in path: URL) async {
+        guard var failure = currentFailure(at: path), !failure.isRunning else { return }
+        failure.isRunning = true
+        setSetupStatus(.failed(failure), at: path)
+        await runSetup(in: path, agent: failure.agent, agentRuns: failure.agentRuns)
+    }
+
+    /// Start claude anyway on the Setup failed strip: the agent starts in the folder as it is.
+    package func startAgentDespiteSetup(in path: URL) {
+        guard let failure = currentFailure(at: path), !failure.isRunning else { return }
+        setSetupStatus(nil, at: path)
+        guard !failure.agentRuns else { return }
+        startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
+    }
+
+    /// Closes the setup strip of a workspace.
+    package func dismissSetupStatus(at path: URL) {
+        setSetupStatus(nil, at: path)
+    }
+
+    /// The last ``setupOutputLines`` lines of `text`, without the trailing newline.
+    static func tail(_ text: String) -> String {
+        let lines = text.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false)
+        return lines.suffix(setupOutputLines).joined(separator: "\n")
+    }
+}

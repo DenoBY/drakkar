@@ -100,12 +100,25 @@ enum SettingsCatalog {
                 id: "dock",
                 words: ["Dock", "badge", "Count agents that need you on the Dock icon"]
             ),
-            SettingsEntry(page: .git, id: "worktrees", words: ["Worktrees folder", "workspaces", ".worktrees"]),
-            SettingsEntry(page: .git, id: "prefix", words: ["Branch prefix", "worktree-", "branch"]),
+            SettingsEntry(
+                page: .git,
+                id: "worktrees",
+                words: ["Location", "Worktrees folder", "workspaces", "~/.drakkar/worktrees"]
+            ),
+            SettingsEntry(
+                page: .git,
+                id: "branchTypes",
+                words: ["Branch types", "feature", "fix", "chore", "branch"]
+            ),
             SettingsEntry(
                 page: .git,
                 id: "deleteBranch",
-                words: ["Delete workspace", "Also delete its branch when it is merged"]
+                words: ["Delete workspace", "Delete its branch when it is merged"]
+            ),
+            SettingsEntry(
+                page: .git,
+                id: "projects",
+                words: ["Projects", "Workspace settings", "setup", "teardown", "copy", "workspace.json"]
             ),
             SettingsEntry(page: .git, id: "fetch", words: ["Fetch", "Fetch from remotes", "git"]),
             SettingsEntry(page: .git, id: "review", words: ["Open files as", "Diff", "Final code", "review"]),
@@ -178,6 +191,8 @@ package final class SettingsModel {
     @ObservationIgnored package var installInTerminal: ((String) -> String?)?
     /// Brings the pane of the last Install in terminal to the front.
     @ObservationIgnored package var showInstallPane: (() -> Void)?
+    /// Opens the Workspace settings of a project over its window, from the PROJECTS list.
+    @ObservationIgnored package var openWorkspaceSettings: ((ProjectStore) -> Void)?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
     private static let knownShells = [
