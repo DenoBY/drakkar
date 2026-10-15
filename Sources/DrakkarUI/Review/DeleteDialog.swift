@@ -142,9 +142,13 @@ final class DeleteDialog {
                 add(DialogParts.caps("IN \(member.repository.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
                 add(box(member.children.map(childRow) + memberRows(member)), gap: DesignTokens.Space.s6)
             }
-        } else if facts.children.isEmpty {
+        } else if facts.children.isEmpty, keptChildren.isEmpty {
             add(DialogParts.caps("REMOVED"), height: ReviewMetrics.sectionTitleHeight)
+        } else if facts.children.isEmpty {
+            addKeptChildren(add)
+            add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
         } else {
+            addKeptChildren(add)
             let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
             add(
                 Self.sectionTitle(
@@ -245,6 +249,43 @@ final class DeleteDialog {
     }
 
     // MARK: - Rows
+
+    /// The child workspaces of the one deleted: they stay and become top-level.
+    private var keptChildren: [WorkspaceModel] {
+        guard facts.workspace.isWorkspace else { return [] }
+        return store?.project?.children(of: facts.workspace) ?? []
+    }
+
+    /// THESE STAY: the child workspaces with their agents, each now merging into main
+    /// (`ReviewRollback.dc.html`, "Proposal — agent workspaces").
+    private func addKeptChildren(_ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
+        let kept = keptChildren
+        guard !kept.isEmpty, let project = store?.project else { return }
+        let main = project.main.branch ?? "main"
+        let byAgent = kept.allSatisfy { $0.createdBy == .agent }
+        let count = ReviewNaming.plural(kept.count, "workspace", "workspaces")
+        let intro =
+            "\(facts.workspace.folderName) has \(count) \(byAgent ? "created by claude" : "made from it"). They stay: "
+            + (kept.count == 1 ? "it becomes a workspace of its own" : "each becomes a workspace of its own")
+            + " and merges into \(main)."
+        add(DialogParts.note(intro, color: Theme.Color.textBody), DesignTokens.Space.s12, nil, 0)
+        add(Self.sectionTitle("THESE STAY", count: kept.count), DesignTokens.Space.s12, ReviewMetrics.sectionTitleHeight, 0)
+        let rows: [NSView] = kept.map { child in
+            let status = project.status(of: child)
+            let dot = StatusDotView(
+                project.tab(for: child) == nil ? .idle : status.dotStyle,
+                diameter: Metrics.dotMedium
+            )
+            let detail = project.note(for: child) + " · merges into \(main)"
+            return row(
+                dot,
+                child.branch ?? child.name,
+                detail,
+                color: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
+            )
+        }
+        add(box(rows), DesignTokens.Space.s6, nil, 0)
+    }
 
     private func box(_ rows: [NSView]) -> DialogBox {
         let box = DialogBox(padding: ReviewMetrics.removedBoxInsets)

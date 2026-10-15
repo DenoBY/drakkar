@@ -214,12 +214,33 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
     package var agent: AgentKind
     /// How far copying files into it has got; `nil` before the first report.
     package var progress: CopyProgress?
+    /// The workspace it is made under, as its request names it; `nil` for a top-level one.
+    package var parent: URL?
+    /// The name its row shows once made, such as `login-form`; `nil` shows the folder name.
+    package var title: String?
+    package var createdBy: WorkspaceCreator
 
-    package init(id: UUID = UUID(), name: String = "", agent: AgentKind, progress: CopyProgress? = nil) {
+    package init(
+        id: UUID = UUID(),
+        name: String = "",
+        agent: AgentKind,
+        progress: CopyProgress? = nil,
+        parent: URL? = nil,
+        title: String? = nil,
+        createdBy: WorkspaceCreator = .user
+    ) {
         self.id = id
         self.name = name
         self.agent = agent
         self.progress = progress
+        self.parent = parent
+        self.title = title
+        self.createdBy = createdBy
+    }
+
+    /// The name of its row: the branch name asked for, else the folder name.
+    package var rowName: String {
+        title.flatMap { $0.isEmpty ? nil : $0 } ?? name
     }
 
     /// The second line of its row, with the files copied so far: `creating… 120 files · 4 MB`.

@@ -14,7 +14,7 @@ extension WorkspacesSidebar {
         var linked = content
         switch app.state(of: link) {
         case .linked:
-            linked.link = LinkNames.otherProject(of: link, besides: workspace)
+            linked.link = Self.chip(of: workspace, link: link, project: project, app: app)
             guard !app.isLinkPrimary(workspace) else { return linked }
             // claude runs in the primary member: its status and note stand for this row too.
             let primaryName = LinkNames.repository(link.primary)
@@ -39,6 +39,22 @@ extension WorkspacesSidebar {
             linked.hint = "claude keeps working here; it starts without the other folder next time"
         }
         return linked
+    }
+
+    /// The `⇄` chip of a linked row: the other half's changes, and its project unless the row's parent
+    /// is linked too and names it already (`Main.dc.html`, "Proposal — agent workspaces", block 3).
+    private static func chip(of workspace: WorkspaceModel, link: WorkspaceLink, project: ProjectStore, app: AppStore)
+        -> LinkChipContent?
+    {
+        guard let other = LinkNames.otherProject(of: link, besides: workspace) else { return nil }
+        let parentIsLinked = project.parentWorkspace(of: workspace).map { app.link(of: $0) != nil } ?? false
+        let half = app.otherHalf(of: workspace)?.workspace
+        return LinkChipContent(
+            project: parentIsLinked ? nil : other,
+            otherProject: other,
+            additions: half?.additions,
+            deletions: half?.deletions
+        )
     }
 
     /// Show where it was · Dismiss under a linked workspace whose other copy is gone; `nil` otherwise.

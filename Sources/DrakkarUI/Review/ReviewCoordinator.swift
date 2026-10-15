@@ -132,6 +132,11 @@ package final class ReviewCoordinator {
             merge.isEnabled = false
             merge.note = block.reason
             merge.hint = block.reason
+        } else if let refusal = store.targetMergeRefusal {
+            // `Git.dc.html`, "Proposal — agent workspaces", block 3: the short reason on the right.
+            merge.isEnabled = false
+            merge.note = "Commit parent first"
+            merge.hint = refusal.reason
         }
         let facts = store.targetFacts
         let upToDate = facts?.status.upstream != nil && facts?.status.ahead == 0

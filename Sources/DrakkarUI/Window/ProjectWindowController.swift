@@ -23,7 +23,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var projectViews: [URL: ProjectView] = [:]
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
-    private var presentedSetup: (SetupApproval, DialogView)?
+    private var presentedSetup: RunSetupSheet?
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
@@ -142,13 +142,18 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     private func updateSetupApproval(_ project: ProjectStore?) {
         let wanted = project?.setupApproval
-        if presentedSetup?.0 == wanted { return }
-        presentedSetup?.1.close()
+        // The same question by its commands: a workspace joining it updates the sheet instead of
+        // closing and opening it again.
+        if let presentedSetup, let wanted, presentedSetup.approval.hash == wanted.hash {
+            presentedSetup.update(wanted)
+            return
+        }
+        presentedSetup?.dialog.close()
         presentedSetup = nil
         guard let project, let wanted, let window else { return }
-        let dialog = RunSetupDialog.make(wanted, project: project)
-        dialog.show(in: window)
-        presentedSetup = (wanted, dialog)
+        let sheet = RunSetupDialog.make(wanted, project: project)
+        sheet.dialog.show(in: window)
+        presentedSetup = sheet
     }
 
     /// Shows the Workspace settings of `project` over this window.

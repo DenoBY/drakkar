@@ -619,8 +619,13 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
-        let madeFrom = target.ownerName == nil ? nil : target.parentPath.flatMap(project.workspace(at:))
-        parent.stringValue = madeFrom.map { "in " + store.name(of: $0) } ?? ""
+        // An agent's copy names the copy it was made from; a child workspace its parent
+        // (`Git.dc.html`, "Proposal — agent workspaces": `by claude in login-redirect`).
+        let madeFrom =
+            target.ownerName != nil
+            ? target.parentPath.flatMap(project.workspace(at:)) : project.mergeParent(of: target)
+        let maker = target.isWorkspace && target.createdBy == .agent ? "by claude in " : "in "
+        parent.stringValue = madeFrom.map { maker + store.name(of: $0) } ?? ""
         parent.isHidden = madeFrom == nil
         let base = store.compareBase
         // Without a base there is nothing but uncommitted changes to show.
@@ -644,8 +649,11 @@ private final class ReviewHeader: Surface {
         stats.isHidden = store.files.isEmpty && !store.isTargetMerged
         let ahead = ReviewNaming.plural(store.commitsAhead, "commit", "commits")
         commits.isHidden = store.comparison != .sinceBase || store.commitsAhead == 0
+        // Against the parent's branch the parent goes by its name, as in Merge into login-redirect.
+        let into = store.mergeTarget(of: target)
+        let baseName = into.isParent && base == into.branch ? into.name : base ?? ""
         commits.label.stringValue =
-            store.comparesWithOwnRemote ? "\(ahead) not pushed" : "\(ahead) ahead of \(base ?? "")"
+            store.comparesWithOwnRemote ? "\(ahead) not pushed" : "\(ahead) ahead of \(baseName)"
         commits.needsDisplay = true
         // The switch says what your branch shows; a workspace links to its agent.
         status.isHidden = target.isMain
@@ -890,9 +898,10 @@ private final class ReviewFooter: Surface {
         let into = store.mergeTarget(of: target).name
         split.main.title = "Merge into \(into)…"
         let block = target.mergeBlock
+        let refusal = store.targetMergeRefusal
         split.main.toolTip =
-            block?.reason ?? "Merge \(target.branch ?? target.name) into \(into) on this Mac"
-        split.main.isEnabled = !store.isRunning && block == nil
+            block?.reason ?? refusal?.reason ?? "Merge \(target.branch ?? target.name) into \(into) on this Mac"
+        split.main.isEnabled = !store.isRunning && block == nil && refusal == nil
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
         needsLayout = true

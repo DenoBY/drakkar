@@ -19,6 +19,15 @@ private enum RowMetrics {
     static let renameBottom: CGFloat = 8
     static let renameDotTop: CGFloat = 8
     static let renameFieldPull: CGFloat = 7
+    /// A child workspace sits one step in: `padding-left: 30px` against 10 ("Proposal — agent workspaces").
+    static let childIndent: CGFloat = 20
+    /// "by claude" sits 6 after the name or its chip (`gap: 6px`).
+    static let byAgentGap: CGFloat = 6
+    /// A child that lives only in another project is dimmed (`opacity: .55`).
+    static let elsewhereOpacity: CGFloat = 0.55
+    /// Its project tag in place of the counts: `height: 20px; padding: 0 6px`.
+    static let tagHeight: CGFloat = 20
+    static let tagPadding: CGFloat = 6
 }
 
 /// What a workspace row shows.
@@ -35,14 +44,21 @@ struct WorkspaceRowContent: Equatable {
     var ringColor = Theme.Color.statusIdle
     /// A lock after the name: git keeps a lock on the worktree.
     var isLocked = false
-    /// The `⇄ frontend` chip after the name: the other project of a linked workspace.
-    var link: String?
+    /// The `⇄ frontend +48 −6` chip after the name: the other half of a linked workspace.
+    var link: LinkChipContent?
+    /// How many steps the row sits in: 1 for a child workspace, 2 for its child.
+    var depth = 0
+    /// "by claude" after the name: an agent asked for the workspace.
+    var byAgent = false
+    /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
+    var elsewhere: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
-            && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link
+            && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
+            && lhs.byAgent == rhs.byAgent && lhs.elsewhere == rhs.elsewhere
     }
 }
 
@@ -62,6 +78,8 @@ package final class WorkspaceRowView: Surface {
     private let chip = DiffStatChip()
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
     private let linkChip = LinkChip()
+    private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let projectTag = ProjectTag()
     private var content: WorkspaceRowContent?
 
     init() {
@@ -70,7 +88,9 @@ package final class WorkspaceRowView: Surface {
         chip.onPress = { [weak self] in self?.onReview?() }
         lock.isHidden = true
         linkChip.isHidden = true
-        [dot, name, note, chip, lock, linkChip].forEach(addSubview)
+        byAgent.isHidden = true
+        projectTag.isHidden = true
+        [dot, name, note, chip, lock, linkChip, byAgent, projectTag].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -85,13 +105,17 @@ package final class WorkspaceRowView: Surface {
         dot.ringColor = content.ringColor
         lock.isHidden = !content.isLocked
         linkChip.isHidden = content.link == nil
-        if let link = content.link { linkChip.show(project: link) }
+        if let link = content.link { linkChip.show(link) }
+        byAgent.isHidden = !content.byAgent
         name.stringValue = content.name
         name.color = content.isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
         note.stringValue = content.note
         note.color = content.noteColor
         background = content.isCurrent ? Theme.Color.surfaceSelected : nil
-        chip.isHidden = content.diff == nil
+        projectTag.isHidden = content.elsewhere == nil
+        projectTag.text = content.elsewhere ?? ""
+        alphaValue = content.elsewhere == nil ? 1 : RowMetrics.elsewhereOpacity
+        chip.isHidden = content.diff == nil || content.elsewhere != nil
         if let diff = content.diff {
             chip.show(additions: diff.additions, deletions: diff.deletions, muted: content.isCurrent)
         }
@@ -104,44 +128,36 @@ package final class WorkspaceRowView: Surface {
         typealias Dims = RowMetrics
         let height = bounds.height
         let dotSize = Metrics.dotLarge
-        dot.frame = NSRect(x: Dims.padding, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        let indent = CGFloat(content?.depth ?? 0) * Dims.childIndent
+        dot.frame = NSRect(x: indent + Dims.padding, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
-        if !chip.isHidden {
-            let width = chip.fittingSize.width
-            chip.frame = NSRect(
-                x: right - width,
-                y: (height - Dims.chipHeight) / 2,
-                width: width,
-                height: Dims.chipHeight
-            )
+        for view in [chip, projectTag] as [NSView] where !view.isHidden {
+            let isTag = view === projectTag
+            let width = isTag ? projectTag.fittingWidth : chip.fittingSize.width
+            let viewHeight = isTag ? Dims.tagHeight : Dims.chipHeight
+            view.frame = NSRect(x: right - width, y: (height - viewHeight) / 2, width: width, height: viewHeight)
             right -= width + DesignTokens.Space.s6
         }
-        let textX = Dims.padding * 2 + Dims.dotGap
+        let textX = indent + Dims.padding * 2 + Dims.dotGap
         let textWidth = max(0, right - textX)
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
         let top = (height - nameHeight - noteHeight) / 2
-        var nameWidth = textWidth
-        if !lock.isHidden {
-            typealias Worktree = WorktreeRowMetrics
-            nameWidth = min(name.fittingWidth, max(0, textWidth - Worktree.lockGap - Worktree.lockSize))
-            lock.frame = NSRect(
-                x: textX + nameWidth + Worktree.lockGap,
-                y: top + (nameHeight - Worktree.lockSize) / 2,
-                width: Worktree.lockSize,
-                height: Worktree.lockSize
-            )
-        }
-        if !linkChip.isHidden {
-            typealias Chip = LinkChipMetrics
-            let chipWidth = linkChip.fittingWidth
-            nameWidth = min(name.fittingWidth, max(0, textWidth - Chip.nameGap - chipWidth))
-            linkChip.frame = NSRect(
-                x: textX + nameWidth + Chip.nameGap,
-                y: top + (nameHeight - Chip.height) / 2,
-                width: min(chipWidth, max(0, textWidth - nameWidth - Chip.nameGap)),
-                height: Chip.height
-            )
+        // What follows the name on its line, each with the gap before it.
+        typealias Worktree = WorktreeRowMetrics
+        typealias Chip = LinkChipMetrics
+        var after: [(view: NSView, gap: CGFloat, width: CGFloat, height: CGFloat)] = []
+        if !lock.isHidden { after.append((lock, Worktree.lockGap, Worktree.lockSize, Worktree.lockSize)) }
+        if !linkChip.isHidden { after.append((linkChip, Chip.nameGap, linkChip.fittingWidth, Chip.height)) }
+        if !byAgent.isHidden { after.append((byAgent, Dims.byAgentGap, byAgent.fittingWidth, nameHeight)) }
+        let trailing = after.reduce(0) { $0 + $1.gap + $1.width }
+        let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
+        var x = textX + nameWidth
+        for item in after {
+            x += item.gap
+            let width = min(item.width, max(0, textX + textWidth - x))
+            item.view.frame = NSRect(x: x, y: top + (nameHeight - item.height) / 2, width: width, height: item.height)
+            x += width
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
@@ -155,6 +171,37 @@ package final class WorkspaceRowView: Surface {
 
     override package func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
+    }
+}
+
+/// The project a child workspace lives in, in place of its counts: `frontend`.
+private final class ProjectTag: Surface {
+    private let label = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+
+    var text = "" {
+        didSet {
+            label.stringValue = text
+            needsLayout = true
+        }
+    }
+
+    init() {
+        super.init(background: Theme.Color.surfacePressed, cornerRadius: DesignTokens.Radius.xs)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat {
+        label.fittingWidth + RowMetrics.tagPadding * 2
+    }
+
+    override func layout() {
+        super.layout()
+        place(label, x: RowMetrics.tagPadding, height: bounds.height, width: bounds.width - RowMetrics.tagPadding * 2)
     }
 }
 

@@ -278,8 +278,10 @@ struct WorkspaceSettingsView: View {
         let name = Text("$DRAKKAR_WORKSPACE").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let index = Text("$DRAKKAR_WORKSPACE_INDEX").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let key = Text("$DRAKKAR_WORKSPACE_KEY").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        // Ports come from the workspace's block (the line under Setup), not from its number.
         return Text(
-            "Setup and teardown get \(name) (ws-4), \(index) (4) for ports and \(key) (ws_4) for database names."
+            "Setup and teardown get \(name) (ws-4), \(index) (4) and \(key) (ws_4) for database names; ports come from \(base)."
         )
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)

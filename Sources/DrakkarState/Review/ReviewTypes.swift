@@ -440,6 +440,9 @@ package struct MergeFacts {
     package var refusal: MergeRefusal?
     /// The message of a merge commit, prefilled with ``ChildMergeMessage``; the Merge dialog edits it.
     package var message: String
+    /// The message of the one commit a squash makes, titled after the session and ending with the task;
+    /// the Merge dialog edits it while Squash is chosen.
+    package var squashMessage = ""
     /// What the workspace was made to do; a squash commit ends with it.
     package var task: String?
     package var unsentNotes: Int

@@ -123,7 +123,8 @@ enum ReviewDialogs {
 
 // MARK: - Merge
 
-/// Merge into main: what goes in, how, and whether the workspace stays.
+/// Merge into main or a parent workspace: what goes in, how, with which message, and whether the
+/// workspace stays.
 @MainActor
 private final class MergeDialog {
     let view: DialogView
@@ -134,6 +135,9 @@ private final class MergeDialog {
     private var ways: [ChromeButton] = []
     private let wayHint = DialogParts.note("")
     private let afterHint = DialogParts.note("")
+    /// The Message of the merge or squash commit; a rebase makes none.
+    private let message = MergeMessageEditor()
+    private var shownMessageWay: MergeWay?
     private let checkbox = Checkbox("Delete workspace after merge", isOn: false)
     private let run = ChromeButton("Merge", style: .primary)
 
@@ -186,6 +190,9 @@ private final class MergeDialog {
         let explanation =
             if let refusal = facts.refusal {
                 refusal.reason + "."
+            } else if facts.into.isParent {
+                "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
+                    + "happens in \(Self.folderName(of: facts, store: store)), where its claude works."
             } else if facts.uncommittedInTarget > 0 {
                 "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
                     + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
@@ -197,6 +204,7 @@ private final class MergeDialog {
             .init(view: summary, gapBefore: 0),
             .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
             .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
+            .init(view: message, gapBefore: 0),
             .init(view: DialogParts.note(explanation), gapBefore: DesignTokens.Space.s12),
             .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
             .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
@@ -214,6 +222,10 @@ private final class MergeDialog {
             ways.append(button)
             wayRow.addSubview(button)
         }
+        message.onChange = { [weak self, weak store] text in
+            guard let self, let store else { return }
+            if self.way == .squash { store.squashMessage = text } else { store.mergeMessage = text }
+        }
         checkbox.onChange = { [weak self] on in
             self?.deleteAfter = on
             self?.update()
@@ -224,6 +236,23 @@ private final class MergeDialog {
         view.requiresCommandForDefault = true
         WayLayout.attach(ways, to: wayRow)
         update()
+    }
+
+    /// The parent's folder, `ws-3`, where a merge into it runs.
+    private static func folderName(of facts: MergeFacts, store: ReviewStore) -> String {
+        store.project?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
+    }
+
+    /// Shows the message of the chosen way once it changes, so typing is not overwritten.
+    private func showMessage() {
+        message.isHidden = way == .rebase
+        guard way != shownMessageWay, let store else { return }
+        shownMessageWay = way
+        switch way {
+        case .mergeCommit: message.show(store.mergeMessage, purpose: "for the merge commit")
+        case .squash: message.show(store.squashMessage, purpose: "for the squash commit")
+        case .rebase: break
+        }
     }
 
     private func pick(_ choice: MergeWay) {
@@ -269,7 +298,10 @@ private final class MergeDialog {
             case .squash: "Squash and merge"
             case .rebase: "Rebase and merge"
             }
-        run.toolTip = deleteAfter ? "Merge, then delete the workspace" : "Merge into \(facts.target)"
+        run.toolTip =
+            facts.refusal?.reason ?? (deleteAfter ? "Merge, then delete the workspace" : "Merge into \(facts.target)")
+        run.isEnabled = facts.refusal == nil
+        showMessage()
         view.bodyDidResize()
     }
 

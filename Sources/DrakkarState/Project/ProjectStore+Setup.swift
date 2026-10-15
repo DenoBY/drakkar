@@ -185,14 +185,23 @@ extension ProjectStore {
     /// Runs the project's setup in a workspace and finishes as a new workspace would.
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let outcome = await services.worktrees.setup(path, in: project.root, preferences: preferences)
-        // Re-check after await: the workspace may have been deleted meanwhile.
         let key = PathKey.normalized(path)
+        runningSetups[key] = Self.firstCommand(of: workspaceSettings().setup)
+        let outcome = await services.worktrees.setup(path, in: project.root, preferences: preferences)
+        runningSetups[key] = nil
+        // Re-check after await: the workspace may have been deleted meanwhile.
         guard workspaces.contains(where: { PathKey.normalized($0.path) == key }) else {
             setSetupStatus(nil, at: path)
             return
         }
         finishSetup(outcome, in: path, agent: agent, agentRuns: agentRuns)
+    }
+
+    /// The first line of a setup, for `setting up · uv sync`; empty without one.
+    static func firstCommand(of setup: String?) -> String {
+        setup?.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
     }
 
     // MARK: - Strip actions

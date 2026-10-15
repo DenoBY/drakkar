@@ -131,7 +131,9 @@ extension ProjectStore {
         let chosen = nameChildren(&planned, takenBranches: branches)
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
-        return await create(planned)
+        let results = await create(planned)
+        app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self)
+        return results
     }
 
     /// The creation request for one task, its name not yet made free.
@@ -290,6 +292,16 @@ extension ProjectStore {
             parent: request.parent,
             parentBranch: request.parentBranch,
             task: request.task,
+            createdBy: request.createdBy
+        )
+    }
+
+    /// The "creating…" row of a workspace made from `request`: under its parent, named as an agent asked.
+    static func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
+        PendingWorkspace(
+            agent: request.agent,
+            parent: request.parent,
+            title: request.createdBy == .agent ? request.branchName : nil,
             createdBy: request.createdBy
         )
     }

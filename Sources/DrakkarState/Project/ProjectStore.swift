@@ -62,6 +62,8 @@ package final class ProjectStore: Identifiable {
     package var setupApproval: SetupApproval? { setupApprovals.first }
     /// What happened to the setup of each workspace whose strip is showing, by normalized path.
     package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
+    /// The first command of each setup running after "Run this setup?", by normalized path.
+    package internal(set) var runningSetups: [String: String] = [:]
     package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
     /// True when the main checkout has uncommitted changes.
@@ -232,18 +234,30 @@ package final class ProjectStore: Identifiable {
     /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
     package func note(for workspace: WorkspaceModel) -> String {
         if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
+        let key = PathKey.normalized(workspace.path)
+        if let command = runningSetups[key] { return command.isEmpty ? "setting up" : "setting up · \(command)" }
+        // Its agent starts after "Run this setup?"; until then the row reads as still being made.
+        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return "creating…" }
         let own = tabs(for: workspace)
         if own.count > 1 { return note(forTabs: own, of: workspace) }
+        let noTab = workspace.isMerged ? "No tab open · merged" : "No tab open · click to open"
         guard let tab = own.first else {
             if let stopped = workspace.stoppedAgent { return "\(stopped.rawValue) · stopped" }
-            return "No tab open · click to open"
+            return noTab
         }
-        guard tab.isOpen else { return "No tab open · click to open" }
+        guard tab.isOpen else { return noTab }
         guard let pane = tab.agentPane ?? tab.orderedPanes.first else { return "" }
         if pane.kind == .shell { return workspace.isMerged ? "shell · merged" : "shell" }
         guard workspace.isMerged else { return "claude · \(pane.statusWord)" }
         // A finished agent's word gives way to "merged"; a busy one keeps it.
         return pane.displayStatus.isBusy ? "claude · \(pane.statusWord) · merged" : "claude · merged"
+    }
+
+    /// True while a workspace is still being made ready: its setup runs, or its agent waits for "Run this
+    /// setup?"; its row has a grey ring and no counts.
+    package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
+        runningSetups[PathKey.normalized(workspace.path)] != nil
+            || (waitsForApproval(workspace.path) && tabs(for: workspace).isEmpty)
     }
 
     /// The second line of a workspace row with several tabs: `needs you · 2 tabs`.

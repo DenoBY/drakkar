@@ -8,6 +8,8 @@ package struct AgentNotification: Sendable, Hashable {
     package enum Kind: String, Sendable, Hashable {
         case needsYou
         case finished
+        /// An agent created child workspaces while the user was not looking at its tab.
+        case workspacesCreated
     }
 
     /// Key of the tab identifier in the notification's `userInfo`.

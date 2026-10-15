@@ -1,0 +1,143 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Child rows of a linked parent", .serialized)
+@MainActor
+struct ChildRowsTests {
+    /// `backend` and `frontend` with a linked parent `login`: a pair `form`, `api` only in backend and
+    /// `signup` only in frontend.
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let backend: ProjectStore
+        let frontend: ProjectStore
+        let parent: WorkspaceModel
+        let parentHalf: WorkspaceModel
+    }
+
+    private func fixture() async throws -> Fixture {
+        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
+        await disk.app.start(launchDirectory: nil)
+        let backend = await disk.open(disk.repo("backend"))
+        let frontend = await disk.open(disk.repo("frontend"))
+        await backend.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
+            )
+        )
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let parent = try #require(backend.workspaces.first)
+        let parentHalf = try #require(frontend.workspaces.first)
+        _ = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
+        )
+        await backend.newWorkspace(child("api", of: parent))
+        await frontend.newWorkspace(child("signup", of: parentHalf))
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        return Fixture(disk: disk, backend: backend, frontend: frontend, parent: parent, parentHalf: parentHalf)
+    }
+
+    private func child(_ name: String, of parent: WorkspaceModel) -> NewWorkspaceRequest {
+        NewWorkspaceRequest(
+            branchType: "feature",
+            branchName: name,
+            base: parent.branch,
+            agent: .shell,
+            task: "Do \(name)",
+            parent: parent.path,
+            parentBranch: parent.branch,
+            createdBy: .agent
+        )
+    }
+
+    private func names(_ rows: [ChildRow]) -> [String] {
+        rows.map { ($0.isElsewhere ? "~" : "") + $0.workspace.name }
+    }
+
+    @Test("Each project lists the pair once and the other repository's own children dimmed, primary first")
+    func rowsInBothProjects() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let backendRows = app.childRows(of: fixture.parent, in: fixture.backend)
+        #expect(names(backendRows) == ["form", "api", "~signup"])
+        #expect(backendRows.last?.project === fixture.frontend)
+        let frontendRows = app.childRows(of: fixture.parentHalf, in: fixture.frontend)
+        #expect(names(frontendRows) == ["form", "~api", "signup"])
+        #expect(frontendRows.first?.project === fixture.frontend)
+        #expect(frontendRows[1].project === fixture.backend)
+    }
+
+    @Test("The other half is the linked member in the other project, with its own counts")
+    func otherHalf() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write("ui.txt", "one\ntwo\n", in: fixture.parentHalf.path)
+        try await fixture.disk.commitAll("frontend work", in: fixture.parentHalf.path)
+        await fixture.frontend.refreshGit()
+        let half = try #require(fixture.disk.app.otherHalf(of: fixture.parent))
+        #expect(half.project === fixture.frontend)
+        #expect(half.workspace === fixture.parentHalf)
+        #expect(half.workspace.additions == 2)
+        #expect(fixture.disk.app.otherHalf(of: fixture.backend.children(of: fixture.parent)[1]) == nil)
+    }
+
+    @Test("A workspace that is not linked lists its own children only")
+    func plainParent() async throws {
+        let fixture = try await fixture()
+        let api = try #require(fixture.backend.workspaces.first { $0.name == "api" })
+        #expect(fixture.disk.app.childRows(of: api, in: fixture.backend).isEmpty)
+        #expect(fixture.disk.app.childRows(of: fixture.backend.main, in: fixture.backend).isEmpty)
+    }
+}
+
+@Suite("Workspaces created notice")
+@MainActor
+struct WorkspacesCreatedNoticeTests {
+    private func open() async -> (Harness, ProjectStore, WorkspaceModel, TabModel) {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+        let project = await harness.open()
+        let parent = project.workspaces[0]
+        let tab = project.addTab(in: parent.path, kind: .shell, start: nil)
+        if let window = harness.store.window(of: project) { harness.store.keyWindowID = window.id }
+        return (harness, project, parent, tab)
+    }
+
+    @Test("Looking at the parent's tab: no notice")
+    func watching() async {
+        let (harness, project, parent, _) = await open()
+        #expect(harness.store.isWatching(parent, in: project))
+        harness.store.notifyCreated(["form", "api"], parent: parent, in: project)
+        #expect(harness.store.notices.isEmpty)
+    }
+
+    @Test("On another tab: a notice in the window that names the children, opening the parent's tab")
+    func elsewhere() async throws {
+        let (harness, project, parent, tab) = await open()
+        project.newTab(.shell)
+        #expect(!harness.store.isWatching(parent, in: project))
+        harness.store.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.kind == .workspacesCreated)
+        #expect(notice.tabID == tab.id)
+        #expect(notice.body == "claude created 3 workspaces · form, api, docs")
+        harness.store.openNotice(notice)
+        #expect(project.activeTabID == tab.id)
+    }
+
+    @Test("Drakkar in the background: a macOS notification")
+    func inBackground() async {
+        let (harness, project, parent, _) = await open()
+        harness.store.isActive = false
+        harness.store.notifyCreated(["form"], parent: parent, in: project)
+        #expect(harness.store.notices.isEmpty)
+        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
+    }
+}

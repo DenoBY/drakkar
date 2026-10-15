@@ -44,6 +44,8 @@ package final class WorkspacesSidebar: FlippedView {
         color: Theme.Color.textMuted
     )
     private var rows: [URL: WorkspaceRowView] = [:]
+    /// Rows of child workspaces that live only in another project of a linked parent, by path.
+    var elsewhereRows: [URL: WorkspaceRowView] = [:]
     /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
     private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?
@@ -127,7 +129,10 @@ package final class WorkspacesSidebar: FlippedView {
                 shownTabRows.insert(tab.id)
             }
         }
-        if isGit { appendAgentCopies(of: project.main, project: project, into: &order) }
+        if isGit {
+            appendAgentCopies(of: project.main, project: project, into: &order)
+            appendMainChildren(project, activeTab: activeTab, into: &order, shown: &shownTabRows)
+        }
 
         noGit.isHidden = isGit || project.repository == .unknown
         if !noGit.isHidden {
@@ -167,9 +172,10 @@ package final class WorkspacesSidebar: FlippedView {
             return
         }
         workspacesTitle.text = "WORKSPACES"
-        workspacesCount.stringValue = project.workspaces.isEmpty ? "" : "\(project.workspaces.count)"
+        let listed = project.workspaces.count - Self.mainChildren(of: project).count
+        workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         order.append(Slot(workspacesTitle, WorkspacesSidebarMetrics.labelHeight, WorkspacesSidebarMetrics.sectionGap))
-        noWorkspaces.isHidden = !project.workspaces.isEmpty || !project.creatingWorkspaces.isEmpty
+        noWorkspaces.isHidden = listed > 0 || !project.creatingWorkspaces.isEmpty
         if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0)) }
 
         let alive = Set(project.workspaces.map(\.path))
@@ -177,46 +183,29 @@ package final class WorkspacesSidebar: FlippedView {
             row.removeFromSuperview()
             rows[path] = nil
         }
-        let renamingPath: URL? = {
-            if case .workspace(let path) = project.renaming { return path }
-            return nil
-        }()
+        let renamingPath = Self.renamingPath(of: project)
         if renameRow?.0 != renamingPath {
             renameRow?.1.removeFromSuperview()
             renameRow = nil
         }
-        for workspace in project.workspaces {
-            let status = project.status(of: workspace)
-            if workspace.path == renamingPath {
-                let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
-                order.append(Slot(row, row.height(forWidth: bounds.width), 0))
-                rows[workspace.path]?.isHidden = true
-                continue
-            }
-            let row = rows[workspace.path] ?? makeRow(workspace)
-            row.isHidden = false
-            let content = rowContent(workspace, status: status, project: project, activeTab: activeTab)
-            let isMissing = workspace.availability == .missing
-            row.show(
-                isMissing
-                    ? missingContent(content)
-                    : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
-            )
-            order.append(Slot(row, Metrics.workspaceRowHeight, 0))
-            if isMissing {
-                order.append(missingActions(for: workspace, project: project))
-            } else if let actions = unlinkedActions(for: workspace, project: project) {
-                order.append(actions)
-            }
-            appendTabRows(of: workspace, project: project, into: &order, shown: &shownTabRows)
-            appendAgentCopies(of: workspace, project: project, into: &order)
+        let context = RowContext(project: project, activeTab: activeTab, renamingPath: renamingPath)
+        var shownElsewhere = Set<URL>()
+        for workspace in project.topLevelWorkspaces where !Self.isUnderMain(workspace, project: project) {
+            appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
+            appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows,
+                elsewhere: &shownElsewhere)
+        }
+        for (path, row) in elsewhereRows where !shownElsewhere.contains(path) {
+            row.removeFromSuperview()
+            elsewhereRows[path] = nil
         }
         appendPending(project, into: &order)
         order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
         appendExternal(project: project, activeTab: activeTab, into: &order)
     }
 
-    /// The workspaces being created and the card of one that could not be.
+    /// The workspaces being created at the top of the list and the card of one that could not be;
+    /// those made under a listed workspace stand under it.
     private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
         // The name is not known until the next free ws-N comes back.
         let named = project.creatingWorkspaces.filter { !$0.name.isEmpty }
@@ -225,20 +214,9 @@ package final class WorkspacesSidebar: FlippedView {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        for pending in named {
-            let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
-            row.show(
-                WorkspaceRowContent(
-                    name: pending.name,
-                    note: pending.note,
-                    status: .working,
-                    noteColor: Theme.Color.textMuted,
-                    isCurrent: false,
-                    diff: nil,
-                    hint: nil
-                )
-            )
-            order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+        let listed = Set(project.workspaces.map { LinkNames.pathKey($0.path) })
+        for pending in named where pending.parent.map({ !listed.contains(LinkNames.pathKey($0)) }) ?? true {
+            order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.workspaceError {
             errorCard?.1.removeFromSuperview()
@@ -247,6 +225,204 @@ package final class WorkspacesSidebar: FlippedView {
         if let card = errorCard?.1 {
             order.append(Slot(card, card.height(forWidth: bounds.width), WorkspacesSidebarMetrics.cardGap))
         }
+    }
+
+    /// The "creating…" row of a workspace being made: a child one has a grey ring and "by claude"
+    /// (`Main.dc.html`, "Proposal — agent workspaces", block 2).
+    private func pendingRow(_ pending: PendingWorkspace, depth: Int) -> Slot {
+        let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
+        var content = WorkspaceRowContent(
+            name: pending.rowName,
+            note: pending.note,
+            status: pending.parent == nil ? .working : .idle,
+            noteColor: Theme.Color.textMuted,
+            isCurrent: false,
+            diff: nil,
+            hint: nil
+        )
+        content.depth = depth
+        content.byAgent = pending.createdBy == .agent
+        row.show(content)
+        return Slot(row, Metrics.workspaceRowHeight, 0)
+    }
+
+    // MARK: - Child workspaces
+
+    /// What every workspace row of one render shares.
+    private struct RowContext {
+        let project: ProjectStore
+        let activeTab: TabModel?
+        let renamingPath: URL?
+    }
+
+    /// The workspace being renamed, `nil` when none is.
+    private static func renamingPath(of project: ProjectStore) -> URL? {
+        if case .workspace(let path) = project.renaming { return path }
+        return nil
+    }
+
+    /// True for a workspace an agent in the main checkout asked for: it stands under YOUR BRANCH, not
+    /// in WORKSPACES (`Main.dc.html`, block 3, the new pair). The other half of a pair stays a plain
+    /// row in its own project.
+    private static func isUnderMain(_ workspace: WorkspaceModel, project: ProjectStore) -> Bool {
+        guard workspace.createdBy == .agent, workspace.markerParent == nil else { return false }
+        guard let app = project.app, app.link(of: workspace) != nil else { return true }
+        return app.isLinkPrimary(workspace)
+    }
+
+    /// The workspaces shown under YOUR BRANCH.
+    private static func mainChildren(of project: ProjectStore) -> [WorkspaceModel] {
+        project.topLevelWorkspaces.filter { isUnderMain($0, project: project) }
+    }
+
+    /// The children of the main checkout, under its row.
+    private func appendMainChildren(
+        _ project: ProjectStore,
+        activeTab: TabModel?,
+        into order: inout [Slot],
+        shown: inout Set<UUID>
+    ) {
+        let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
+        var elsewhere = Set<URL>()
+        for workspace in Self.mainChildren(of: project) {
+            appendWorkspace(workspace, depth: 1, context: context, into: &order, shown: &shown)
+            appendChildren(
+                of: workspace,
+                depth: 2,
+                context: context,
+                into: &order,
+                shown: &shown,
+                elsewhere: &elsewhere
+            )
+        }
+    }
+
+    /// The row of a listed workspace with what stands under it: its actions, tabs and agents' copies.
+    private func appendWorkspace(
+        _ workspace: WorkspaceModel,
+        depth: Int,
+        context: RowContext,
+        into order: inout [Slot],
+        shown: inout Set<UUID>
+    ) {
+        let project = context.project
+        let status = project.status(of: workspace)
+        if workspace.path == context.renamingPath {
+            let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
+            order.append(Slot(row, row.height(forWidth: bounds.width), 0))
+            rows[workspace.path]?.isHidden = true
+            return
+        }
+        let row = rows[workspace.path] ?? makeRow(workspace)
+        row.isHidden = false
+        var content = rowContent(workspace, status: status, project: project, activeTab: context.activeTab)
+        content.depth = depth
+        let isMissing = workspace.availability == .missing
+        row.show(
+            isMissing
+                ? missingContent(content)
+                : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
+        )
+        order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+        if isMissing {
+            order.append(missingActions(for: workspace, project: project))
+        } else if let actions = unlinkedActions(for: workspace, project: project) {
+            order.append(actions)
+        }
+        appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
+        appendAgentCopies(of: workspace, project: project, into: &order)
+    }
+
+    /// The children of `workspace`, nested, then those being made under it.
+    private func appendChildren(
+        of workspace: WorkspaceModel,
+        depth: Int,
+        context: RowContext,
+        into order: inout [Slot],
+        shown: inout Set<UUID>,
+        elsewhere: inout Set<URL>
+    ) {
+        let project = context.project
+        let children =
+            project.app?.childRows(of: workspace, in: project)
+            ?? []
+        for child in children {
+            if child.isElsewhere {
+                order.append(elsewhereRow(child, depth: depth))
+                elsewhere.insert(child.workspace.path)
+                continue
+            }
+            appendWorkspace(child.workspace, depth: depth, context: context, into: &order, shown: &shown)
+            appendChildren(
+                of: child.workspace,
+                depth: depth + 1,
+                context: context,
+                into: &order,
+                shown: &shown,
+                elsewhere: &elsewhere
+            )
+        }
+        let key = LinkNames.pathKey(workspace.path)
+        let pending = project.creatingWorkspaces.filter {
+            !$0.name.isEmpty && $0.parent.map(LinkNames.pathKey) == key
+        }
+        for made in pending {
+            order.append(pendingRow(made, depth: depth))
+        }
+    }
+
+    /// A child that lives only in another repository of a linked parent: dimmed, its project's tag in
+    /// place of the counts, `claude in frontend · working`; a click opens it in that project.
+    private func elsewhereRow(_ child: ChildRow, depth: Int) -> Slot {
+        let store = child.project
+        let workspace = child.workspace
+        let row = elsewhereRows[workspace.path] ?? makeElsewhereRow(workspace, in: store)
+        let repository = LinkNames.repository(store.project.root)
+        let status = store.status(of: workspace)
+        let lives = "Lives in \(repository) · click to open it there"
+        var content = WorkspaceRowContent(
+            name: workspace.name,
+            note: LinkNames.secondaryNote(store.note(for: workspace), primary: repository),
+            status: store.tab(for: workspace) == nil ? .idle : status.dotStyle,
+            noteColor: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
+            isCurrent: false,
+            diff: nil,
+            hint: Self.childHint(workspace, project: store).map { $0 + "\n" + lives } ?? lives
+        )
+        content.depth = depth
+        content.byAgent = workspace.createdBy == .agent
+        content.elsewhere = repository
+        row.show(content)
+        return Slot(row, Metrics.workspaceRowHeight, 0)
+    }
+
+    private func makeElsewhereRow(_ workspace: WorkspaceModel, in store: ProjectStore) -> WorkspaceRowView {
+        let row = WorkspaceRowView()
+        row.onOpen = { [weak store, weak workspace] in
+            guard let store, let workspace else { return }
+            store.app?.select(store)
+            store.open(workspace)
+        }
+        elsewhereRows[workspace.path] = row
+        addSubview(row)
+        return row
+    }
+
+    /// The hint of a child workspace: its task, branch and parent, and who made it
+    /// (`Fix the token refresh race…` / `fix/token-refresh · from login-redirect` / `Created by claude in ws-3`).
+    static func childHint(_ workspace: WorkspaceModel, project: ProjectStore) -> String? {
+        guard workspace.task != nil || workspace.createdBy == .agent else { return nil }
+        let parent = project.parentWorkspace(of: workspace)
+        let parentName = parent?.name ?? workspace.parentBranch.map(BranchName.withoutType) ?? project.mainName
+        var lines: [String] = []
+        if let task = workspace.task?.trimmingCharacters(in: .whitespacesAndNewlines), !task.isEmpty {
+            lines.append(task)
+        }
+        lines.append("\(workspace.branch ?? workspace.folderName) · from \(parentName)")
+        if workspace.createdBy == .agent {
+            lines.append("Created by claude in \(parent?.folderName ?? parentName)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
@@ -286,9 +462,19 @@ package final class WorkspacesSidebar: FlippedView {
             isCurrent: isCurrent,
             diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
             hint: workspace.isMerged
-                ? "Merged into main. Delete it from Review or its menu when you are done."
+                ? "Merged into \(project.mergeTarget(of: workspace).name). "
+                    + "Delete it from Review or its menu when you are done."
                 : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
         )
+        content.byAgent = workspace.createdBy == .agent
+        if let child = Self.childHint(workspace, project: project) {
+            content.hint = [child, content.hint].compactMap(\.self).joined(separator: "\n")
+        }
+        if project.isPreparing(workspace) {
+            // creating… and setting up: a grey ring and no counts yet (`Main.dc.html`, agent workspaces, block 2).
+            content.status = .idle
+            content.diff = nil
+        }
         if case .failed = project.setupStatus(at: workspace.path) {
             content.note = "setup failed"
             content.noteColor = Theme.Color.statusError
