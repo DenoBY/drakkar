@@ -152,7 +152,7 @@ package final class CommitStore {
         }
         var pending: String?
         if copy.isMain, case .firstCommit(_, let request) = project.dialog {
-            if let name = request.name {
+            if let name = request.branchName {
                 pending = name
             } else {
                 pending = await project.suggestedWorkspaceName()

@@ -130,21 +130,29 @@ package enum RenameTarget: Sendable, Hashable {
 }
 
 /// What a new workspace starts from (the New workspace form).
+///
+/// Setup, teardown and the copied files are not part of it: they are the project's workspace settings.
 package struct NewWorkspaceRequest: Sendable, Hashable {
-    /// Name of the workspace, `nil` for the next free `ws-N`.
-    package var name: String?
+    /// The branch type chosen in the form, such as `feature`; `nil` for a branch without one.
+    package var branchType: String?
+    /// What the user typed for the branch; `BranchName.compose` makes the branch of it. `nil` or
+    /// blank names the branch after the folder, `ws-N`.
+    package var branchName: String?
     /// Branch or commit to start from, `nil` for the main branch.
     package var base: String?
-    /// Untracked files and folders copied from the project, such as `.env` or `.venv/`.
-    package var copiedPaths: [String]
-    /// Shell command run in the new folder before the agent starts.
-    package var setupCommand: String?
+    /// What starts in the new tab.
+    package var agent: AgentKind
 
-    package init(name: String? = nil, base: String? = nil, copiedPaths: [String] = [], setupCommand: String? = nil) {
-        self.name = name
+    package init(
+        branchType: String? = nil,
+        branchName: String? = nil,
+        base: String? = nil,
+        agent: AgentKind = .claude
+    ) {
+        self.branchType = branchType
+        self.branchName = branchName
         self.base = base
-        self.copiedPaths = copiedPaths
-        self.setupCommand = setupCommand
+        self.agent = agent
     }
 }
 

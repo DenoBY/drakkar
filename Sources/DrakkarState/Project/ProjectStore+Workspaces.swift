@@ -5,79 +5,114 @@ import Foundation
 extension ProjectStore {
     /// Creates a workspace from the main branch and opens its tab (⌘N, "+ New workspace").
     ///
+    /// The folder is the next free `ws-N`; the branch is `request.branchName` made by
+    /// `BranchName.compose` with the type, or `ws-N` itself. Setup, teardown and the copied files are
+    /// the project's ``workspaceSettings()``. A setup from the repository that is not approved yet
+    /// waits in ``setupApproval``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()``
+    /// answers.
+    ///
     /// Without commits the "needs a first commit" dialog opens instead. A failure replaces the
     /// "creating…" row with an error card; nothing is left behind.
     ///
-    /// - Parameters:
-    ///   - agent: What starts in the new tab.
-    ///   - request: Name, base, copied files and setup command; the name defaults to the next `ws-N`.
-    package func newWorkspace(agent: AgentKind, request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
+    /// - Parameter request: Branch, base and what starts in the new tab.
+    package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
         guard case .git(let hasCommits) = repository, creatingWorkspace == nil else { return }
         guard hasCommits else {
-            dialog = .firstCommit(agent: agent, request: request)
-            return
-        }
-        if let chosen = request.name, let problem = nameProblem(chosen) {
-            notice = .failure(title: "Workspace not created", detail: "\(chosen): \(problem.message)")
+            dialog = .firstCommit(agent: request.agent, request: request)
             return
         }
         // Claimed before the first await, so a second ⌘N waits for this one instead of taking the same ws-N.
-        creatingWorkspace = PendingWorkspace(name: request.name ?? "", agent: agent)
-        var options = WorkspaceOptions(name: request.name, base: request.base ?? main.branch ?? "HEAD")
-        // The form's copy list and setup stand in for the project's own until Workspace settings exist.
-        var preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        preferences.copyPaths = request.copiedPaths
-        preferences.setupCommand = request.setupCommand
+        creatingWorkspace = PendingWorkspace(name: "", agent: request.agent)
+        creatingProgress = nil
         workspaceError = nil
+        if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
+            creatingWorkspace = nil
+            notice = .failure(title: "Workspace not created", detail: problem.message)
+            return
+        }
         let layout: WorktreeLayout
         let name: String
         do {
             layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
-            if let chosen = options.name {
-                name = chosen
-            } else {
-                name = try await services.worktrees.nextFreeName(in: project.root, layout: layout)
-            }
+            name = try await services.worktrees.nextFreeName(in: project.root, layout: layout)
         } catch {
             creatingWorkspace = nil
             notice = .failure(title: "Workspace not created", detail: Self.message(of: error))
             return
         }
-        options.name = name
-        creatingWorkspace = PendingWorkspace(name: name, agent: agent)
+        creatingWorkspace = PendingWorkspace(name: name, agent: request.agent)
+        let options = WorkspaceOptions(
+            name: name,
+            base: request.base ?? main.branch ?? "HEAD",
+            branch: Self.branch(for: request)
+        )
+        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         do {
             let created = try await services.worktrees.create(
                 options,
                 in: project.root,
                 layout: layout,
                 preferences: preferences,
-                progress: nil
+                progress: { [weak self] copied in
+                    Task { @MainActor in self?.noteCopyProgress(copied) }
+                }
             )
             workspaceGeneration += 1
             adoptCreated(created.workspace)
             creatingWorkspace = nil
-            if let workspace = workspaces.first(where: {
-                PathKey.normalized($0.path) == PathKey.normalized(created.workspace.path)
-            }) {
-                addTab(in: workspace.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
-            }
+            creatingProgress = nil
             reportProblems(of: created)
+            if case .needsApproval(let command, let hash) = created.setup {
+                // An earlier question still open gives way: its agent starts without the setup.
+                skipSetup()
+                setupApproval = SetupApproval(
+                    workspace: created.workspace.path,
+                    command: command,
+                    hash: hash,
+                    agent: request.agent
+                )
+            } else {
+                startAgent(in: created.workspace.path, agent: request.agent)
+            }
             scheduleRefresh()
         } catch {
             creatingWorkspace = nil
-            var failed = request
-            failed.name = name
-            workspaceError = Self.creationError(error, name: name, agent: agent, request: failed)
+            creatingProgress = nil
+            workspaceError = Self.creationError(error, name: name, agent: request.agent, request: request)
         }
     }
 
-    /// Tries again under the suggested name (`Use ws-5`).
+    /// Creates a workspace with the defaults for `agent`.
+    package func newWorkspace(agent: AgentKind) async {
+        await newWorkspace(NewWorkspaceRequest(agent: agent))
+    }
+
+    /// The branch a request names, `nil` for the folder's own name.
+    static func branch(for request: NewWorkspaceRequest) -> String? {
+        guard let name = request.branchName, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return BranchName.compose(type: request.branchType, name: name)
+    }
+
+    /// Opens the agent's tab in a workspace that was just made.
+    func startAgent(in workspace: URL, agent: AgentKind) {
+        let key = PathKey.normalized(workspace)
+        guard let created = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
+        addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
+    }
+
+    private func noteCopyProgress(_ copied: CopyProgress) {
+        // Updates hop to the main actor one by one and may arrive late or out of order.
+        guard creatingWorkspace != nil, copied.files >= (creatingProgress?.files ?? 0) else { return }
+        creatingProgress = copied
+    }
+
+    /// Tries again after a failed creation: a typed branch gets the suggested name, `ws-N` the next free one.
     package func retryWorkspaceWithSuggestedName() async {
         guard let error = workspaceError else { return }
         var request = error.request
-        request.name = error.suggestedName
+        if request.branchName != nil { request.branchName = error.suggestedName }
         workspaceError = nil
-        await newWorkspace(agent: error.agent, request: request)
+        await newWorkspace(request)
     }
 
     /// Removes the error card of a workspace that was not created.
@@ -92,11 +127,11 @@ extension ProjectStore {
 
     /// Continues the pending New workspace after the first commit was made.
     package func firstCommitDone() async {
-        guard case .firstCommit(let agent, let request) = dialog else { return }
+        guard case .firstCommit(_, let request) = dialog else { return }
         dialog = nil
         await refreshRepository()
         guard case .git(hasCommits: true) = repository else { return }
-        await newWorkspace(agent: agent, request: request)
+        await newWorkspace(request)
     }
 
     /// The name the next workspace gets when none is typed: the next free `ws-N`.
@@ -170,7 +205,7 @@ extension ProjectStore {
         return "\(name)-\(number)"
     }
 
-    private func reportProblems(of created: CreatedWorkspace) {
+    func reportProblems(of created: CreatedWorkspace) {
         var problems: [String] = []
         if !created.failedCopies.isEmpty {
             problems.append("Not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
@@ -203,6 +238,12 @@ extension ProjectStore {
         case WorktreeError.nameTaken:
             gitMessage = nil
             explanation = "A workspace with this name exists. Nothing was created."
+        case WorktreeError.branchTaken(let branch):
+            gitMessage = nil
+            explanation = "A branch named \(branch) exists. Nothing was created."
+        case WorktreeError.invalidBranch(let branch):
+            gitMessage = nil
+            explanation = "\(branch) is not a usable branch name. Nothing was created."
         case WorktreeError.fileOperationFailed(_, let reason):
             gitMessage = reason
             explanation = "The folder could not be made. Nothing was created."
@@ -218,7 +259,7 @@ extension ProjectStore {
             name: name,
             explanation: explanation,
             gitMessage: gitMessage,
-            suggestedName: nextName(after: name),
+            suggestedName: nextName(after: request.branchName ?? name),
             agent: agent,
             request: request
         )

@@ -25,11 +25,19 @@ struct BusyAgentsDialog {
     ///   - consequence: What the action does to the agents, after the count of them.
     ///   - agents: The busy agents to list.
     ///   - action: Title of the destructive button.
+    ///   - note: What else works, such as "2 agent worktrees still working".
     ///   - extra: Views under the list, such as "Don't ask again".
-    init(title: String, consequence: String, agents: [BusyAgent], action: String, extra: [NSView] = []) {
+    init(
+        title: String,
+        consequence: String,
+        agents: [BusyAgent],
+        action: String,
+        note: String? = nil,
+        extra: [NSView] = []
+    ) {
         var parts: [NSView] = [
             TextLabel(
-                Self.summary(agents, consequence: consequence),
+                Self.summary(agents, consequence: consequence, note: note),
                 style: DesignTokens.Text.body,
                 color: Theme.Color.textBody
             )
@@ -58,9 +66,16 @@ struct BusyAgentsDialog {
     }
 
     /// "2 agents are still working or waiting for you." followed by `consequence`.
-    static func summary(_ agents: [BusyAgent], consequence: String) -> String {
-        let count = agents.count == 1 ? "An agent is" : "\(agents.count) agents are"
-        return "\(count) still working or waiting for you. \(consequence)"
+    ///
+    /// `note` comes before it: "2 agent worktrees still working."
+    static func summary(_ agents: [BusyAgent], consequence: String, note: String? = nil) -> String {
+        var sentences: [String] = []
+        if !agents.isEmpty {
+            let count = agents.count == 1 ? "An agent is" : "\(agents.count) agents are"
+            sentences.append("\(count) still working or waiting for you.")
+        }
+        if let note { sentences.append("\(note).") }
+        return (sentences + [consequence]).joined(separator: " ")
     }
 }
 

@@ -11,6 +11,12 @@ package struct BusyAgent: Sendable, Hashable {
     package var status: AgentStatus
 }
 
+/// An agent's copy a process or a live Claude lock keeps busy, for the quit confirmation.
+package struct WorkingCopy: Sendable, Hashable {
+    package var project: String
+    package var name: String
+}
+
 /// Whether `claude` can be started, for Welcome and Settings › Agents.
 package enum ClaudeCheck: Sendable, Hashable {
     case found(path: String)
@@ -199,9 +205,66 @@ extension AppStore {
         }
     }
 
-    /// True when quitting should ask first: the setting is on and an agent is busy.
+    /// Agents' copies of the open projects that a process or a live Claude lock keeps busy.
+    ///
+    /// By the last check, ``refreshWorkingCopies(timeout:)``. Copies kept busy only by a Drakkar tab are
+    /// not here: their agents are in ``busyAgents``.
+    package var workingCopies: [WorkingCopy] {
+        projects.flatMap { project in
+            project.agentWorktrees.values.flatMap(\.self).filter { Self.isWorking($0) }.map {
+                WorkingCopy(project: project.project.name, name: $0.name)
+            }
+        }
+    }
+
+    private static func isWorking(_ copy: WorkspaceModel) -> Bool {
+        (copy.busyReasons ?? []).contains { reason in
+            switch reason {
+            case .process, .claudeLock(alive: true): true
+            case .claudeLock(alive: false), .foreignLock, .drakkarTab: false
+            }
+        }
+    }
+
+    /// The line the quit confirmation adds for working copies, `nil` when there are none.
+    package var workingCopiesNote: String? {
+        let count = workingCopies.count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 agent worktree still working" : "\(count) agent worktrees still working"
+    }
+
+    /// True when quitting should ask first: the setting is on and an agent is busy, in a tab or in a copy.
     package var shouldConfirmQuit: Bool {
-        settings.askBeforeQuitWhileWorking && !busyAgents.isEmpty
+        settings.askBeforeQuitWhileWorking && (!busyAgents.isEmpty || !workingCopies.isEmpty)
+    }
+
+    /// True when an open project lists agents' copies, so a quit request has something to check.
+    package var hasAgentCopies: Bool {
+        projects.contains { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
+    }
+
+    /// Checks which agents' copies work, on a quit request.
+    ///
+    /// The sidebar's last check may be old or missing. Gives up after `timeout` and goes on with what is known.
+    package func refreshWorkingCopies(timeout: Duration) async {
+        let checked = projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
+        guard !checked.isEmpty else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var answered = false
+            let answer = {
+                guard !answered else { return }
+                answered = true
+                continuation.resume()
+            }
+            Task { @MainActor in
+                for project in checked { await project.refreshBusy() }
+                answer()
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: timeout)
+                answer()
+            }
+        }
     }
 
     /// Stops asking before quitting ("Don't ask again" in the quit confirmation).
