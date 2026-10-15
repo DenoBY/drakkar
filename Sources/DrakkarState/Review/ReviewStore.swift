@@ -360,17 +360,13 @@ package final class ReviewStore {
         let requested = requestedFile
         let wanted = requested ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
         requestedFile = nil
-        // A file brought back by a reload, a launch or a return to the copy does not open a closed
-        // UNVERSIONED group while tracked files are there to show: only a pick does.
-        let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { file in
-            file.path == requested || file.kind != .untracked || isUnversionedOpen || groups.tracked.isEmpty
-                ? file : nil
-        }
-        if let file = keep ?? files.first {
-            // A pick opens the group of its file, and so does the first file, untracked only when every
-            // change is; reading again or coming back to the copy keeps a fold the user set.
-            let folded = target.map { unversionedFolds.isSet(in: Self.key($0)) } ?? false
-            show(file.path, opensGroup: file.path == requested || keep == nil || !folded)
+        // A closed UNVERSIONED group is opened only by a pick: a reload, a launch or a return to the copy
+        // shows a tracked file, and a copy with only untracked files shows none.
+        let isOpen = isUnversionedOpen
+        let shown = { (file: ReviewFile) in file.path == requested || file.kind != .untracked || isOpen }
+        let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { shown($0) ? $0 : nil }
+        if let file = keep ?? files.first(where: shown) {
+            show(file.path, opensGroup: file.path == requested)
         } else {
             selection = nil
         }

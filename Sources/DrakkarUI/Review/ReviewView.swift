@@ -149,7 +149,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         diffView.rollsBackBlocks = store.rollsBackBlocks
         showNotes(notes.filter { $0.note.path == selection?.file.path })
-        updateEmptyState(target: target, isEmpty: files.isEmpty && !store.isLoading)
+        updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)
         needsLayout = true
     }
@@ -165,7 +165,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
-    /// A failed read explains itself; no changes is one centred line saying against what.
+    /// A failed read explains itself; no changes (untracked files aside, until one is picked) is one centred
+    /// line saying against what.
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
         let name = store.name(of: target)
         let reason =

@@ -13,11 +13,6 @@ package nonisolated struct UnversionedFolds: Sendable, Hashable {
         open[copy] ?? false
     }
 
-    /// True once the group of the copy keyed `copy` was opened or closed.
-    package func isSet(in copy: String) -> Bool {
-        open[copy] != nil
-    }
-
     /// Opens or closes the group of the copy keyed `copy`.
     package mutating func set(_ isOpen: Bool, in copy: String) {
         open[copy] = isOpen

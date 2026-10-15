@@ -207,12 +207,19 @@ struct UnversionedReviewTests {
         #expect(review.file(-1, from: "new.py") == "b.py")
     }
 
-    @Test("With only untracked files the group starts open on its first file")
+    @Test("With only untracked files the group starts closed and no file is shown until one is picked")
     func onlyUntracked() async throws {
         var repository = ReviewRepository()
         repository.untracked = ["b.py", "a.py"]
         let (review, _) = try #require(await open(repository))
+        #expect(!review.isUnversionedOpen)
+        #expect(review.selection == nil)
+        #expect(review.shownFiles.isEmpty)
+        review.select("a.py")
+        _ = await eventually { review.selection?.file.path == "a.py" }
         #expect(review.isUnversionedOpen)
+        review.reload()
+        _ = await eventually { !review.isLoading }
         #expect(review.selection?.file.path == "a.py")
     }
 
