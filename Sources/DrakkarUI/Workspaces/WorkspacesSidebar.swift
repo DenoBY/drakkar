@@ -46,6 +46,8 @@ package final class WorkspacesSidebar: FlippedView {
     private var rows: [URL: WorkspaceRowView] = [:]
     /// Rows of child workspaces that live only in another project of a linked parent, by path.
     var elsewhereRows: [URL: WorkspaceRowView] = [:]
+    /// The rows of ``elsewhereRows`` the current render shows.
+    private var shownElsewhere = Set<URL>()
     /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
     private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?
@@ -103,6 +105,7 @@ package final class WorkspacesSidebar: FlippedView {
         let isGit = project.repository.isGit
         let activeTab = project.activeTab
         var order: [Slot] = []
+        shownElsewhere = []
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
@@ -189,11 +192,9 @@ package final class WorkspacesSidebar: FlippedView {
             renameRow = nil
         }
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: renamingPath)
-        var shownElsewhere = Set<URL>()
         for workspace in project.topLevelWorkspaces where !Self.isUnderMain(workspace, project: project) {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
-            appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows,
-                elsewhere: &shownElsewhere)
+            appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
         }
         for (path, row) in elsewhereRows where !shownElsewhere.contains(path) {
             row.removeFromSuperview()
@@ -261,9 +262,10 @@ package final class WorkspacesSidebar: FlippedView {
         return nil
     }
 
-    /// True for a workspace an agent in the main checkout asked for: it stands under YOUR BRANCH, not
-    /// in WORKSPACES (`Main.dc.html`, block 3, the new pair). The other half of a pair stays a plain
-    /// row in its own project.
+    /// True for a workspace an agent in the main checkout asked for.
+    ///
+    /// It stands under YOUR BRANCH, not in WORKSPACES (`Main.dc.html`, block 3, the new pair); the other
+    /// half of a pair stays a plain row in its own project.
     private static func isUnderMain(_ workspace: WorkspaceModel, project: ProjectStore) -> Bool {
         guard workspace.createdBy == .agent, workspace.markerParent == nil else { return false }
         guard let app = project.app, app.link(of: workspace) != nil else { return true }
@@ -283,17 +285,9 @@ package final class WorkspacesSidebar: FlippedView {
         shown: inout Set<UUID>
     ) {
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
-        var elsewhere = Set<URL>()
         for workspace in Self.mainChildren(of: project) {
             appendWorkspace(workspace, depth: 1, context: context, into: &order, shown: &shown)
-            appendChildren(
-                of: workspace,
-                depth: 2,
-                context: context,
-                into: &order,
-                shown: &shown,
-                elsewhere: &elsewhere
-            )
+            appendChildren(of: workspace, depth: 2, context: context, into: &order, shown: &shown)
         }
     }
 
@@ -339,28 +333,18 @@ package final class WorkspacesSidebar: FlippedView {
         depth: Int,
         context: RowContext,
         into order: inout [Slot],
-        shown: inout Set<UUID>,
-        elsewhere: inout Set<URL>
+        shown: inout Set<UUID>
     ) {
         let project = context.project
-        let children =
-            project.app?.childRows(of: workspace, in: project)
-            ?? []
+        let children = project.app?.childRows(of: workspace, in: project) ?? []
         for child in children {
             if child.isElsewhere {
                 order.append(elsewhereRow(child, depth: depth))
-                elsewhere.insert(child.workspace.path)
+                shownElsewhere.insert(child.workspace.path)
                 continue
             }
             appendWorkspace(child.workspace, depth: depth, context: context, into: &order, shown: &shown)
-            appendChildren(
-                of: child.workspace,
-                depth: depth + 1,
-                context: context,
-                into: &order,
-                shown: &shown,
-                elsewhere: &elsewhere
-            )
+            appendChildren(of: child.workspace, depth: depth + 1, context: context, into: &order, shown: &shown)
         }
         let key = LinkNames.pathKey(workspace.path)
         let pending = project.creatingWorkspaces.filter {

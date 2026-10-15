@@ -146,17 +146,27 @@ package final class WorkspaceRowView: Surface {
         // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
         typealias Chip = LinkChipMetrics
-        var after: [(view: NSView, gap: CGFloat, width: CGFloat, height: CGFloat)] = []
-        if !lock.isHidden { after.append((lock, Worktree.lockGap, Worktree.lockSize, Worktree.lockSize)) }
-        if !linkChip.isHidden { after.append((linkChip, Chip.nameGap, linkChip.fittingWidth, Chip.height)) }
-        if !byAgent.isHidden { after.append((byAgent, Dims.byAgentGap, byAgent.fittingWidth, nameHeight)) }
-        let trailing = after.reduce(0) { $0 + $1.gap + $1.width }
+        var after: [AfterName] = []
+        if !lock.isHidden {
+            let size = NSSize(width: Worktree.lockSize, height: Worktree.lockSize)
+            after.append(AfterName(lock, gap: Worktree.lockGap, size: size))
+        }
+        if !linkChip.isHidden {
+            let size = NSSize(width: linkChip.fittingWidth, height: Chip.height)
+            after.append(AfterName(linkChip, gap: Chip.nameGap, size: size))
+        }
+        if !byAgent.isHidden {
+            let size = NSSize(width: byAgent.fittingWidth, height: nameHeight)
+            after.append(AfterName(byAgent, gap: Dims.byAgentGap, size: size))
+        }
+        let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
         var x = textX + nameWidth
         for item in after {
             x += item.gap
-            let width = min(item.width, max(0, textX + textWidth - x))
-            item.view.frame = NSRect(x: x, y: top + (nameHeight - item.height) / 2, width: width, height: item.height)
+            let width = min(item.size.width, max(0, textX + textWidth - x))
+            let itemHeight = item.size.height
+            item.view.frame = NSRect(x: x, y: top + (nameHeight - itemHeight) / 2, width: width, height: itemHeight)
             x += width
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
@@ -171,6 +181,20 @@ package final class WorkspaceRowView: Surface {
 
     override package func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
+    }
+}
+
+/// Something on the name's line after it: the lock, the `⇄` chip, "by claude".
+private struct AfterName {
+    let view: NSView
+    /// The space before it.
+    let gap: CGFloat
+    let size: NSSize
+
+    init(_ view: NSView, gap: CGFloat, size: NSSize) {
+        self.view = view
+        self.gap = gap
+        self.size = size
     }
 }
 

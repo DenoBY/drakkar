@@ -46,8 +46,9 @@ package final class ReviewStore {
     package internal(set) var foundBase: ReviewBase?
     /// Commits of the target since it left ``compareBase``; 0 outside "vs".
     package internal(set) var commitsAhead = 0
-    /// Why Merge of the target cannot run now, as its last read found: its parent workspace holds
-    /// uncommitted changes. The footer and its menu say so before the dialog opens.
+    /// Why Merge of the target cannot run now, as its last read found.
+    ///
+    /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]

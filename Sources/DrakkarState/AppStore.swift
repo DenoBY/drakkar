@@ -511,9 +511,10 @@ package final class AppStore {
         return project.workspace(of: tab) === workspace
     }
 
-    /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab
-    /// (`Main.dc.html`, "Proposal — agent workspaces", block 1): a notice in the window while Drakkar is
-    /// in front, a macOS notification otherwise. Show opens the parent's tab.
+    /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
+    ///
+    /// A notice in the window while Drakkar is in front, a macOS notification otherwise; Show opens the
+    /// parent's tab (`Main.dc.html`, "Proposal — agent workspaces", block 1).
     ///
     /// - Parameters:
     ///   - names: The names the children got, in the order asked.

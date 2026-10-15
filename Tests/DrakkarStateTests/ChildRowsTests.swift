@@ -101,18 +101,27 @@ struct ChildRowsTests {
 @Suite("Workspaces created notice")
 @MainActor
 struct WorkspacesCreatedNoticeTests {
-    private func open() async -> (Harness, ProjectStore, WorkspaceModel, TabModel) {
+    /// A project in the key window with workspace `ws-3`, its tab in front.
+    private struct Opened {
+        let harness: Harness
+        let project: ProjectStore
+        let parent: WorkspaceModel
+        let tab: TabModel
+    }
+
+    private func open() async -> Opened {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
         let parent = project.workspaces[0]
         let tab = project.addTab(in: parent.path, kind: .shell, start: nil)
         if let window = harness.store.window(of: project) { harness.store.keyWindowID = window.id }
-        return (harness, project, parent, tab)
+        return Opened(harness: harness, project: project, parent: parent, tab: tab)
     }
 
     @Test("Looking at the parent's tab: no notice")
     func watching() async {
-        let (harness, project, parent, _) = await open()
+        let opened = await open()
+        let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         #expect(harness.store.isWatching(parent, in: project))
         harness.store.notifyCreated(["form", "api"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)
@@ -120,7 +129,9 @@ struct WorkspacesCreatedNoticeTests {
 
     @Test("On another tab: a notice in the window that names the children, opening the parent's tab")
     func elsewhere() async throws {
-        let (harness, project, parent, tab) = await open()
+        let opened = await open()
+        let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
+        let tab = opened.tab
         project.newTab(.shell)
         #expect(!harness.store.isWatching(parent, in: project))
         harness.store.notifyCreated(["form", "api", "docs"], parent: parent, in: project)
@@ -134,7 +145,8 @@ struct WorkspacesCreatedNoticeTests {
 
     @Test("Drakkar in the background: a macOS notification")
     func inBackground() async {
-        let (harness, project, parent, _) = await open()
+        let opened = await open()
+        let (harness, project, parent) = (opened.harness, opened.project, opened.parent)
         harness.store.isActive = false
         harness.store.notifyCreated(["form"], parent: parent, in: project)
         #expect(harness.store.notices.isEmpty)

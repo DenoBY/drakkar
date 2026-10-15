@@ -142,23 +142,8 @@ final class DeleteDialog {
                 add(DialogParts.caps("IN \(member.repository.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
                 add(box(member.children.map(childRow) + memberRows(member)), gap: DesignTokens.Space.s6)
             }
-        } else if facts.children.isEmpty, keptChildren.isEmpty {
-            add(DialogParts.caps("REMOVED"), height: ReviewMetrics.sectionTitleHeight)
-        } else if facts.children.isEmpty {
-            addKeptChildren(add)
-            add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
         } else {
-            addKeptChildren(add)
-            let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
-            add(
-                Self.sectionTitle(
-                    agents ? "FIRST, THE AGENT WORKTREES IN IT" : "FIRST, THE WORKTREES IN IT",
-                    count: facts.children.count
-                ),
-                height: ReviewMetrics.sectionTitleHeight
-            )
-            add(box(facts.children.map(childRow)), gap: DesignTokens.Space.s6)
-            add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
+            addPlan(kind, add)
         }
         if !isLinked { add(box(targetRows()), gap: DesignTokens.Space.s6) }
         let lost = lostRows()
@@ -250,6 +235,31 @@ final class DeleteDialog {
 
     // MARK: - Rows
 
+    /// What goes for a worktree that is not linked: the child workspaces that stay, the worktrees inside
+    /// it first, then the worktree, or just REMOVED.
+    private func addPlan(_ kind: Kind, _ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
+        let title = ReviewMetrics.sectionTitleHeight
+        guard !facts.children.isEmpty || !keptChildren.isEmpty else {
+            add(DialogParts.caps("REMOVED"), DesignTokens.Space.s12, title, 0)
+            return
+        }
+        addKeptChildren(add)
+        if !facts.children.isEmpty {
+            let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
+            add(
+                Self.sectionTitle(
+                    agents ? "FIRST, THE AGENT WORKTREES IN IT" : "FIRST, THE WORKTREES IN IT",
+                    count: facts.children.count
+                ),
+                DesignTokens.Space.s12,
+                title,
+                0
+            )
+            add(box(facts.children.map(childRow)), DesignTokens.Space.s6, nil, 0)
+        }
+        add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), DesignTokens.Space.s12, title, 0)
+    }
+
     /// The child workspaces of the one deleted: they stay and become top-level.
     private var keptChildren: [WorkspaceModel] {
         guard facts.workspace.isWorkspace else { return [] }
@@ -269,7 +279,8 @@ final class DeleteDialog {
             + (kept.count == 1 ? "it becomes a workspace of its own" : "each becomes a workspace of its own")
             + " and merges into \(main)."
         add(DialogParts.note(intro, color: Theme.Color.textBody), DesignTokens.Space.s12, nil, 0)
-        add(Self.sectionTitle("THESE STAY", count: kept.count), DesignTokens.Space.s12, ReviewMetrics.sectionTitleHeight, 0)
+        let title = Self.sectionTitle("THESE STAY", count: kept.count)
+        add(title, DesignTokens.Space.s12, ReviewMetrics.sectionTitleHeight, 0)
         let rows: [NSView] = kept.map { child in
             let status = project.status(of: child)
             let dot = StatusDotView(

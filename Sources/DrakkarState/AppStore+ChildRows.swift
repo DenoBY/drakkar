@@ -71,7 +71,7 @@ extension AppStore {
         return LinkedWorkspacePlace(project: store, workspace: model)
     }
 
-    /// The half of `child`'s link that `project` lists, `nil` when it is not a pair with a member there.
+    /// Returns the half of the child's pair that `project` lists, or `nil` when it has none there.
     private func half(of child: WorkspaceModel, in project: ProjectStore) -> WorkspaceModel? {
         guard let link = link(of: child) else { return nil }
         let root = PathKey.normalized(project.project.root)

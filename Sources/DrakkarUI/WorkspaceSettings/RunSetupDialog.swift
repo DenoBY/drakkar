@@ -22,6 +22,13 @@ private enum RunSetupMetrics {
     static let batchRow: CGFloat = 18
 }
 
+/// The parts of "Run this setup?" that name the workspaces.
+private struct RunSetupParts {
+    let intro: TextLabel
+    let batch: DialogBox
+    let accessory: TextLabel
+}
+
 /// "Run this setup?" on screen, with what changes while it is open.
 @MainActor
 final class RunSetupSheet {
@@ -33,12 +40,7 @@ final class RunSetupSheet {
     private let accessory: TextLabel
     private weak var project: ProjectStore?
 
-    fileprivate init(
-        dialog: DialogView,
-        approval: SetupApproval,
-        parts: (intro: TextLabel, batch: DialogBox, accessory: TextLabel),
-        project: ProjectStore
-    ) {
+    fileprivate init(dialog: DialogView, approval: SetupApproval, parts: RunSetupParts, project: ProjectStore) {
         self.dialog = dialog
         self.approval = approval
         intro = parts.intro
@@ -114,7 +116,7 @@ enum RunSetupDialog {
         return RunSetupSheet(
             dialog: dialog,
             approval: approval,
-            parts: (intro, batch, accessory),
+            parts: RunSetupParts(intro: intro, batch: batch, accessory: accessory),
             project: project
         )
     }

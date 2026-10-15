@@ -129,8 +129,8 @@ final class LinkChip: Surface {
         counts.isHidden = content.isEmpty
         if !content.isEmpty {
             let font = DesignTokens.Text.monoSmall.nsFont
-            counts.attributedStringValue = RichText.counts(content.additions ?? 0, content.deletions ?? 0, font: font)
-                .value
+            let text = RichText.counts(content.additions ?? 0, content.deletions ?? 0, font: font)
+            counts.attributedStringValue = text.value
         }
         filled(!content.isEmpty)
         showsPointingHand = true
