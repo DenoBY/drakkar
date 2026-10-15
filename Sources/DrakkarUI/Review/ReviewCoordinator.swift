@@ -128,12 +128,17 @@ package final class ReviewCoordinator {
         }
         merge.note = "local"
         merge.hint = "Merge into \(main) on this Mac; checks for conflicts first"
+        if let block = workspace.mergeBlock {
+            merge.isEnabled = false
+            merge.note = block.reason
+            merge.hint = block.reason
+        }
         let facts = store.targetFacts
         let upToDate = facts?.status.upstream != nil && facts?.status.ahead == 0
         var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
             self?.push(workspace, store: store, in: window)
         }
-        push.note = upToDate ? "up to date" : "origin"
+        push.note = upToDate ? "Up to date" : "origin"
         let proposal = facts?.status.upstream == nil ? store.proposedBranchName(for: workspace) : nil
         let remote = proposal?.branch ?? store.plannedRemoteBranch(of: workspace)
         push.hint =
@@ -154,6 +159,18 @@ package final class ReviewCoordinator {
         pullRequest.hint =
             existing.map { "This branch already has PR #\($0.number); Push branch updates it" }
             ?? "Push as \(remote) and open a pull request into \(main)"
+        if let block = workspace.pushBlock {
+            push.isEnabled = false
+            push.note = block.reason
+            push.hint = block.reason
+            if existing == nil {
+                pullRequest.isEnabled = false
+                pullRequest.note = block.reason
+                pullRequest.hint = block.reason
+            }
+        } else if upToDate {
+            push.isEnabled = false
+        }
         let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
         let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)

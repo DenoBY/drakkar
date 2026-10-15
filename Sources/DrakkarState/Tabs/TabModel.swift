@@ -183,6 +183,8 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
+    /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
+    package internal(set) var commitsAhead: Int?
     /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
     package internal(set) var linkID: UUID?
     /// Branch checked out there.
@@ -284,6 +286,10 @@ package final class WorkspaceModel: Identifiable {
         if self.additions != additions { self.additions = additions }
         if self.deletions != deletions { self.deletions = deletions }
         if let files, changedFiles != files { changedFiles = files }
+    }
+
+    func update(commitsAhead: Int?) {
+        if self.commitsAhead != commitsAhead { self.commitsAhead = commitsAhead }
     }
 
     func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
