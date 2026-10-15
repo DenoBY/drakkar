@@ -144,3 +144,10 @@ func paneCountFit() {
     #expect(fit(38) == .short)
     #expect(fit(37) == .hidden)
 }
+
+@Test("A narrow sidebar drops \"by claude\" before the workspace's name is cut")
+func byAgentFit() {
+    #expect(ByAgentFit.keeps(name: 80, others: 30, byAgent: 60, available: 170))
+    #expect(!ByAgentFit.keeps(name: 80, others: 30, byAgent: 60, available: 169))
+    #expect(!ByAgentFit.keeps(name: 80, others: 0, byAgent: 60, available: 100))
+}

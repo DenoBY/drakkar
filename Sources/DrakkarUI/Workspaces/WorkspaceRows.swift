@@ -156,8 +156,18 @@ package final class WorkspaceRowView: Surface {
             after.append(AfterName(linkChip, gap: Chip.nameGap, size: size))
         }
         if !byAgent.isHidden {
-            let size = NSSize(width: byAgent.fittingWidth, height: nameHeight)
-            after.append(AfterName(byAgent, gap: Dims.byAgentGap, size: size))
+            let others = after.reduce(0) { $0 + $1.gap + $1.size.width }
+            let width = byAgent.fittingWidth
+            if ByAgentFit.keeps(
+                name: name.fittingWidth,
+                others: others,
+                byAgent: Dims.byAgentGap + width,
+                available: textWidth
+            ) {
+                after.append(AfterName(byAgent, gap: Dims.byAgentGap, size: NSSize(width: width, height: nameHeight)))
+            } else {
+                byAgent.frame = .zero
+            }
         }
         let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
@@ -181,6 +191,22 @@ package final class WorkspaceRowView: Surface {
 
     override package func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
+    }
+}
+
+/// Whether "by claude" keeps its place after a workspace's name.
+package enum ByAgentFit {
+    /// True while the whole name fits with everything after it; a narrow sidebar drops "by claude"
+    /// before the name is cut, as the row's tooltip says who created it.
+    ///
+    /// - Parameters:
+    ///   - name: Width of the whole name.
+    ///   - others: The lock and the `⇄` chip, with their gaps.
+    ///   - byAgent: "by claude" with its gap.
+    ///   - available: Width of the name's line.
+    /// - Returns: False when "by claude" has to go for the name to show whole.
+    package static func keeps(name: CGFloat, others: CGFloat, byAgent: CGFloat, available: CGFloat) -> Bool {
+        name + others + byAgent <= available
     }
 }
 

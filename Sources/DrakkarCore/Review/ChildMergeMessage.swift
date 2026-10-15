@@ -9,6 +9,7 @@ import Foundation
 /// Merge feature/login-form into feature/login-redirect
 ///
 /// Task: Build the login form
+///
 /// Created by claude in ws-3 via Drakkar
 /// ```
 package struct ChildMergeMessage: Sendable, Hashable {
@@ -40,7 +41,7 @@ package struct ChildMergeMessage: Sendable, Hashable {
         "Merge \(branch) into \(target)"
     }
 
-    /// The body lines: the task, then who made the workspace; empty when there is neither.
+    /// The body paragraphs: the task, then who made the workspace; empty when there is neither.
     package var body: [String] {
         var lines: [String] = []
         if let line = Self.taskLine(task) { lines.append(line) }
@@ -50,10 +51,9 @@ package struct ChildMergeMessage: Sendable, Hashable {
         return lines
     }
 
-    /// The whole message: the title, then the body after a blank line.
+    /// The whole message: the title and the body's paragraphs, separated by blank lines.
     package var text: String {
-        let body = body
-        return body.isEmpty ? title : title + "\n\n" + body.joined(separator: "\n")
+        ([title] + body).joined(separator: "\n\n")
     }
 
     /// `Task: <task>`, `nil` without a task or with a blank one.
