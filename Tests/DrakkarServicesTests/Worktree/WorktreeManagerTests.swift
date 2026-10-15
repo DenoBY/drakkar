@@ -182,6 +182,25 @@ struct WorktreeManagerTests {
         #expect(reports.withLock { $0.last } == CopyProgress(files: 50, bytes: 5_000))
     }
 
+    @Test("A folder with a .git entry is never copied, even inside a matched folder; it is reported")
+    func nestedRepositoryNotCopied() async throws {
+        var project = try await project()
+        try project.repo.write(".claude/settings.local.json", "{}\n")
+        try project.repo.write(".claude/worktrees/agent-a1/.git", "gitdir: /elsewhere\n")
+        try project.repo.write(".claude/worktrees/agent-a1/draft.txt", "draft\n")
+        try project.repo.write("vendor/lib/.git/HEAD", "ref: refs/heads/main\n")
+        try project.repo.write("vendor/lib/code.txt", "code\n")
+        project.preferences.copyPaths = [".claude/", "vendor/lib/"]
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
+        #expect(!project.repo.exists(".claude/worktrees/agent-a1", in: path))
+        #expect(!project.repo.exists("vendor/lib", in: path))
+        let skipped = created.failedCopies.filter { $0.reason == WorkspaceCopier.nestedRepositoryReason }.map(\.path)
+        #expect(skipped.sorted() == [".claude/worktrees/agent-a1", "vendor/lib"])
+    }
+
     @Test("The repository's .worktreeinclude decides what is copied")
     func worktreeInclude() async throws {
         var project = try await project()
