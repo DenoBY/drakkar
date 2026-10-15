@@ -17,6 +17,10 @@ extension ProjectStore {
             }
             let hasCommits = try await services.git.hasCommits(in: root)
             repository = .git(hasCommits: hasCommits)
+            // Agents put their worktrees in .claude/worktrees; keep those copies out of git status.
+            if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
+                try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+            }
         } catch {
             Self.log.error("Repository check failed: \(String(describing: error), privacy: .private)")
             repository = .plainFolder

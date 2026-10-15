@@ -35,15 +35,40 @@ package enum WorkspaceFiles {
     ///   `writeFailed` when it cannot be written or changed meanwhile.
     @concurrent
     package static func setExcluded(_ excluded: Bool, excludeFile: URL) async throws {
+        try edit(excludeFile, line: excludeLine, present: excluded, isLine: isDrakkarLine)
+    }
+
+    /// The line that keeps the agents' in-repository worktrees (`.claude/worktrees/`) out of git status.
+    static let claudeWorktreesLine = "/.claude/worktrees/"
+
+    /// Adds the `.claude/worktrees/` line to `info/exclude` unless an equivalent one is there.
+    ///
+    /// `info/exclude` is shared by every worktree of the repository and never committed, so the
+    /// project's `.gitignore` stays as it is. Same safety as ``setExcluded(_:excludeFile:)``.
+    ///
+    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    @concurrent
+    package static func excludeClaudeWorktrees(excludeFile: URL) async throws {
+        try edit(excludeFile, line: claudeWorktreesLine, present: true) {
+            [claudeWorktreesLine, ".claude/worktrees/", "/.claude/worktrees", ".claude/worktrees"].contains($0)
+        }
+    }
+
+    private static func edit(
+        _ excludeFile: URL,
+        line: String,
+        present excluded: Bool,
+        isLine: (String) -> Bool
+    ) throws {
         let target = excludeFile.resolvingSymlinksInPath()
         let original = try read(target)
-        var lines = original.map(lines(of:)) ?? []
-        let had = lines.contains(where: isDrakkarLine)
+        var lines = original.map(Self.lines(of:)) ?? []
+        let had = lines.contains(where: isLine)
         guard had != excluded else { return }
         if excluded {
-            lines.append(excludeLine)
+            lines.append(line)
         } else {
-            lines.removeAll(where: isDrakkarLine)
+            lines.removeAll(where: isLine)
         }
         let text = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
         let path = target.path(percentEncoded: false)
