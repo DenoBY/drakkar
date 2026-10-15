@@ -36,6 +36,7 @@ extension ProjectStore {
             ahead = status.ahead
             behind = status.behind
             uncommittedCount = status.changes.count
+            trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
             if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
             let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
             main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)

@@ -101,7 +101,8 @@ package final class WorkspacesSidebar: FlippedView {
                 status: project.mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
                 noteColor: mainStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
                 isCurrent: false,
-                diff: isGit ? (project.main.additions, project.main.deletions) : nil,
+                diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
+                    ? (project.main.additions, project.main.deletions) : nil,
                 hint: "Switch to the last tab here"
             )
         )

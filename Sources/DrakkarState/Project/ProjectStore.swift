@@ -25,6 +25,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var behind = 0
     /// Files with uncommitted changes in the main checkout.
     package internal(set) var uncommittedCount = 0
+    /// The part of ``uncommittedCount`` that touches tracked files; untracked files alone leave it zero.
+    package internal(set) var trackedChangeCount = 0
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
     /// Interactive sessions of Claude Code that ran in the project, for the Sessions mode item.
@@ -212,13 +214,13 @@ package final class ProjectStore: Identifiable {
         AgentStatus.rollup(tabs(for: workspace).map(\.status))
     }
 
-    /// The second line of the main row: `uncommitted · 2 tabs`.
+    /// The second line of the main row: `uncommitted · 2 tabs`; untracked files alone do not count.
     package var mainNote: String {
         let count = mainTabs.count
         let tabsText = count == 0 ? "no tabs open" : (count == 1 ? "1 tab" : "\(count) tabs")
         switch repository {
         case .git(hasCommits: false): return "no commits yet · \(tabsText)"
-        case .git where hasUncommittedChanges: return "uncommitted · \(tabsText)"
+        case .git where trackedChangeCount > 0: return "uncommitted · \(tabsText)"
         default: return tabsText
         }
     }
