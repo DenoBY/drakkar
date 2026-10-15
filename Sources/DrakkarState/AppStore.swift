@@ -83,6 +83,8 @@ package final class AppStore {
     package internal(set) var gitTreeWidth: Double?
     /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
     package internal(set) var gitDetailsWidth: Double?
+    /// Linked workspaces: one task across several repositories.
+    package internal(set) var links: [WorkspaceLink] = []
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -675,7 +677,8 @@ package final class AppStore {
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
                 gitDetailsWidth: gitDetailsWidth
-            )
+            ),
+            links: links
         )
     }
 
@@ -717,6 +720,7 @@ package final class AppStore {
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
+        links = state.links
         keepLayouts(state.closedProjects)
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)
