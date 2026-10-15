@@ -340,14 +340,11 @@ extension ReviewStore {
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
+            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
             var reasons = busy[entry.worktree.path] ?? []
-            if context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
-                if isTarget {
-                    // Delete closes the workspace's own tabs first; their shells and agents are the processes inside.
-                    reasons.removeAll { if case .process = $0 { true } else { false } }
-                } else {
-                    reasons.append(.drakkarTab)
-                }
+            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
+            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
+                reasons.append(.drakkarTab)
             }
             members.append(
                 try await removedWorktree(

@@ -41,7 +41,7 @@ final class DiskWorkspaces {
     let settings = FakeSettings()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
-    private nonisolated(unsafe) var processes: [Process] = []
+    private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Creates the repositories, each with one commit on `main`.
     ///
@@ -66,9 +66,7 @@ final class DiskWorkspaces {
     }
 
     deinit {
-        for process in processes where process.isRunning {
-            process.terminate()
-        }
+        for pid in processes { kill(pid, SIGTERM) }
         try? FileManager.default.removeItem(at: base)
     }
 
@@ -226,23 +224,37 @@ final class DiskWorkspaces {
 
     // MARK: - Processes
 
-    /// Starts `sleep` with its working directory in `folder`; it is stopped by its pid when the test ends.
+    /// Starts `sleep` with its working directory in `folder`, outside this process's tree, as a server
+    /// started in another terminal or a claude run elsewhere would be; it is stopped by its pid when the
+    /// test ends.
     func startProcess(in folder: URL) throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/sleep")
-        process.arguments = ["300"]
-        process.currentDirectoryURL = folder
-        try process.run()
-        processes.append(process)
-        return process.processIdentifier
+        let pid = try Self.startOutside(in: folder)
+        processes.append(pid)
+        return pid
     }
 
-    /// Stops a process this harness started.
-    func stopProcess(_ pid: Int32) {
-        for process in processes where process.processIdentifier == pid && process.isRunning {
-            process.terminate()
-            process.waitUntilExit()
+    /// Starts `sleep 300` in `folder` from a shell that exits at once, so launchd becomes its parent.
+    static func startOutside(in folder: URL) throws -> Int32 {
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", #"cd "$1" || exit 1; /bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!"#, "sh", folder.path(percentEncoded: false)]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        shell.waitUntilExit()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        guard let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw CocoaError(.executableLoad)
         }
+        return pid
+    }
+
+    /// Stops a process this harness started and waits until it is gone.
+    func stopProcess(_ pid: Int32) {
+        guard processes.contains(pid) else { return }
+        kill(pid, SIGTERM)
+        // launchd reaps it; the tests read "gone" right after.
+        for _ in 0..<200 where kill(pid, 0) == 0 { usleep(10_000) }
     }
 
     /// The start time `ps` gives, as Claude Code writes it into its lock: C locale, UTC.

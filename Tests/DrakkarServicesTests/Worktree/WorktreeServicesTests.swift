@@ -52,7 +52,8 @@ struct WorktreeServicesTests {
         try await fixture.lockCopy(pid: pid, start: try await startTime(of: pid))
 
         let inventory = try await fixture.inventory()
-        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        // The sleeper is this test's child; with a pid of no process as Drakkar's, it is someone else's.
+        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
         let reasons = await occupancy.busyReasons(of: inventory.entries)
 
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
@@ -63,6 +64,45 @@ struct WorktreeServicesTests {
         #expect(
             reasons[try #require(inventory.entry(fixture.external)).worktree.path] == [.foreignLock(reason: "someone")]
         )
+    }
+
+    @Test("Processes Drakkar started are not busy; one that runs outside its tree is")
+    func ownDescendantsIgnored() async throws {
+        let fixture = try await WorktreeFixture()
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["30"]
+        child.currentDirectoryURL = fixture.workspace
+        try child.run()
+        defer { child.terminate() }
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        shell.waitUntilExit()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let outside = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(outside, SIGTERM) }
+
+        let inventory = try await fixture.inventory()
+        let reasons = await SystemWorktreeOccupancy(runner: TempRepository.runner).busyReasons(of: inventory.entries)
+        let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
+        #expect(reasons[workspace] == [.process(pid: outside, name: "sleep")])
+    }
+
+    @Test("A process descends from itself and its parents' chain; a loop in the chain ends the walk")
+    func descends() {
+        let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]
+        #expect(SystemWorktreeOccupancy.descends(30, from: 10, parents: parents))
+        #expect(SystemWorktreeOccupancy.descends(10, from: 10, parents: parents))
+        #expect(!SystemWorktreeOccupancy.descends(40, from: 10, parents: parents))
+        #expect(!SystemWorktreeOccupancy.descends(50, from: 10, parents: parents))
+        #expect(!SystemWorktreeOccupancy.descends(99, from: 10, parents: parents))
     }
 
     @Test("A Claude lock is alive only while its pid runs with the recorded start time")

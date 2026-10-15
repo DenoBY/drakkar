@@ -7,8 +7,9 @@ import os
 package protocol WorktreeOccupancy: Sendable {
     /// Returns what keeps each worktree busy.
     ///
-    /// A process inside a nested worktree counts for every worktree that contains it. Drakkar's own
-    /// tabs (`BusyReason.drakkarTab`) are not found here: the app state knows them.
+    /// A process inside a nested worktree counts for every worktree that contains it. Drakkar and the
+    /// processes it started (its tabs' shells and agents, git, setup) are not reported: the app state
+    /// knows its tabs (`BusyReason.drakkarTab`), and the rest ends with Drakkar's own work.
     ///
     /// - Parameter worktrees: The worktrees to check, with their locks.
     /// - Returns: The reasons keyed by `worktree.path` as given; every worktree has an entry, empty when idle.
@@ -28,7 +29,7 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     /// - Parameters:
     ///   - runner: Runner for `ps`, which tells a reused pid from the process that took a lock.
     ///   - isAlive: Whether a process with the pid exists.
-    ///   - ownPID: Drakkar's own pid, never reported: its working directory is not the user's work.
+    ///   - ownPID: Drakkar's own pid: it and every process descending from it are never reported.
     package init(
         runner: any ProcessRunner,
         isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive,
@@ -40,7 +41,8 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     }
 
     package func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
-        let processes = Self.processesWithWorkingDirectory().filter { $0.pid != ownPID }
+        let snapshot = Self.processesWithWorkingDirectory()
+        let processes = snapshot.processes.filter { !Self.descends($0.pid, from: ownPID, parents: snapshot.parents) }
         var lockAlive: [ClaudeLockKey: Bool] = [:]
         var reasons: [URL: [BusyReason]] = [:]
         for entry in worktrees {
@@ -115,6 +117,21 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         var start: String?
     }
 
+    /// True when `ancestor` is `pid` or on its chain of parents.
+    ///
+    /// A process started by Drakkar stays its descendant while the processes between them live; one that
+    /// outlived them belongs to launchd and counts as someone else's.
+    static func descends(_ pid: Int32, from ancestor: Int32, parents: [Int32: Int32]) -> Bool {
+        var current = pid
+        var seen: Set<Int32> = []
+        while current > 0, seen.insert(current).inserted {
+            if current == ancestor { return true }
+            guard let parent = parents[current] else { return false }
+            current = parent
+        }
+        return false
+    }
+
     struct ProcessDirectory: Sendable, Hashable {
         var pid: Int32
         var name: String
@@ -122,30 +139,35 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         var directory: String
     }
 
-    /// Returns the user's processes with their working directories.
-    static func processesWithWorkingDirectory() -> [ProcessDirectory] {
+    /// Returns the user's processes with their working directories, and the parent of every process.
+    static func processesWithWorkingDirectory() -> (processes: [ProcessDirectory], parents: [Int32: Int32]) {
         let uid = getuid()
-        return allPIDs().compactMap { pid in
+        var parents: [Int32: Int32] = [:]
+        var processes: [ProcessDirectory] = []
+        for pid in allPIDs() {
             var short = proc_bsdshortinfo()
             let shortSize = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &short, shortSize) == shortSize else { continue }
+            // Every user's process joins the chain: a terminal's `login` between Drakkar and a shell is root's.
+            parents[pid] = Int32(bitPattern: short.pbsi_ppid)
             // Other users' processes are not the user's work, and their paths are not readable anyway.
-            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &short, shortSize) == shortSize, short.pbsi_uid == uid
-            else {
-                return nil
-            }
+            guard short.pbsi_uid == uid else { continue }
             var paths = proc_vnodepathinfo()
             let pathsSize = Int32(MemoryLayout<proc_vnodepathinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &paths, pathsSize) == pathsSize,
                 let directory = cString(of: paths.pvi_cdir.vip_path), !directory.isEmpty
             else {
-                return nil
+                continue
             }
-            return ProcessDirectory(
-                pid: pid,
-                name: name(of: pid) ?? cString(of: short.pbsi_comm) ?? "",
-                directory: directory
+            processes.append(
+                ProcessDirectory(
+                    pid: pid,
+                    name: name(of: pid) ?? cString(of: short.pbsi_comm) ?? "",
+                    directory: directory
+                )
             )
         }
+        return (processes, parents)
     }
 
     private static func allPIDs() -> [pid_t] {
