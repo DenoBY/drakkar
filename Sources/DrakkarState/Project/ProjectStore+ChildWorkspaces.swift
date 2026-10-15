@@ -121,10 +121,12 @@ extension ProjectStore {
     /// - Parameters:
     ///   - parent: The workspace whose agent asks, or the main checkout.
     ///   - requests: One per task.
+    ///   - notifies: Tells the user "claude created N workspaces" unless they look at the parent's tab.
     /// - Returns: One result per request, in the order given.
     package func newChildWorkspaces(
         parent: WorkspaceModel,
-        requests: [ChildWorkspaceRequest]
+        requests: [ChildWorkspaceRequest],
+        notifies: Bool = true
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
         guard case .git(let hasCommits) = repository else {
@@ -149,6 +151,7 @@ extension ProjectStore {
         let delegated = await createElsewhere(routes)
         var results = await made
         for (index, result) in delegated { results[index] = result }
+        if notifies { app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self) }
         return results
     }
 
@@ -168,7 +171,8 @@ extension ProjectStore {
         var results: [Int: ChildWorkspaceResult] = [:]
         for (index, route) in routes.enumerated() {
             guard case .elsewhere(let store, let half, let request) = route else { continue }
-            results[index] = await store.newChildWorkspaces(parent: half, requests: [request]).first
+            // The project that asked tells the user about the whole batch.
+            results[index] = await store.newChildWorkspaces(parent: half, requests: [request], notifies: false).first
         }
         return results
     }
@@ -381,6 +385,16 @@ extension ProjectStore {
             parent: request.parent,
             parentBranch: request.parentBranch,
             task: request.task,
+            createdBy: request.createdBy
+        )
+    }
+
+    /// The "creating…" row of a workspace made from `request`: under its parent, named as an agent asked.
+    static func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
+        PendingWorkspace(
+            agent: request.agent,
+            parent: request.parent,
+            title: request.createdBy == .agent ? request.branchName : nil,
             createdBy: request.createdBy
         )
     }

@@ -14,22 +14,61 @@ private enum RunSetupMetrics {
     static let fieldInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
     /// Show output keeps its text this tall at most and scrolls the rest.
     static let outputMaxHeight: CGFloat = 360
+    /// The box naming a batch: `padding: 8px 10px`, its first line at 12.5 points, `gap: 4px`
+    /// (`Settings.dc.html`, "Proposal — agent workspaces", block 2).
+    static let batchInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+    static let batchFontSize: CGFloat = 12.5
+    static let batchFirstRow: CGFloat = 22
+    static let batchRow: CGFloat = 18
+}
+
+/// The parts of "Run this setup?" that name the workspaces.
+private struct RunSetupParts {
+    let intro: TextLabel
+    let batch: DialogBox
+    let accessory: TextLabel
+}
+
+/// "Run this setup?" on screen, with what changes while it is open.
+@MainActor
+final class RunSetupSheet {
+    let dialog: DialogView
+    /// The question it answers; another workspace may join it while it is open.
+    private(set) var approval: SetupApproval
+    private let intro: TextLabel
+    private let batch: DialogBox
+    private let accessory: TextLabel
+    private weak var project: ProjectStore?
+
+    fileprivate init(dialog: DialogView, approval: SetupApproval, parts: RunSetupParts, project: ProjectStore) {
+        self.dialog = dialog
+        self.approval = approval
+        intro = parts.intro
+        batch = parts.batch
+        accessory = parts.accessory
+        self.project = project
+    }
+
+    /// Takes the question again after a workspace joined it: the batch line grows, the sheet stays.
+    func update(_ approval: SetupApproval) {
+        guard approval != self.approval, let project else { return }
+        self.approval = approval
+        RunSetupDialog.fill(intro: intro, batch: batch, accessory: accessory, approval: approval, project: project)
+        dialog.bodyDidResize()
+    }
 }
 
 /// Builds "Run this setup?" for ``ProjectStore/setupApproval`` and the Show output window.
 @MainActor
 enum RunSetupDialog {
-    /// "Run this setup?": the repository's setup and teardown, Run or Skip.
-    static func make(_ approval: SetupApproval, project: ProjectStore) -> DialogView {
-        let name = project.workspace(at: approval.workspace)?.name ?? approval.workspace.lastPathComponent
-        let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
+    /// "Run this setup?": the repository's setup and teardown, Run or Skip; one question for every
+    /// workspace of a batch.
+    static func make(_ approval: SetupApproval, project: ProjectStore) -> RunSetupSheet {
         let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
-        intro.attributedStringValue = introText(
-            "These commands come from ",
-            WorkspaceConfig.relativePath,
-            " in the repository, not from you. Drakkar runs them in \(name) \(when), and the teardown before Delete."
-        )
-        var parts: [NSView] = [intro, LabeledCode(label: "Setup", code: approval.command)]
+        let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
+        let accessory = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+        fill(intro: intro, batch: batch, accessory: accessory, approval: approval, project: project)
+        var parts: [NSView] = [batch, intro, LabeledCode(label: "Setup", code: approval.command)]
         // The teardown Run approves, not one read later: the file may have changed since.
         if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -57,12 +96,6 @@ enum RunSetupDialog {
         skip.toolTip = "The workspace keeps going without them; the tab says so"
         let run = ChromeButton("Run", style: .primary)
         run.toolTip = "Runs them now and next time without asking"
-        let accessory = TextLabel(
-            "\(project.project.name) · \(name)",
-            style: DesignTokens.Text.monoSmall,
-            color: Theme.Color.textBody
-        )
-        accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         let dialog = DialogView(
             title: "Run this setup?",
             accessory: accessory,
@@ -80,7 +113,64 @@ enum RunSetupDialog {
         dialog.onDefault = approve
         skip.onPress = { [weak project] in project?.skipSetup() }
         dialog.onCancel = { [weak project] in project?.skipSetup() }
-        return dialog
+        return RunSetupSheet(
+            dialog: dialog,
+            approval: approval,
+            parts: RunSetupParts(intro: intro, batch: batch, accessory: accessory),
+            project: project
+        )
+    }
+
+    /// Fills what names the workspaces: the title's accessory, the batch box and the intro.
+    fileprivate static func fill(
+        intro: TextLabel,
+        batch: DialogBox,
+        accessory: TextLabel,
+        approval: SetupApproval,
+        project: ProjectStore
+    ) {
+        let names = approval.waiting.map {
+            project.workspace(at: $0.workspace)?.name ?? $0.workspace.lastPathComponent
+        }
+        let count = approval.workspaceCount
+        let isBatch = count > 1
+        let name = names.first ?? ""
+        let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
+        intro.attributedStringValue = introText(
+            "These commands come from ",
+            WorkspaceConfig.relativePath,
+            isBatch
+                ? " in the repository, not from you. Drakkar runs them in each new workspace before its claude "
+                    + "starts, and the teardown before Delete."
+                : " in the repository, not from you. Drakkar runs them in \(name) \(when), and the teardown "
+                    + "before Delete."
+        )
+        accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
+        accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        batch.isHidden = !isBatch
+        guard isBatch else { return }
+        let first = TextLabel(
+            "For \(count) new workspaces: " + names.joined(separator: ", "),
+            font: DesignTokens.Text.body.resized(to: RunSetupMetrics.batchFontSize),
+            color: Theme.Color.textPrimary
+        )
+        var rows: [(NSView, CGFloat)] = [(first, RunSetupMetrics.batchFirstRow)]
+        if let creator = creator(of: approval, project: project) {
+            let small = DesignTokens.Text.small.nsFont
+            let line = RichText()
+                .add("Created by ", small, Theme.Color.textMuted)
+                .add("✻", small, Theme.Color.accent)
+                .add(" claude in \(creator)", small, Theme.Color.textMuted)
+            rows.append((line.label(), RunSetupMetrics.batchRow))
+        }
+        batch.set(rows)
+    }
+
+    /// The folder of the agent that asked for the batch, `ws-3`; `nil` when a person made them.
+    private static func creator(of approval: SetupApproval, project: ProjectStore) -> String? {
+        guard let first = project.workspace(at: approval.workspace), first.createdBy == .agent else { return nil }
+        guard let parent = project.parentWorkspace(of: first) else { return project.mainName }
+        return parent.folderName
     }
 
     /// Show output on the Setup failed strip: the end of what the setup printed.
@@ -133,11 +223,14 @@ private final class SetupDialogBody: FlippedView, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The parts shown; the batch box hides for a single workspace.
+    private var shown: [NSView] { parts.filter { !$0.isHidden } }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         let insets = RunSetupMetrics.bodyInsets
         let inner = width - insets.left - insets.right
-        let heights = parts.map { Self.height(of: $0, width: inner) }
-        return insets.top + heights.reduce(0, +) + RunSetupMetrics.gap * CGFloat(max(0, parts.count - 1))
+        let heights = shown.map { Self.height(of: $0, width: inner) }
+        return insets.top + heights.reduce(0, +) + RunSetupMetrics.gap * CGFloat(max(0, shown.count - 1))
             + insets.bottom
     }
 
@@ -146,7 +239,7 @@ private final class SetupDialogBody: FlippedView, DialogBody {
         let insets = RunSetupMetrics.bodyInsets
         let inner = bounds.width - insets.left - insets.right
         var y = insets.top
-        for part in parts {
+        for part in shown {
             let height = Self.height(of: part, width: inner)
             part.frame = NSRect(x: insets.left, y: y, width: inner, height: height)
             y += height + RunSetupMetrics.gap

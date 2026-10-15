@@ -142,19 +142,8 @@ final class DeleteDialog {
                 add(DialogParts.caps("IN \(member.repository.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
                 add(box(member.children.map(childRow) + memberRows(member)), gap: DesignTokens.Space.s6)
             }
-        } else if facts.children.isEmpty {
-            add(DialogParts.caps("REMOVED"), height: ReviewMetrics.sectionTitleHeight)
         } else {
-            let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
-            add(
-                Self.sectionTitle(
-                    agents ? "FIRST, THE AGENT WORKTREES IN IT" : "FIRST, THE WORKTREES IN IT",
-                    count: facts.children.count
-                ),
-                height: ReviewMetrics.sectionTitleHeight
-            )
-            add(box(facts.children.map(childRow)), gap: DesignTokens.Space.s6)
-            add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), height: ReviewMetrics.sectionTitleHeight)
+            addPlan(kind, add)
         }
         if !isLinked { add(box(targetRows()), gap: DesignTokens.Space.s6) }
         let lost = lostRows()
@@ -245,6 +234,69 @@ final class DeleteDialog {
     }
 
     // MARK: - Rows
+
+    /// What goes for a worktree that is not linked: the child workspaces that stay, the worktrees inside
+    /// it first, then the worktree, or just REMOVED.
+    private func addPlan(_ kind: Kind, _ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
+        let title = ReviewMetrics.sectionTitleHeight
+        guard !facts.children.isEmpty || !keptChildren.isEmpty else {
+            add(DialogParts.caps("REMOVED"), DesignTokens.Space.s12, title, 0)
+            return
+        }
+        addKeptChildren(add)
+        if !facts.children.isEmpty {
+            let agents = facts.children.allSatisfy { if case .agent = $0.kind { true } else { false } }
+            add(
+                Self.sectionTitle(
+                    agents ? "FIRST, THE AGENT WORKTREES IN IT" : "FIRST, THE WORKTREES IN IT",
+                    count: facts.children.count
+                ),
+                DesignTokens.Space.s12,
+                title,
+                0
+            )
+            add(box(facts.children.map(childRow)), DesignTokens.Space.s6, nil, 0)
+        }
+        add(DialogParts.caps("THEN THE \(kind.noun.uppercased())"), DesignTokens.Space.s12, title, 0)
+    }
+
+    /// The child workspaces of the one deleted: they stay and become top-level.
+    private var keptChildren: [WorkspaceModel] {
+        guard facts.workspace.isWorkspace else { return [] }
+        return store?.project?.children(of: facts.workspace) ?? []
+    }
+
+    /// THESE STAY: the child workspaces with their agents, each now merging into main
+    /// (`ReviewRollback.dc.html`, "Proposal — agent workspaces").
+    private func addKeptChildren(_ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
+        let kept = keptChildren
+        guard !kept.isEmpty, let project = store?.project else { return }
+        let main = project.main.branch ?? "main"
+        let byAgent = kept.allSatisfy { $0.createdBy == .agent }
+        let count = ReviewNaming.plural(kept.count, "workspace", "workspaces")
+        let intro =
+            "\(facts.workspace.folderName) has \(count) \(byAgent ? "created by claude" : "made from it"). They stay: "
+            + (kept.count == 1 ? "it becomes a workspace of its own" : "each becomes a workspace of its own")
+            + " and merges into \(main)."
+        add(DialogParts.note(intro, color: Theme.Color.textBody), DesignTokens.Space.s12, nil, 0)
+        let title = Self.sectionTitle("THESE STAY", count: kept.count)
+        add(title, DesignTokens.Space.s12, ReviewMetrics.sectionTitleHeight, 0)
+        let rows: [NSView] = kept.map { child in
+            let status = project.status(of: child)
+            let dot = StatusDotView(
+                project.tab(for: child) == nil ? .idle : status.dotStyle,
+                diameter: Metrics.dotMedium
+            )
+            let detail = project.note(for: child) + " · merges into \(main)"
+            return row(
+                dot,
+                child.branch ?? child.name,
+                detail,
+                color: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
+            )
+        }
+        add(box(rows), DesignTokens.Space.s6, nil, 0)
+    }
 
     private func box(_ rows: [NSView]) -> DialogBox {
         let box = DialogBox(padding: ReviewMetrics.removedBoxInsets)

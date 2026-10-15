@@ -46,6 +46,10 @@ package final class ReviewStore {
     package internal(set) var foundBase: ReviewBase?
     /// Commits of the target since it left ``compareBase``; 0 outside "vs".
     package internal(set) var commitsAhead = 0
+    /// Why Merge of the target cannot run now, as its last read found.
+    ///
+    /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
+    package internal(set) var targetMergeRefusal: MergeRefusal?
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
     /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
@@ -329,6 +333,9 @@ package final class ReviewStore {
             var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
             var ahead = 0
             if let diffBase { ahead = try await git.commitCount("\(diffBase)..HEAD", in: workspace.path) }
+            let into = project.mergeTarget(of: workspace)
+            // Unread counts as clean: the dialog reads the parent again before merging.
+            let parentUncommitted = into.isParent ? (try? await uncommittedCount(in: into)) ?? 0 : 0
             // Lines of new files are read once here; selecting one later does not read it again.
             var lines: [String: [String]] = [:]
             for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
@@ -342,6 +349,7 @@ package final class ReviewStore {
             foundBase = base
             self.comparison = comparison
             commitsAhead = ahead
+            targetMergeRefusal = Self.refusal(into: into, uncommitted: parentUncommitted)
             apply(found, lines: lines, facts: facts)
             // On the default branch itself there is no pull request to look for.
             if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }

@@ -112,6 +112,11 @@ enum SettingsCatalog {
             ),
             SettingsEntry(
                 page: .git,
+                id: "agentWorkspaces",
+                words: ["Agent workspaces", "Agents can create workspaces", "MCP", "tools"]
+            ),
+            SettingsEntry(
+                page: .git,
                 id: "deleteBranch",
                 words: ["Delete workspace", "Delete its branch when it is merged"]
             ),

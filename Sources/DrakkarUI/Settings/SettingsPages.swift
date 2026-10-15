@@ -478,7 +478,7 @@ struct SettingsPageView: View {
                     label: "Branch types",
                     hint: "New workspace and the push of a ws-N branch offer type/name, such as "
                         + "\(settings.branchTypes.first ?? "feature")/login-redirect. The first is the default; "
-                        + "drag to reorder.",
+                        + "drag to reorder. Agents get the same list, with what each type is for.",
                     highlighted: lit("branchTypes")
                 ) {
                     BranchTypesField(types: settings.branchTypes) { types in
@@ -493,6 +493,19 @@ struct SettingsPageView: View {
                         + "that would be lost.",
                     value: settings.deleteBranchWhenMerged
                 ) { $0.deleteBranchWhenMerged = $1 }
+            }
+            SettingsGroup(title: "AGENT WORKSPACES") {
+                switchRow(
+                    "agentWorkspaces",
+                    label: "Agents",
+                    text: "Agents can create workspaces",
+                    hint: settings.agentsCanCreateWorkspaces
+                        ? "claude gets Drakkar's tools: create workspaces for parts of a task, see how they are "
+                            + "doing. Branch types above are offered to it. Merging, pushing and deleting stay "
+                            + "with you."
+                        : "Off: claude has no Drakkar tools. Workspaces it already made stay.",
+                    value: settings.agentsCanCreateWorkspaces
+                ) { $0.agentsCanCreateWorkspaces = $1 }
             }
             SettingsGroup(title: "PROJECTS") {
                 ProjectWorkspaceList(model: model, highlighted: lit("projects"))

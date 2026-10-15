@@ -90,7 +90,7 @@ extension ProjectStore {
         let branch = Self.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
         if let branch, !reservedBranches.insert(branch).inserted { return .failure(.branchName(.taken(branch))) }
-        let pending = PendingWorkspace(agent: request.agent)
+        let pending = Self.pending(for: request)
         creatingWorkspaces.append(pending)
         var reservedName: String?
         defer {

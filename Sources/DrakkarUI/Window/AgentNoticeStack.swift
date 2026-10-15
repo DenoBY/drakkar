@@ -32,11 +32,13 @@ final class AgentNoticeStack {
     }
 
     private func makeView(_ notice: AgentNotice) -> NoticeView {
+        // "claude created 3 workspaces" shows the parent's tab (`Main.dc.html`, agent workspaces, block 1).
+        let created = notice.kind == .workspacesCreated
         let view = NoticeView(
-            dot: notice.kind == .needsYou ? .waiting : .done,
+            dot: created ? .working : (notice.kind == .needsYou ? .waiting : .done),
             title: notice.title,
             detail: notice.body,
-            actionTitle: "Go to tab"
+            actionTitle: created ? "Show" : "Go to tab"
         ) { [weak store] in
             store?.openNotice(notice)
         }

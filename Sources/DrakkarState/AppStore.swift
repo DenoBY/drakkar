@@ -504,6 +504,52 @@ package final class AppStore {
         Task { [services] in await services.notifier.post(notification) }
     }
 
+    /// True when the user looks at a tab of `workspace`: Drakkar in front, its window key, the project
+    /// shown in Workspaces, a tab of the workspace in front.
+    package func isWatching(_ workspace: WorkspaceModel, in project: ProjectStore) -> Bool {
+        guard let tab = project.activeTab, isVisible(tab, in: project) else { return false }
+        return project.workspace(of: tab) === workspace
+    }
+
+    /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
+    ///
+    /// A notice in the window while Drakkar is in front, a macOS notification otherwise; Show opens the
+    /// parent's tab (`Main.dc.html`, "Proposal — agent workspaces", block 1).
+    ///
+    /// - Parameters:
+    ///   - names: The names the children got, in the order asked.
+    ///   - parent: The workspace whose agent asked, or the main checkout.
+    ///   - project: The project of `parent`.
+    func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore) {
+        guard !names.isEmpty, !isWatching(parent, in: project), let tab = project.tab(for: parent) else { return }
+        let place = "\(project.project.name) · \(project.title(of: tab))"
+        let body = Self.createdBody(names)
+        if isActive, let windowID = noticeWindow(for: project) {
+            let notice = AgentNotice(
+                kind: .workspacesCreated,
+                tabID: tab.id,
+                windowID: windowID,
+                title: place,
+                body: body
+            )
+            notices = Self.adding(notice, to: notices)
+            return
+        }
+        let notification = AgentNotification(
+            kind: .workspacesCreated,
+            tabID: tab.id.uuidString,
+            title: place,
+            body: body
+        )
+        Task { [services] in await services.notifier.post(notification) }
+    }
+
+    /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
+    static func createdBody(_ names: [String]) -> String {
+        let count = names.count == 1 ? "1 workspace" : "\(names.count) workspaces"
+        return "claude created \(count) · " + names.joined(separator: ", ")
+    }
+
     /// The window a notice goes to: the key one, where the user looks, else the project's own.
     private func noticeWindow(for project: ProjectStore) -> UUID? {
         if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return keyWindowID }
@@ -551,6 +597,7 @@ package final class AppStore {
         switch kind {
         case .needsYou: "Waiting for your confirmation" + (detail.map { " · \($0)" } ?? "")
         case .finished: "Finished"
+        case .workspacesCreated: detail ?? ""
         }
     }
 

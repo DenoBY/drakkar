@@ -92,6 +92,30 @@ extension ReviewStore {
         }
     }
 
+    /// The message of the commit a squash in the open Merge dialog makes; empty while none is open.
+    ///
+    /// It starts titled after the session with the task at the end; a blank one gets that text back.
+    package var squashMessage: String {
+        get {
+            guard case .merge(let facts) = dialog else { return "" }
+            return facts.squashMessage
+        }
+        set {
+            guard case .merge(var facts) = dialog else { return }
+            facts.squashMessage = newValue
+            dialog = .merge(facts)
+        }
+    }
+
+    /// The squash commit's message before any edit.
+    private func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
+        -> String
+    {
+        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
+        let message = ReviewNaming.squashMessage(title: title, commits: commits, branch: branch)
+        return ChildMergeMessage.appendingTask(task, to: message)
+    }
+
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace), let project else { return }
@@ -126,6 +150,12 @@ extension ReviewStore {
                         uncommittedInTarget: uncommittedInTarget,
                         refusal: Self.refusal(into: into, uncommitted: uncommittedInTarget),
                         message: message.text,
+                        squashMessage: defaultSquashMessage(
+                            of: workspace,
+                            commits: facts.commits,
+                            branch: branch,
+                            task: message.task
+                        ),
                         task: message.task,
                         unsentNotes: notes(of: workspace).count,
                         uncommittedInWorkspace: facts.uncommitted,
@@ -139,7 +169,7 @@ extension ReviewStore {
     }
 
     /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out.
-    private func uncommittedCount(in target: MergeTarget) async throws -> Int {
+    func uncommittedCount(in target: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
         guard target.isParent else { return project.uncommittedCount }
         let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
@@ -263,9 +293,17 @@ extension ReviewStore {
             let isBlank = facts.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             return .mergeCommit(message: isBlank ? nil : facts.message)
         case .squash:
-            let title = project?.tab(for: facts.workspace)?.agentPane?.sessionTitle
-            let message = ReviewNaming.squashMessage(title: title, commits: facts.commits, branch: facts.branch)
-            return .squash(message: ChildMergeMessage.appendingTask(facts.task, to: message))
+            let edited = facts.squashMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .squash(
+                message: edited.isEmpty
+                    ? defaultSquashMessage(
+                        of: facts.workspace,
+                        commits: facts.commits,
+                        branch: facts.branch,
+                        task: facts.task
+                    )
+                    : facts.squashMessage
+            )
         case .rebase:
             return .rebase(branchWorktree: facts.workspace.path)
         }

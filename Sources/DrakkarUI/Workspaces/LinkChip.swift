@@ -59,18 +59,51 @@ enum LinkNames {
     }
 }
 
-/// The chip of a linked workspace: `⇄ frontend`, the other project it also lives in.
+/// What the `⇄` chip of a sidebar row shows (`Main.dc.html`, "Proposal — agent workspaces", block 3).
+struct LinkChipContent: Equatable {
+    /// The other project, such as `frontend`; `nil` under a linked parent, whose chip names it already.
+    var project: String?
+    /// The other project's name for the hint, also when the chip leaves it out.
+    var otherProject: String
+    /// Lines the other half changed; `nil` when its project is not open.
+    var additions: Int?
+    var deletions: Int?
+
+    /// True when the other half has no changes yet: the chip is outlined and dimmed.
+    var isEmpty: Bool {
+        (additions ?? 0) == 0 && (deletions ?? 0) == 0
+    }
+
+    /// `frontend: +54 −2 · Open in frontend`.
+    var hint: String {
+        let counts: String
+        if isEmpty {
+            counts = "no changes"
+        } else {
+            let added = (additions ?? 0) > 0 ? "+\(additions ?? 0)" : ""
+            let removed = (deletions ?? 0) > 0 ? "−\(deletions ?? 0)" : ""
+            counts = [added, removed].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        return "\(otherProject): \(counts) · Open in \(otherProject)"
+    }
+}
+
+/// The chip of a linked workspace: `⇄ frontend`, the other project it also lives in; in the sidebar
+/// with the other half's changes, `⇄ frontend +48 −6`, outlined and dimmed while it has none.
 ///
 /// A click opens that project at the same workspace; the row under the chip does not get it.
 final class LinkChip: Surface {
     var onPress: (() -> Void)?
     private let arrows = TextLabel("⇄", style: DesignTokens.Text.caption, color: Theme.Color.statusRemote)
     private let name = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
 
     init() {
         super.init(background: Theme.Color.surfacePressed, cornerRadius: DesignTokens.Radius.xs)
+        counts.isHidden = true
         addSubview(arrows)
         addSubview(name)
+        addSubview(counts)
     }
 
     @available(*, unavailable)
@@ -81,13 +114,41 @@ final class LinkChip: Surface {
     /// Shows the other project's name; `pressable` adds the hand and the hint.
     func show(project: String, pressable: Bool = true) {
         name.stringValue = project
+        name.isHidden = false
+        counts.isHidden = true
+        filled(true)
         showsPointingHand = pressable
         toolTip = pressable ? "Open \(project) at this workspace" : nil
         needsLayout = true
     }
 
+    /// Shows a sidebar row's chip: the project when given, then the other half's changes.
+    func show(_ content: LinkChipContent) {
+        name.stringValue = content.project ?? ""
+        name.isHidden = content.project == nil
+        counts.isHidden = content.isEmpty
+        if !content.isEmpty {
+            let font = DesignTokens.Text.monoSmall.nsFont
+            let text = RichText.counts(content.additions ?? 0, content.deletions ?? 0, font: font)
+            counts.attributedStringValue = text.value
+        }
+        filled(!content.isEmpty)
+        showsPointingHand = true
+        toolTip = content.hint
+        needsLayout = true
+    }
+
+    /// Filled with the arrows in the remote colour, or outlined with everything faint.
+    private func filled(_ isFilled: Bool) {
+        background = isFilled ? Theme.Color.surfacePressed : nil
+        border = isFilled ? nil : Theme.Color.borderControl
+        arrows.color = isFilled ? Theme.Color.statusRemote : Theme.Color.textFaint
+        name.color = isFilled ? Theme.Color.textBody : Theme.Color.textFaint
+    }
+
     var fittingWidth: CGFloat {
-        LinkChipMetrics.padding * 2 + arrows.fittingWidth + LinkChipMetrics.gap + name.fittingWidth
+        let parts = [name, counts].filter { !$0.isHidden }.map { LinkChipMetrics.gap + $0.fittingWidth }
+        return LinkChipMetrics.padding * 2 + arrows.fittingWidth + parts.reduce(0, +)
     }
 
     override var fittingSize: NSSize {
@@ -99,8 +160,13 @@ final class LinkChip: Surface {
         typealias Dims = LinkChipMetrics
         let arrowsWidth = arrows.fittingWidth
         place(arrows, x: Dims.padding, height: bounds.height, width: arrowsWidth)
-        let nameX = Dims.padding + arrowsWidth + Dims.gap
-        place(name, x: nameX, height: bounds.height, width: max(0, bounds.width - nameX - Dims.padding))
+        var x = Dims.padding + arrowsWidth
+        for label in [name, counts] where !label.isHidden {
+            x += Dims.gap
+            let width = min(label.fittingWidth, max(0, bounds.width - x - Dims.padding))
+            place(label, x: x, height: bounds.height, width: width)
+            x += width
+        }
     }
 
     override func mouseDown(with event: NSEvent) {}
