@@ -39,6 +39,26 @@ struct ClaudeLauncherTests {
         #expect(launch.executable == claude)
     }
 
+    @Test("An initial prompt goes last, after --settings and --add-dir, behind --")
+    func initialPrompt() throws {
+        let docs = URL(filePath: "/Users/dev/docs/", directoryHint: .isDirectory)
+        let launch = try launcher().launch(
+            .request(sessionID: sessionID, prompt: "Set up $KEY"),
+            claude: claude,
+            agentID: "pane-3",
+            in: directory,
+            additionalDirectories: [docs]
+        )
+        #expect(
+            launch.arguments == [
+                "--session-id", "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11", "--add-dir", "/Users/dev/docs/",
+                "--settings", settingsFile.path(percentEncoded: false), "--", "Set up $KEY",
+            ]
+        )
+        #expect(launch.sessionID == "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11")
+        #expect(launch.commandLine.hasSuffix(" -- 'Set up $KEY'"))
+    }
+
     @Test("Resume passes --settings again")
     func resume() throws {
         let launch = try launch(.resume(sessionID: "abc"))
