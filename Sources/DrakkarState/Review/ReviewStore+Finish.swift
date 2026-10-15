@@ -27,10 +27,24 @@ extension ReviewStore {
         return CopyFacts(status: status, commits: commits)
     }
 
-    /// True while `workspace` is still a copy of the project.
+    /// True while `workspace` is still a copy of the project: the main checkout, a workspace, an agent's
+    /// copy or an external worktree.
     func isCurrent(_ workspace: WorkspaceModel) -> Bool {
         guard let project else { return false }
-        return workspace.isMain || project.workspaces.contains { $0 === workspace }
+        return workspace.isMain || project.copies.contains { $0 === workspace }
+    }
+
+    /// True when Review offers Merge for the copy: only Drakkar's workspaces merge into the main branch.
+    ///
+    /// An agent's copy goes back through its agent or a cherry-pick; an external worktree belongs to
+    /// the tool that made it.
+    package func canMerge(_ workspace: WorkspaceModel) -> Bool {
+        workspace.isWorkspace
+    }
+
+    /// True when Review offers Push and Create pull request for the copy; the same copies as Merge.
+    package func canPush(_ workspace: WorkspaceModel) -> Bool {
+        workspace.isWorkspace
     }
 
     /// Looks up the pull request of a pushed branch: a workspace shows it in the header, and its target
@@ -56,7 +70,7 @@ extension ReviewStore {
 
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
-        guard !workspace.isMain, let project else { return }
+        guard canMerge(workspace), let project else { return }
         do {
             let base = mainBranch
             let facts = try await copyFacts(of: workspace, base: base)
@@ -102,7 +116,7 @@ extension ReviewStore {
     ///   - way: Merge commit, squash or rebase.
     ///   - deleteAfter: Deletes the workspace, its branch and its tab after a clean merge.
     package func runMerge(_ way: MergeWay, deleteAfter: Bool) async {
-        guard case .merge(let facts) = dialog, let project, !isRunning else { return }
+        guard case .merge(let facts) = dialog, let project, !isRunning, canMerge(facts.workspace) else { return }
         let generation = dialogGeneration
         let workspace = facts.workspace
         // The main checkout may have switched branches, or the workspace gone, since the dialog opened.
@@ -183,7 +197,8 @@ extension ReviewStore {
     ///
     /// After a merge commit or a rebase the branch is in main, so it goes with `branch -d`. A squash
     /// leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
-    /// was squashed.
+    /// was squashed. The branch follows Settings › Delete its branch when it is merged. Agents' copies
+    /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog.
     private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
         let workspace = facts.workspace
         let changed: String?
@@ -204,7 +219,24 @@ extension ReviewStore {
             notice = .failure(title: "Merged; \(workspace.name) kept", detail: changed)
             return false
         }
-        return await remove(workspace, branch: way == .squash ? .force : .ifMerged)
+        let removal: DeleteFacts
+        do {
+            removal = try await deleteFacts(of: workspace, mergedTip: way == .squash ? facts.tip : nil)
+        } catch {
+            notice = .failure(title: "Merged; \(workspace.name) kept", detail: Self.removalMessage(error))
+            return false
+        }
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace) else { return false }
+        let choice = removal.confirmingOwnWork(removal.defaultChoice)
+        guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
+            notice = .failure(
+                title: "Merged; \(workspace.name) kept",
+                detail: "Agent worktrees in it hold work or are in use. Delete it from Review to see them."
+            )
+            return false
+        }
+        return await executeRemoval(steps, of: workspace, snapshot: removal.snapshot)
     }
 
     /// What changed in a workspace since a dialog read it, `nil` when nothing did.
@@ -282,106 +314,15 @@ extension ReviewStore {
         }
     }
 
-    // MARK: - Delete
-
-    /// Opens the Delete workspace dialog.
-    package func beginDelete(_ workspace: WorkspaceModel) async {
-        guard !workspace.isMain, let project else { return }
-        do {
-            let facts = try await copyFacts(of: workspace, base: mainBranch)
-            let tab = project.tab(for: workspace)
-            let folder = PathKey.normalized(workspace.path)
-            let root = PathKey.normalized(project.project.root) + "/"
-            // Re-check after await: the workspace may have been deleted meanwhile.
-            guard isCurrent(workspace) else { return }
-            show(
-                .delete(
-                    DeleteFacts(
-                        workspace: workspace,
-                        branch: facts.branch ?? workspace.branch,
-                        folder: folder.hasPrefix(root) ? String(folder.dropFirst(root.count)) : folder,
-                        unsentNotes: notes(of: workspace).count,
-                        uncommitted: facts.uncommitted,
-                        unmergedCommits: facts.commits.count,
-                        target: mainBranch,
-                        agent: tab.map(\.primaryKind),
-                        agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
-                        isMerged: workspace.isMerged,
-                        tip: facts.status.head
-                    )
-                )
-            )
-        } catch {
-            notice = .failure(title: "Workspace not deleted", detail: ProjectStore.message(of: error))
-        }
-    }
-
-    /// Deletes the workspace of the open Delete dialog: its tab, folder and, unless kept, its branch.
-    ///
-    /// Nothing is deleted when the workspace changed since the dialog listed what would be lost.
-    package func runDelete(keepBranch: Bool) async {
-        guard case .delete(let facts) = dialog, !isRunning else { return }
-        isRunning = true
-        defer { isRunning = false }
-        closeDialog()
-        let changed: String?
-        do {
-            let now = try await copyFacts(of: facts.workspace, base: facts.target)
-            changed = Self.changeSince(
-                tip: facts.tip,
-                uncommitted: facts.uncommitted,
-                now: now,
-                unmerged: facts.unmergedCommits
-            )
-        } catch {
-            changed = ProjectStore.message(of: error)
-        }
-        if let changed {
-            notice = .failure(title: "\(facts.workspace.name) not deleted: it changed", detail: changed)
-            return
-        }
-        _ = await remove(facts.workspace, branch: keepBranch ? .keep : .force)
-    }
-
-    /// Closes the workspace's tabs, then removes its folder; true when it is gone.
-    func remove(_ workspace: WorkspaceModel, branch: BranchChoice) async -> Bool {
-        guard let project, isCurrent(workspace) else { return false }
-        // The agent must not keep running in a folder that is about to disappear.
-        for tab in project.tabs where tab.workspacePath == workspace.path {
-            project.removeTab(tab)
-        }
-        notesByCopy[Self.key(workspace)] = nil
-        pullRequests[Self.key(workspace)] = nil
-        if target === workspace {
-            pick(project.main)
-        }
-        var steps: [RemovalStep] = [.remove(workspace.path, force: .dirty)]
-        if let name = workspace.branch, branch != .keep {
-            steps.append(.deleteBranch(name, force: branch == .force))
-        }
-        let preferences = project.app?.preferences(for: project.project.root)
-        let result = await project.services.worktrees.remove(
-            plan: steps,
-            in: project.project.root,
-            preferences: preferences ?? ProjectPreferences(root: project.project.root)
-        )
-        await project.refreshGit()
-        for step in result.steps {
-            guard case .failed(let reason) = step.outcome else { continue }
-            let title = if case .deleteBranch = step.step { "Branch not deleted" } else { "Workspace not deleted" }
-            notice = .failure(title: title, detail: reason)
-            if case .remove = step.step { return false }
-        }
-        return true
-    }
-
     // MARK: - Push and pull request
 
-    /// The name the branch has, or gets, on origin: its upstream, else the session title, else the workspace name.
+    /// The branch type a `ws-N` branch is offered when Settings list it.
+    private static let defaultBranchType = "feature"
+
+    /// The name the branch has on origin: its upstream's, else its own; local and origin names are one.
     func remoteBranch(of workspace: WorkspaceModel, upstream: String?) -> String {
         if let upstream { return ReviewNaming.remoteBranch(fromUpstream: upstream) }
-        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
-        return title.flatMap(ReviewNaming.branchSlug(from:)) ?? workspace.folderName
+        return workspace.branch ?? workspace.folderName
     }
 
     /// The name a workspace's branch has or would get on origin, for menu hints.
@@ -390,21 +331,137 @@ extension ReviewStore {
         return remoteBranch(of: workspace, upstream: upstream)
     }
 
-    /// Why `name` cannot be the branch name on origin for the first push, `nil` when it can.
-    ///
-    /// The main branch's name and branches origin already has would push over someone else's work.
-    func remoteNameProblem(_ name: String) async -> String? {
-        guard let project else { return nil }
-        if name == mainBranch { return "\(name) is the main branch." }
-        let taken = await project.branchRefs().contains { $0.kind == .remote && $0.name == "origin/\(name)" }
-        return taken ? "origin already has a branch \(name)." : nil
+    /// True for a branch New workspace made without a name: `ws-N`.
+    static func isUnnamed(_ branch: String) -> Bool {
+        branch.hasPrefix("ws-") && Int(branch.dropFirst("ws-".count)) != nil
     }
 
-    /// Pushes a workspace branch to origin under its readable name and sets the upstream.
+    /// Returns the name offered for a `ws-N` branch before its first push: `type/slug` of the session
+    /// title, or `type/ws-N` without one; `nil` when the branch has a name.
+    package func proposedBranchName(for workspace: WorkspaceModel) -> BranchProposal? {
+        guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
+        let types = project?.app?.settings.branchTypes ?? BranchName.defaultTypes
+        let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
+        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
+        let slug = title.map { BranchName.slug(from: $0) } ?? ""
+        return BranchProposal(
+            current: branch,
+            type: type,
+            name: slug.isEmpty ? branch : slug,
+            sessionTitle: slug.isEmpty ? nil : title
+        )
+    }
+
+    /// Checks whether `name` can be the branch of `workspace` here and on origin.
     ///
-    /// A first push under a name origin already uses opens Create pull request instead, where it can be changed.
+    /// A name other than the branch's own must be free locally too, since the branch is renamed to it.
+    /// A taken name comes with a free one next to it, such as `feature/login-redirect-2`.
+    package func checkBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
+        guard !name.isEmpty, BranchName.isValid(name) else { return .invalid }
+        if name == mainBranch { return .mainBranch }
+        let renames = name != workspace.branch
+        do {
+            if renames, try await isTakenLocally(name) {
+                return .takenLocally(suggestion: try await freeName(near: name))
+            }
+            if try await isTakenOnOrigin(name) {
+                return .takenOnOrigin(suggestion: try await freeName(near: name))
+            }
+            return .free
+        } catch {
+            Self.log.error("Checking a branch name failed: \(String(describing: error), privacy: .private)")
+            // Push and rename check again and fail on their own; the dialog must not block on this.
+            return .free
+        }
+    }
+
+    private func isTakenLocally(_ name: String) async throws -> Bool {
+        guard let project else { return false }
+        return try await project.services.git.branchExists(name, in: project.project.root)
+    }
+
+    private func isTakenOnOrigin(_ name: String) async throws -> Bool {
+        guard let project else { return false }
+        return try await project.services.git.remoteBranchExists(name, remote: "origin", in: project.project.root)
+    }
+
+    /// Returns `name-2`, `name-3`… up to `name-9`, the first free here and on origin.
+    private func freeName(near name: String) async throws -> String? {
+        for number in 2...9 {
+            let candidate = "\(name)-\(number)"
+            let taken = try await isTakenLocally(candidate)
+            if !taken, try await !isTakenOnOrigin(candidate) { return candidate }
+        }
+        return nil
+    }
+
+    /// Why `name` cannot be the workspace's branch for its first push, `nil` when it can.
+    private func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
+        await checkBranchName(name, for: workspace).problem(for: name)
+    }
+
+    /// Renames the workspace's local branch to `name` unless it has that name, after checking the name
+    /// is free here and on origin; returns why it did not, `nil` when the branch is called `name`.
+    private func rename(_ workspace: WorkspaceModel, from current: String, to name: String) async throws -> String? {
+        guard let project else { throw CancellationError() }
+        if let problem = await branchNameProblem(name, for: workspace) { return problem }
+        guard name != current else { return nil }
+        // Re-check after await: the workspace may have been deleted or switched branches meanwhile.
+        guard isCurrent(workspace), workspace.branch == current else {
+            return "\(workspace.name) changed meanwhile. Try again."
+        }
+        try await project.services.git.renameBranch(current, to: name, in: workspace.path)
+        workspace.update(branch: name)
+        return nil
+    }
+
+    /// Gives a not yet pushed branch its name, here and on origin, then pushes it and sets the upstream.
+    ///
+    /// The name must be free locally and on origin; the local branch is renamed (`git branch -m`) before
+    /// the push, so the branch has one name in both places.
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace whose branch is pushed.
+    ///   - type: Branch type, such as `feature`; `nil` for none.
+    ///   - name: The rest of the name; it is made a slug.
+    /// - Returns: True when the branch went to origin.
+    @discardableResult
+    package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
+        guard canPush(workspace), !isRunning else { return false }
+        let newName = BranchName.compose(type: type, name: name)
+        isRunning = true
+        defer { isRunning = false }
+        do {
+            let facts = try await copyFacts(of: workspace, base: mainBranch)
+            guard let branch = facts.branch else {
+                notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
+                return false
+            }
+            if let upstream = facts.status.upstream {
+                let remote = ReviewNaming.remoteBranch(fromUpstream: upstream)
+                notice = .failure(title: "Not renamed", detail: "\(branch) is on origin as \(remote) already.")
+                return false
+            }
+            if let problem = try await rename(workspace, from: branch, to: newName) {
+                notice = .failure(title: "Not pushed", detail: problem)
+                return false
+            }
+            try await pushBranch(newName, as: newName, in: workspace)
+            notice = .pushed(remoteBranch: newName, localBranch: newName, workspace: workspace.path)
+            if target === workspace { reload() }
+            return true
+        } catch {
+            notice = .failure(title: "Push failed", detail: Self.pushMessage(error))
+            return false
+        }
+    }
+
+    /// Pushes a workspace branch to origin under its own name and sets the upstream.
+    ///
+    /// A first push of a `ws-N` branch, or under a name origin already uses, opens Create pull request
+    /// instead, where the branch gets its name.
     package func push(_ workspace: WorkspaceModel) async {
-        guard !workspace.isMain, !isRunning else { return }
+        guard canPush(workspace), !isRunning else { return }
         isRunning = true
         do {
             let facts = try await copyFacts(of: workspace, base: mainBranch)
@@ -414,11 +471,16 @@ extension ReviewStore {
                 return
             }
             let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
-            if facts.status.upstream == nil, let problem = await remoteNameProblem(remote) {
-                isRunning = false
-                notice = .failure(title: "Not pushed", detail: problem + " Pick another name for it.")
-                await beginPullRequest(workspace)
-                return
+            if facts.status.upstream == nil {
+                let problem =
+                    Self.isUnnamed(branch)
+                    ? "\(branch) has no name yet." : await branchNameProblem(remote, for: workspace)
+                if let problem {
+                    isRunning = false
+                    notice = .failure(title: "Not pushed", detail: problem + " Pick a name for it.")
+                    await beginPullRequest(workspace)
+                    return
+                }
             }
             try await pushBranch(branch, as: remote, in: workspace)
             isRunning = false
@@ -455,7 +517,7 @@ extension ReviewStore {
 
     /// Opens the Create pull request dialog and checks whether `gh` is ready; nothing when a PR is open.
     package func beginPullRequest(_ workspace: WorkspaceModel) async {
-        guard !workspace.isMain, let project, openPullRequest(of: workspace) == nil else { return }
+        guard canPush(workspace), let project, openPullRequest(of: workspace) == nil else { return }
         do {
             let base = mainBranch
             let facts = try await copyFacts(of: workspace, base: base)
@@ -463,9 +525,16 @@ extension ReviewStore {
                 notice = .failure(title: "No pull request", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
+            let isPushed = facts.status.upstream != nil
+            let proposal = isPushed ? nil : proposedBranchName(for: workspace)
+            let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
             let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
-            let refs = await project.branchRefs()
+            let owned = Set(project.agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
+            // Workspace branches no longer carry a prefix: the ones checked out in workspaces are left out too.
+            let workspaceBranches = Set(project.workspaces.compactMap(\.branch))
+            let refs = await project.branchRefs().filter { ref in
+                !Self.isAgentBranch(ref, owned: owned) && !(ref.kind == .local && workspaceBranches.contains(ref.name))
+            }
             let repository = await originName()
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
@@ -479,12 +548,13 @@ extension ReviewStore {
                         workspace: workspace,
                         localBranch: branch,
                         remoteBranch: remote,
-                        isPushed: facts.status.upstream != nil,
+                        isPushed: isPushed,
                         title: title,
                         body: ReviewNaming.pullRequestBody(commits: facts.commits),
                         bases: Self.bases(refs, prefix: prefix, main: base, excluding: remote),
                         defaultBase: base,
-                        repository: repository
+                        repository: repository,
+                        proposal: proposal
                     )
                 )
             )
@@ -541,8 +611,11 @@ extension ReviewStore {
 
     /// Pushes the branch if needed, then opens the pull request with `gh pr create`.
     ///
+    /// A branch that is not pushed yet takes `remoteBranch` as its one name: the local branch is renamed
+    /// to it first when it differs, after checking it is free here and on origin.
+    ///
     /// - Parameters:
-    ///   - remoteBranch: Name on origin; used only when the branch is not pushed yet.
+    ///   - remoteBranch: The branch's name here and on origin; used only when the branch is not pushed yet.
     ///   - title: Title of the pull request.
     ///   - body: Description.
     ///   - base: Branch it goes into: local `main` or remote `origin/main`.
@@ -562,13 +635,18 @@ extension ReviewStore {
             let baseName = ReviewNaming.remoteBranch(fromUpstream: base)
             if !facts.isPushed {
                 let problem =
-                    head == baseName ? "\(head) is the base of the pull request." : await remoteNameProblem(head)
+                    head == baseName
+                    ? "\(head) is the base of the pull request."
+                    : try await rename(workspace, from: facts.localBranch, to: head)
                 if let problem {
-                    notice = .failure(title: "Pick another name on origin", detail: problem)
+                    notice = .failure(title: "Pick another name", detail: problem)
                     return
                 }
+                updatePullRequestFacts(generation) { $0.localBranch = head }
             }
-            try await pushBranch(facts.localBranch, as: head, in: workspace)
+            let local = facts.isPushed ? facts.localBranch : head
+            try await pushBranch(local, as: head, in: workspace)
+            if !facts.isPushed { updatePullRequestFacts(generation) { $0.isPushed = true } }
             let draft = PullRequestDraft(base: baseName, head: head, title: title, body: body, isDraft: isDraft)
             guard let github = services?.github else { return }
             let created = try await github.createPullRequest(draft, in: workspace.path)
@@ -585,6 +663,16 @@ extension ReviewStore {
         } catch {
             notice = .failure(title: "Pull request not created", detail: Self.gitHubMessage(error))
         }
+    }
+
+    /// Keeps the open Create pull request dialog's facts in step after a rename or a push, so a retry
+    /// after a failure starts from where the branch is now; the dialog itself stays as the user left it.
+    private func updatePullRequestFacts(_ generation: Int, _ change: (inout PullRequestFacts) -> Void) {
+        guard dialogGeneration == generation, case .pullRequest(var facts) = dialog else { return }
+        change(&facts)
+        facts.remoteBranch = facts.localBranch
+        facts.proposal = nil
+        dialog = .pullRequest(facts)
     }
 
     private static func gitHubMessage(_ error: any Error) -> String {

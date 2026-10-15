@@ -1,0 +1,447 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// What Delete read about the worktrees it removes; it is read again before anything goes.
+struct RemovalSnapshot {
+    /// Every worktree of the repository as git listed it.
+    var worktrees: [ClassifiedWorktree]
+    /// The worktree the user deletes, as git spells its path.
+    var target: URL
+    /// The target and every worktree removed with it, deepest first, the target last.
+    var members: [RemovedWorktree]
+    /// The project's teardown command when the target is a workspace.
+    var teardown: String?
+
+    var hasTeardown: Bool { teardown != nil }
+
+    var targetMember: RemovedWorktree? {
+        members.first { isTarget($0) }
+    }
+
+    func isTarget(_ member: RemovedWorktree) -> Bool {
+        PathKey.normalized(member.path) == PathKey.normalized(target)
+    }
+
+    /// Plans the removal with `choice`.
+    func plan(_ choice: RemovalChoice) -> Result<WorktreeRemovalPlan, WorktreeRemovalPlanError> {
+        var facts: [URL: RemovalFacts] = [:]
+        for member in members {
+            facts[member.path] = RemovalFacts(
+                uncommittedFiles: member.uncommitted.count,
+                uniqueCommits: member.uniqueCommits,
+                busy: member.busy,
+                mergedIntoBase: member.mergedIntoBase
+            )
+        }
+        do {
+            return .success(
+                try WorktreeRemovalPlan.make(
+                    target: target,
+                    worktrees: worktrees,
+                    facts: facts,
+                    hasTeardown: hasTeardown,
+                    choice: choice
+                )
+            )
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Returns the paths of the worktrees a removal of `target` takes, deepest first, the target last.
+    ///
+    /// The plan decides which worktrees go with the target; it is asked with stand-in facts until it
+    /// stops naming worktrees it has none for.
+    static func members(of target: URL, in worktrees: [ClassifiedWorktree]) throws(WorktreeRemovalPlanError) -> [URL] {
+        let everything = RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .keep)
+        var facts: [URL: RemovalFacts] = [:]
+        for _ in 0...worktrees.count {
+            do throws(WorktreeRemovalPlanError) {
+                let plan = try WorktreeRemovalPlan.make(
+                    target: target,
+                    worktrees: worktrees,
+                    facts: facts,
+                    hasTeardown: false,
+                    choice: everything
+                )
+                guard case .steps(let steps) = plan else { return [] }
+                return steps.compactMap { step in
+                    switch step {
+                    case .remove(let url, _), .dropStaleEntry(let url): url
+                    case .teardown, .unlock, .deleteBranch, .keepBranch: nil
+                    }
+                }
+            } catch .missingFacts(let url) {
+                facts[url] = RemovalFacts()
+            }
+        }
+        throw .missingFacts(target)
+    }
+
+    /// Returns what got riskier since `old` was shown with `choice`, `nil` when nothing did.
+    ///
+    /// New uncommitted files, new commits that would go, a worktree that is busy now: each is work the
+    /// user has not agreed to lose.
+    func change(since old: RemovalSnapshot, choice: RemovalChoice) -> String? {
+        let before = Dictionary(
+            old.members.map { (PathKey.normalized($0.path), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for member in members {
+            let previous = before[PathKey.normalized(member.path)]
+            let added = Set(member.uncommitted).subtracting(previous?.uncommitted ?? [])
+            if !added.isEmpty {
+                return "New uncommitted files in \(member.name): " + added.sorted().joined(separator: ", ")
+            }
+            let losesCommits = member.branch == nil || (isTarget(member) && choice.deleteBranch == .force)
+            if losesCommits, member.uniqueCommits > 0,
+                member.head != previous?.head || member.uniqueCommits > previous?.uniqueCommits ?? 0
+            {
+                return "\(member.name) got new commits."
+            }
+            let busyBefore = Set(previous?.busy ?? [])
+            if member.busy.contains(where: { $0.needsConfirmation && !busyBefore.contains($0) }) {
+                return "\(member.name) is in use now."
+            }
+        }
+        return nil
+    }
+
+    static func reason(_ error: WorktreeRemovalPlanError) -> String {
+        switch error {
+        case .unknownTarget: "git no longer lists the worktree."
+        case .mainCheckout: "The main checkout cannot be deleted."
+        case .missingFacts: "A worktree inside it could not be read."
+        }
+    }
+}
+
+/// Why Delete could not read what it removes.
+enum RemovalReadError: Error {
+    case notListed
+    case plan(WorktreeRemovalPlanError)
+}
+
+extension ReviewStore {
+    // MARK: - Delete
+
+    /// Opens the Delete dialog for a workspace, an agent's copy or an external worktree.
+    ///
+    /// It reads the worktrees removed with it, what keeps each busy, the work each holds and what the
+    /// removal needs; the dialog's ``DeleteFacts/outcome`` says whether the user must confirm first.
+    package func beginDelete(_ workspace: WorkspaceModel) async {
+        guard !workspace.isMain, project != nil else { return }
+        do {
+            let facts = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard isCurrent(workspace) else { return }
+            show(.delete(facts))
+        } catch {
+            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+        }
+    }
+
+    /// Deletes the worktree of the open Delete dialog as the user chose: teardown, the worktrees in it,
+    /// its folder, its tabs and, as `choice` says, its branch.
+    ///
+    /// Everything is read again first. When the worktrees now hold work or are busy beyond what the
+    /// dialog showed, nothing is removed and the dialog shows the new state.
+    package func runDelete(choice: RemovalChoice) async {
+        guard case .delete(let facts) = dialog, !isRunning else { return }
+        let generation = dialogGeneration
+        let workspace = facts.workspace
+        isRunning = true
+        defer { isRunning = false }
+        let fresh: DeleteFacts
+        do {
+            fresh = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
+        } catch {
+            closeDialog(ifStill: generation)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            return
+        }
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(workspace) else { return }
+        if let change = fresh.snapshot.change(since: facts.snapshot, choice: choice) {
+            show(.delete(fresh))
+            notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
+            return
+        }
+        switch fresh.snapshot.plan(choice) {
+        case .success(.steps(let steps)):
+            closeDialog()
+            await executeRemoval(steps, of: workspace, snapshot: fresh.snapshot)
+        case .success(.needsConfirmation):
+            show(.delete(fresh))
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "Confirm the work that would be lost and the worktrees in use first."
+            )
+        case .failure(let error):
+            closeDialog()
+            notice = .failure(title: "\(workspace.name) not deleted", detail: RemovalSnapshot.reason(error))
+        }
+    }
+
+    /// Deletes with what the first Delete dialog offers: its "Keep the branch" box and nothing else.
+    ///
+    /// That dialog lists the workspace's own uncommitted files, so Delete agrees to lose those; work in
+    /// the worktrees inside it and busy worktrees still need ``runDelete(choice:)``. An unmerged branch
+    /// stays: deleting it needs `.force` there.
+    package func runDelete(keepBranch: Bool) async {
+        guard case .delete(let facts) = dialog else { return }
+        var choice = facts.defaultChoice
+        if keepBranch { choice.deleteBranch = .keep }
+        await runDelete(choice: facts.confirmingOwnWork(choice))
+    }
+
+    /// Reads what the Delete dialog shows and the removal needs.
+    ///
+    /// - Parameters:
+    ///   - workspace: The worktree to delete.
+    ///   - mergedTip: A tip of the workspace branch known to be in the main branch, such as the one a
+    ///     squash merge took; at that tip the branch loses nothing and goes with `-D`.
+    /// - Returns: The dialog's facts with the removal's snapshot.
+    /// - Throws: `RemovalReadError` when git does not list the worktree, or git's error.
+    func deleteFacts(of workspace: WorkspaceModel, mergedTip: String?) async throws -> DeleteFacts {
+        guard let project else { throw CancellationError() }
+        let facts = try await copyFacts(of: workspace, base: mainBranch)
+        let snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
+        guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
+        var choice = RemovalChoice(deleteBranch: project.app?.settings.defaultBranchChoice ?? .ifMerged)
+        if choice.deleteBranch == .ifMerged, let mergedTip, removed.head == mergedTip, removed.uniqueCommits == 0 {
+            // `git branch -d` refuses a squashed branch; at the squashed tip every change is in main.
+            choice.deleteBranch = .force
+        }
+        let folder = PathKey.normalized(workspace.path)
+        let root = PathKey.normalized(project.project.root) + "/"
+        let tab = project.tab(for: workspace)
+        return DeleteFacts(
+            workspace: workspace,
+            branch: facts.branch ?? workspace.branch,
+            folder: folder.hasPrefix(root) ? String(folder.dropFirst(root.count)) : folder,
+            unsentNotes: notes(of: workspace).count,
+            uncommitted: removed.uncommitted,
+            unmergedCommits: facts.commits.count,
+            target: mainBranch,
+            agent: tab.map(\.primaryKind),
+            agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
+            isMerged: workspace.isMerged,
+            tip: facts.status.head,
+            removed: removed,
+            children: snapshot.members.filter { !snapshot.isTarget($0) },
+            teardown: snapshot.teardown,
+            linkedMembers: [],
+            defaultChoice: choice,
+            snapshot: snapshot
+        )
+    }
+
+    /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list.
+    private func removalSnapshot(of workspace: WorkspaceModel, mergedTip: String?) async throws -> RemovalSnapshot {
+        guard let project else { throw CancellationError() }
+        let services = project.services
+        let root = project.project.root
+        let layout: WorktreeLayout
+        if let known = project.worktreeLayout {
+            layout = known
+        } else {
+            layout = try await services.worktrees.layout(for: root, settings: project.app?.settings ?? Settings())
+        }
+        let inventory = try await services.inventory.inventory(
+            of: root,
+            legacyFolder: layout.legacyFolder,
+            drakkarRoot: layout.root
+        )
+        let key = PathKey.normalized(workspace.path)
+        guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
+            throw RemovalReadError.notListed
+        }
+        let paths: [URL]
+        do {
+            paths = try RemovalSnapshot.members(of: target.worktree.path, in: inventory.entries)
+        } catch {
+            throw RemovalReadError.plan(error)
+        }
+        let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
+        let busy = await services.occupancy.busyReasons(of: entries)
+        var members: [RemovedWorktree] = []
+        for entry in entries {
+            let isTarget = entry.worktree.path == target.worktree.path
+            members.append(
+                try await removedWorktree(
+                    entry,
+                    isTarget: isTarget,
+                    busy: busy[entry.worktree.path] ?? [],
+                    inventory: inventory,
+                    mergedTip: isTarget ? mergedTip : nil
+                )
+            )
+        }
+        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
+        return RemovalSnapshot(
+            worktrees: inventory.entries,
+            target: target.worktree.path,
+            members: members,
+            teardown: isWorkspace ? await Self.teardownCommand(of: project) : nil
+        )
+    }
+
+    /// Reads the work and the branch of one worktree of a removal.
+    private func removedWorktree(
+        _ entry: ClassifiedWorktree,
+        isTarget: Bool,
+        busy found: [BusyReason],
+        inventory: Inventory,
+        mergedTip: String?
+    ) async throws -> RemovedWorktree {
+        guard let project else { throw CancellationError() }
+        let git = project.services.git
+        let root = project.project.root
+        let path = entry.worktree.path
+        let key = PathKey.normalized(path)
+        let hasTabs = project.tabs.contains { PathKey.normalized($0.workspacePath) == key }
+        var busy = found
+        if isTarget, hasTabs {
+            // Delete closes the workspace's own tabs first; their shells and agents are the processes inside.
+            busy.removeAll { if case .process = $0 { true } else { false } }
+        } else if hasTabs {
+            busy.append(.drakkarTab)
+        }
+        var uncommitted: [String] = []
+        var head = entry.worktree.head
+        if !entry.worktree.isPrunable {
+            let status = try await git.status(in: path).excluding(nested: project.nested(in: inventory, of: path))
+            uncommitted = status.changes.map(\.path)
+            head = status.head ?? head
+        }
+        let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
+        var unique = 0
+        var merged = false
+        if let branch {
+            unique = try await git.uniqueCommits(branch: branch, in: root)
+            merged = try await git.commitCount("\(mainBranch)..\(branch)", in: root) == 0
+        } else if let head {
+            // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
+            unique = try await git.commitCount("\(mainBranch)..\(head)", in: root)
+        }
+        if let mergedTip, head == mergedTip {
+            unique = 0
+            merged = true
+        }
+        return RemovedWorktree(
+            path: path,
+            kind: entry.kind,
+            branch: branch,
+            lock: entry.lock,
+            isMissing: entry.worktree.isPrunable,
+            busy: busy,
+            uncommitted: uncommitted,
+            uniqueCommits: unique,
+            mergedIntoBase: merged,
+            head: head
+        )
+    }
+
+    /// The project's teardown command, read off the main actor: it may come from a file in the repository.
+    private static func teardownCommand(of project: ProjectStore) async -> String? {
+        let preferences =
+            project.app?.preferences(for: project.project.root)
+            ?? ProjectPreferences(
+                root: project.project.root
+            )
+        return await readTeardown(project: project.project.root, preferences: preferences)
+    }
+
+    @concurrent
+    private nonisolated static func readTeardown(project: URL, preferences: ProjectPreferences) async -> String? {
+        ProjectWorkspaceSettings.read(project: project, preferences: preferences).teardown
+    }
+
+    /// Closes the tabs of every worktree of the removal, runs the steps and tells what happened; true when
+    /// the target is gone.
+    @discardableResult
+    func executeRemoval(_ steps: [RemovalStep], of workspace: WorkspaceModel, snapshot: RemovalSnapshot) async -> Bool {
+        guard let project, isCurrent(workspace) else { return false }
+        let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
+        // Agents must not keep running in folders that are about to disappear.
+        for tab in project.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
+            project.removeTab(tab)
+        }
+        for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
+            notesByCopy[Self.key(copy)] = nil
+            pullRequests[Self.key(copy)] = nil
+            if target === copy { pick(project.main) }
+        }
+        let root = project.project.root
+        let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
+        let result = await project.services.worktrees.remove(plan: steps, in: root, preferences: preferences)
+        await project.refreshGit()
+        return report(result, name: workspace.name)
+    }
+
+    /// Shows a notice for what went wrong or stayed; returns false when the removal stopped.
+    private func report(_ result: RemovalResult, name: String) -> Bool {
+        var title: String?
+        var details: [String] = []
+        var stopped: String?
+        for done in result.steps {
+            switch (done.step, done.outcome) {
+            case (.teardown, .teardown(let outcome)) where !outcome.succeeded:
+                title = title ?? "Deleted \(name) · teardown failed"
+                details.append(Self.teardownMessage(outcome))
+            case (.deleteBranch(let branch, _), .failed(let reason)):
+                title = title ?? "Deleted \(name); a branch stays"
+                details.append("\(branch) not deleted: \(reason)")
+            case (.keepBranch(let branch, _), .keptBranch(let commits)):
+                title = title ?? "Deleted \(name); a branch stays"
+                let only =
+                    commits > 0 ? ", " + ReviewNaming.plural(commits, "commit is", "commits are") + " only there" : ""
+                details.append("\(branch) is not merged into \(mainBranch)\(only).")
+            case (let step, .failed(let reason)) where !step.continuesOnFailure:
+                stopped = reason
+            case (.dropStaleEntry(let url), .failed(let reason)):
+                details.append("git's entry for \(url.lastPathComponent) stays: \(reason)")
+            default:
+                break
+            }
+        }
+        if let stopped {
+            notice = .failure(title: "\(name) not deleted", detail: ([stopped] + details).joined(separator: " "))
+            return false
+        }
+        if let title {
+            notice = .failure(title: title, detail: details.joined(separator: " "))
+        }
+        return true
+    }
+
+    private static func teardownMessage(_ outcome: SetupOutcome) -> String {
+        let anyway = "the folder, the branch and the tab were removed anyway."
+        switch outcome {
+        case .finished(let result):
+            let output = (result.stderrText + "\n" + result.stdoutText)
+                .split(separator: "\n")
+                .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            return "Teardown exited with code \(result.status); \(anyway)" + (output.map { " \($0)" } ?? "")
+        case .cancelled:
+            return "Teardown was stopped; \(anyway)"
+        case .couldNotStart(let reason):
+            return "Teardown did not start (\(reason)); \(anyway)"
+        case .needsApproval:
+            return "Teardown from .drakkar/workspace.json is not approved, so it did not run."
+        }
+    }
+
+    static func removalMessage(_ error: any Error) -> String {
+        switch error {
+        case RemovalReadError.notListed:
+            "git no longer lists it. Forget it from the sidebar instead."
+        case RemovalReadError.plan(let reason):
+            RemovalSnapshot.reason(reason)
+        default:
+            ProjectStore.message(of: error)
+        }
+    }
+}
