@@ -108,6 +108,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openFolder: { [weak coordinator] in coordinator?.openFolder() },
             openSettings: { [weak screens] in screens?.openSettings(page: nil) }
         )
+        coordinator.welcome?.onWorkspaceSettings = { [weak store, weak coordinator] root in
+            Task {
+                guard let store, let coordinator else { return }
+                let project: ProjectStore
+                if let open = store.project(at: root) {
+                    project = open
+                } else {
+                    project = await store.open(root)
+                }
+                // The window of a project that was just opened appears on the next observation pass.
+                await Task.yield()
+                coordinator.openWorkspaceSettings(for: project)
+            }
+        }
         self.store = store
         self.coordinator = coordinator
         self.screens = screens

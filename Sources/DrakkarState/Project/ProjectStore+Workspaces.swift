@@ -39,6 +39,7 @@ extension ProjectStore {
             notice = .failure(title: "Workspace not created", detail: problem.message)
             return
         }
+        updatePreferences { $0.lastBranchType = request.branchType }
         let layout: WorktreeLayout
         let name: String
         do {
@@ -153,6 +154,11 @@ extension ProjectStore {
             directoryHint: .isDirectory
         )
         return services.files.kind(of: folder) == .folder ? folder : project.root
+    }
+
+    /// The branch type of the project's last new workspace, `nil` before the first or when it had none.
+    package var lastBranchType: String? {
+        app?.preferences(for: project.root).lastBranchType
     }
 
     /// Changes what is kept about the project, starting from the saved entry.

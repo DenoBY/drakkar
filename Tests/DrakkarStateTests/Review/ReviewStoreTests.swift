@@ -218,7 +218,7 @@ struct ReviewStoreTests {
         #expect(facts.branch == "worktree-fix")
         #expect(facts.unsentNotes == 1)
         #expect(facts.agent == .claude)
-        await review.runDelete(keepBranch: false)
+        await review.runDeleteWithOwnWork()
         let removed = harness.git.state.withLock { $0.removed }
         #expect(removed.map(\.branch) == [.ifMerged])
         #expect(project.workspaces.isEmpty)
@@ -353,7 +353,7 @@ struct ReviewStoreTests {
         let setup = try #require(await reviewed())
         await setup.review.beginDelete(setup.workspace)
         setup.harness.git.state.withLock { $0.untracked = ["later.py"] }
-        await setup.review.runDelete(keepBranch: false)
+        await setup.review.runDeleteWithOwnWork()
         #expect(setup.harness.git.state.withLock { $0.removed.isEmpty })
         #expect(setup.project.workspaces.count == 1)
     }

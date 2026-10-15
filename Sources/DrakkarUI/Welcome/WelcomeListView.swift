@@ -5,6 +5,8 @@ import DrakkarState
 /// Welcome with projects: the search bar with Open folder, then groups and projects.
 package final class WelcomeListView: FlippedView, WelcomeRowActions {
     var onOpenFolder: (() -> Void)?
+    /// Opens the Workspace settings of the project rooted at the URL.
+    var onWorkspaceSettings: ((URL) -> Void)?
     private let welcome: WelcomeStore
     private let bar = Surface()
     private let search = WelcomeSearchField(placeholder: "Search projects")
@@ -159,6 +161,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         guard let window else { return }
         let move: () -> Void = { [weak self] in self?.moveMenu(row, at: point, anchor: anchor) }
         let rename: () -> Void = { [weak self] in self?.welcome.beginRename(row.root) }
+        let settings: () -> Void = { [weak self] in self?.onWorkspaceSettings?(row.root) }
         let reveal: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([row.root]) }
         let remove: () -> Void = { [weak self] in self?.welcome.app.removeKnownProject(row.root) }
         let entries: [MenuEntry] = [
@@ -172,6 +175,14 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
                 )
             ),
             .item(item("Reveal in Finder", icon: .reveal, action: reveal)),
+            .item(
+                item(
+                    "Workspace settings…",
+                    icon: .gear,
+                    hint: "Setup, teardown and the files copied into new workspaces",
+                    action: settings
+                )
+            ),
             .divider,
             .item(
                 item(

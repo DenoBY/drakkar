@@ -239,18 +239,6 @@ extension ReviewStore {
         }
     }
 
-    /// Deletes with what the first Delete dialog offers: its "Keep the branch" box and nothing else.
-    ///
-    /// That dialog lists the workspace's own uncommitted files, so Delete agrees to lose those; work in
-    /// the worktrees inside it and busy worktrees still need ``runDelete(choice:)``. An unmerged branch
-    /// stays: deleting it needs `.force` there.
-    package func runDelete(keepBranch: Bool) async {
-        guard case .delete(let facts) = dialog else { return }
-        var choice = facts.defaultChoice
-        if keepBranch { choice.deleteBranch = .keep }
-        await runDelete(choice: facts.confirmingOwnWork(choice))
-    }
-
     /// Reads what the Delete dialog shows and the removal needs.
     ///
     /// - Parameters:

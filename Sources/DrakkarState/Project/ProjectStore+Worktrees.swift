@@ -207,7 +207,7 @@ extension ProjectStore {
     func refreshCounts() async {
         let base = main.branch ?? "HEAD"
         for workspace in workspaces where workspace.availability == .present {
-            guard await updateCounts(of: workspace, base: base) else { continue }
+            guard await updateCounts(of: workspace, base: linkedBase(of: workspace) ?? base) else { continue }
             await forgetMergeIfMoved(workspace)
         }
         for (parentPath, agentCopies) in agentWorktrees {
@@ -219,6 +219,16 @@ extension ProjectStore {
         for external in externalWorktrees where external.availability == .present {
             await updateCounts(of: external, base: base)
         }
+    }
+
+    /// The ref the linked workspace `copy` belongs to was made from; `nil` outside a link.
+    func linkedBase(of copy: WorkspaceModel) -> String? {
+        app?.link(of: copy)?.member(at: copy.path)?.base
+    }
+
+    /// The branch a copy is measured against by default: its link's base, else the main checkout's.
+    package func defaultBase(of copy: WorkspaceModel) -> String {
+        linkedBase(of: copy) ?? main.branch ?? "HEAD"
     }
 
     /// Returns false when the counts could not be read or the copy left the lists meanwhile.

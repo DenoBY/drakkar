@@ -9,7 +9,13 @@ extension ReviewStore {
     package var showsWorkspaceListCounts: Bool {
         guard let target else { return false }
         if target.isMain { return comparison == .uncommitted }
-        return comparison == .sinceBase && compareBase == mainBranch
+        return comparison == .sinceBase && compareBase == baseBranch(of: target)
+    }
+
+    /// The branch a copy is measured against by default: the base kept in its linked workspace, else
+    /// the main checkout's branch.
+    package func baseBranch(of workspace: WorkspaceModel) -> String {
+        project?.defaultBase(of: workspace) ?? mainBranch
     }
 
     /// Finds the base of a copy's branch from its pull request (once `gh` told it), `origin/HEAD` and the
@@ -31,6 +37,7 @@ extension ReviewStore {
             pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
             mainBranch: project.main.branch,
+            linkedBase: workspace.isMain ? nil : project.linkedBase(of: workspace),
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )
         return lookup.base(remote: Self.remote)

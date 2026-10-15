@@ -79,7 +79,7 @@ struct ReviewFinishTests {
     func legacyDialogKeepsChildWork() async throws {
         let opened = try await open(Self.withChild { $0.untrackedByCopy = ["agent-1": ["wip.py"]] })
         await opened.review.beginDelete(opened.workspace)
-        await opened.review.runDelete(keepBranch: false)
+        await opened.review.runDeleteWithOwnWork()
         #expect(opened.harness.git.state.withLock { $0.plans.isEmpty })
     }
 
@@ -280,5 +280,13 @@ struct ReviewFinishTests {
         #expect(removedFolders(opened) == ["agent-1", "fix"])
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
         #expect(steps.contains(.deleteBranch("worktree-fix", force: true)))
+    }
+}
+
+extension ReviewStore {
+    /// Deletes with the dialog's defaults, agreeing to lose the workspace's own uncommitted files.
+    func runDeleteWithOwnWork() async {
+        guard case .delete(let facts) = dialog else { return }
+        await runDelete(choice: facts.confirmingOwnWork(facts.defaultChoice))
     }
 }

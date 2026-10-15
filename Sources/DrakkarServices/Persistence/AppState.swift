@@ -127,11 +127,13 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var favouriteSessions: [String]
     /// Whether the Sessions list shows only the favourites.
     package var favouritesOnly: Bool
+    /// The branch type chosen for the project's last new workspace, such as `feature`.
+    package var lastBranchType: String?
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommandHashes, skippedCommandHashes
-        case workspaceNames, favouriteSessions, favouritesOnly
+        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType
     }
 
     package init(
@@ -143,7 +145,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         skippedCommandHashes: [String] = [],
         workspaceNames: [String: String] = [:],
         favouriteSessions: [String] = [],
-        favouritesOnly: Bool = false
+        favouritesOnly: Bool = false,
+        lastBranchType: String? = nil
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -154,6 +157,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.workspaceNames = workspaceNames
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
+        self.lastBranchType = lastBranchType
     }
 
     package init(from decoder: any Decoder) throws {
@@ -169,12 +173,14 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
         favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
+        lastBranchType = try? container.decodeIfPresent(String.self, forKey: .lastBranchType)
     }
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommandHashes.isEmpty
             && skippedCommandHashes.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
+            && lastBranchType == nil
     }
 }
 
