@@ -38,7 +38,10 @@ extension WorkspacesSidebar {
     // MARK: - Agents' copies
 
     /// Appends `⑂ N agent worktrees` under `parent` and, while it is open, a row per copy, with
-    /// Review · Send to claude · Delete… under an abandoned one.
+    /// Review · Send to claude · Delete… under the selected one when it is abandoned.
+    ///
+    /// The board shows the links on the selected row only: under every abandoned copy they nearly
+    /// doubled each row of a long list, and the right-click menu holds the same actions.
     func appendAgentCopies(of parent: WorkspaceModel, project: ProjectStore, into order: inout [Slot]) {
         let copies = project.agentWorktrees(of: parent)
         guard !copies.isEmpty else { return }
@@ -51,9 +54,10 @@ extension WorkspacesSidebar {
             let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
             let display = CopyStateDisplay(copy)
             row.show(name: copy.folderName, state: display, hint: copyHint(copy, parent: parent))
-            row.background = project.activeTab?.workspacePath == copy.path ? Theme.Color.surfaceSelected : nil
+            let isSelected = project.activeTab?.workspacePath == copy.path
+            row.background = isSelected ? Theme.Color.surfaceSelected : nil
             order.append(Slot(row, Metrics.subRowHeight, 0))
-            if display == .state(.abandoned) {
+            if isSelected, display == .state(.abandoned) {
                 order.append(abandonedActions(for: copy, parent: parent, project: project))
             }
         }

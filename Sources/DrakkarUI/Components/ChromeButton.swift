@@ -63,6 +63,9 @@ package class ChromeButton: NSControl {
     }
     /// Runs on click.
     package var onPress: (() -> Void)?
+    /// Takes no press from the second click of a double-click: for a button that appears where the
+    /// first click just opened something, such as the empty state of a project opened from a list.
+    package var ignoresRepeatClicks = false
     /// Overrides the font of the style.
     package var textFont: NSFont? {
         didSet { contentChanged() }
@@ -320,7 +323,7 @@ package class ChromeButton: NSControl {
     }
 
     override package func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, !ignoresRepeatClicks || event.clickCount == 1 else { return }
         pressing = true
         needsDisplay = true
     }

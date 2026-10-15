@@ -169,7 +169,10 @@ final class LinkChip: Surface {
         }
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    // Without its own action the chip is part of the row, which needs the press as well as the release.
+    override func mouseDown(with event: NSEvent) {
+        if onPress == nil { super.mouseDown(with: event) }
+    }
 
     override func mouseUp(with event: NSEvent) {
         guard onPress != nil else {
