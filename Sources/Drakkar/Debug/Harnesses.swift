@@ -31,6 +31,7 @@ enum Harnesses {
         "git": { app in GitHarness(terminalApp: app).shown() },
         "review": { app in ReviewHarness.open(terminalApp: app) },
         "linked": { app in LinkedHarness.open(terminalApp: app) },
+        "agents": { app in AgentWorkspacesHarness.open(terminalApp: app) },
         "sessions": { app in SessionsHarness(terminalApp: app).shown() },
         "app": { app in AppScreensHarness(terminalApp: app).shown() },
     ]
