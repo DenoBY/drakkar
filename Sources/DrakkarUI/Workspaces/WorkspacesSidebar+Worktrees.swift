@@ -1,0 +1,401 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// Size of the Unlock… dialog.
+private enum UnlockDialogMetrics {
+    static let width: CGFloat = 480
+}
+
+/// The rows of agents' copies, missing folders and external worktrees, kept between renders by path.
+final class WorktreeRowCache {
+    var groups: [URL: WorktreeGroupRow] = [:]
+    var copies: [URL: AgentCopyRow] = [:]
+    var actions: [URL: RowActionsView] = [:]
+    var external: [URL: WorkspaceRowView] = [:]
+
+    /// Drops the rows the last render did not place.
+    func prune(keeping shown: Set<ObjectIdentifier>) {
+        groups = Self.pruned(groups, keeping: shown)
+        copies = Self.pruned(copies, keeping: shown)
+        actions = Self.pruned(actions, keeping: shown)
+        external = Self.pruned(external, keeping: shown)
+    }
+
+    private static func pruned<View: NSView>(_ rows: [URL: View], keeping shown: Set<ObjectIdentifier>) -> [URL: View] {
+        rows.filter { _, row in
+            if shown.contains(ObjectIdentifier(row)) { return true }
+            row.removeFromSuperview()
+            return false
+        }
+    }
+}
+
+extension WorkspacesSidebar {
+    // MARK: - Agents' copies
+
+    /// Appends `⑂ N agent worktrees` under `parent` and, while it is open, a row per copy, with
+    /// Review · Send to claude · Delete… under an abandoned one.
+    func appendAgentCopies(of parent: WorkspaceModel, project: ProjectStore, into order: inout [Slot]) {
+        let copies = project.agentWorktrees(of: parent)
+        guard !copies.isEmpty else { return }
+        let isOpen = openGroups.contains(parent.path)
+        let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
+        group.show(count: copies.count, isOpen: isOpen, rollup: isOpen ? nil : Self.rollup(of: copies))
+        order.append(Slot(group, Metrics.subRowHeight, 0))
+        guard isOpen else { return }
+        for copy in copies {
+            let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
+            let display = CopyStateDisplay(copy)
+            row.show(name: copy.folderName, state: display, hint: copyHint(copy, parent: parent))
+            row.background = project.activeTab?.workspacePath == copy.path ? Theme.Color.surfaceSelected : nil
+            order.append(Slot(row, Metrics.subRowHeight, 0))
+            if display == .state(.abandoned) {
+                order.append(abandonedActions(for: copy, parent: parent, project: project))
+            }
+        }
+    }
+
+    /// The state a closed row shows: working first, then abandoned, then unmerged; `missing` when
+    /// every copy is gone.
+    private static func rollup(of copies: [WorkspaceModel]) -> CopyStateDisplay {
+        let present = copies.filter { $0.availability == .present }
+        guard let state = AgentCopyState.rollup(present.compactMap(\.copyState)) else { return .missing }
+        return .state(state)
+    }
+
+    private func copyHint(_ copy: WorkspaceModel, parent: WorkspaceModel) -> String {
+        let owner = copy.ownerName.map { "\($0)'s copy" } ?? "An agent's copy"
+        let parentName = parent.isMain ? (project?.mainName ?? "your branch") : parent.name
+        return "\(owner) · click to review it against \(parentName)"
+    }
+
+    private func makeGroupRow(for parentPath: URL) -> WorktreeGroupRow {
+        let row = WorktreeGroupRow()
+        row.onToggle = { [weak self] in self?.toggleGroup(parentPath) }
+        worktreeRows.groups[parentPath] = row
+        return row
+    }
+
+    private func makeCopyRow(for copy: WorkspaceModel) -> AgentCopyRow {
+        let row = AgentCopyRow()
+        row.onOpen = { [weak self, weak copy] in
+            guard let self, let project = self.project, let copy else { return }
+            self.hooks.review?(project, copy)
+        }
+        row.onMenu = { [weak self, weak copy] point in
+            guard let self, let copy else { return }
+            self.showWorktreeMenu(for: copy, at: point)
+        }
+        worktreeRows.copies[copy.path] = row
+        return row
+    }
+
+    /// Opening a group checks who works in its copies: that walks the user's processes, so it is not
+    /// done on every refresh.
+    private func toggleGroup(_ parentPath: URL) {
+        if openGroups.remove(parentPath) == nil {
+            openGroups.insert(parentPath)
+            refreshBusy()
+        }
+        render()
+    }
+
+    /// Opens every `⑂ agent worktrees` row and EXTERNAL, as the open pictures of the board show them.
+    package func openWorktreeGroups() {
+        guard let project else { return }
+        openGroups = Set(project.agentWorktrees.keys)
+        isExternalOpen = true
+        refreshBusy()
+        render()
+    }
+
+    func toggleExternal() {
+        isExternalOpen.toggle()
+        if isExternalOpen { refreshBusy() }
+        render()
+    }
+
+    private func refreshBusy() {
+        Task { @MainActor [weak project] in await project?.refreshBusy() }
+    }
+
+    // MARK: - Abandoned copies
+
+    private func abandonedActions(for copy: WorkspaceModel, parent: WorkspaceModel, project: ProjectStore) -> Slot {
+        let row = worktreeRows.actions[copy.path] ?? makeActions(for: copy.path, indent: .copy)
+        let hooks = self.hooks
+        let target = claudePane(in: parent, project: project)
+        let parentName = parent.isMain ? project.mainName : parent.name
+        row.show([
+            RowAction(title: "Review", hint: "What the copy holds against \(parentName)") { [weak project, weak copy] in
+                guard let project, let copy else { return }
+                hooks.review?(project, copy)
+            },
+            RowAction(
+                title: "Send to claude",
+                hint: target == nil
+                    ? "No claude tab in \(parentName): open one there first"
+                    : "Types a request to pick up this work in the claude of \(parentName); you press ↵",
+                isEnabled: target != nil
+            ) { [weak self, weak copy, weak parent] in
+                guard let self, let copy, let parent else { return }
+                self.sendToClaude(copy, parent: parent)
+            },
+            RowAction(title: "Delete…", hint: "Remove the copy; the dialog lists the work it holds") {
+                [weak project, weak copy] in
+                guard let project, let copy else { return }
+                hooks.deleteWorkspace?(project, copy)
+            },
+        ])
+        return Slot(row, row.height(forWidth: bounds.width), 0)
+    }
+
+    /// The claude pane of a copy's tabs: the last used tab's first, then any other.
+    private func claudePane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
+        let tabs = project.tabs(for: copy)
+        let preferred = project.tab(for: copy).map { [$0] } ?? []
+        for tab in preferred + tabs {
+            if let pane = tab.agentPane { return (tab, pane) }
+        }
+        return nil
+    }
+
+    /// Brings the parent's claude tab forward and types a request to pick up the copy's work at its
+    /// prompt, without sending it.
+    private func sendToClaude(_ copy: WorkspaceModel, parent: WorkspaceModel) {
+        guard let project, let (tab, pane) = claudePane(in: parent, project: project) else { return }
+        project.activate(tab)
+        tab.focusedPaneID = pane.id
+        hooks.typeInAgent?(project, pane, Self.pickUpRequest(for: copy, parent: parent))
+    }
+
+    /// `Pick up the work left in .claude/worktrees/agent-e9b1 (branch …, 2 commits, 3 files not
+    /// committed). …`, as the board's Send to claude types it.
+    private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel) -> String {
+        let copyPath = copy.path.standardizedFileURL.path(percentEncoded: false)
+        let parentPath = parent.path.standardizedFileURL.path(percentEncoded: false)
+        let parentFolder = parentPath.hasSuffix("/") ? parentPath : parentPath + "/"
+        var location =
+            copyPath.hasPrefix(parentFolder)
+            ? String(copyPath.dropFirst(parentFolder.count)) : (copyPath as NSString).abbreviatingWithTildeInPath
+        if location.hasSuffix("/") { location.removeLast() }
+        var facts: [String] = []
+        if let branch = copy.branch { facts.append("branch \(branch)") }
+        if let commits = copy.uniqueCommits, commits > 0 {
+            facts.append(commits == 1 ? "1 commit" : "\(commits) commits")
+        }
+        if let files = copy.uncommittedCount, files > 0 {
+            facts.append(files == 1 ? "1 file not committed" : "\(files) files not committed")
+        }
+        let details = facts.isEmpty ? "" : " (\(facts.joined(separator: ", ")))"
+        let destination = parent.isMain ? "your branch" : "this workspace"
+        return "Pick up the work left in \(location)\(details). Its agent stopped before it finished. "
+            + "Check it, bring what is useful into \(destination), then say if the copy can be deleted."
+    }
+
+    // MARK: - Missing workspaces
+
+    /// A workspace whose folder is gone: red ring, `missing · folder not found`, no ± chip.
+    func missingContent(_ content: WorkspaceRowContent) -> WorkspaceRowContent {
+        var missing = content
+        missing.status = .idle
+        missing.ringColor = Theme.Color.statusError
+        missing.note = "missing · folder not found"
+        missing.noteColor = Theme.Color.statusError
+        missing.diff = nil
+        missing.hint = "The folder is gone; its tabs and agents keep running until you forget it"
+        return missing
+    }
+
+    /// Forget · Show in Finder under a missing workspace.
+    func missingActions(for workspace: WorkspaceModel, project: ProjectStore) -> Slot {
+        let row = worktreeRows.actions[workspace.path] ?? makeActions(for: workspace.path, indent: .workspace)
+        let shown = project.folderToReveal(of: workspace)
+        let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        row.show([
+            RowAction(
+                title: "Forget",
+                hint: "Close its tabs, drop git's record of the folder and remove the row"
+            ) { [weak project, weak workspace] in
+                guard let project, let workspace else { return }
+                project.requestForget(workspace)
+            },
+            RowAction(title: "Show in Finder", hint: "The nearest folder still there: \(display)") {
+                NSWorkspace.shared.activateFileViewerSelecting([shown])
+            },
+        ])
+        return Slot(row, row.height(forWidth: bounds.width), 0)
+    }
+
+    private enum ActionsIndent {
+        case copy
+        case workspace
+    }
+
+    private func makeActions(for path: URL, indent: ActionsIndent) -> RowActionsView {
+        let row = RowActionsView(
+            indent: indent == .copy ? WorktreeRowMetrics.copyActionIndent : WorktreeRowMetrics.workspaceActionIndent
+        )
+        worktreeRows.actions[path] = row
+        return row
+    }
+
+    // MARK: - External
+
+    /// EXTERNAL under "+ New workspace": its header and, while open, a row per worktree.
+    func appendExternal(project: ProjectStore, activeTab: TabModel?, into order: inout [Slot]) {
+        let external = project.externalWorktrees
+        externalHeader.isHidden = external.isEmpty
+        guard !external.isEmpty else { return }
+        externalHeader.show(count: external.count, isOpen: isExternalOpen)
+        order.append(Slot(externalHeader, WorkspacesSidebarMetrics.labelHeight, WorkspacesSidebarMetrics.sectionGap))
+        guard isExternalOpen else { return }
+        for copy in external {
+            let row = worktreeRows.external[copy.path] ?? makeExternalRow(for: copy)
+            row.show(externalContent(copy, isCurrent: activeTab?.workspacePath == copy.path))
+            order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+        }
+    }
+
+    private func externalContent(_ copy: WorkspaceModel, isCurrent: Bool) -> WorkspaceRowContent {
+        let path = (copy.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let owner = copy.ownerName.map { "\($0.lowercased()) · \(path)" } ?? path
+        let isMissing = copy.availability == .missing
+        let hasLines = copy.additions != 0 || copy.deletions != 0
+        var content = WorkspaceRowContent(
+            name: copy.branch ?? copy.folderName,
+            note: owner,
+            status: .idle,
+            noteColor: isCurrent ? Theme.Color.textBody : Theme.Color.textMuted,
+            isCurrent: isCurrent,
+            diff: hasLines ? (copy.additions, copy.deletions) : nil,
+            hint: "Not made by Drakkar · click to review it against main"
+        )
+        content.isLocked = copy.lock != nil
+        return isMissing ? missingContent(content) : content
+    }
+
+    private func makeExternalRow(for copy: WorkspaceModel) -> WorkspaceRowView {
+        let row = WorkspaceRowView()
+        let review: () -> Void = { [weak self, weak copy] in
+            guard let self, let project = self.project, let copy else { return }
+            self.hooks.review?(project, copy)
+        }
+        row.onOpen = review
+        row.onReview = review
+        row.onMenu = { [weak self, weak copy] point in
+            guard let self, let copy else { return }
+            self.showWorktreeMenu(for: copy, at: point)
+        }
+        worktreeRows.external[copy.path] = row
+        return row
+    }
+
+    // MARK: - Menu
+
+    /// The menu of an agent's copy or an external worktree: Review, Open terminal here, Reveal in
+    /// Finder, Copy path, Unlock… on a locked one, Delete… (Forget… once the folder is gone).
+    private func showWorktreeMenu(for copy: WorkspaceModel, at point: NSPoint) {
+        guard let window, let project else { return }
+        let hooks = self.hooks
+        let isMissing = copy.availability == .missing
+        let against =
+            copy.parentPath.flatMap(project.workspace(at:)).map { $0.isMain ? project.mainName : $0.name }
+            ?? project.mainName
+        var terminal = MenuItem("Open terminal here", icon: .terminal, hint: "A shell tab in this folder") {
+            [weak project, weak copy] in
+            guard let project, let copy else { return }
+            project.openShell(in: copy)
+        }
+        terminal.isEnabled = !isMissing
+        var entries: [MenuEntry] = [
+            .item(
+                MenuItem("Review", icon: .review, hint: "Changes against \(against)") { [weak project, weak copy] in
+                    guard let project, let copy else { return }
+                    hooks.review?(project, copy)
+                }
+            ),
+            .item(terminal),
+        ]
+        entries += revealItems(for: copy.path, revealing: isMissing ? project.folderToReveal(of: copy) : nil)
+        entries.append(.divider)
+        if copy.lock != nil, !isMissing {
+            entries.append(
+                .item(
+                    MenuItem("Unlock…", icon: .unlock, hint: "Remove the lock git keeps on it") {
+                        [weak self, weak copy] in
+                        guard let self, let copy else { return }
+                        self.confirmUnlock(copy)
+                    }
+                )
+            )
+        }
+        var last: MenuItem
+        if isMissing {
+            last = MenuItem("Forget…", icon: .trash, hint: "Close its tabs and remove the row") {
+                [weak project, weak copy] in
+                guard let project, let copy else { return }
+                project.requestForget(copy)
+            }
+        } else {
+            last = MenuItem("Delete…", icon: .trash, hint: "Remove it; the dialog lists the work it holds") {
+                [weak project, weak copy] in
+                guard let project, let copy else { return }
+                hooks.deleteWorkspace?(project, copy)
+            }
+        }
+        last.isDestructive = true
+        entries.append(.item(last))
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    // MARK: - Unlock
+
+    /// Asks before removing the lock, naming who took it.
+    private func confirmUnlock(_ copy: WorkspaceModel) {
+        guard let window, let lock = copy.lock else { return }
+        let reason = TextLabel(Self.describe(lock), style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+        let warning = TextLabel(
+            "Git keeps a locked worktree from being pruned, moved or removed. Unlock it only when the program "
+                + "that locked it no longer uses it.",
+            style: DesignTokens.Text.small,
+            color: Theme.Color.textMuted
+        )
+        .wraps()
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let unlock = ChromeButton("Unlock", style: .destructive)
+        unlock.toolTip = "git worktree unlock"
+        let dialog = DialogView(
+            title: "Unlock",
+            accessory: TitleName(glyph: "⑂", name: (copy.branch ?? copy.folderName) + "?"),
+            width: UnlockDialogMetrics.width,
+            body: TextDialogBody([reason, warning]),
+            hint: "↵ unlock · Esc cancel",
+            buttons: [cancel, unlock]
+        )
+        let run: () -> Void = { [weak dialog, weak project, weak copy] in
+            dialog?.close()
+            guard let project, let copy else { return }
+            Task { await project.unlock(copy) }
+        }
+        cancel.onPress = { [weak dialog] in dialog?.close() }
+        unlock.onPress = run
+        dialog.onCancel = { [weak dialog] in dialog?.close() }
+        dialog.onDefault = run
+        dialog.show(in: window)
+    }
+
+    private static func describe(_ lock: WorktreeLock) -> String {
+        switch lock {
+        case .claude(let holder, let name, let pid, _):
+            let what = holder == .agent ? "subagent" : "session"
+            return "Claude Code locked it for its \(what) \(name) (pid \(pid))."
+        case .drakkar(let detail):
+            return detail.isEmpty ? "Drakkar locked it." : "Drakkar locked it: \(detail)."
+        case .other(let reason):
+            return reason.isEmpty ? "It is locked without a reason." : "Locked: \(reason)"
+        }
+    }
+}

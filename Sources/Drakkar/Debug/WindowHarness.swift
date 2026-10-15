@@ -14,7 +14,8 @@ import Foundation
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
-/// dropswap, drophover, dropopened.
+/// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
+/// worktrees-open (the same, every group open).
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -29,7 +30,7 @@ final class WindowHarness {
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
-        demo = DemoServices(root: root, claude: claude)
+        demo = DemoServices(root: root, claude: claude, withCopies: state.hasPrefix("worktrees"))
         store = AppStore(services: demo.services)
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         let pool = TerminalPool(app: terminalApp, store: store)
@@ -175,6 +176,10 @@ final class WindowHarness {
     private func apply(_ state: String, to project: ProjectStore) async {
         // These need no key window: the harness may run behind the apps the user works in.
         if changeTabs(state, project: project) { return }
+        if state.hasPrefix("worktrees") {
+            await showWorktrees(project, open: state == "worktrees-open")
+            return
+        }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
         if let controller = anyController, let window = controller.window,
             await movePane(state, project: project, controller: controller, window: window)
@@ -187,6 +192,27 @@ final class WindowHarness {
         }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
+    }
+
+    /// ring-buffer's folder goes missing while its tab runs; the copies' activity is read as when a
+    /// group opens.
+    private func showWorktrees(_ project: ProjectStore, open: Bool) async {
+        await demo.markMissing("ring-buffer")
+        await project.refreshGit()
+        await project.refreshBusy()
+        guard open else { return }
+        for window in NSApp.windows {
+            for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) {
+                sidebar.openWorktreeGroups()
+                await settle(0.5)
+                // EXTERNAL is at the bottom, under the fold.
+                if let scroll = sidebar.enclosingScrollView {
+                    let bottom = max(0, sidebar.frame.height - scroll.contentView.bounds.height)
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+            }
+        }
     }
 
     /// The states of `PaneToTab.dc.html`: the pane menu, ⌃⌘T, the Move to list and the drag over the
@@ -437,10 +463,10 @@ private final class DemoServices: Sendable {
     private let locator: DemoLocator
     private let worktrees: DemoWorktrees
 
-    init(root: URL, claude: URL) {
+    init(root: URL, claude: URL, withCopies: Bool) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
-        worktrees = DemoWorktrees(root: root, git: git)
+        worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies)
         services = StoreServices(
             git: git,
             worktrees: worktrees,
@@ -453,8 +479,13 @@ private final class DemoServices: Sendable {
             fileWatcher: DemoWatcher(),
             files: SystemFileProbe(),
             writeHookSettings: { _ in URL(filePath: "/dev/null") },
-            inventory: worktrees
+            inventory: worktrees,
+            occupancy: DemoOccupancy()
         )
+    }
+
+    func markMissing(_ name: String) async {
+        await worktrees.markMissing(name)
     }
 
     func setClaudeMissing(_ missing: Bool) async {
@@ -509,6 +540,7 @@ private actor DemoGit: GitClient {
             return StatusSnapshot(branch: "main", head: nil, changes: [FileChange(path: "todo.md", kind: .untracked)])
         }
         let changes = (0..<4).map { FileChange(path: "file\($0).py", kind: .modified) }
+        if DemoWorktreeCopies.clean.contains(name(repository)) { return StatusSnapshot(branch: nil, head: "a41c9e2") }
         return StatusSnapshot(
             branch: "main",
             head: "a41c9e2",
@@ -526,7 +558,7 @@ private actor DemoGit: GitClient {
         let numbers: [String: (Int, Int)] = [
             "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3),
             "notes": (214, 0),
-        ]
+        ].merging(DemoWorktreeCopies.numbers) { first, _ in first }
         guard let (additions, deletions) = numbers[name(repository)] else { return [] }
         return [DiffStat(path: "x", additions: additions, deletions: deletions)]
     }
@@ -616,13 +648,18 @@ private actor DemoWorktrees: WorktreeManager {
     private let git: DemoGit
     private var created: [String] = []
     private var failing = false
+    private let withCopies: Bool
+    private var missing: Set<String> = []
 
-    init(root: URL, git: DemoGit) {
+    init(root: URL, git: DemoGit, withCopies: Bool) {
         self.root = root
         self.git = git
+        self.withCopies = withCopies
     }
 
     func failNext() { failing = true }
+
+    func markMissing(_ name: String) { missing.insert(name) }
 
     func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
         WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
@@ -680,12 +717,21 @@ private actor DemoWorktrees: WorktreeManager {
 
 extension DemoWorktrees: WorktreeInventory {
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        let entries = try await workspaces(in: repository).map { workspace in
+        let gone = missing
+        var entries = try await workspaces(in: repository).map { workspace in
             ClassifiedWorktree(
-                worktree: Worktree(path: workspace.path, head: nil, branch: workspace.branch),
+                worktree: Worktree(
+                    path: workspace.path,
+                    head: nil,
+                    branch: workspace.branch,
+                    prunableReason: gone.contains(workspace.name) ? "gitdir file points to non-existent location" : nil
+                ),
                 kind: workspace.isMain ? .main : .legacyWorkspace,
                 parent: workspace.isMain ? nil : repository
             )
+        }
+        if withCopies, repository.lastPathComponent == "drakkar" {
+            entries += DemoWorktreeCopies.entries(project: repository, root: root)
         }
         return Inventory(entries: entries)
     }
