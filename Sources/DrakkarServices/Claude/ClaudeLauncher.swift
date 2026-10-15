@@ -8,6 +8,8 @@ import Foundation
 package enum ClaudeStart: Sendable, Hashable {
     /// A new session with an id Drakkar chose.
     case new(sessionID: UUID)
+    /// A new session that starts with `prompt` already sent.
+    case request(sessionID: UUID, prompt: String)
     /// The session `sessionID`, continued under the same id.
     case resume(sessionID: String)
     /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
@@ -115,10 +117,15 @@ package struct ClaudeLauncher: Sendable {
     ) -> ClaudeLaunch {
         let sessionArguments: [String]
         let sessionID: String
+        var prompt: String?
         switch start {
         case .new(let id):
             sessionID = id.uuidString.lowercased()
             sessionArguments = ["--session-id", id.uuidString.lowercased()]
+        case .request(let id, let text):
+            sessionID = id.uuidString.lowercased()
+            sessionArguments = ["--session-id", id.uuidString.lowercased()]
+            prompt = text
         case .resume(let id):
             sessionID = id
             sessionArguments = ["--resume", id]
@@ -145,9 +152,10 @@ package struct ClaudeLauncher: Sendable {
         }
         return ClaudeLaunch(
             executable: claude,
+            // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
             arguments: sessionArguments + directoryArguments + [
                 "--settings", settingsFile.path(percentEncoded: false),
-            ],
+            ] + (prompt.map { ["--", $0] } ?? []),
             environment: environment,
             workingDirectory: directory,
             sessionID: sessionID

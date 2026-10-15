@@ -24,7 +24,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: (SetupApproval, DialogView)?
-    private lazy var setupAssistant = SetupAssistant(pool: pool)
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
@@ -155,8 +154,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Shows the Workspace settings of `project` over this window.
     package func showWorkspaceSettings(for project: ProjectStore) {
         guard let window else { return }
-        WorkspaceSettingsSheet(project: project) { [weak self] project in
-            self?.setupAssistant.ask(in: project, window: self?.window)
+        WorkspaceSettingsSheet(project: project) { project in
+            SetupAssistant.ask(in: project)
         }
         .show(in: window)
     }

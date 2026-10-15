@@ -70,24 +70,16 @@ extension ProjectStore {
         await WorkspaceFiles.preview(patterns, in: project.root)
     }
 
-    /// Brings forward the claude of YOUR BRANCH that Ask claude to set up types into.
+    /// Opens a new claude tab in the main checkout that starts with `prompt` already sent.
     ///
-    /// The running one that had focus last; without one a new claude tab opens.
-    ///
-    /// - Returns: The pane, and true when it was just started, so its prompt is not up yet.
-    package func showSetupAssistant() -> (pane: PaneModel, isNew: Bool) {
+    /// - Returns: The pane of the new tab.
+    @discardableResult
+    package func startSetupAssistant(prompt: String) -> PaneModel {
         mode = .workspaces
-        let running = mainTabs.flatMap(\.orderedPanes)
-            .filter { $0.kind == .claude && $0.command != nil && $0.exit == nil && $0.claudeMissing == nil }
-            .max { $0.focusOrder < $1.focusOrder }
-        if let running, let tab = tab(of: running) {
-            tab.focusedPaneID = running.id
-            activate(tab)
-            return (running, false)
-        }
-        let tab = addTab(in: main.path, kind: .claude, start: .new(sessionID: UUID()))
+        let tab = addTab(in: main.path, kind: .claude, start: .request(sessionID: UUID(), prompt: prompt))
+        tab.rename("workspace setup")
         // `addTab` always puts one pane in the new tab.
-        return (tab.orderedPanes[0], true)
+        return tab.orderedPanes[0]
     }
 
     private static func fileMessage(of error: any Error) -> String {

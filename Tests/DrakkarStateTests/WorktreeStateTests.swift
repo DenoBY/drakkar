@@ -316,6 +316,23 @@ struct WorkspaceEnvironmentTests {
     }
 }
 
+@Suite("Ask claude to set up")
+@MainActor
+struct SetupAssistantStateTests {
+    @Test("A new claude tab opens in the main checkout, named workspace setup, with the prompt as its start")
+    func opensTab() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+        let project = await harness.open()
+        let pane = project.startSetupAssistant(prompt: "Set up please")
+        let tab = project.tab(of: pane)
+        #expect(tab?.customTitle == "workspace setup")
+        #expect(tab?.workspacePath == project.main.path)
+        #expect(pane.kind == .claude)
+        #expect(project.activeTab === tab)
+        #expect(await eventually { pane.command?.command?.hasSuffix(" -- 'Set up please'") == true })
+    }
+}
+
 @Suite("Workspace names")
 @MainActor
 struct WorkspaceNameTests {
