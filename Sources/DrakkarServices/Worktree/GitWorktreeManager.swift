@@ -3,7 +3,7 @@ import Foundation
 
 /// `WorktreeManager` on `git worktree`.
 package struct GitWorktreeManager: WorktreeManager {
-    private static let namePrefix = "ws-"
+    private static let namePrefix = WorkspaceEnvironment.namePrefix
     /// Hides the workspace root from Spotlight: agents' copies hold thousands of duplicate files.
     private static let noIndexFileName = ".metadata_never_index"
 
@@ -181,7 +181,7 @@ package struct GitWorktreeManager: WorktreeManager {
             executable: shell,
             arguments: ["-l", "-c", command],
             currentDirectory: workspace,
-            environment: Self.environment(for: workspace)
+            environment: WorkspaceEnvironment.variables(for: workspace)
         )
         do {
             return .finished(try await runner.run(request))
@@ -194,19 +194,6 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch {
             return .couldNotStart(reason: error.localizedDescription)
         }
-    }
-
-    /// Returns the variables setup, teardown and the workspace's panes get on top of the user's.
-    ///
-    /// They are the workspace name and, for `ws-N`, its number, which keeps ports and databases of
-    /// workspaces apart.
-    package static func environment(for workspace: URL) -> [String: String] {
-        let name = workspace.lastPathComponent
-        var environment = ["DRAKKAR_WORKSPACE": name]
-        if name.hasPrefix(namePrefix), let index = Int(name.dropFirst(namePrefix.count)) {
-            environment["DRAKKAR_WORKSPACE_INDEX"] = String(index)
-        }
-        return environment
     }
 
     // MARK: - List and remove

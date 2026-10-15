@@ -68,6 +68,47 @@ struct ShellIntegrationTests {
         #expect(outside.arguments == ["x"])
     }
 
+    @Test("A shell pane of a linked workspace lists the other worktrees one per line; any other pane empties the list")
+    func addDirsEnvironment() {
+        let integration = ShellIntegration(folder: folder)
+        let linked = integration.environment(
+            paneID: "pane-1",
+            shell: nil,
+            inherited: ["DRAKKAR_ADD_DIRS": "/stale"],
+            additionalDirectories: [URL(filePath: "/l/ws-3/front end/"), URL(filePath: "/l/ws-3/docs")]
+        )
+        #expect(linked["DRAKKAR_ADD_DIRS"] == "/l/ws-3/front end/\n/l/ws-3/docs")
+        let plain = integration.environment(paneID: "pane-1", shell: nil, inherited: ["DRAKKAR_ADD_DIRS": "/stale"])
+        #expect(plain["DRAKKAR_ADD_DIRS"] == "")
+    }
+
+    @Test(
+        "In a linked workspace the shim adds each worktree with --add-dir before --settings, unless the user passed --add-dir"
+    )
+    func addDirs() async throws {
+        let setup = try ShimSetup()
+        let dirs = ["DRAKKAR_ADD_DIRS": "/l/ws-3/front end/\n/l/ws-3/st*r"]
+        let run = try await setup.run(["fix it", "--model", "opus"], environment: dirs)
+        #expect(
+            run.arguments == [
+                "--add-dir", "/l/ws-3/front end/", "--add-dir", "/l/ws-3/st*r", "--settings", setup.settingsFile,
+                "fix it", "--model", "opus",
+            ]
+        )
+        #expect(run.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == "1")
+
+        let own = try await setup.run(["--add-dir", "/mine"], environment: dirs)
+        #expect(own.arguments == ["--settings", setup.settingsFile, "--add-dir", "/mine"])
+        #expect(own.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == nil)
+        let ownJoined = try await setup.run(["--add-dir=/mine"], environment: dirs)
+        #expect(ownJoined.arguments == ["--settings", setup.settingsFile, "--add-dir=/mine"])
+
+        let print = try await setup.run(["-p", "hi"], environment: dirs)
+        #expect(print.arguments == ["-p", "hi"])
+        let notLinked = try await setup.run(["hi"], environment: ["DRAKKAR_ADD_DIRS": ""])
+        #expect(notLinked.arguments == ["--settings", setup.settingsFile, "hi"])
+    }
+
     @Test("The shim skips itself and another Drakkar's shim on PATH, then tries the install folders")
     func lookup() async throws {
         let setup = try ShimSetup()

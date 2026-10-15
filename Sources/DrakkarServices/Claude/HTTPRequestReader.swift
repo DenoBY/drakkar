@@ -49,6 +49,14 @@ enum HTTPStatus: Int, Sendable {
     var response: Data {
         Data("HTTP/1.1 \(rawValue) \(reason)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
     }
+
+    /// The response with a JSON body.
+    func response(json body: Data) -> Data {
+        let head =
+            "HTTP/1.1 \(rawValue) \(reason)\r\nContent-Type: application/json\r\n"
+            + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        return Data(head.utf8) + body
+    }
 }
 
 /// Reads one HTTP/1.1 request as its bytes arrive on a connection.

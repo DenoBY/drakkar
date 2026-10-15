@@ -83,6 +83,8 @@ package final class AppStore {
     package internal(set) var gitTreeWidth: Double?
     /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
     package internal(set) var gitDetailsWidth: Double?
+    /// Linked workspaces: one task across several repositories.
+    package internal(set) var links: [WorkspaceLink] = []
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -116,6 +118,9 @@ package final class AppStore {
     package func start(launchDirectory: URL?) async {
         settings = await services.settings.load()
         launcher = Task { [services] in await Self.makeLauncher(services) }
+        await services.hookServer.provideSessionContext { [weak self] agentID in
+            await self?.sessionStartContext(forAgent: agentID)
+        }
         listenForHooks()
         listenForSettings()
         listenForNotifications()
@@ -342,7 +347,13 @@ package final class AppStore {
             pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
             pane.command = nil
         case .found(let executable):
-            let launch = launcher.launch(start, claude: executable, agentID: pane.agentID, in: pane.directory)
+            let launch = launcher.launch(
+                start,
+                claude: executable,
+                agentID: pane.agentID,
+                in: pane.directory,
+                additionalDirectories: project.linkedDirectories(of: tab)
+            )
             pane.sessionID = launch.sessionID
             pane.claudeMissing = nil
             pane.command = PaneCommand(
@@ -393,13 +404,13 @@ package final class AppStore {
     }
 
     /// Where an agent runs: its project, tab and pane.
-    private struct AgentPlace {
+    struct AgentPlace {
         let project: ProjectStore
         let tab: TabModel
         let pane: PaneModel
     }
 
-    private func place(ofAgent agentID: String) -> AgentPlace? {
+    func place(ofAgent agentID: String) -> AgentPlace? {
         for project in projects {
             for tab in project.tabs {
                 if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
@@ -675,7 +686,8 @@ package final class AppStore {
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
                 gitDetailsWidth: gitDetailsWidth
-            )
+            ),
+            links: links
         )
     }
 
@@ -717,6 +729,7 @@ package final class AppStore {
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
+        links = state.links
         keepLayouts(state.closedProjects)
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)

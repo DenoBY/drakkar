@@ -58,6 +58,35 @@ struct ClaudeLauncherTests {
         #expect(launch.sessionID == "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
     }
 
+    @Test(
+        "A linked workspace's other worktrees go with --add-dir before --settings, to new, resumed and forked sessions"
+    )
+    func additionalDirectories() throws {
+        let front = URL(filePath: "/Users/dev/.drakkar/links/ws-3/front end/", directoryHint: .isDirectory)
+        let docs = URL(filePath: "/Users/dev/.drakkar/links/ws-3/docs/", directoryHint: .isDirectory)
+        let added = ["--add-dir", front.path(percentEncoded: false), "--add-dir", docs.path(percentEncoded: false)]
+        let settings = ["--settings", settingsFile.path(percentEncoded: false)]
+        for start in [
+            ClaudeStart.new(sessionID: sessionID), .resume(sessionID: "abc"),
+            .fork(sessionID: "abc", newSessionID: forkID),
+        ] {
+            let launch = try launcher().launch(
+                start,
+                claude: claude,
+                agentID: "pane-3",
+                in: directory,
+                additionalDirectories: [front, docs]
+            )
+            #expect(Array(launch.arguments.suffix(6)) == added + settings)
+            #expect(launch.workingDirectory == directory)
+            #expect(launch.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == "1")
+            #expect(launch.commandLine.contains("--add-dir '/Users/dev/.drakkar/links/ws-3/front end/'"))
+        }
+        let plain = try launch(.new(sessionID: sessionID))
+        #expect(!plain.arguments.contains("--add-dir"))
+        #expect(plain.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == nil)
+    }
+
     private func summary(_ id: String, cwd: String, updated: TimeInterval, entrypoint: String = "cli") -> SessionSummary
     {
         SessionSummary(

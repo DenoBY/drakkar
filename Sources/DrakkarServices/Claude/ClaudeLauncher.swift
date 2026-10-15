@@ -62,6 +62,8 @@ package struct ClaudeLaunch: Sendable, Hashable {
 package struct ClaudeLauncher: Sendable {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
+    /// The option that gives `claude` access to one more folder.
+    static let addDirOption = "--add-dir"
 
     private let endpoint: HookEndpoint
     private let settingsFile: URL
@@ -101,8 +103,16 @@ package struct ClaudeLauncher: Sendable {
     ///   - claude: Path of the `claude` executable.
     ///   - agentID: Id of the pane, sent back with every hook event.
     ///   - directory: Working directory; a resumed session must start in the folder it ran in.
+    ///   - additionalDirectories: The other worktrees of a linked workspace, passed with `--add-dir`
+    ///     to every start, resumes and forks included, together with their `CLAUDE.md`.
     /// - Returns: The command, environment and folder for the terminal surface.
-    package func launch(_ start: ClaudeStart, claude: URL, agentID: String, in directory: URL) -> ClaudeLaunch {
+    package func launch(
+        _ start: ClaudeStart,
+        claude: URL,
+        agentID: String,
+        in directory: URL,
+        additionalDirectories: [URL] = []
+    ) -> ClaudeLaunch {
         let sessionArguments: [String]
         let sessionID: String
         switch start {
@@ -117,18 +127,28 @@ package struct ClaudeLauncher: Sendable {
             sessionID = newID.uuidString.lowercased()
             sessionArguments = ["--resume", id, "--fork-session", "--session-id", newID.uuidString.lowercased()]
         }
+        // `--add-dir` takes several values: each goes before another option, never before a prompt.
+        let directoryArguments = additionalDirectories.flatMap {
+            [Self.addDirOption, $0.path(percentEncoded: false)]
+        }
+        var environment = [
+            ClaudeEnvironment.agentID: agentID,
+            ClaudeEnvironment.token: endpoint.token,
+            ClaudeEnvironment.hookURL: endpoint.url.absoluteString,
+            // Claude Code sends http hooks through HTTPS_PROXY when it is set, even to loopback;
+            // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
+            "NO_PROXY": noProxy,
+            "no_proxy": noProxy,
+        ]
+        if !additionalDirectories.isEmpty {
+            environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
+        }
         return ClaudeLaunch(
             executable: claude,
-            arguments: sessionArguments + ["--settings", settingsFile.path(percentEncoded: false)],
-            environment: [
-                ClaudeEnvironment.agentID: agentID,
-                ClaudeEnvironment.token: endpoint.token,
-                ClaudeEnvironment.hookURL: endpoint.url.absoluteString,
-                // Claude Code sends http hooks through HTTPS_PROXY when it is set, even to loopback;
-                // the proxy refuses 127.0.0.1 and every hook fails (seen with Claude Code 2.1.296).
-                "NO_PROXY": noProxy,
-                "no_proxy": noProxy,
+            arguments: sessionArguments + directoryArguments + [
+                "--settings", settingsFile.path(percentEncoded: false),
             ],
+            environment: environment,
             workingDirectory: directory,
             sessionID: sessionID
         )

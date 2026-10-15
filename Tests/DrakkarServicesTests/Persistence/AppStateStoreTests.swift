@@ -151,6 +151,53 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
+    @Test("Linked workspaces survive a save and load")
+    func links() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let front = URL(filePath: "/Users/dev/Projects/front/", directoryHint: .isDirectory)
+        let link = WorkspaceLink(
+            name: "ws-3",
+            branch: "feature/auth",
+            primary: Self.root,
+            members: [
+                WorkspaceLink.Member(projectRoot: Self.root, worktree: Self.worktree, base: "main"),
+                WorkspaceLink.Member(
+                    projectRoot: front,
+                    worktree: URL(filePath: "/Users/dev/.drakkar/links/ws-3/front/", directoryHint: .isDirectory),
+                    base: "develop"
+                ),
+            ],
+            sessions: ["s-1"]
+        )
+        var state = Self.state
+        state.links = [link]
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.links == [link])
+    }
+
+    @Test("A file without links, or with links this Drakkar cannot read, loads with none and keeps its windows")
+    func withoutLinks() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}
+            """#,
+            to: "state.json"
+        )
+        #expect(try #require(try await FileAppStateStore(file: file).load()).links.isEmpty)
+        let broken = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}], "links": [{"name": 1}]}
+            """#,
+            to: "broken.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: broken).load())
+        #expect(loaded.links.isEmpty)
+        #expect(loaded.windows.count == 1)
+    }
+
     @Test("The mode and the Review position of a project survive a save and load")
     func reviewMode() async throws {
         let folder = try TempFolder()

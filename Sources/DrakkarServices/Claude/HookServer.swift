@@ -4,6 +4,9 @@ import Network
 import Synchronization
 import os
 
+/// Text added to Claude's context when a session starts in the pane `agentID`; `nil` adds nothing.
+package typealias SessionContextProvider = @Sendable (_ agentID: String) async -> String?
+
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
@@ -20,6 +23,11 @@ package protocol HookServer: Sendable {
 
     /// Stops listening for good; `events` ends, and the server cannot be started again.
     func stop() async
+
+    /// Sets where the context of a starting session comes from.
+    ///
+    /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async
 }
 
 /// Why the hook server is not running.
@@ -30,7 +38,9 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `HookServer` on HTTP over TCP on 127.0.0.1, at a port the system picks.
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
-/// fake agent status. Every request gets an empty reply: Drakkar watches, it never decides.
+/// fake agent status. Every request gets an empty reply, Drakkar watches and never decides, except
+/// `SessionStart`: its reply may carry context for Claude, such as the other repositories of a
+/// linked workspace.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -38,6 +48,7 @@ package actor LocalHookServer: HookServer {
     private let continuation: AsyncStream<HookEvent>.Continuation
     private let token: String
     private let slots: ConnectionSlots
+    private let contexts = SessionContextSource()
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
@@ -85,7 +96,7 @@ package actor LocalHookServer: HookServer {
         } catch {
             throw .listenFailed(reason: error.localizedDescription)
         }
-        let handler = RequestHandler(token: token, continuation: continuation)
+        let handler = RequestHandler(token: token, continuation: continuation, contexts: contexts)
         let queue = self.queue
         let slots = self.slots
         listener.newConnectionHandler = { connection in
@@ -119,6 +130,10 @@ package actor LocalHookServer: HookServer {
         self.endpoint = endpoint
         Self.log.info("Hook server listening on port \(port, privacy: .public)")
         return endpoint
+    }
+
+    package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
+        contexts.set(provider)
     }
 
     package func stop() {
@@ -184,6 +199,14 @@ struct RequestHandler: Sendable {
 
     let token: String
     let continuation: AsyncStream<HookEvent>.Continuation
+    let contexts: SessionContextSource
+
+    /// What to answer a request with.
+    enum Reply: Sendable, Hashable {
+        case status(HTTPStatus)
+        /// A session started in the pane `agentID`; the reply may carry context for it.
+        case sessionStart(agentID: String)
+    }
 
     /// Refuses a request by its head, before its body is read.
     ///
@@ -197,16 +220,49 @@ struct RequestHandler: Sendable {
         return nil
     }
 
-    /// Publishes the event in a request that passed `check(_:)` and returns the status to answer with.
-    func handle(_ request: HTTPRequest) -> HTTPStatus {
+    /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.
+    func handle(_ request: HTTPRequest) -> Reply {
         let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
         do {
-            continuation.yield(try HookEvent(json: request.body, agentID: agent))
-            return .ok
+            let event = try HookEvent(json: request.body, agentID: agent)
+            continuation.yield(event)
+            if event.name == .sessionStart, let agent, contexts.isSet {
+                return .sessionStart(agentID: agent)
+            }
+            return .status(.ok)
         } catch {
             Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
-            return .badRequest
+            return .status(.badRequest)
         }
+    }
+
+    /// The reply to a `SessionStart` in the pane `agentID`: the context as the hook's JSON output,
+    /// or an empty reply when there is none.
+    func sessionStartResponse(agentID: String) async -> Data {
+        guard let context = await contexts.context(for: agentID), !context.isEmpty else {
+            return HTTPStatus.ok.response
+        }
+        return HTTPStatus.ok.response(json: Self.sessionStartOutput(context))
+    }
+
+    /// The JSON output of a `SessionStart` command hook that adds `context` before the first prompt.
+    static func sessionStartOutput(_ context: String) -> Data {
+        let output = SessionStartOutput(
+            hookSpecificOutput: .init(hookEventName: "SessionStart", additionalContext: context)
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        // Only strings: encoding cannot fail.
+        return (try? encoder.encode(output)) ?? Data()
+    }
+
+    private struct SessionStartOutput: Encodable {
+        struct Specific: Encodable {
+            let hookEventName: String
+            let additionalContext: String
+        }
+
+        let hookSpecificOutput: Specific
     }
 
     /// Compares without stopping at the first difference, so timing does not reveal the token.
@@ -215,6 +271,24 @@ struct RequestHandler: Sendable {
         let right = Array(rhs.utf8)
         guard left.count == right.count else { return false }
         return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+}
+
+/// The provider of session context, set once the app store is ready and read by every connection.
+final class SessionContextSource: Sendable {
+    private let provider = Mutex<SessionContextProvider?>(nil)
+
+    func set(_ provider: @escaping SessionContextProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    var isSet: Bool {
+        provider.withLock { $0 != nil }
+    }
+
+    func context(for agentID: String) async -> String? {
+        guard let provider = provider.withLock({ $0 }) else { return nil }
+        return await provider(agentID)
     }
 }
 
@@ -291,10 +365,16 @@ private final class HookConnection: Sendable {
                 case .incomplete:
                     break
                 case .complete(let request):
-                    self.respond(self.handler.handle(request))
+                    switch self.handler.handle(request) {
+                    case .status(let status):
+                        self.respond(status.response)
+                    case .sessionStart(let agentID):
+                        let handler = self.handler
+                        Task { self.respond(await handler.sessionStartResponse(agentID: agentID)) }
+                    }
                     return
                 case .failed(let status):
-                    self.respond(status)
+                    self.respond(status.response)
                     return
                 }
             }
@@ -306,9 +386,9 @@ private final class HookConnection: Sendable {
         }
     }
 
-    private func respond(_ status: HTTPStatus) {
+    private func respond(_ response: Data) {
         connection.send(
-            content: status.response,
+            content: response,
             isComplete: true,
             completion: .contentProcessed { _ in
                 self.connection.cancel()

@@ -68,17 +68,19 @@ package enum HookSettings {
         return (try? encoder.encode(File(hooks: hooks, worktree: Worktree(baseRef: "head")))) ?? Data()
     }
 
-    /// Posts the hook input to `DRAKKAR_HOOK_URL`.
+    /// Posts the hook input to `DRAKKAR_HOOK_URL` and prints the reply.
     ///
-    /// The output goes nowhere and the exit status is always 0: whatever a `SessionStart` hook
-    /// prints is added to Claude's context.
+    /// Claude Code adds what a `SessionStart` hook prints to Claude's context, so only the reply
+    /// body reaches stdout: empty, or the hook's JSON output with `additionalContext` for a linked
+    /// workspace. `-f` keeps an error reply out of it, curl's own messages go nowhere, and the exit
+    /// status is always 0.
     ///
     /// The headers reach curl as a config on descriptor 3, written by a POSIX `sh` here-document,
     /// so the token never shows in the argument list `ps` prints. Stdin stays the hook input.
     static let sessionStartCommand = [
         #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
-        #"curl -s -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
-            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" >/dev/null 2>&1 3<<DRAKKAR_HEADERS"#,
+        #"curl -s -f -m 2 -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
+            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
         #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
         #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
@@ -150,4 +152,6 @@ package enum ClaudeEnvironment {
     package static let token = "DRAKKAR_TOKEN"
     /// URL of the hook server, for the `SessionStart` command hook.
     package static let hookURL = "DRAKKAR_HOOK_URL"
+    /// Makes `claude` read the `CLAUDE.md` of the folders added with `--add-dir`, which it skips by default.
+    static let additionalDirectoriesClaudeMD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
 }

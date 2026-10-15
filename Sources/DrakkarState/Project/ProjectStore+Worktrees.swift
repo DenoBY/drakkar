@@ -410,11 +410,19 @@ extension ProjectStore {
     // MARK: - Environment
 
     /// The variables a pane in `tab` gets on top of the inherited ones: in a workspace, its name and,
-    /// for `ws-N`, its number, which keeps ports and databases of workspaces apart.
+    /// for `ws-N`, its number, which keeps ports and databases of workspaces apart; in a linked
+    /// workspace, also the paths of the other repositories' worktrees.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
-        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }), workspace.isWorkspace else {
-            return [:]
+        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [:] }
+        if let link = app?.link(of: workspace) {
+            return link.environment(at: workspace.path)
         }
-        return GitWorktreeManager.environment(for: workspace.path)
+        return workspace.isWorkspace ? WorkspaceEnvironment.variables(for: workspace.path) : [:]
+    }
+
+    /// The other repositories' worktrees of the linked workspace `tab` runs in; empty when it is not linked.
+    func linkedDirectories(of tab: TabModel) -> [URL] {
+        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [] }
+        return app?.linkedDirectories(for: workspace) ?? []
     }
 }
