@@ -18,7 +18,10 @@ enum SetupAssistant {
         + "Teardown drops only databases whose names contain $DRAKKAR_WORKSPACE_KEY, never the main one, "
         + "and stops only what setup started. "
         + "If a dev server must run in several workspaces at once, use port <default> + $DRAKKAR_WORKSPACE_INDEX. "
-        + "Keep every command idempotent (safe to run twice)."
+        + "Keep every command idempotent (safe to run twice). "
+        + "If the project needs code or config changes to isolate workspaces (hardcoded database/connection names, "
+        + "test config such as phpunit.xml, Redis flushes or prefixes, fixed ports), list the exact changes and ask "
+        + "before editing application code. Put helper scripts in .drakkar/."
 
     /// Opens the tab; it takes focus like any new tab.
     static func ask(in project: ProjectStore) {

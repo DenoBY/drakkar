@@ -11,6 +11,8 @@ final class NewWorkspaceDialog {
     var onOpenWorkspaceSettings: (() -> Void)?
     /// Opens Settings at the branch types, from "Edit types…" in the type menu.
     var onEditBranchTypes: (() -> Void)?
+    /// Types the setup request into a new claude tab; the form stays open.
+    var onAskClaude: (() -> Void)?
 
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
@@ -56,6 +58,7 @@ final class NewWorkspaceDialog {
             self?.close()
             self?.onOpenWorkspaceSettings?()
         }
+        body.onAskClaude = { [weak self] in self?.onAskClaude?() }
         body.onEditBranchTypes = { [weak self] in
             self?.close()
             self?.onEditBranchTypes?()
@@ -87,6 +90,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     var onValidity: ((Bool) -> Void)?
     var onOpenWorkspaceSettings: (() -> Void)?
     var onEditBranchTypes: (() -> Void)?
+    var onAskClaude: (() -> Void)?
     let nameField = FieldBox(placeholder: "")
 
     private weak var project: ProjectStore?
@@ -142,6 +146,17 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     )
     private let settingsLink = ChromeButton("Workspace settings…", style: .link)
     private let settingsSource = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// ".env is copied as is" while the project has no setup; see ``SharedDatabaseWarning``.
+    private let warningIcon = IconView(
+        .warning,
+        size: NewWorkspaceMetrics.settingsIcon,
+        color: Theme.Color.statusWaiting
+    )
+    private let warningText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
+    private let warningAsk = ChromeButton("Ask claude to set up", style: .link)
+    private let warningHide = ChromeButton("Don't show again for this project", style: .link)
+    private var warningLoop: ObservationLoop?
+    private var showsWarning = false
 
     init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
         self.project = project
@@ -164,6 +179,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         settingsLink.onPress = { [weak self] in self?.onOpenWorkspaceSettings?() }
         settingsSource.alignment = .right
         settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
+        warningText.attributedStringValue = Self.warningLine
+        [warningAsk, warningHide].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
+        warningAsk.toolTip = "Opens a claude tab that writes the setup for this project"
+        warningHide.toolTip = "Hides this warning for every new workspace of the project"
+        warningAsk.onPress = { [weak self] in self?.onAskClaude?() }
+        warningHide.onPress = { [weak self] in
+            self?.project?.dismissSharedDatabaseWarning()
+            self?.refreshWarning()
+        }
         agents.onChange = { [weak self] index in
             self?.agent = index == 0 ? .claude : .shell
             self?.update()
@@ -179,10 +203,40 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         [
             agentLabel, baseLabel, agents, baseButton, baseNote, branchLabel, optional, typeButton, slash, nameField,
             branchPreview, folderPreview, otherBranchPreview, otherFolderPreview, branchNote, problemDot, problemText,
-            useFree, alsoInRow, settingsIcon, settingsText, settingsLink, settingsSource,
+            useFree, alsoInRow, settingsIcon, settingsText, settingsLink, settingsSource, warningIcon, warningText,
+            warningAsk, warningHide,
         ]
         .forEach(addSubview)
         update()
+        // The setup claude writes lands in `.drakkar/workspace.json`: the warning goes when it does.
+        warningLoop = ObservationLoop { [weak self] in
+            guard let project = self?.project else { return }
+            _ = project.workspaceConfigRevision
+            self?.refreshWarning()
+        }
+    }
+
+    private static let warningLine: NSAttributedString = {
+        let color = Theme.Color.statusWaiting.nsColor
+        let text = NSMutableAttributedString()
+        for (part, mono) in [
+            (".env", true), (" is copied as is — this workspace will use the same database as main.", false),
+        ] {
+            let font = mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
+            text.append(NSAttributedString(string: part, attributes: [.font: font, .foregroundColor: color]))
+        }
+        return text
+    }()
+
+    /// Shows or hides the shared database warning and the "no setup yet" note, and resizes the form.
+    private func refreshWarning() {
+        guard let project else { return }
+        let shows = project.sharedDatabaseWarning
+        settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
+        showsWarning = shows
+        [warningIcon, warningText, warningAsk, warningHide].forEach { $0.isHidden = !shows }
+        needsLayout = true
+        onResize?()
     }
 
     @available(*, unavailable)
@@ -251,6 +305,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// Stops a branch check still waiting; the form is closing.
     func stopChecking() {
+        warningLoop?.cancel()
         checkTask?.cancel()
         checkTask = nil
         linkNameTask?.cancel()
@@ -405,7 +460,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private static func sourceText(_ settings: WorkspaceSettingsSnapshot) -> String {
         switch settings.source {
         case .repoFile: "from .drakkar/workspace.json"
-        case .drakkar: settings.setup == nil && settings.teardown == nil ? "" : "saved in Drakkar"
+        case .drakkar: settings.setup == nil && settings.teardown == nil ? "no setup yet" : "saved in Drakkar"
         }
     }
 
@@ -599,6 +654,20 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let sourceX = linkX + linkWidth + Dims.settingsGap
         set(settingsSource, NSRect(x: sourceX, y: y + 1, width: max(0, width - inset - sourceX), height: Dims.line))
         y += lineHeight
+        if showsWarning {
+            y += Dims.warningGap
+            set(warningIcon, NSRect(x: inset, y: y + 2, width: Dims.settingsIcon, height: Dims.settingsIcon))
+            set(warningText, NSRect(x: textX, y: y, width: max(0, width - inset - textX), height: lineHeight))
+            y += lineHeight + Dims.previewLineGap
+            let askWidth = warningAsk.intrinsicContentSize.width
+            set(warningAsk, NSRect(x: textX, y: y, width: askWidth, height: lineHeight))
+            let hideX = textX + askWidth + Dims.warningLinkGap
+            set(
+                warningHide,
+                NSRect(x: hideX, y: y, width: warningHide.intrinsicContentSize.width, height: lineHeight)
+            )
+            y += lineHeight
+        }
         return y + Dims.bottom
     }
 

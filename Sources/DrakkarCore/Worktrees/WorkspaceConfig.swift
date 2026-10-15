@@ -71,18 +71,51 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
 
 /// The setup and teardown of `.drakkar/workspace.json` exactly as the user saw them in "Run this setup?".
 ///
-/// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again.
+/// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again. The
+/// scripts the commands call live in `.drakkar/` next to the file, so their fingerprints are part of
+/// what is approved.
 package struct WorkspaceCommands: Sendable, Hashable, Codable {
     package var setup: String?
     package var teardown: String?
+    /// SHA-256 of each file under `.drakkar/` except `workspace.json`, by path from the repository root.
+    ///
+    /// Approvals made before fingerprints existed decode with none, so a repository that has such files
+    /// asks again.
+    package var files: [String: String]
 
-    package init(setup: String?, teardown: String?) {
+    package init(setup: String?, teardown: String?, files: [String: String] = [:]) {
         self.setup = setup
         self.teardown = teardown
+        self.files = files
     }
 
-    /// `WorkspaceConfig.commandHash` of the pair, an id for the question, never a proof of approval.
+    private enum CodingKeys: String, CodingKey {
+        case setup, teardown, files
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        setup = try values.decodeIfPresent(String.self, forKey: .setup)
+        teardown = try values.decodeIfPresent(String.self, forKey: .teardown)
+        files = try values.decodeIfPresent([String: String].self, forKey: .files) ?? [:]
+    }
+
+    /// `WorkspaceConfig.commandHash` of the pair and its files, an id for the question, never a proof of
+    /// approval.
     package var hash: String {
-        WorkspaceConfig.commandHash(setup: setup, teardown: teardown)
+        let listing = files.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+        return WorkspaceConfig.commandHash(setup: setup, teardown: (teardown ?? "") + "\u{0}" + listing)
+    }
+
+    /// The files whose content differs from what the user approved last, sorted; empty without an approval.
+    ///
+    /// - Parameter approved: The approved commands, the pair with the same text first.
+    /// - Returns: Paths from the repository root, added, removed and modified alike.
+    package func changedFiles(since approved: [WorkspaceCommands]) -> [String] {
+        let previous = approved.last { $0.setup == setup && $0.teardown == teardown } ?? approved.last
+        guard let previous else { return [] }
+        return Set(files.keys).union(previous.files.keys)
+            .filter { files[$0] != previous.files[$0] }
+            .sorted()
     }
 }

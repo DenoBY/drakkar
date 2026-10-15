@@ -254,6 +254,52 @@ struct WorktreeManagerTests {
         #expect(project.repo.exists("ran.txt", in: first.workspace.path))
     }
 
+    @Test("An approval covers the scripts in .drakkar/: a changed script asks again")
+    func approvalCoversScripts() async throws {
+        var project = try await project()
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "sh .drakkar/setup.sh"}"#)
+        try project.repo.write(".drakkar/setup.sh", "touch ran.txt\n")
+        let fingerprints = DrakkarFolder.fingerprints(in: project.url)
+        #expect(Set(fingerprints.keys) == [".drakkar/setup.sh"])
+
+        // An approval from before fingerprints existed has none: it asks again.
+        project.preferences.approvedCommands = [WorkspaceCommands(setup: "sh .drakkar/setup.sh", teardown: nil)]
+        let old = try await create(in: project)
+        guard case .needsApproval(_, let asked) = old.setup else {
+            Issue.record("expected a question")
+            return
+        }
+        #expect(asked.files == fingerprints)
+        #expect(asked.changedFiles(since: project.preferences.approvedCommands) == [".drakkar/setup.sh"])
+
+        project.preferences.approvedCommands = [asked]
+        let approved = try await create(in: project)
+        #expect(approved.setup?.succeeded == true)
+        #expect(project.repo.exists("ran.txt", in: approved.workspace.path))
+
+        try project.repo.write(".drakkar/setup.sh", "touch changed.txt\n")
+        let changed = try await create(in: project)
+        guard case .needsApproval(_, let again) = changed.setup else {
+            Issue.record("expected a question")
+            return
+        }
+        #expect(again.changedFiles(since: project.preferences.approvedCommands) == [".drakkar/setup.sh"])
+        #expect(!project.repo.exists("changed.txt", in: changed.workspace.path))
+    }
+
+    @Test("A new workspace gets the main checkout's .drakkar/ over what its branch has")
+    func drakkarFolderIsCopied() async throws {
+        let project = try await project()
+        try project.repo.write(".drakkar/setup.sh", "old\n")
+        try await project.repo.commitAll("scripts")
+        try project.repo.write(".drakkar/setup.sh", "new\n")
+        try project.repo.write(".drakkar/nested/extra.sh", "extra\n")
+        let created = try await create(in: project)
+        #expect(project.repo.read(".drakkar/setup.sh", in: created.workspace.path) == "new\n")
+        #expect(project.repo.read(".drakkar/nested/extra.sh", in: created.workspace.path) == "extra\n")
+        #expect(created.failedCopies.isEmpty)
+    }
+
     @Test("A setup shell that cannot start is reported with the created workspace")
     func setupCannotStart() async throws {
         var project = try await project()

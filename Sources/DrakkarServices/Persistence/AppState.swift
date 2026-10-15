@@ -128,13 +128,15 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var favouritesOnly: Bool
     /// The branch type chosen for the project's last new workspace, such as `feature`.
     package var lastBranchType: String?
+    /// The user chose "Don't show again" on the warning that `.env` points at the main database.
+    package var hideSharedDatabaseWarning: Bool
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
     // a hash cannot show which text was approved, so those commands are asked about again.
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
-        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType
+        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning
     }
 
     package init(
@@ -147,7 +149,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         workspaceNames: [String: String] = [:],
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false,
-        lastBranchType: String? = nil
+        lastBranchType: String? = nil,
+        hideSharedDatabaseWarning: Bool = false
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -159,6 +162,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
         self.lastBranchType = lastBranchType
+        self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
     }
 
     package init(from decoder: any Decoder) throws {
@@ -175,13 +179,15 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
         favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
         lastBranchType = try? container.decodeIfPresent(String.self, forKey: .lastBranchType)
+        hideSharedDatabaseWarning =
+            (try? container.decodeIfPresent(Bool.self, forKey: .hideSharedDatabaseWarning)) ?? false
     }
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
-            && lastBranchType == nil
+            && lastBranchType == nil && !hideSharedDatabaseWarning
     }
 }
 

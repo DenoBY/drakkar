@@ -30,6 +30,9 @@ enum NewWorkspaceMetrics {
     static let previewLineGap: CGFloat = 4
     /// The Setup, teardown, copy line.
     static let settingsLine: CGFloat = 18
+    /// The shared database warning under it: gap above, gap between its links.
+    static let warningGap: CGFloat = 10
+    static let warningLinkGap: CGFloat = 14
     static let settingsIcon: CGFloat = 13
     static let settingsGap: CGFloat = 8
     /// The space between "project" and its link.

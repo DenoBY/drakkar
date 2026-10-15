@@ -16,7 +16,7 @@ import Foundation
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
 /// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), wssettings, wssettings-repo, runsetup, setupskipped,
-/// setupfailed.
+/// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup).
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -333,6 +333,10 @@ final class WindowHarness {
         window: NSWindow
     ) async {
         switch state {
+        case "shareddb-dialog":
+            controller.newWorkspaceWithOptions(nil)
+        case "shareddb-strip":
+            await project.newWorkspace(agent: .claude)
         case "nw", "nwtaken", "nwname":
             controller.newWorkspaceWithOptions(nil)
             guard state != "nw" else { return }
@@ -448,7 +452,11 @@ final class WindowHarness {
         let config = path("drakkar/.drakkar")
         try? manager.removeItem(at: config)
         for name in [".env", ".env.example"] {
-            manager.createFile(atPath: path("drakkar/\(name)").path(percentEncoded: false), contents: nil)
+            let database = name == ".env" && state.hasPrefix("shareddb")
+            manager.createFile(
+                atPath: path("drakkar/\(name)").path(percentEncoded: false),
+                contents: database ? Data("DB_DATABASE=drakkar\n".utf8) : nil
+            )
         }
         try? manager.createDirectory(at: path("drakkar/node_modules"), withIntermediateDirectories: true)
         let json: String? =

@@ -35,9 +35,19 @@ enum RunSetupDialog {
         {
             parts.append(LabeledCode(label: "Teardown", code: teardown))
         }
+        if !approval.changedFiles.isEmpty {
+            parts.append(
+                TextLabel(
+                    "Changed since you approved: " + approval.changedFiles.joined(separator: ", "),
+                    style: DesignTokens.Text.monoSmall,
+                    color: Theme.Color.statusWaiting
+                )
+                .wraps()
+            )
+        }
         parts.append(
             TextLabel(
-                "Remembered for \(project.project.name). Ask again when the command changes.",
+                "Remembered for \(project.project.name). Ask again when the commands or the files in .drakkar/ change.",
                 style: DesignTokens.Text.small,
                 color: Theme.Color.textMuted
             )
