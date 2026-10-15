@@ -1,6 +1,14 @@
 import DrakkarCore
 import Foundation
 
+extension GitClient {
+    /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
+    /// in the stash meanwhile.
+    package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        try await merge(branch, strategy: strategy, stashingUncommitted: true, in: repository)
+    }
+}
+
 extension CLIGitClient {
     package func checkMerge(
         _ branch: String,
@@ -26,7 +34,12 @@ extension CLIGitClient {
         return check
     }
 
-    package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+    package func merge(
+        _ branch: String,
+        strategy: MergeStrategy,
+        stashingUncommitted: Bool,
+        in repository: URL
+    ) async throws -> MergeOutcome {
         let status = try await status(in: repository)
         guard status.head != nil else { throw GitError.noCommits }
         guard let target = status.branch else { throw GitError.detachedHead }
@@ -42,7 +55,10 @@ extension CLIGitClient {
             return .conflicted(paths: clash, withUncommittedChanges: true)
         }
 
-        let stash = status.changes.isEmpty ? nil : try await stashUncommitted(before: branch, in: repository)
+        // Without the stash, git itself refuses a merge that would overwrite an uncommitted file.
+        let stash =
+            status.changes.isEmpty || !stashingUncommitted
+            ? nil : try await stashUncommitted(before: branch, in: repository)
         do {
             try await apply(branch, strategy: strategy, onto: target, in: repository)
         } catch {

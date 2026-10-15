@@ -132,9 +132,15 @@ package protocol GitClient: Sendable {
 
     /// Merges `branch` into the branch checked out in `repository`.
     ///
-    /// Checks for conflicts first and changes nothing when there are any. Uncommitted
-    /// changes are put into the stash for the merge and restored afterwards.
-    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome
+    /// Checks for conflicts first and changes nothing when there are any. With `stashingUncommitted`
+    /// uncommitted changes are put into the stash for the merge and restored afterwards; without it
+    /// they stay where they are and git's own checks guard them, for a folder where an agent works.
+    func merge(
+        _ branch: String,
+        strategy: MergeStrategy,
+        stashingUncommitted: Bool,
+        in repository: URL
+    ) async throws -> MergeOutcome
 
     // MARK: - Worktrees
 

@@ -160,7 +160,10 @@ struct ReviewStoreTests {
             return
         }
         #expect(folder == workspace.path)
-        #expect(review.notice == .merged(name: "fix", commits: 2, files: 1, workspaceDeleted: false, stash: nil))
+        #expect(
+            review.notice
+                == .merged(name: "fix", target: "main", commits: 2, files: 1, workspaceDeleted: false, stash: nil)
+        )
     }
 
     @Test("A merge that would conflict changes nothing and opens the conflict dialog with counts")

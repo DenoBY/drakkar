@@ -184,11 +184,15 @@ private final class MergeDialog {
         let wayRow = FlippedView()
         let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
         let explanation =
-            facts.uncommittedInTarget > 0
-            ? "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
-                + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
-                + " in \(facts.target) are put aside and come back after the merge."
-            : "Checked for conflicts first, \(facts.target) is not touched until it is clean."
+            if let refusal = facts.refusal {
+                refusal.reason + "."
+            } else if facts.uncommittedInTarget > 0 {
+                "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
+                    + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
+                    + " in \(facts.target) are put aside and come back after the merge."
+            } else {
+                "Checked for conflicts first, \(facts.target) is not touched until it is clean."
+            }
         let body = StackBody([
             .init(view: summary, gapBefore: 0),
             .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),

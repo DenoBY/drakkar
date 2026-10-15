@@ -68,11 +68,36 @@ extension ReviewStore {
 
     // MARK: - Merge
 
+    /// Where Merge of `workspace` goes.
+    ///
+    /// It is its parent workspace's branch while that workspace is there, else the main branch. Menus
+    /// title Merge with its ``MergeTarget/name``.
+    package func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget {
+        project?.mergeTarget(of: workspace)
+            ?? MergeTarget(branch: mainBranch, folder: workspace.path, isParent: false)
+    }
+
+    /// The message of the merge commit the open Merge dialog makes; empty while no Merge dialog is open.
+    ///
+    /// It starts as ``ChildMergeMessage`` and the dialog edits it; a blank one leaves git's own.
+    package var mergeMessage: String {
+        get {
+            guard case .merge(let facts) = dialog else { return "" }
+            return facts.message
+        }
+        set {
+            guard case .merge(var facts) = dialog else { return }
+            facts.message = newValue
+            dialog = .merge(facts)
+        }
+    }
+
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace), let project else { return }
         do {
-            let base = mainBranch
+            let into = project.mergeTarget(of: workspace)
+            let base = into.branch
             let facts = try await copyFacts(of: workspace, base: base)
             let stats = try await project.services.git.numstat(
                 .sinceMergeBase(base: base),
@@ -83,19 +108,25 @@ extension ReviewStore {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
+            let uncommittedInTarget = try await uncommittedCount(in: into)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
+            let message = project.mergeMessage(of: workspace, branch: branch, into: base)
             show(
                 .merge(
                     MergeFacts(
                         workspace: workspace,
                         branch: branch,
                         target: base,
+                        into: into,
                         commits: facts.commits,
                         fileCount: stats.count,
                         additions: stats.reduce(0) { $0 + ($1.additions ?? 0) },
                         deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
-                        uncommittedInTarget: project.uncommittedCount,
+                        uncommittedInTarget: uncommittedInTarget,
+                        refusal: Self.refusal(into: into, uncommitted: uncommittedInTarget),
+                        message: message.text,
+                        task: message.task,
                         unsentNotes: notes(of: workspace).count,
                         uncommittedInWorkspace: facts.uncommitted,
                         tip: facts.status.head
@@ -107,9 +138,25 @@ extension ReviewStore {
         }
     }
 
-    /// Merges the workspace of the open Merge dialog into the main branch.
+    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out.
+    private func uncommittedCount(in target: MergeTarget) async throws -> Int {
+        guard let project else { throw CancellationError() }
+        guard target.isParent else { return project.uncommittedCount }
+        let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
+        return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
+    }
+
+    /// A parent workspace with uncommitted changes refuses the merge: its agent may be writing there,
+    /// so they are not put aside as the main checkout's are.
+    static func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
+        target.isParent && uncommitted > 0 ? .parentHasUncommittedChanges : nil
+    }
+
+    /// Merges the workspace of the open Merge dialog into its target: the parent workspace's branch, in
+    /// the parent's folder, or the main branch.
     ///
     /// Git checks for conflicts first; on a conflict nothing changes and the conflict dialog opens.
+    /// A parent with uncommitted changes refuses the merge, read again right before it.
     /// The workspace is deleted afterwards only when nothing changed in it since the dialog opened.
     ///
     /// - Parameters:
@@ -119,8 +166,8 @@ extension ReviewStore {
         guard case .merge(let facts) = dialog, let project, !isRunning, canMerge(facts.workspace) else { return }
         let generation = dialogGeneration
         let workspace = facts.workspace
-        // The main checkout may have switched branches, or the workspace gone, since the dialog opened.
-        guard mainBranch == facts.target, isCurrent(workspace) else {
+        // The target may have switched branches or gone, or the workspace, since the dialog opened.
+        guard project.mergeTarget(of: workspace) == facts.into, isCurrent(workspace) else {
             closeDialog()
             notice = .failure(
                 title: "Nothing merged",
@@ -130,12 +177,14 @@ extension ReviewStore {
         }
         isRunning = true
         defer { isRunning = false }
+        if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
                 facts.branch,
                 strategy: strategy(way, facts: facts),
-                in: project.project.root
+                stashingUncommitted: !facts.into.isParent,
+                in: facts.into.folder
             )
         } catch {
             closeDialog(ifStill: generation)
@@ -145,7 +194,12 @@ extension ReviewStore {
         }
         switch outcome {
         case .conflicted(let paths, let withUncommitted):
-            let files = await conflictFiles(paths, branch: facts.branch, counted: !withUncommitted)
+            let files = await conflictFiles(
+                paths,
+                branch: facts.branch,
+                counted: !withUncommitted,
+                in: facts.into.folder
+            )
             // Re-check after await: the merge dialog may have been closed meanwhile.
             guard dialogGeneration == generation else { return }
             show(
@@ -168,6 +222,7 @@ extension ReviewStore {
             if !deleteAfter || deleted {
                 notice = .merged(
                     name: workspace.name,
+                    target: facts.into.name,
                     commits: facts.commits.count,
                     files: facts.fileCount,
                     workspaceDeleted: deleted,
@@ -179,15 +234,38 @@ extension ReviewStore {
         }
     }
 
+    /// Reads the parent workspace again right before the merge into it.
+    ///
+    /// Its agent may have written files since the dialog opened. Returns false, with the refusal in the
+    /// dialog and a notice, when it holds any.
+    private func parentIsClean(_ facts: MergeFacts, generation: Int) async -> Bool {
+        let uncommitted: Int
+        do {
+            uncommitted = try await uncommittedCount(in: facts.into)
+        } catch {
+            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+            return false
+        }
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        guard let refusal = Self.refusal(into: facts.into, uncommitted: uncommitted) else { return true }
+        var refused = facts
+        refused.uncommittedInTarget = uncommitted
+        refused.refusal = refusal
+        dialog = .merge(refused)
+        notice = .failure(title: "Nothing merged", detail: refusal.reason)
+        return false
+    }
+
     private func strategy(_ way: MergeWay, facts: MergeFacts) -> MergeStrategy {
         switch way {
         case .mergeCommit:
-            return .mergeCommit(message: nil)
+            let isBlank = facts.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return .mergeCommit(message: isBlank ? nil : facts.message)
         case .squash:
             let title = project?.tab(for: facts.workspace)?.agentPane?.sessionTitle
-            return .squash(
-                message: ReviewNaming.squashMessage(title: title, commits: facts.commits, branch: facts.branch)
-            )
+            let message = ReviewNaming.squashMessage(title: title, commits: facts.commits, branch: facts.branch)
+            return .squash(message: ChildMergeMessage.appendingTask(facts.task, to: message))
         case .rebase:
             return .rebase(branchWorktree: facts.workspace.path)
         }
@@ -195,23 +273,29 @@ extension ReviewStore {
 
     /// Deletes a merged workspace unless it changed during the merge; true when it is gone.
     ///
-    /// After a merge commit or a rebase the branch is in main, so it goes with `branch -d`. A squash
-    /// leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
-    /// was squashed. The branch follows Settings › Delete its branch when it is merged. Agents' copies
+    /// After a merge commit or a rebase into main the branch is in main, so it goes with `branch -d`. A
+    /// squash leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
+    /// was squashed. A branch merged into a parent workspace is in the parent's branch, not in main, which
+    /// `branch -d` checks in the main checkout: it goes like a squashed one, only at the tip found in the
+    /// parent's branch. The branch follows Settings › Delete its branch when it is merged. Agents' copies
     /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog.
     private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
         let workspace = facts.workspace
         let changed: String?
+        var mergedTip = way == .squash ? facts.tip : nil
         do {
             let now = try await copyFacts(of: workspace, base: facts.target)
             changed = Self.changeSince(
                 tip: way == .squash ? facts.tip : nil,
                 uncommitted: facts.uncommittedInWorkspace,
                 now: now,
-                // After a merge commit or a rebase every commit of the branch is in main; a squash copies
-                // them into one new commit, so the branch's own commits stay outside main.
-                unmerged: way == .squash ? facts.commits.count : 0
+                // After a merge commit or a rebase every commit of the branch is in the target; a squash
+                // copies them into one new commit, so the branch's own commits stay outside it.
+                unmerged: way == .squash ? facts.commits.count : 0,
+                target: facts.target
             )
+            // Every commit up to this tip is in the parent's branch: nothing is lost with the branch there.
+            if facts.into.isParent, way != .squash { mergedTip = now.status.head }
         } catch {
             changed = ProjectStore.message(of: error)
         }
@@ -221,7 +305,7 @@ extension ReviewStore {
         }
         let removal: DeleteFacts
         do {
-            removal = try await deleteFacts(of: workspace, mergedTip: way == .squash ? facts.tip : nil)
+            removal = try await deleteFacts(of: workspace, mergedTip: mergedTip)
         } catch {
             notice = .failure(title: "Merged; \(workspace.name) kept", detail: Self.removalMessage(error))
             return false
@@ -255,9 +339,16 @@ extension ReviewStore {
     ///   - tip: The branch tip the dialog saw, `nil` to skip the check.
     ///   - uncommitted: Uncommitted paths the dialog showed.
     ///   - now: The workspace read again.
-    ///   - unmerged: Commits allowed to be missing from main.
+    ///   - unmerged: Commits allowed to be missing from the target.
+    ///   - target: The branch the workspace went into.
     /// - Returns: One sentence on what changed, `nil` when nothing did.
-    static func changeSince(tip: String?, uncommitted: [String], now: CopyFacts, unmerged: Int) -> String? {
+    static func changeSince(
+        tip: String?,
+        uncommitted: [String],
+        now: CopyFacts,
+        unmerged: Int,
+        target: String
+    ) -> String? {
         let added = Set(now.uncommitted).subtracting(uncommitted)
         if !added.isEmpty {
             return "New uncommitted files: " + added.sorted().joined(separator: ", ")
@@ -266,7 +357,7 @@ extension ReviewStore {
             return "The branch got new commits."
         }
         if now.commits.count > unmerged {
-            return ReviewNaming.plural(now.commits.count, "commit is", "commits are") + " not in main."
+            return ReviewNaming.plural(now.commits.count, "commit is", "commits are") + " not in \(target)."
         }
         return nil
     }
@@ -282,16 +373,22 @@ extension ReviewStore {
         }
     }
 
-    /// Conflicting files with the number of conflicts in each, read from git's trial merge.
-    private func conflictFiles(_ paths: [String], branch: String, counted: Bool) async -> [ConflictFile] {
+    /// Conflicting files with the number of conflicts in each, read from git's trial merge into the
+    /// branch checked out in `folder`.
+    private func conflictFiles(
+        _ paths: [String],
+        branch: String,
+        counted: Bool,
+        in folder: URL
+    ) async -> [ConflictFile] {
         guard counted, let project else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
         let git = project.services.git
         do {
-            let check = try await git.checkMerge(branch, into: "HEAD", in: project.project.root)
+            let check = try await git.checkMerge(branch, into: "HEAD", in: folder)
             guard let tree = check.tree else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
             var files: [ConflictFile] = []
             for path in paths {
-                let data = try await git.fileContents(path, at: .ref(tree), in: project.project.root)
+                let data = try await git.fileContents(path, at: .ref(tree), in: folder)
                 let count = data.flatMap { String(data: $0, encoding: .utf8) }.map(ReviewNaming.conflictCount(in:))
                 files.append(ConflictFile(path: path, conflicts: count.flatMap { $0 > 0 ? $0 : nil }))
             }

@@ -164,7 +164,12 @@ final class ReviewGit: GitClient, Sendable {
         MergeTreeResult(tree: "tree", conflictedPaths: [])
     }
 
-    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+    func merge(
+        _ branch: String,
+        strategy: MergeStrategy,
+        stashingUncommitted: Bool,
+        in repository: URL
+    ) async throws -> MergeOutcome {
         state.withLock {
             $0.merges.append((branch, strategy))
             if case .merged = $0.mergeOutcome {

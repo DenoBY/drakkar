@@ -212,7 +212,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let name = store.name(of: target)
         let reason =
             target.isMerged && !target.isMain
-            ? "Everything in \(name) is in \(store.mainBranch) now."
+            ? "Everything in \(name) is in \(store.mergeTarget(of: target).name) now."
             : (store.comparison == .sinceBase
                 ? "\(name) has no changes against \(store.compareBase ?? store.mainBranch)."
                 : "\(name) has no uncommitted changes.")
@@ -887,13 +887,14 @@ private final class ReviewFooter: Surface {
         notesLabel.attributedStringValue = label.value
         send.title = "Send to ✻ claude in \(store.name(of: target))"
         send.isEnabled = !store.isRunning
-        split.main.title = "Merge into \(store.mainBranch)…"
+        let into = store.mergeTarget(of: target).name
+        split.main.title = "Merge into \(into)…"
         let block = target.mergeBlock
         split.main.toolTip =
-            block?.reason ?? "Merge \(target.branch ?? target.name) into \(store.mainBranch) on this Mac"
+            block?.reason ?? "Merge \(target.branch ?? target.name) into \(into) on this Mac"
         split.main.isEnabled = !store.isRunning && block == nil
         split.more.isEnabled = !store.isRunning
-        mergedLabel.stringValue = "merged into \(store.mainBranch) · nothing left to merge"
+        mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
         needsLayout = true
     }
 

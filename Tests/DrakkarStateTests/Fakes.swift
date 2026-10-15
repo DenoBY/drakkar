@@ -105,7 +105,12 @@ final class FakeGit: GitClient, Sendable {
         MergeTreeResult(tree: nil, conflictedPaths: [])
     }
 
-    func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+    func merge(
+        _ branch: String,
+        strategy: MergeStrategy,
+        stashingUncommitted: Bool,
+        in repository: URL
+    ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 
