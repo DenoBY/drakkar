@@ -27,12 +27,28 @@ extension ReviewStore {
         let lookup = ReviewBaseLookup(
             branch: branch,
             isMain: workspace.isMain,
+            parent: await parentOfAgentCopy(workspace),
             pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
             mainBranch: project.main.branch,
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )
         return lookup.base(remote: Self.remote)
+    }
+
+    /// The copy an agent's copy was made from, with the branch or the HEAD commit to compare with.
+    private func parentOfAgentCopy(_ copy: WorkspaceModel) async -> ReviewBaseLookup.Parent? {
+        guard let project, case .agent = copy.kind, let parentPath = copy.parentPath else { return nil }
+        let parent = ([project.main] + project.workspaces).first {
+            PathKey.normalized($0.path) == PathKey.normalized(parentPath)
+        }
+        guard let parent else { return nil }
+        var ref = parent.branch
+        if ref == nil {
+            ref = try? await project.services.git.status(in: parent.path).head
+        }
+        guard let ref else { return nil }
+        return ReviewBaseLookup.Parent(name: name(of: parent), ref: ref)
     }
 
     /// Takes the target of a copy's open pull request as its base; the changes are read again when that
@@ -56,10 +72,35 @@ extension ReviewStore {
         let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
-        return Self.baseChoices(refs, prefix: prefix, branch: target.branch, found: foundBase?.name)
+        let owned = Set(project.agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
+        return Self.baseChoices(
+            refs,
+            prefix: prefix,
+            branch: target.branch,
+            found: foundBase?.name,
+            agentBranches: owned
+        )
     }
 
-    static func baseChoices(_ refs: [BranchRef], prefix: String, branch: String?, found: String?) -> [BaseBranch] {
-        bases(refs, prefix: prefix, main: "", excluding: "").filter { $0.name != found && $0.name != branch }
+    static func baseChoices(
+        _ refs: [BranchRef],
+        prefix: String,
+        branch: String?,
+        found: String?,
+        agentBranches: Set<String> = []
+    ) -> [BaseBranch] {
+        let shown = refs.filter { !isAgentBranch($0, owned: agentBranches) }
+        return bases(shown, prefix: prefix, main: "", excluding: "").filter { $0.name != found && $0.name != branch }
+    }
+
+    /// True for a branch an agent made: one with an agent's branch prefix, or one checked out in an
+    /// agent's copy, which is how the generic `worktree-` prefix is told from a user's branch.
+    static func isAgentBranch(_ ref: BranchRef, owned: Set<String>) -> Bool {
+        let name = ref.kind == .remote ? ReviewNaming.remoteBranch(fromUpstream: ref.name) : ref.name
+        if owned.contains(name) { return true }
+        return AgentWorktreeConventions.all.flatMap(\.branchPrefixes).contains { prefix in
+            // Claude's `worktree-` is generic; only its `worktree-agent-` is proof without a copy.
+            prefix == "worktree-" ? name.hasPrefix("worktree-agent-") : name.hasPrefix(prefix)
+        }
     }
 }

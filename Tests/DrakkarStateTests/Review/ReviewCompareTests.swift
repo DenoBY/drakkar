@@ -70,6 +70,61 @@ struct ReviewCompareTests {
         )
     }
 
+    @Test("An agent's copy takes its parent's branch, or the parent's HEAD when detached")
+    func agentParentBase() {
+        let parent = ReviewBaseLookup.Parent(name: "ws-1", ref: "feature")
+        let base = ReviewBaseLookup(
+            branch: "worktree-agent-a1",
+            isMain: false,
+            parent: parent,
+            pullRequest: Self.pullRequest,
+            defaultBranch: "main",
+            mainBranch: "develop",
+            branches: ["main", "develop", "release"]
+        ).base(remote: "origin")
+        #expect(base == ReviewBase(name: "feature", source: .parentWorkspace, label: "vs ws-1 (parent)"))
+        #expect(base?.note == "parent")
+        let detached = ReviewBaseLookup.Parent(name: "main", ref: "9f3c2ab")
+        let fromHead = ReviewBaseLookup(
+            branch: "worktree-agent-a1",
+            isMain: false,
+            parent: detached,
+            defaultBranch: nil,
+            mainBranch: nil,
+            branches: []
+        ).base(remote: "origin")
+        #expect(fromHead?.name == "9f3c2ab")
+    }
+
+    @Test("An external worktree takes the main checkout's branch; agents' copies and externals start on vs")
+    func externalAndInitial() {
+        #expect(find(branch: "topic") == ReviewBase(name: "develop", source: .mainCheckout))
+        #expect(ReviewComparison.initial(kind: .main) == .uncommitted)
+        #expect(ReviewComparison.initial(kind: .external) == .sinceBase)
+        let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude")
+        #expect(ReviewComparison.initial(kind: .agent(owner)) == .sinceBase)
+    }
+
+    @Test("The base list leaves out agents' branches: known prefixes, and worktree- ones checked out in a copy")
+    func agentBranchesOutOfChoices() {
+        func local(_ name: String) -> BranchRef {
+            BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "1")
+        }
+        let refs = [
+            local("develop"), local("worktree-agent-a1b2c3d"), local("worktree-mine"), local("worktree-named"),
+            local("codex/fix"), local("copilot/x"),
+            BranchRef(name: "origin/codex/y", fullName: "refs/remotes/origin/codex/y", kind: .remote, target: "2"),
+        ]
+        let choices = ReviewStore.baseChoices(
+            refs,
+            prefix: "drakkar/",
+            branch: nil,
+            found: nil,
+            agentBranches: ["worktree-named"]
+        )
+        #expect(choices.map(\.name) == ["develop", "worktree-mine"])
+    }
+
     // MARK: - The review
 
     /// The fakes open in Review; keep it while the test runs, the stores hold the project weakly.
@@ -112,6 +167,34 @@ struct ReviewCompareTests {
         #expect(review.commitsAhead == 3)
         #expect(opened.lastDiff == .sinceMergeBase(base: "main"))
         #expect(opened.harness.git.state.withLock { $0.counted.last } == "main..HEAD")
+    }
+
+    @Test("An agent's copy compares with its parent's branch from the start")
+    func agentCopyBase() async {
+        var repository = ReviewRepository()
+        repository.agentCopies = ["agent-a1"]
+        let opened = await open(repository)
+        let review = opened.review
+        let copy = opened.project.agentWorktrees(of: opened.project.main).first
+        #expect(copy != nil)
+        await show(copy, in: review)
+        #expect(review.comparison == .sinceBase)
+        #expect(review.compareBase == "main")
+        #expect(review.foundBase?.source == .parentWorkspace)
+        #expect(review.foundBase?.label == "vs \(review.name(of: opened.project.main)) (parent)")
+        #expect(opened.lastDiff == .sinceMergeBase(base: "main"))
+    }
+
+    @Test("Worktrees nested in a copy are not its untracked files")
+    func nestedWorktreesLeftOut() async {
+        var repository = ReviewRepository()
+        repository.untracked = [".claude/worktrees/agent-a1", "notes.txt"]
+        repository.nestedInMain = [".claude/worktrees/agent-a1"]
+        let opened = await open(repository)
+        let review = opened.review
+        await show(opened.project.main, in: review)
+        _ = await eventually { review.files.contains { $0.path == "notes.txt" } }
+        #expect(review.files.filter { $0.kind == .untracked }.map(\.path) == ["notes.txt"])
     }
 
     @Test("The switch and a picked base last per copy and branch while the project is open")

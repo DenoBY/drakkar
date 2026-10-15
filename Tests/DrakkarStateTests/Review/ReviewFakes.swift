@@ -10,6 +10,10 @@ struct ReviewRepository: Sendable {
     var workspaces: [String] = ["fix"]
     var diffs: [FileDiff] = []
     var untracked: [String] = []
+    /// Agents' copies of the main checkout, by folder name, under `.claude/worktrees`.
+    var agentCopies: [String] = []
+    /// Paths of worktrees nested in the main checkout, which git lists as untracked folders.
+    var nestedInMain: [String] = []
     /// Tracked files git status lists as changed but not committed.
     var uncommitted: [FileChange] = []
     var commits: [Commit] = []
@@ -223,7 +227,21 @@ extension ReviewWorktrees: WorktreeInventory {
             drakkarRoot: drakkarRoot,
             home: repository
         )
-        return Inventory(entries: WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context))
+        var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
+        let state = git.state.withLock { $0 }
+        let owner = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+        for name in state.agentCopies {
+            let path = repository.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+            entries.append(
+                ClassifiedWorktree(
+                    worktree: Worktree(path: path, head: "def", branch: "worktree-\(name)"),
+                    kind: .agent(owner),
+                    parent: repository
+                )
+            )
+        }
+        let nested = state.nestedInMain.isEmpty ? [:] : [repository: state.nestedInMain]
+        return Inventory(entries: entries, nestedByCopy: nested)
     }
 }
 

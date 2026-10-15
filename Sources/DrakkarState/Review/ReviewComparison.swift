@@ -12,6 +12,12 @@ package enum ReviewComparison: Sendable, Hashable {
     static func initial(isMain: Bool) -> ReviewComparison {
         isMain ? .uncommitted : .sinceBase
     }
+
+    /// The comparison a copy of this kind starts with: your branch what is not committed; a workspace, an
+    /// agent's copy and an external worktree all their work since the base.
+    static func initial(kind: WorktreeKind) -> ReviewComparison {
+        if case .main = kind { .uncommitted } else { .sinceBase }
+    }
 }
 
 /// The base "vs" compares a branch with, found rather than stored, and where it was found.
@@ -26,15 +32,20 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case defaultBranch
         /// The branch of the main checkout, which workspaces merge into.
         case mainCheckout
+        /// The branch (or HEAD) of the copy an agent's copy was made from.
+        case parentWorkspace
     }
 
     /// A branch name as git takes it: `main`, `origin/main`.
     package var name: String
     package var source: Source
+    /// What the "vs" switch calls the base instead of its branch name: `vs <parent> (parent)`.
+    package var label: String?
 
-    package init(name: String, source: Source) {
+    package init(name: String, source: Source, label: String? = nil) {
         self.name = name
         self.source = source
+        self.label = label
     }
 
     /// Why the base was found, next to it in the base list: `not pushed yet`, `PR #12 target`.
@@ -44,16 +55,27 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case .pullRequest(let number): "PR #\(number) target"
         case .defaultBranch: "default branch"
         case .mainCheckout: "merges here"
+        case .parentWorkspace: "parent"
         }
     }
 }
 
 /// What the base of a branch is found from.
 nonisolated struct ReviewBaseLookup {
+    /// The parent of an agent's copy.
+    struct Parent: Sendable, Hashable {
+        /// The name Review shows for it.
+        var name: String
+        /// Its branch, or its HEAD commit when HEAD is detached.
+        var ref: String
+    }
+
     /// The branch checked out in the copy, `nil` when HEAD is detached.
     var branch: String?
     /// True for the main checkout, your branch.
     var isMain: Bool
+    /// The copy an agent's copy was made from, `nil` for any other copy.
+    var parent: Parent?
     /// The target of the branch's open pull request, as GitHub names it.
     var pullRequest: ReviewBase?
     /// The branch `origin/HEAD` points to, without the remote.
@@ -63,7 +85,8 @@ nonisolated struct ReviewBaseLookup {
     /// Local and remote branch names of the repository.
     var branches: Set<String>
 
-    /// Finds the base, the target of the pull request first.
+    /// Finds the base: an agent's copy takes its parent's branch; any other copy the target of its pull
+    /// request first.
     ///
     /// A workspace then takes the main checkout's branch, where Merge goes, and the repository's default
     /// branch last; your branch takes the default branch before the main checkout's. On the base itself,
@@ -74,6 +97,9 @@ nonisolated struct ReviewBaseLookup {
     func base(remote: String) -> ReviewBase? {
         let byDefault = defaultBranch.map { ReviewBase(name: $0, source: .defaultBranch) }
         let byMerge = mainBranch.map { ReviewBase(name: $0, source: .mainCheckout) }
+        if let parent, parent.ref != branch {
+            return ReviewBase(name: parent.ref, source: .parentWorkspace, label: "vs \(parent.name) (parent)")
+        }
         let candidates = [pullRequest] + (isMain ? [byDefault, byMerge] : [byMerge, byDefault])
         for candidate in candidates.compactMap(\.self) {
             let remoteCopy = "\(remote)/\(candidate.name)"
