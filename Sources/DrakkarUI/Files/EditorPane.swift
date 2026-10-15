@@ -385,4 +385,8 @@ extension EditorPane: CodeTextViewCommands {
     func codeViewOpenInReview() {
         owner?.paneWantsReview(of: document.copy, file: document.path)
     }
+
+    func codeViewFocusLost() {
+        language?.closeHint()
+    }
 }

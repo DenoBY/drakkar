@@ -31,6 +31,8 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewMenuWillOpen() -> CodeMenuContext
     /// Open in Review from the context menu.
     func codeViewOpenInReview()
+    /// The text gave up the keyboard focus: another pane, tab or window took it.
+    func codeViewFocusLost()
 }
 
 /// The file side of the editor's context menu: what only the pane knows.
@@ -425,7 +427,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
-        if accepted { updateSelectionCaret(focused: false) }
+        if accepted {
+            updateSelectionCaret(focused: false)
+            commands?.codeViewFocusLost()
+        }
         return accepted
     }
 
