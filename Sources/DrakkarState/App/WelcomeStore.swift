@@ -40,7 +40,7 @@ package struct WelcomeProjectRow: Sendable, Hashable {
     /// The line above the tab list.
     package var restoreNote: String {
         if isOpen { return "Open in a window" }
-        return tabs.isEmpty ? "No saved tabs · opens with one shell" : "Opens with the tabs it had when you closed it"
+        return tabs.isEmpty ? "No saved tabs" : "Opens with the tabs it had when you closed it"
     }
 }
 

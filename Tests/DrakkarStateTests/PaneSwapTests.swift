@@ -70,6 +70,7 @@ struct PaneSwapTests {
     private func splitWorkspace() async throws -> (ProjectStore, TabModel) {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
         let project = await harness.open()
+        project.newTab(.shell)
         let workspace = try #require(project.workspaces.first)
         project.open(workspace)
         let tab = try #require(project.tab(for: workspace))
