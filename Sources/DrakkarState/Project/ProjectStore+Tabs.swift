@@ -22,7 +22,9 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Opens the main checkout's last tab (a click on the YOUR BRANCH row), or a shell when there is none.
+    /// Opens the main checkout's last tab (Open tab in the row's menu), or a shell when there is none.
+    ///
+    /// A click on the row goes through ``clickRow(_:now:)``, which starts nothing by itself.
     package func openMain() {
         if let last = lastTabIDs[main.path].flatMap(tab(id:)) ?? mainTabs.last {
             activate(last)
@@ -32,6 +34,8 @@ extension ProjectStore {
     }
 
     /// Opens a workspace's tab: the running one, or its agent started again.
+    ///
+    /// For links, notices and Open tab; a click on the row goes through ``clickRow(_:now:)``.
     package func open(_ workspace: WorkspaceModel) {
         if workspace.isMain {
             openMain()

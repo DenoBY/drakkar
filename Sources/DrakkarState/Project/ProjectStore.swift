@@ -42,6 +42,9 @@ package final class ProjectStore: Identifiable {
     package internal(set) var sessionCount = 0
 
     package var mode: WorkMode = .workspaces
+    /// The Branch filter All N sessions… of the row menu asked for; the Sessions mode takes it when
+    /// it comes on screen.
+    @ObservationIgnored var sessionsBranchRequest: SessionBranchFilter?
     /// The copy and file the Review mode shows, saved for the next launch; Review keeps it current.
     package internal(set) var reviewPosition: ReviewPosition?
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays

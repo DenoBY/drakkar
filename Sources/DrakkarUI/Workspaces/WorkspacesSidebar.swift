@@ -34,7 +34,7 @@ package final class WorkspacesSidebar: FlippedView {
     var onNewWorkspaceWithOptions: ((NewWorkspaceRequest?) -> Void)?
 
     private let ownTitle = SectionLabel()
-    private let mainRow = WorkspaceRowView()
+    let mainRow = WorkspaceRowView()
     private var tabRows: [UUID: TabRowView] = [:]
     private let workspacesTitle = SectionLabel()
     private let workspacesCount = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
@@ -43,7 +43,10 @@ package final class WorkspacesSidebar: FlippedView {
         style: DesignTokens.Text.small,
         color: Theme.Color.textMuted
     )
-    private var rows: [URL: WorkspaceRowView] = [:]
+    var rows: [URL: WorkspaceRowView] = [:]
+    /// Counts row clicks; the menu of a row without tabs shows only for the latest one, as its
+    /// sessions are read meanwhile.
+    var rowClicks = 0
     /// Rows of child workspaces that live only in another project of a linked parent, by path.
     var elsewhereRows: [URL: WorkspaceRowView] = [:]
     /// The rows of ``elsewhereRows`` the current render shows.
@@ -80,7 +83,10 @@ package final class WorkspacesSidebar: FlippedView {
         newWorkspace.more.toolTip = "Shell or options"
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
         showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
-        mainRow.onOpen = { [weak project] in project?.openMain() }
+        mainRow.onOpen = { [weak self, weak project] in
+            guard let self, let project else { return }
+            self.clickRow(project.main, project: project)
+        }
         mainRow.onReview = { [weak self, weak project] in
             guard let self, let project else { return }
             self.hooks.review?(project, project.main)
