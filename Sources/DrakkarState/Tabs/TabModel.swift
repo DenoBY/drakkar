@@ -153,20 +153,46 @@ package final class TabModel: Identifiable {
     }
 }
 
-/// A working copy shown in the sidebar: the project's own checkout or a workspace worktree.
+/// Whether a working copy's folder is on disk.
+package enum WorkspaceAvailability: Sendable, Hashable {
+    case present
+    /// The folder is gone, or git no longer lists it; its tabs and agents keep running until Forget.
+    case missing
+}
+
+/// A working copy shown in the sidebar: the project's own checkout, a workspace, an agent's copy or
+/// another worktree of the repository.
 @Observable
 package final class WorkspaceModel: Identifiable {
     package var id: URL { path }
     package let path: URL
     /// True for the project's own checkout (YOUR BRANCH or YOUR FOLDER).
     package let isMain: Bool
+    /// What the worktree is to Drakkar; `.main` for the project's own checkout.
+    package internal(set) var kind: WorktreeKind
+    package internal(set) var availability: WorkspaceAvailability = .present
+    /// The copy an agent's copy is shown under: the main checkout or a workspace; `nil` for the others.
+    package internal(set) var parentPath: URL?
+    /// The lock git keeps on the worktree, `nil` when it is not locked.
+    package internal(set) var lock: WorktreeLock?
+    /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
+    /// checked it.
+    package internal(set) var busyReasons: [BusyReason]?
+    /// Files with uncommitted changes, nested worktrees left out; for agents' copies and external
+    /// worktrees only, `nil` until ``ProjectStore/refreshBusy()`` read it.
+    package internal(set) var uncommittedCount: Int?
+    /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
+    package internal(set) var uniqueCommits: Int?
+    /// The linked workspace the copy belongs to; `nil` until linked workspaces exist.
+    package internal(set) var linkID: UUID?
     /// Branch checked out there.
     package internal(set) var branch: String?
     /// Folder name, `ws-N` for workspaces.
     package internal(set) var folderName: String
     /// Name the user gave it with Rename; the branch and folder keep theirs.
     package internal(set) var displayName: String?
-    /// Lines added and removed: uncommitted for the main checkout, since the fork for a workspace.
+    /// Lines added and removed: uncommitted for the main checkout, since the fork for a workspace,
+    /// against the parent's branch for an agent's copy and against the main branch for an external one.
     package internal(set) var additions = 0
     package internal(set) var deletions = 0
     /// The agent the user stopped from the close dialog; the row says `claude · stopped`.
@@ -177,11 +203,12 @@ package final class WorkspaceModel: Identifiable {
     var lastAgent: AgentKind?
     var lastSessionID: String?
 
-    init(path: URL, isMain: Bool, branch: String?, folderName: String) {
+    init(path: URL, isMain: Bool, branch: String?, folderName: String, kind: WorktreeKind? = nil) {
         self.path = path
         self.isMain = isMain
         self.branch = branch
         self.folderName = folderName
+        self.kind = kind ?? (isMain ? .main : .workspace)
     }
 
     /// The name in the sidebar and on its tab.
@@ -189,13 +216,67 @@ package final class WorkspaceModel: Identifiable {
         displayName ?? folderName
     }
 
+    /// True when something other than a dead Claude lock keeps the worktree busy; false until checked.
+    package var isBusy: Bool {
+        busyReasons?.contains(where: \.needsConfirmation) ?? false
+    }
+
+    /// The agent that made the copy, such as `Claude`; `nil` for any other worktree.
+    package var ownerName: String? {
+        if case .agent(let owner) = kind { owner.displayName } else { nil }
+    }
+
+    /// True for an agent's copy that the agent removes itself once done, such as a Claude subagent's.
+    package var isDisposable: Bool {
+        if case .agent(let owner) = kind { owner.isDisposable } else { false }
+    }
+
+    /// True for a workspace Drakkar made, in the workspace root or the old in-repository folder.
+    package var isWorkspace: Bool {
+        kind == .workspace || kind == .legacyWorkspace
+    }
+
+    /// The state of an agent's copy for its sidebar row; `nil` for any other worktree.
+    package var copyState: AgentCopyState? {
+        guard case .agent(let owner) = kind else { return nil }
+        return AgentCopyState(
+            owner: owner,
+            busy: busyReasons,
+            work: CopyWork(
+                uncommitted: uncommittedCount,
+                uniqueCommits: uniqueCommits,
+                additions: additions,
+                deletions: deletions
+            )
+        )
+    }
+
     func update(branch: String?) {
         if self.branch != branch { self.branch = branch }
+    }
+
+    /// Takes what a fresh inventory says about the worktree.
+    func update(from entry: ClassifiedWorktree, parent: URL?, availability: WorkspaceAvailability) {
+        update(branch: entry.worktree.branch)
+        if kind != entry.kind { kind = entry.kind }
+        if parentPath != parent { parentPath = parent }
+        if lock != entry.lock { lock = entry.lock }
+        if self.availability != availability { self.availability = availability }
+    }
+
+    func markMissing() {
+        if availability != .missing { availability = .missing }
     }
 
     func update(additions: Int, deletions: Int) {
         if self.additions != additions { self.additions = additions }
         if self.deletions != deletions { self.deletions = deletions }
+    }
+
+    func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
+        if busyReasons != busy { busyReasons = busy }
+        if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
+        if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
     }
 
     func rename(_ name: String?) {

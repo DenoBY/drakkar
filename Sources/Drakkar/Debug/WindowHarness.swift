@@ -452,7 +452,8 @@ private final class DemoServices: Sendable {
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in URL(filePath: "/dev/null") }
+            writeHookSettings: { _ in URL(filePath: "/dev/null") },
+            inventory: worktrees
         )
     }
 
@@ -674,6 +675,19 @@ private actor DemoWorktrees: WorktreeManager {
 
     func remove(plan steps: [RemovalStep], in project: URL, preferences: ProjectPreferences) async -> RemovalResult {
         RemovalResult()
+    }
+}
+
+extension DemoWorktrees: WorktreeInventory {
+    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        let entries = try await workspaces(in: repository).map { workspace in
+            ClassifiedWorktree(
+                worktree: Worktree(path: workspace.path, head: nil, branch: workspace.branch),
+                kind: workspace.isMain ? .main : .legacyWorkspace,
+                parent: workspace.isMain ? nil : repository
+            )
+        }
+        return Inventory(entries: entries)
     }
 }
 

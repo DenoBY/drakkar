@@ -1,0 +1,88 @@
+import DrakkarCore
+import Foundation
+
+/// What an agent's copy holds that its parent does not.
+nonisolated package struct CopyWork: Sendable, Hashable {
+    /// Files with uncommitted changes; `nil` until read.
+    package var uncommitted: Int?
+    /// Commits no other branch has; `nil` until read or for a detached copy.
+    package var uniqueCommits: Int?
+    /// Lines added and removed against the parent's branch, uncommitted ones included.
+    package var additions: Int
+    package var deletions: Int
+
+    package init(uncommitted: Int? = nil, uniqueCommits: Int? = nil, additions: Int = 0, deletions: Int = 0) {
+        self.uncommitted = uncommitted
+        self.uniqueCommits = uniqueCommits
+        self.additions = additions
+        self.deletions = deletions
+    }
+
+    /// True when removing the copy would lose something.
+    package var exists: Bool {
+        (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || additions > 0 || deletions > 0
+    }
+}
+
+/// The state of an agent's copy in the sidebar row `⑂ N agent worktrees` (board Main, "Proposal — worktrees").
+nonisolated package enum AgentCopyState: Sendable, Hashable {
+    /// A process works inside, a Drakkar tab is open there, or Claude holds a live lock on it.
+    case working
+    /// Claude's lock names a process that is gone and work is left: the agent stopped half-way.
+    case abandoned
+    /// Work the parent does not have, left by an agent that finished, or not checked for activity yet.
+    case unmerged(additions: Int, deletions: Int)
+    /// Work is left and nobody is inside; the owner keeps no lock that would tell whether it comes back.
+    case noAgentRunning
+    /// Nothing to lose.
+    case clean
+
+    /// Derives the state from what keeps the copy busy and the work it holds.
+    ///
+    /// Abandoned only where it is known for sure: a Claude lock whose process is gone. A Claude copy
+    /// without a lock was released by its agent, so its work waits to be merged. Other agents keep no
+    /// lock, so an idle copy of theirs says only that no agent runs there.
+    ///
+    /// - Parameters:
+    ///   - owner: The agent that made the copy.
+    ///   - busy: What keeps it busy, Drakkar's tabs included; `nil` while not checked.
+    ///   - work: What it holds that its parent does not.
+    package init(owner: AgentWorktreeOwner, busy: [BusyReason]?, work: CopyWork) {
+        let reasons = busy ?? []
+        let isWorking = reasons.contains { reason in
+            switch reason {
+            case .process, .drakkarTab, .claudeLock(alive: true): true
+            case .claudeLock(alive: false), .foreignLock: false
+            }
+        }
+        if isWorking {
+            self = .working
+        } else if !work.exists {
+            self = .clean
+        } else if reasons.contains(.claudeLock(alive: false)) {
+            self = .abandoned
+        } else if busy == nil || owner.agent == AgentWorktreeConventions.claude.id {
+            self = .unmerged(additions: work.additions, deletions: work.deletions)
+        } else {
+            self = .noAgentRunning
+        }
+    }
+
+    /// The state a closed `⑂ N agent worktrees` row shows: working first, then abandoned, then unmerged.
+    ///
+    /// - Parameter states: The states of the copies under one row.
+    /// - Returns: The most important state, `nil` without copies.
+    package static func rollup(_ states: [AgentCopyState]) -> AgentCopyState? {
+        states.max { $0.rank < $1.rank }
+    }
+
+    private var rank: Int {
+        switch self {
+        case .working: 4
+        case .abandoned: 3
+        case .unmerged: 2
+        case .noAgentRunning: 1
+        case .clean: 0
+        }
+    }
+}

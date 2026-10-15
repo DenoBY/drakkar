@@ -1,0 +1,377 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The lists of copies a refresh builds before the store takes them.
+private struct CopyLists {
+    var workspaces: [WorkspaceModel] = []
+    var agents: [URL: [WorkspaceModel]] = [:]
+    var external: [WorkspaceModel] = []
+
+    mutating func add(_ model: WorkspaceModel, parent: URL) {
+        switch model.kind {
+        case .agent: agents[parent, default: []].append(model)
+        case .external: external.append(model)
+        case .main, .workspace, .legacyWorkspace: workspaces.append(model)
+        }
+    }
+}
+
+extension ProjectStore {
+    // MARK: - Lists
+
+    /// Brings the workspaces, agents' copies and external worktrees in line with a fresh inventory.
+    ///
+    /// Known models are kept, with their tabs, names and counts. A copy git no longer lists, or whose
+    /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
+    /// tabs it leaves the list.
+    func adopt(_ inventory: Inventory) {
+        self.inventory = inventory
+        let projectKey = PathKey.normalized(project.root)
+        let entries = inventory.entries.filter { entry in
+            // The checkout the project was opened from may itself be a linked worktree.
+            entry.kind != .main && PathKey.normalized(entry.worktree.path) != projectKey
+        }
+        let known = Dictionary(
+            copies.map { (PathKey.normalized($0.path), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
+        var lists = CopyLists()
+        // Workspaces first: agents' copies are placed under them.
+        for entry in entries.filter({ $0.kind == .workspace || $0.kind == .legacyWorkspace }) {
+            if let model = listedModel(for: entry, parent: nil, known: known, savedNames: savedNames) {
+                lists.add(model, parent: main.path)
+            }
+        }
+        for entry in entries where entry.kind != .workspace && entry.kind != .legacyWorkspace {
+            let parent = displayParent(of: entry, in: inventory, workspaces: lists.workspaces)
+            let shownParent: URL? = if case .agent = entry.kind { parent } else { nil }
+            if let model = listedModel(for: entry, parent: shownParent, known: known, savedNames: savedNames) {
+                lists.add(model, parent: parent)
+            }
+        }
+        // Copies git stopped listing stay where they were while they have tabs.
+        let listed = Set(entries.map { PathKey.normalized($0.worktree.path) })
+        for model in copies where !listed.contains(PathKey.normalized(model.path)) && !tabs(for: model).isEmpty {
+            model.markMissing()
+            lists.add(model, parent: model.parentPath ?? main.path)
+        }
+        lists.workspaces = keepingOrder(lists.workspaces)
+        publish(lists)
+        watchFilter = eventFilter(for: inventory)
+        forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
+    }
+
+    /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder
+    /// is gone and nothing runs there.
+    private func listedModel(
+        for entry: ClassifiedWorktree,
+        parent: URL?,
+        known: [String: WorkspaceModel],
+        savedNames: [String: String]
+    ) -> WorkspaceModel? {
+        let key = PathKey.normalized(entry.worktree.path)
+        let availability: WorkspaceAvailability = entry.worktree.isPrunable ? .missing : .present
+        let model: WorkspaceModel
+        if let existing = known[key] {
+            model = existing
+        } else {
+            // A folder that is already gone when first seen has no tabs to keep.
+            guard availability == .present else { return nil }
+            model = WorkspaceModel(
+                path: entry.worktree.path,
+                isMain: false,
+                branch: entry.worktree.branch,
+                folderName: entry.worktree.path.lastPathComponent,
+                kind: entry.kind
+            )
+            if entry.kind == .workspace || entry.kind == .legacyWorkspace { model.rename(savedNames[key]) }
+        }
+        if availability == .missing, tabs(for: model).isEmpty { return nil }
+        model.update(from: entry, parent: parent, availability: availability)
+        return model
+    }
+
+    /// Returns the workspaces with the known ones in their old places and new ones after them, in git's order.
+    private func keepingOrder(_ next: [WorkspaceModel]) -> [WorkspaceModel] {
+        let old = Dictionary(workspaces.enumerated().map { ($1.path, $0) }, uniquingKeysWith: { first, _ in first })
+        return next.enumerated()
+            .sorted { lhs, rhs in
+                (old[lhs.element.path] ?? workspaces.count + lhs.offset)
+                    < (old[rhs.element.path] ?? workspaces.count + rhs.offset)
+            }
+            .map(\.element)
+    }
+
+    /// Takes the new lists, leaving the observed properties alone where nothing changed.
+    private func publish(_ lists: CopyLists) {
+        if lists.workspaces.map(\.path) != workspaces.map(\.path) {
+            workspaces = lists.workspaces
+            restartSessionCount()
+        }
+        if lists.agents.mapValues({ $0.map(\.path) }) != agentWorktrees.mapValues({ $0.map(\.path) }) {
+            agentWorktrees = lists.agents
+        }
+        if lists.external.map(\.path) != externalWorktrees.map(\.path) {
+            externalWorktrees = lists.external
+        }
+    }
+
+    /// Adds a workspace that was just created, before the next refresh lists it.
+    func adoptCreated(_ created: Workspace) {
+        let key = PathKey.normalized(created.path)
+        guard !workspaces.contains(where: { PathKey.normalized($0.path) == key }) else { return }
+        let model = WorkspaceModel(
+            path: created.path,
+            isMain: false,
+            branch: created.branch,
+            folderName: created.path.lastPathComponent
+        )
+        model.rename(app?.preferences(for: project.root).workspaceNames[key])
+        workspaces.append(model)
+        restartSessionCount()
+    }
+
+    /// Returns the path of the copy an agent's copy is shown under: the main checkout or a workspace.
+    ///
+    /// A copy nested in another agent's copy goes up to that copy's parent.
+    private func displayParent(
+        of entry: ClassifiedWorktree,
+        in inventory: Inventory,
+        workspaces: [WorkspaceModel]
+    ) -> URL {
+        let mainKeys = Set(
+            [project.root, inventory.entries.first?.worktree.path].compactMap(\.self).map(PathKey.normalized)
+        )
+        var parent = entry.parent
+        // Bounded: the parents come from paths and markers, a loop must not hang the refresh.
+        for _ in 0..<inventory.entries.count {
+            guard let current = parent else { break }
+            let key = PathKey.normalized(current)
+            if mainKeys.contains(key) { return main.path }
+            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) { return workspace.path }
+            parent = inventory.entries.first { PathKey.normalized($0.worktree.path) == key }?.parent
+        }
+        return main.path
+    }
+
+    /// Forgets the saved names of workspace folders that are gone, under the folders workspaces go to.
+    ///
+    /// A name saved for a folder that is gone would pass to the next workspace made there. Names under
+    /// another workspaces folder (Settings changed) are kept for when it comes back.
+    private func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>) {
+        guard let layout = worktreeLayout else { return }
+        let folders = [
+            project.root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+            layout.workspacesFolder(project: project.root),
+        ]
+        .map { PathKey.normalized($0) + "/" }
+        let gone = savedNames.keys.filter { key in
+            folders.contains(where: key.hasPrefix) && !present.contains(key)
+        }
+        guard !gone.isEmpty else { return }
+        updatePreferences { entry in
+            for key in gone { entry.workspaceNames[key] = nil }
+        }
+    }
+
+    /// Returns the paths of the worktrees nested in `copy`, relative to it.
+    func nested(in inventory: Inventory, of copy: URL) -> [String] {
+        let key = PathKey.normalized(copy)
+        return inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
+    }
+
+    private func entry(at path: URL) -> ClassifiedWorktree? {
+        let key = PathKey.normalized(path)
+        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }
+    }
+
+    // MARK: - Counts
+
+    /// Reads the line counts of every copy: workspaces since their fork from the main branch, agents'
+    /// copies against their parent's branch, external worktrees against the main branch.
+    ///
+    /// One `git diff --numstat` per copy; uncommitted files and unique commits of agents' copies are read
+    /// only by ``refreshBusy()``.
+    func refreshCounts() async {
+        let base = main.branch ?? "HEAD"
+        for workspace in workspaces where workspace.availability == .present {
+            guard await updateCounts(of: workspace, base: base) else { continue }
+            await forgetMergeIfMoved(workspace)
+        }
+        for (parentPath, agentCopies) in agentWorktrees {
+            let parentBase = countBase(of: parentPath)
+            for copy in agentCopies where copy.availability == .present {
+                await updateCounts(of: copy, base: parentBase)
+            }
+        }
+        for external in externalWorktrees where external.availability == .present {
+            await updateCounts(of: external, base: base)
+        }
+    }
+
+    /// Returns false when the counts could not be read or the copy left the lists meanwhile.
+    @discardableResult
+    private func updateCounts(of copy: WorkspaceModel, base: String) async -> Bool {
+        let stats: [DiffStat]
+        do {
+            stats = try await services.git.numstat(.sinceMergeBase(base: base), paths: [], in: copy.path)
+        } catch {
+            // One broken worktree must not hide the counts of the others.
+            Self.log.error("Worktree counts failed: \(String(describing: error), privacy: .private)")
+            return false
+        }
+        // Re-check after await: the copy may have been removed meanwhile.
+        guard copies.contains(where: { $0 === copy }) else { return false }
+        copy.update(additions: stats.additionsTotal, deletions: stats.deletionsTotal)
+        return true
+    }
+
+    /// The branch an agent's copy is compared with: its parent's branch, or the commit it is on when detached.
+    private func countBase(of parentPath: URL) -> String {
+        if let branch = workspace(at: parentPath)?.branch { return branch }
+        return entry(at: parentPath)?.worktree.head ?? "HEAD"
+    }
+
+    // MARK: - Busy
+
+    /// Checks what keeps each agent's copy and external worktree busy and reads the work they hold.
+    ///
+    /// The sidebar calls it when it opens a `⑂ agent worktrees` row or the EXTERNAL group, and before
+    /// Delete. It walks every process of the user, so it does not run with each refresh.
+    package func refreshBusy() async {
+        let checked = (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter {
+            $0.availability == .present
+        }
+        let entries = checked.compactMap { entry(at: $0.path) }
+        guard !entries.isEmpty else { return }
+        let found = await services.occupancy.busyReasons(of: entries)
+        let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
+        for copy in checked {
+            let work = await readWork(of: copy)
+            // Re-check after await: the copy may have been removed meanwhile.
+            guard copies.contains(where: { $0 === copy }) else { continue }
+            var busy = reasons[PathKey.normalized(copy.path)] ?? []
+            if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
+            copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
+        }
+    }
+
+    /// Reads the uncommitted files, nested worktrees left out, and the unique commits of a copy.
+    private func readWork(of copy: WorkspaceModel) async -> (uncommitted: Int?, uniqueCommits: Int?) {
+        let git = services.git
+        var uncommitted: Int?
+        var unique: Int?
+        do {
+            let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+            uncommitted = try await git.status(in: copy.path).excluding(nested: inside).changes.count
+            if let branch = copy.branch {
+                unique = try await git.uniqueCommits(branch: branch, in: copy.path)
+            }
+        } catch {
+            // The state then rests on the line counts alone.
+            Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
+        }
+        return (uncommitted, unique)
+    }
+
+    // MARK: - Missing
+
+    /// Forgets a copy whose folder is gone: closes its tabs and stops their agents, drops git's entry for
+    /// it when that entry points to the missing folder, and removes its row.
+    ///
+    /// The sidebar asks first when one of its tabs is busy (``tabs(for:)``, ``TabModel/isBusy``).
+    package func forgetMissing(_ copy: WorkspaceModel) {
+        guard copy.availability == .missing, !copy.isMain else { return }
+        let key = PathKey.normalized(copy.path)
+        if let gitdir = inventory?.gitdirs.first(where: { PathKey.normalized($0.key) == key })?.value {
+            do {
+                try services.dropWorktreeEntry(gitdir)
+            } catch WorktreeAdminError.entryNotFound {
+                // Already gone: git pruned it, or the user did.
+            } catch {
+                // The folder came back or the entry is not what it seems; the next refresh shows which.
+                notice = .failure(title: "\(copy.name) not forgotten", detail: String(describing: error))
+                return
+            }
+        }
+        for tab in tabs.filter({ $0.workspacePath == copy.path }) {
+            close(tab, answer: .stop)
+        }
+        if workspaces.contains(where: { $0 === copy }) {
+            workspaces.removeAll { $0 === copy }
+            restartSessionCount()
+            updatePreferences { $0.workspaceNames[key] = nil }
+        }
+        for (parent, agentCopies) in agentWorktrees where agentCopies.contains(where: { $0 === copy }) {
+            agentWorktrees[parent] = agentCopies.filter { $0 !== copy }
+        }
+        externalWorktrees.removeAll { $0 === copy }
+        scheduleRefresh()
+    }
+
+    // MARK: - Watching
+
+    /// Returns the filter that leaves out agents' copies and external worktrees but keeps git's records
+    /// of worktrees.
+    private func eventFilter(for inventory: Inventory) -> WorktreeEventFilter {
+        let ignored = inventory.entries.filter { entry in
+            switch entry.kind {
+            case .agent, .external: true
+            case .main, .workspace, .legacyWorkspace: false
+            }
+        }
+        let worktreeRecords = commonDir.map { $0.appending(path: "worktrees", directoryHint: .isDirectory) }
+        return WorktreeEventFilter(
+            ignoring: ignored.flatMap { WorktreeEventFilter.spellings(of: $0.worktree.path) },
+            keeping: worktreeRecords.map(WorktreeEventFilter.spellings(of:)) ?? []
+        )
+    }
+
+    /// Watches the folders outside the project that hold its worktrees: the workspaces folder under the
+    /// workspace root, and `<common dir>/worktrees` when the project is a linked worktree.
+    ///
+    /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
+    func updateFolderWatches() {
+        guard watchTask != nil else { return }
+        let rootKey = PathKey.normalized(project.root) + "/"
+        var folders: [URL] = []
+        if let layout = worktreeLayout, layout.root != nil {
+            folders.append(layout.workspacesFolder(project: project.root))
+        }
+        if let commonDir {
+            folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
+        }
+        var wanted: [String: URL] = [:]
+        for folder in folders where services.files.kind(of: folder) == .folder {
+            let key = PathKey.normalized(folder)
+            // The root's own stream already sees what is inside it.
+            if !(key + "/").hasPrefix(rootKey) { wanted[key] = folder }
+        }
+        for (key, task) in folderWatchTasks where wanted[key] == nil {
+            task.cancel()
+            folderWatchTasks[key] = nil
+        }
+        for (key, folder) in wanted where folderWatchTasks[key] == nil {
+            let changes = services.fileWatcher.changes(under: folder, latency: Self.watchLatency)
+            folderWatchTasks[key] = Task { [weak self] in
+                for await events in changes {
+                    guard let self else { return }
+                    if self.watchFilter.needsRefresh(events) { self.scheduleRefresh() }
+                }
+            }
+        }
+    }
+
+    // MARK: - Environment
+
+    /// The variables a pane in `tab` gets on top of the inherited ones: in a workspace, its name and,
+    /// for `ws-N`, its number, which keeps ports and databases of workspaces apart.
+    func workspaceEnvironment(of tab: TabModel) -> [String: String] {
+        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }), workspace.isWorkspace else {
+            return [:]
+        }
+        return GitWorktreeManager.environment(for: workspace.path)
+    }
+}

@@ -10,6 +10,8 @@ struct FakeRepository: Sendable {
     var hasCommits = true
     var branch = "main"
     var changes = 2
+    /// Untracked paths `status` reports besides the `changes` modified files.
+    var untracked: [String] = []
     var workspaces: [String] = []
     /// What `log` returns.
     var commits: [Commit] = []
@@ -47,7 +49,9 @@ final class FakeGit: GitClient, Sendable {
 
     func status(in repository: URL) async throws -> StatusSnapshot {
         let state = self.repository.withLock { $0 }
-        let changes = (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
+        let changes =
+            (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
+            + state.untracked.map { FileChange(path: $0, kind: .untracked) }
         return StatusSnapshot(branch: state.branch, head: state.hasCommits ? "abc" : nil, ahead: 1, changes: changes)
     }
 
@@ -187,6 +191,71 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     }
 }
 
+/// The inventory of the fake repository: its workspaces, classified like git's list would be, then
+/// whatever a test adds.
+final class FakeInventory: WorktreeInventory, Sendable {
+    let worktrees: FakeWorktrees
+    /// Worktrees listed after the workspaces, such as agents' copies.
+    let extraEntries = Mutex<[ClassifiedWorktree]>([])
+    /// Workspace names whose folder is gone: git still lists them, as prunable.
+    let goneWorkspaces = Mutex<Set<String>>([])
+    let nested = Mutex<[URL: [String]]>([:])
+    let gitdirs = Mutex<[URL: URL]>([:])
+
+    init(worktrees: FakeWorktrees) {
+        self.worktrees = worktrees
+    }
+
+    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        let gone = goneWorkspaces.withLock { $0 }
+        let listed = try await worktrees.workspaces(in: repository).map { workspace in
+            Worktree(
+                path: workspace.path,
+                head: "abc",
+                branch: workspace.branch,
+                prunableReason: gone.contains(workspace.path.lastPathComponent)
+                    ? "gitdir file points to non-existent location" : nil
+            )
+        }
+        let context = ClassifierContext(
+            mainRoot: repository,
+            legacyFolder: legacyFolder,
+            drakkarRoot: drakkarRoot,
+            home: URL(filePath: "/home/", directoryHint: .isDirectory)
+        )
+        let entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
+        return Inventory(
+            entries: entries + extraEntries.withLock { $0 },
+            nestedByCopy: nested.withLock { $0 },
+            gitdirs: gitdirs.withLock { $0 }
+        )
+    }
+}
+
+/// Busy reasons by worktree path; every asked worktree gets an entry, as the real check gives.
+final class FakeOccupancy: WorktreeOccupancy, Sendable {
+    let reasons = Mutex<[URL: [BusyReason]]>([:])
+    /// The paths asked about, per call.
+    let asked = Mutex<[[URL]]>([])
+
+    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+        let known = reasons.withLock { $0 }
+        asked.withLock { $0.append(worktrees.map(\.worktree.path)) }
+        return Dictionary(uniqueKeysWithValues: worktrees.map { ($0.worktree.path, known[$0.worktree.path] ?? []) })
+    }
+}
+
+/// Records the gitdirs of the worktree entries Forget drops; `failure` makes the next drop throw.
+final class FakeEntryDropper: Sendable {
+    let dropped = Mutex<[URL]>([])
+    let failure = Mutex<WorktreeAdminError?>(nil)
+
+    nonisolated func drop(_ gitdir: URL) throws {
+        if let error = failure.withLock({ $0 }) { throw error }
+        dropped.withLock { $0.append(gitdir) }
+    }
+}
+
 final class FakeLocator: ClaudeLocator, Sendable {
     let missing = Mutex(false)
 
@@ -289,6 +358,9 @@ struct Harness {
     let store: AppStore
     let git: FakeGit
     let worktrees: FakeWorktrees
+    let inventory: FakeInventory
+    let occupancy = FakeOccupancy()
+    let entries = FakeEntryDropper()
     let locator = FakeLocator()
     let notifier = FakeNotifier()
     let appState = FakeAppState()
@@ -306,6 +378,8 @@ struct Harness {
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
+        inventory = FakeInventory(worktrees: worktrees)
+        let entries = entries
         store = AppStore(
             services: StoreServices(
                 git: client ?? git,
@@ -321,7 +395,10 @@ struct Harness {
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
-                sleepGuard: sleepGuard
+                sleepGuard: sleepGuard,
+                inventory: inventory,
+                occupancy: occupancy,
+                dropWorktreeEntry: { try entries.drop($0) }
             )
         )
     }

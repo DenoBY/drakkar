@@ -446,11 +446,12 @@ struct WorkspaceRaceTests {
         #expect(project.nameProblem("feat/login") == .slash)
     }
 
-    @Test("A worktree in a subfolder of .worktrees is still a workspace, so its tab is not closed")
+    @Test("A worktree in a subfolder of .worktrees is no workspace but still listed, under EXTERNAL")
     func nestedWorkspace() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["feat/login"]))
         let project = await harness.open()
-        #expect(project.workspaces.map(\.folderName) == ["login"])
+        #expect(project.workspaces.isEmpty)
+        #expect(project.externalWorktrees.map(\.folderName).contains("login"))
     }
 
     @Test("Two ⌘N in a row make one workspace, not two on the same ws-N")

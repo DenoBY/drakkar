@@ -240,7 +240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             playAlert: playAlert,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
-            sleepGuard: SystemSleepGuard()
+            sleepGuard: SystemSleepGuard(),
+            inventory: GitWorktreeInventory(git: git, claudeHome: ClaudeHome()),
+            occupancy: SystemWorktreeOccupancy(runner: runner)
         )
     }
 

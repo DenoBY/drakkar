@@ -27,6 +27,13 @@ package struct StoreServices: Sendable {
     package var shellIntegration: ShellIntegration?
     /// Keeps the Mac awake while agents work; `nil` never holds it.
     package var sleepGuard: (any SleepGuard)?
+    /// Lists and classifies the repository's worktrees.
+    package var inventory: any WorktreeInventory
+    /// Finds what keeps worktrees busy; it walks every process of the user, so it is asked on demand.
+    package var occupancy: any WorktreeOccupancy
+    /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
+    /// (`<common dir>/worktrees/<id>/`).
+    package var dropWorktreeEntry: @Sendable (URL) throws -> Void
 
     package init(
         git: any GitClient,
@@ -43,7 +50,10 @@ package struct StoreServices: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playAlert: @escaping @Sendable () -> Void = {},
         shellIntegration: ShellIntegration? = nil,
-        sleepGuard: (any SleepGuard)? = nil
+        sleepGuard: (any SleepGuard)? = nil,
+        inventory: (any WorktreeInventory)? = nil,
+        occupancy: (any WorktreeOccupancy)? = nil,
+        dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:)
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -61,6 +71,16 @@ package struct StoreServices: Sendable {
         self.playAlert = playAlert
         self.shellIntegration = shellIntegration
         self.sleepGuard = sleepGuard
+        self.inventory = inventory ?? GitWorktreeInventory(git: git, claudeHome: ClaudeHome())
+        self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
+        self.dropWorktreeEntry = dropWorktreeEntry
+    }
+
+    /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
+    /// points to a folder that is gone.
+    nonisolated static func dropEntry(gitdir: URL) throws {
+        let entries = gitdir.deletingLastPathComponent()
+        try WorktreeAdmin().dropEntry(id: gitdir.lastPathComponent, commonDir: entries.deletingLastPathComponent())
     }
 }
 

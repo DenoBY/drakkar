@@ -1,0 +1,292 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+nonisolated private let claude = AgentWorktreeOwner(agent: "claude", displayName: "Claude", isDisposable: true)
+nonisolated private let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
+
+extension Harness {
+    /// The folder of workspace `name` in the fake repository.
+    func workspacePath(_ name: String) -> URL {
+        root.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory)
+    }
+
+    /// Adds an agent's copy to the inventory and returns its path.
+    @discardableResult
+    func addAgentCopy(_ name: String, parent: URL, owner: AgentWorktreeOwner = claude, lock: WorktreeLock? = nil) -> URL
+    {
+        let path = root.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+        let entry = ClassifiedWorktree(
+            worktree: Worktree(path: path, head: "def", branch: "worktree-\(name)"),
+            kind: .agent(owner),
+            parent: parent,
+            lock: lock
+        )
+        inventory.extraEntries.withLock { $0.append(entry) }
+        return path
+    }
+}
+
+@Suite("Worktree lists")
+@MainActor
+struct WorktreeListTests {
+    @Test("Agents' copies are grouped under the main checkout or the workspace they were made for")
+    func agentCopiesByParent() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        harness.addAgentCopy("agent-a", parent: harness.root)
+        harness.addAgentCopy("agent-b", parent: harness.workspacePath("ws-1"))
+        let project = await harness.open()
+        let workspace = project.workspaces.first
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-a"])
+        #expect(workspace.map { project.agentWorktrees(of: $0).map(\.folderName) } == ["agent-b"])
+        let copy = project.agentWorktrees(of: project.main).first
+        #expect(copy?.ownerName == "Claude")
+        #expect(copy?.isDisposable == true)
+        #expect(copy?.parentPath == project.main.path)
+        #expect(copy?.additions == 5)
+        #expect(copy?.copyState == .unmerged(additions: 5, deletions: 2))
+    }
+
+    @Test("A copy nested in another agent's copy shows under that copy's parent")
+    func nestedAgentCopy() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let outer = harness.addAgentCopy("agent-a", parent: harness.workspacePath("ws-1"))
+        harness.addAgentCopy("agent-b", parent: outer)
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-a", "agent-b"])
+    }
+
+    @Test("Worktrees that are neither the project's nor its agents' are listed as external")
+    func externalList() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        #expect(project.externalWorktrees.map(\.folderName) == ["other"])
+        #expect(project.externalWorktrees.first?.kind == .external)
+        #expect(project.workspace(at: URL(filePath: "/elsewhere/other/", directoryHint: .isDirectory)) != nil)
+    }
+
+    @Test("The main checkout's counts leave out worktrees nested in it")
+    func mainStatusExcludesNested() async {
+        let repository = FakeRepository(changes: 1, untracked: [".claude/worktrees/agent-a/", "notes.txt"])
+        let harness = Harness(repository: repository)
+        harness.inventory.nested.withLock { $0[harness.root] = [".claude/worktrees/agent-a"] }
+        let project = await harness.open()
+        #expect(project.uncommittedCount == 2)
+        #expect(project.trackedChangeCount == 1)
+    }
+}
+
+@Suite("Missing workspaces")
+@MainActor
+struct MissingWorkspaceTests {
+    @Test("A workspace whose folder is gone keeps its tabs and turns missing; it comes back with its folder")
+    func missingKeepsTabs() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        project.open(workspace)
+        #expect(project.tabs(for: workspace).count == 1)
+
+        harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
+        await project.refreshGit()
+        #expect(project.workspaces.first === workspace)
+        #expect(workspace.availability == .missing)
+        #expect(project.tabs(for: workspace).count == 1)
+
+        harness.inventory.goneWorkspaces.withLock { $0 = [] }
+        await project.refreshGit()
+        #expect(workspace.availability == .present)
+    }
+
+    @Test("A workspace git stops listing stays missing with its tabs; without tabs it leaves the list")
+    func unlistedWorkspace() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        let kept = project.workspaces[0]
+        project.open(kept)
+
+        harness.git.repository.withLock { $0.workspaces = [] }
+        await project.refreshGit()
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
+        #expect(kept.availability == .missing)
+        #expect(project.tabs(for: kept).count == 1)
+    }
+
+    @Test("Forget closes the tabs, drops git's entry by its gitdir and removes the row")
+    func forgetDropsEntry() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let gitdir = harness.root.appending(path: ".git/worktrees/ws-1", directoryHint: .isDirectory)
+        harness.inventory.gitdirs.withLock { $0[harness.workspacePath("ws-1")] = gitdir }
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        project.open(workspace)
+        harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
+        await project.refreshGit()
+
+        project.forgetMissing(workspace)
+        #expect(harness.entries.dropped.withLock { $0 } == [gitdir])
+        #expect(project.workspaces.isEmpty)
+        #expect(project.tabs(for: workspace).isEmpty)
+    }
+
+    @Test("Forget keeps the row when git's entry points to a folder that is there again")
+    func forgetRefusedWhenFolderBack() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        harness.inventory.gitdirs.withLock {
+            $0[harness.workspacePath("ws-1")] = harness.root.appending(path: ".git/worktrees/ws-1/")
+        }
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        project.open(workspace)
+        harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
+        await project.refreshGit()
+        harness.entries.failure.withLock { $0 = .worktreeExists(path: "/x") }
+
+        project.forgetMissing(workspace)
+        #expect(project.workspaces.count == 1)
+        #expect(project.tabs(for: workspace).count == 1)
+        guard case .failure = project.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+    }
+
+    @Test("Forget does nothing to a workspace that is present")
+    func forgetIgnoresPresent() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        project.forgetMissing(project.workspaces[0])
+        #expect(project.workspaces.count == 1)
+        #expect(harness.entries.dropped.withLock { $0 }.isEmpty)
+    }
+}
+
+@Suite("Busy agents' copies")
+@MainActor
+struct BusyCopyTests {
+    @Test("Busy reasons come from the occupancy check plus Drakkar's own tabs")
+    func refreshBusy() async {
+        let harness = Harness()
+        let working = harness.addAgentCopy("agent-a", parent: harness.root)
+        let tabbed = harness.addAgentCopy("agent-b", parent: harness.root)
+        harness.occupancy.reasons.withLock { $0[working] = [.claudeLock(alive: true)] }
+        let project = await harness.open()
+        let copies = project.agentWorktrees(of: project.main)
+        #expect(copies.allSatisfy { $0.busyReasons == nil })
+        project.addTab(in: tabbed, kind: .shell, start: nil)
+
+        await project.refreshBusy()
+        #expect(copies[0].busyReasons == [.claudeLock(alive: true)])
+        #expect(copies[1].busyReasons == [.drakkarTab])
+        #expect(copies.allSatisfy { $0.isBusy })
+        #expect(copies[0].copyState == .working)
+        #expect(copies[0].uncommittedCount == 2)
+        #expect(harness.occupancy.asked.withLock { $0 }.first?.contains(URL(filePath: "/elsewhere/other/")) == true)
+    }
+}
+
+@Suite("Agent copy state")
+struct AgentCopyStateTests {
+    struct Case: Sendable, CustomTestStringConvertible {
+        var owner: AgentWorktreeOwner
+        var busy: [BusyReason]?
+        var work: CopyWork
+        var expected: AgentCopyState
+        var testDescription: String { "\(owner.agent) \(String(describing: busy)) → \(expected)" }
+    }
+
+    private nonisolated static let work = CopyWork(uncommitted: 1, uniqueCommits: 2, additions: 24, deletions: 3)
+    private nonisolated static let none = CopyWork(uncommitted: 0, uniqueCommits: 0)
+
+    nonisolated static let cases: [Case] = [
+        Case(owner: claude, busy: [.claudeLock(alive: true)], work: none, expected: .working),
+        Case(owner: codex, busy: [.process(pid: 1, name: "node")], work: work, expected: .working),
+        Case(owner: claude, busy: [.drakkarTab], work: none, expected: .working),
+        Case(owner: claude, busy: [.claudeLock(alive: false)], work: work, expected: .abandoned),
+        Case(owner: claude, busy: [.claudeLock(alive: false)], work: none, expected: .clean),
+        Case(owner: claude, busy: [], work: work, expected: .unmerged(additions: 24, deletions: 3)),
+        Case(owner: claude, busy: nil, work: work, expected: .unmerged(additions: 24, deletions: 3)),
+        Case(owner: codex, busy: nil, work: work, expected: .unmerged(additions: 24, deletions: 3)),
+        Case(owner: codex, busy: [], work: work, expected: .noAgentRunning),
+        Case(owner: codex, busy: [.foreignLock(reason: "codex")], work: work, expected: .noAgentRunning),
+        Case(owner: codex, busy: [], work: none, expected: .clean),
+        Case(owner: claude, busy: nil, work: CopyWork(), expected: .clean),
+    ]
+
+    @Test("The state follows activity first, then the work left", arguments: cases)
+    func derive(_ item: Case) {
+        #expect(AgentCopyState(owner: item.owner, busy: item.busy, work: item.work) == item.expected)
+    }
+
+    @Test("A closed row shows working first, then abandoned, then unmerged")
+    func rollup() {
+        let unmerged = AgentCopyState.unmerged(additions: 1, deletions: 0)
+        #expect(AgentCopyState.rollup([.clean, unmerged, .abandoned]) == .abandoned)
+        #expect(AgentCopyState.rollup([.noAgentRunning, unmerged, .working]) == .working)
+        #expect(AgentCopyState.rollup([.clean, .noAgentRunning, unmerged]) == unmerged)
+        #expect(AgentCopyState.rollup([]) == nil)
+    }
+}
+
+@Suite("Worktree event filter")
+struct WorktreeEventFilterTests {
+    private let filter = WorktreeEventFilter(
+        ignoring: ["/repo/.claude/worktrees/agent-a", "/repo/tmp/other/"],
+        keeping: ["/repo/.git/worktrees/"]
+    )
+
+    private func event(_ path: String, _ flags: FileEvent.Flags = .modified) -> FileEvent {
+        FileEvent(path: path, flags: flags)
+    }
+
+    @Test("Events inside agents' copies are ignored, the copy folder itself too; others count")
+    func ignoresCopies() {
+        #expect(!filter.isRelevant("/repo/.claude/worktrees/agent-a/src/main.swift"))
+        #expect(!filter.isRelevant("/repo/.claude/worktrees/agent-a"))
+        #expect(!filter.isRelevant("/repo/tmp/other/file"))
+        #expect(filter.isRelevant("/repo/.claude/worktrees/agent-ab/file"))
+        #expect(filter.isRelevant("/repo/src/main.swift"))
+    }
+
+    @Test("Git's records of worktrees always count")
+    func keepsWorktreeRecords() {
+        #expect(filter.isRelevant("/repo/.git/worktrees/agent-a/HEAD"))
+        let inside = WorktreeEventFilter(ignoring: ["/repo/"], keeping: ["/repo/.git/worktrees"])
+        #expect(inside.isRelevant("/repo/.git/worktrees/x/locked"))
+        #expect(!inside.isRelevant("/repo/src/a"))
+    }
+
+    @Test("A batch refreshes when one event counts or events were dropped")
+    func batches() {
+        #expect(!filter.needsRefresh([event("/repo/.claude/worktrees/agent-a/a"), event("/repo/tmp/other/b")]))
+        #expect(filter.needsRefresh([event("/repo/.claude/worktrees/agent-a/a"), event("/repo/README.md")]))
+        #expect(filter.needsRefresh([event("/repo/.claude/worktrees/agent-a/a", .mustRescan)]))
+        #expect(filter.needsRefresh([]))
+    }
+}
+
+@Suite("Workspace environment")
+@MainActor
+struct WorkspaceEnvironmentTests {
+    @Test("Panes in a workspace get its name and number; panes of the main checkout do not")
+    func paneEnvironment() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+        let project = await harness.open()
+        let shell = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        #expect(shell?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")
+        #expect(shell?.command?.environment["DRAKKAR_WORKSPACE_INDEX"] == "3")
+
+        let agent = project.addTab(in: project.workspaces[0].path, kind: .claude, start: .new(sessionID: UUID()))
+        let pane = agent.orderedPanes.first
+        #expect(await eventually { pane?.command != nil })
+        #expect(pane?.command?.environment["DRAKKAR_WORKSPACE"] == "ws-3")
+
+        let main = project.newTab(.shell).orderedPanes.first
+        #expect(main?.command?.environment["DRAKKAR_WORKSPACE"] == nil)
+    }
+}

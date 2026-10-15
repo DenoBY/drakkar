@@ -21,10 +21,11 @@ struct SessionsBenchmarks {
         let files = FakeFiles()
         files.add(root, .folder)
         let fake = FakeGit(root: root, repository: FakeRepository(workspaces: ["billing", "orders", "docs"]))
+        let worktrees = FakeWorktrees(git: fake)
         let app = AppStore(
             services: StoreServices(
                 git: fake,
-                worktrees: FakeWorktrees(git: fake),
+                worktrees: worktrees,
                 claudeLocator: FakeLocator(),
                 hookServer: FakeHookServer(),
                 sessions: sessions,
@@ -34,7 +35,8 @@ struct SessionsBenchmarks {
                 fileWatcher: FakeWatcher(),
                 files: files,
                 writeHookSettings: { _ in URL(filePath: "/hooks.json") },
-                environment: [:]
+                environment: [:],
+                inventory: FakeInventory(worktrees: worktrees)
             )
         )
         let folders = [root] + ["billing", "orders", "docs", "gone"].map { root.appending(path: ".worktrees/\($0)") }
