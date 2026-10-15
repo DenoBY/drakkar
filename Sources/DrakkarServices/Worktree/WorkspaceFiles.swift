@@ -7,6 +7,8 @@ package enum WorkspaceFilesError: Error, Sendable, Hashable {
     case configExists
     /// Writing a file failed.
     case writeFailed(path: String, reason: String)
+    /// A file that exists could not be read as text; it is left as it was.
+    case readFailed(path: String, reason: String)
 }
 
 /// The files the Workspace settings window reads and writes: `.drakkar/workspace.json`, the
@@ -21,15 +23,21 @@ package enum WorkspaceFiles {
     /// - Returns: True when the file has a `.drakkar/` line.
     @concurrent
     package static func isExcluded(excludeFile: URL) async -> Bool {
-        lines(of: excludeFile).contains(where: isDrakkarLine)
+        ((try? read(excludeFile)) ?? nil).map(lines(of:))?.contains(where: isDrakkarLine) ?? false
     }
 
     /// Adds or removes the `.drakkar/` line of `info/exclude`, leaving every other line as it was.
     ///
-    /// - Throws: `WorkspaceFilesError.writeFailed` when the file cannot be written.
+    /// A symlinked file is written at its target, with the target's permissions. A file that exists
+    /// but cannot be read as UTF-8 text, or that changes between the read and the write, is not touched.
+    ///
+    /// - Throws: `WorkspaceFilesError.readFailed` when the file exists but cannot be read,
+    ///   `writeFailed` when it cannot be written or changed meanwhile.
     @concurrent
     package static func setExcluded(_ excluded: Bool, excludeFile: URL) async throws {
-        var lines = lines(of: excludeFile)
+        let target = excludeFile.resolvingSymlinksInPath()
+        let original = try read(target)
+        var lines = original.map(lines(of:)) ?? []
         let had = lines.contains(where: isDrakkarLine)
         guard had != excluded else { return }
         if excluded {
@@ -38,17 +46,23 @@ package enum WorkspaceFiles {
             lines.removeAll(where: isDrakkarLine)
         }
         let text = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+        let path = target.path(percentEncoded: false)
+        let fileManager = FileManager.default
         do {
-            try FileManager.default.createDirectory(
-                at: excludeFile.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try Data(text.utf8).write(to: excludeFile, options: .atomic)
+            try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let permissions = try? fileManager.attributesOfItem(atPath: path)[.posixPermissions]
+            // Compare and replace: an edit made since the read wins over this one.
+            guard try read(target) == original else {
+                throw WorkspaceFilesError.writeFailed(path: path, reason: "it changed while Drakkar was writing it")
+            }
+            try Data(text.utf8).write(to: target, options: .atomic)
+            if let permissions {
+                try fileManager.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
+            }
+        } catch let error as WorkspaceFilesError {
+            throw error
         } catch {
-            throw WorkspaceFilesError.writeFailed(
-                path: excludeFile.path(percentEncoded: false),
-                reason: error.localizedDescription
-            )
+            throw WorkspaceFilesError.writeFailed(path: path, reason: error.localizedDescription)
         }
     }
 
@@ -109,9 +123,27 @@ package enum WorkspaceFiles {
         return count == 0 ? .notFound : .files(count)
     }
 
-    private static func lines(of file: URL) -> [String] {
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return [] }
-        var lines = data.lossyUTF8.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    /// Reads a text file; `nil` when it does not exist.
+    ///
+    /// - Throws: `WorkspaceFilesError.readFailed` when it exists but cannot be read, or is not UTF-8.
+    private static func read(_ file: URL) throws -> String? {
+        let path = file.path(percentEncoded: false)
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw WorkspaceFilesError.readFailed(path: path, reason: error.localizedDescription)
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw WorkspaceFilesError.readFailed(path: path, reason: "it is not UTF-8 text")
+        }
+        return text
+    }
+
+    private static func lines(of text: String) -> [String] {
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .map(String.init)
         while lines.last?.isEmpty == true { lines.removeLast() }
         return lines
