@@ -72,6 +72,12 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored var server: DocumentServer?
     /// The pending `didChange`, sent after a short pause in typing.
     @ObservationIgnored var syncTask: Task<Void, Never>?
+    /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
+    @ObservationIgnored var changeBase: ChangeBase?
+    @ObservationIgnored var changeBaseReads = LatestWins()
+    @ObservationIgnored var changeRuns = LatestWins()
+    /// The pending diff of the buffer, coalescing a burst of keystrokes.
+    @ObservationIgnored var changesTask: Task<Void, Never>?
 
     init(copy: URL, path: String) {
         self.copy = copy
@@ -181,12 +187,12 @@ package struct MergeSession: Sendable, Hashable {
 }
 
 /// How much of a file the copy changed, for the status bar and the gutter.
-package struct FileChangeSummary: Sendable, Hashable {
+package nonisolated struct FileChangeSummary: Sendable, Hashable {
     package var additions: Int
     package var deletions: Int
     /// What it is compared with: `vs main`, `uncommitted`, `not in git`.
     package var against: String
-    /// Changed lines of the file on disk.
+    /// Changed lines of the buffer.
     package var lines: [LineChange]
 
     /// True for a file git does not know yet: every line is new.
@@ -197,8 +203,8 @@ package struct FileChangeSummary: Sendable, Hashable {
     static let notInGit = "not in git"
 }
 
-/// A run of lines the copy added or changed, one-based in the file on disk.
-package struct LineChange: Sendable, Hashable {
+/// A run of lines the copy added or changed, one-based in the buffer.
+package nonisolated struct LineChange: Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         case added
         case changed

@@ -15,6 +15,10 @@ struct FakeRepository: Sendable {
     var commits: [Commit] = []
     /// Commits whose files `diff` was asked for, in order.
     var diffedCommits: [String] = []
+    /// File contents at every revision, by path relative to the root.
+    var blobs: [String: String] = [:]
+    /// How many times `fileContents` ran.
+    var blobReads = 0
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -60,7 +64,13 @@ final class FakeGit: GitClient, Sendable {
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] { [] }
-    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }
+    func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        let relative = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
+        return self.repository.withLock {
+            $0.blobReads += 1
+            return $0.blobs[relative].map { Data($0.utf8) }
+        }
+    }
 
     func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String {
         self.repository.withLock { $0.hasCommits = true }

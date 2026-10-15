@@ -12,6 +12,8 @@ enum DiskVersion: Equatable {
 extension FilesStore {
     /// Pause in typing after which unsaved edits go to disk on their own.
     static let autosaveDelay = Duration.milliseconds(1200)
+    /// Pause that folds a burst of keystrokes into one diff of the buffer.
+    static let changesDelay = Duration.milliseconds(30)
     /// How long a write runs before the status bar says Saving…; a quick write would only flicker.
     static let savingIndicatorDelay = Duration.milliseconds(500)
 
@@ -98,6 +100,7 @@ extension FilesStore {
         }
         if document.saveState != state, document.conflict == nil { document.saveState = state }
         textChanged(document)
+        bufferChanged(document)
         document.saveTask?.cancel()
         guard dirty, document.conflict == nil, autosaves else { return }
         document.saveTask = Task { [weak self, weak document] in
@@ -149,7 +152,6 @@ extension FilesStore {
             document.isDirty = document.buffer != text
             document.saveState = document.isDirty ? .unsaved : .saved
             await languageServerSaved(document)
-            await refreshChanges(document)
         case .changed(let snapshot):
             if document.saveState == .saving { document.saveState = .unsaved }
             raiseConflict(document, snapshot: snapshot)
@@ -317,6 +319,7 @@ extension FilesStore {
         document.replace(with: text)
         document.isDirty = text != merge.theirs
         textChanged(document)
+        bufferChanged(document)
         await serialized(document) { [weak self] in
             await self?.write(document, over: conflict.snapshot)
         }
@@ -363,44 +366,69 @@ extension FilesStore {
 
     // MARK: - Git changes of the file
 
-    /// Reads how the copy changed the file: `+36 −8 vs main` and the gutter bars.
+    /// Re-reads the version the copy is compared with, after the file opened or git state
+    /// changed (commit, checkout, rollback, a change on disk), and diffs the buffer against it.
     func refreshChanges(_ document: EditorDocument) async {
         guard let project, project.repository.isGit else { return }
-        let mark = listings[document.copy]?.marks[document.path]
-        if mark == .untracked {
-            let count = document.buffer.isEmpty ? 0 : Self.lines(document.buffer).count
-            document.changes = FileChangeSummary(
-                additions: count,
-                deletions: 0,
-                against: FileChangeSummary.notInGit,
-                lines: []
-            )
-            return
+        let read = document.changeBaseReads.start()
+        let base = await changeBase(of: document, in: project)
+        // A newer read started while git ran; its base wins.
+        guard document.changeBaseReads.isNewest(read) else { return }
+        document.changeBase = base
+        document.changesTask?.cancel()
+        await updateChanges(document)
+    }
+
+    /// Diffs the buffer against its base after a burst of typing settles: `+36 −8 vs main` and
+    /// the gutter bars follow the text without a save or a git run.
+    func bufferChanged(_ document: EditorDocument) {
+        document.changesTask?.cancel()
+        guard document.changeBase != nil else { return }
+        document.changesTask = Task { [weak self, weak document] in
+            try? await Task.sleep(for: Self.changesDelay)
+            guard !Task.isCancelled, let self, let document else { return }
+            await self.updateChanges(document)
         }
-        let isMain = document.copy == project.main.path
-        let target: DiffTarget = isMain ? .workingTree : .sinceMergeBase(base: project.main.branch ?? "HEAD")
-        let against = isMain ? "uncommitted" : "vs \(project.mainName)"
-        guard
-            let diff = try? await services.git.diff(target, paths: [document.path], contextLines: 0, in: document.copy)
-                .first
-        else {
+    }
+
+    func updateChanges(_ document: EditorDocument) async {
+        guard let base = document.changeBase else {
             document.changes = nil
             return
         }
-        var summary = FileChangeSummary(additions: 0, deletions: 0, against: against, lines: [])
-        for hunk in diff.hunks {
-            let added = hunk.lines.filter { $0.kind == .added }.compactMap(\.newNumber)
-            let removed = hunk.lines.count { $0.kind == .removed }
-            summary.additions += added.count
-            summary.deletions += removed
-            if let first = added.first, let last = added.last {
-                summary.lines.append(LineChange(lines: first...last, kind: removed > 0 ? .changed : .added))
-            } else if removed > 0 {
-                let at = max(1, hunk.newStart + 1)
-                summary.lines.append(LineChange(lines: at...at, kind: .removed))
-            }
-        }
+        let run = document.changeRuns.start()
+        let summary = await LineChanges.computed(base, buffer: document.buffer)
+        // A later edit or base started its own run; this result is already stale.
+        guard document.changeRuns.isNewest(run) else { return }
         if document.changes != summary { document.changes = summary }
+    }
+
+    /// The file at the revision the copy is compared with: HEAD for the main copy, the fork
+    /// point from the main branch for a workspace, as ``DiffTarget`` has it.
+    private func changeBase(of document: EditorDocument, in project: ProjectStore) async -> ChangeBase? {
+        if listings[document.copy]?.marks[document.path] == .untracked { return .untracked }
+        let isMain = document.copy == project.main.path
+        let against = isMain ? "uncommitted" : "vs \(project.mainName)"
+        let git = services.git
+        let revision: String
+        if isMain {
+            revision = "HEAD"
+        } else {
+            let branch = project.main.branch ?? "HEAD"
+            guard let fork = try? await git.mergeBase(branch, "HEAD", in: document.copy) else { return nil }
+            revision = fork
+        }
+        // `./` makes the path relative to the copy, as the editor's path is, not to the repository root.
+        let blob: Data?
+        do {
+            blob = try await git.fileContents("./\(document.path)", at: .ref(revision), in: document.copy)
+        } catch {
+            return nil
+        }
+        // A file the revision does not hold (or a repository without commits) is all new.
+        guard let data = blob else { return .text(lines: [], against: against) }
+        guard let text = try? TextFormat.decode(data).text else { return nil }
+        return .text(lines: LineChanges.lines(text), against: against)
     }
 
     static func describe(_ error: any Error) -> String {
