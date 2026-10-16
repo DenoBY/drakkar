@@ -34,6 +34,8 @@ final class FakeGit: GitClient, Sendable {
     let numstatRuns = Mutex<[URL]>([])
     /// The tree `worktreeTree` gives for a folder, by folder name; `tree-0` for one not set.
     let trees = Mutex<[String: String]>([:])
+    /// How long `worktreeTree` takes; it stops early when cancelled.
+    let treeDelay = Mutex<Duration?>(nil)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -123,7 +125,8 @@ final class FakeGit: GitClient, Sendable {
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
     func worktreeTree(in repository: URL) async throws -> String {
-        trees.withLock { $0[repository.lastPathComponent] ?? "tree-0" }
+        if let delay = treeDelay.withLock({ $0 }) { try await Task.sleep(for: delay) }
+        return trees.withLock { $0[repository.lastPathComponent] ?? "tree-0" }
     }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }

@@ -36,6 +36,21 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// How long the snapshot of the working copies for "files changed in this reply" may take, all
+    /// folders together; past it the reply counts as changed.
+    package static let snapshotLimit = Duration.seconds(30)
+
+    /// The longest time a line's check may take: its time limit, plus ``snapshotLimit`` for a check
+    /// on files changed in the reply, which snapshots before its command runs. `nil` for a line that
+    /// does not run at a hook event.
+    package var checkBudget: Duration? {
+        guard let timeLimit else { return nil }
+        if case .finishCheck(let check) = kind, check.condition == .filesChanged {
+            return timeLimit + Self.snapshotLimit
+        }
+        return timeLimit
+    }
+
     /// What the line does, with what only that kind of line has.
     package enum Kind: Sendable, Hashable {
         /// Always: text added to every session of the flow.

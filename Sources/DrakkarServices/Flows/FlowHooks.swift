@@ -18,11 +18,12 @@ import os
 /// - when a role finishes → `SubagentStop` with `matcher: ^drakkar:<role>$` (it matches `agent_type`);
 /// - other hooks → their event, matcher and handler as written.
 ///
-/// `timeout` is the line's time limit plus ``timeoutMargin``: the server answers by the limit plus
-/// 5 s, so Claude Code never cancels a check Drakkar is still answering. The caller leaves out lines
-/// that wait for the user's Allow by passing them disabled.
+/// The URL's `limit` is the line's whole budget (`FlowLine.checkBudget`: its time limit, plus the
+/// snapshot limit for a check on changed files); the server answers by that plus 5 s, and `timeout`
+/// is the budget plus ``timeoutMargin``, so Claude Code never cancels a check Drakkar is still
+/// answering. The caller leaves out lines that wait for the user's Allow by passing them disabled.
 package enum FlowHooks {
-    /// Seconds Claude Code waits beyond a line's time limit.
+    /// Seconds Claude Code waits beyond a line's budget: the server's 5 s and 10 s more.
     static let timeoutMargin: Int64 = 15
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
@@ -112,7 +113,7 @@ package enum FlowHooks {
 
     /// An `http` hook to the line's check on the hook server.
     private static func handler(flow: String, line: FlowLine, endpoint: HookEndpoint) -> [String: Any] {
-        let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
+        let limit = line.checkBudget ?? FlowLine.defaultTimeLimit
         return [
             "type": "http",
             "url": endpoint.flowURL(flow: flow, line: line.id, limit: limit).absoluteString,

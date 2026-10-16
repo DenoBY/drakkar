@@ -257,6 +257,27 @@ struct FlowCheckRunnerTests {
         #expect(setup.runner.requests.withLock { $0.count } == 1)
     }
 
+    @Test("A snapshot slower than its limit is given up: the message goes on, and the reply counts as changed")
+    func slowSnapshot() async throws {
+        let setup = try await setup()
+        setup.harness.store.flowChecks.snapshotLimit = .milliseconds(200)
+        setup.harness.git.treeDelay.withLock { $0 = .seconds(30) }
+        let started = ContinuousClock.now
+        #expect(try await setup.reply("tests", ["hook_event_name": "UserPromptSubmit", "session_id": "s"]) == nil)
+        setup.runner.script(.exit(1, "fail"))
+        let output = try await setup.reply("tests", ["hook_event_name": "Stop", "session_id": "s"])
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(output?["decision"] as? String == "block")
+        #expect(setup.runner.requests.withLock { $0.count } == 1)
+    }
+
+    @Test("A check on changed files gets the snapshot limit on top of its time limit in its hook")
+    func budget() {
+        #expect(Self.tests.checkBudget == .seconds(30) + FlowLine.snapshotLimit)
+        #expect(Self.review.checkBudget == FlowLine.defaultTimeLimit)
+        #expect(Self.commit.checkBudget == FlowLine.defaultTimeLimit)
+    }
+
     @Test("When a role finishes: only its own subagent type runs the command")
     func roleDone() async throws {
         let setup = try await setup()

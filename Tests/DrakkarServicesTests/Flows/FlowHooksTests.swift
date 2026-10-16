@@ -99,7 +99,8 @@ struct FlowHooksTests {
         #expect(branch["url"] as? String == "http://127.0.0.1:4711/flow?flow=work&line=branch&limit=5")
         #expect(branch["timeout"] as? Int == 20)
         // The snapshot for "files changed" goes to the check's own line.
-        #expect(try handler(prompt[1])["url"] as? String == "http://127.0.0.1:4711/flow?flow=work&line=tests&limit=600")
+        // The snapshot's 30 s are part of the budget of a check on changed files.
+        #expect(try handler(prompt[1])["url"] as? String == "http://127.0.0.1:4711/flow?flow=work&line=tests&limit=630")
 
         let before = try #require(hooks["PreToolUse"]?.first)
         #expect(before["matcher"] as? String == "Bash")
@@ -114,7 +115,7 @@ struct FlowHooksTests {
         let stop = try #require(hooks["Stop"])
         #expect(stop.count == 2)
         #expect(stop.allSatisfy { $0["matcher"] == nil })
-        #expect(try handler(stop[0])["timeout"] as? Int == 615)
+        #expect(try handler(stop[0])["timeout"] as? Int == 645)
 
         let done = try #require(hooks["SubagentStop"]?.first)
         #expect(done["matcher"] as? String == "^drakkar:reviewer$")

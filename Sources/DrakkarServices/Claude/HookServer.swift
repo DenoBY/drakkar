@@ -370,15 +370,16 @@ struct RequestHandler: Sendable {
 
     /// A `/flow` request with its flow, line and deadline from the query; 400 without a flow or line.
     ///
-    /// The deadline is the `limit` the line's hook names, at most `FlowLine.maxTimeLimit`, plus
-    /// `HookServerTiming.flowCheckMargin`; without one, the default limit.
+    /// The deadline is the `limit` the line's hook names (its whole budget, `FlowLine.checkBudget`),
+    /// at most the longest budget a line can have, plus `HookServerTiming.flowCheckMargin`; without
+    /// one, the default limit.
     func flowCheck(_ request: HTTPRequest, agentID: String?) -> Reply {
         let items = URLComponents(string: "http://localhost" + request.head.path)?.queryItems ?? []
         func value(_ name: String) -> String? {
             items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
         }
         guard let flow = value("flow"), let line = value("line") else { return .status(.badRequest) }
-        let maxSeconds = FlowLine.maxTimeLimit.components.seconds
+        let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
         let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
         return .flow(
             FlowCheckRequest(agentID: agentID, flow: flow, line: line, body: request.body),

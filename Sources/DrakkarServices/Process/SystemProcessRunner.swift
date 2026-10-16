@@ -70,6 +70,9 @@ package struct SystemProcessRunner: ProcessRunner {
                 run.failedToLaunch(error)
                 return
             }
+            if request.stopsProcessGroup {
+                run.leadOwnGroup()
+            }
             if let stdin, let input = request.input {
                 Self.write(input, to: stdin.fileHandleForWriting)
             }
@@ -117,6 +120,8 @@ private final class RunningProcess: Sendable {
         var status: Int32?
         var timedOut = false
         var finished = false
+        /// The process leads a process group of its own, which `terminate` stops whole.
+        var leadsGroup = false
     }
 
     private let process: Process
@@ -136,6 +141,19 @@ private final class RunningProcess: Sendable {
         self.continuation = continuation
         self.name = name
         self.state = Mutex(State(openPipes: pipes.count))
+    }
+
+    /// Makes the launched process the leader of its own process group, so its children can be
+    /// stopped with it.
+    ///
+    /// `Process` on macOS already spawns into a new group (pgid = pid) and its `terminate()` sends
+    /// SIGTERM to that group, checked on macOS 26; the SIGKILL after the grace went to the shell only.
+    /// Without such a group, `setpgid` from here works only until the child has called `exec`, and on
+    /// failure only the process itself is stopped.
+    func leadOwnGroup() {
+        let pid = process.processIdentifier
+        let leads = getpgid(pid) == pid || setpgid(pid, pid) == 0
+        state.withLock { $0.leadsGroup = leads }
     }
 
     func read(_ handle: FileHandle, as event: (Data) -> ProcessEvent) {
@@ -190,8 +208,17 @@ private final class RunningProcess: Sendable {
 
     func terminate(grace: Duration) {
         guard isRunning else { return }
-        process.terminate()
         let pid = process.processIdentifier
+        if state.withLock({ $0.leadsGroup }) {
+            kill(-pid, SIGTERM)
+            // Children may outlive the shell that led them, so the group gets SIGKILL whatever the
+            // shell did; a group that is gone already gives ESRCH.
+            DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + grace.timeInterval) {
+                kill(-pid, SIGKILL)
+            }
+            return
+        }
+        process.terminate()
         // A process still running keeps `self` alive through its termination handler.
         DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + grace.timeInterval) { [weak self] in
             if self?.isRunning == true {

@@ -169,7 +169,8 @@ package protocol GitClient: Sendable {
     /// Returns the id of a tree of the working copy as it is now: tracked and untracked files,
     /// ignored ones left out.
     ///
-    /// Works on a copy of the index, so the user's index, staging and `index.lock` are untouched.
+    /// Works on a copy of the index and a scratch object store, so the user's index, staging,
+    /// `index.lock` and `.git/objects` are untouched.
     /// Two calls give the same id exactly when no file changed in between.
     func worktreeTree(in repository: URL) async throws -> String
 }

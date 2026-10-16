@@ -25,6 +25,8 @@ final class FlowCheckRunner {
 
     /// How many sessions keep a snapshot; the oldest goes first.
     static let maxSnapshots = 64
+    /// How long reading the trees of all folders may take; tests shorten it.
+    var snapshotLimit = FlowLine.snapshotLimit
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
@@ -156,6 +158,7 @@ final class FlowCheckRunner {
             timeout: limit
         )
         request.removedEnvironment = [ClaudeEnvironment.token]
+        request.stopsProcessGroup = true
         do {
             let result = try await commands.run(request)
             return .finished(
@@ -178,8 +181,8 @@ final class FlowCheckRunner {
     /// Remembers the trees of `folders` as the reply of `session` starts.
     private func snapshot(session: String, folders: [URL]) async {
         guard !session.isEmpty else { return }
-        let trees = await self.trees(of: folders)
-        snapshots[session] = trees
+        // A snapshot that did not finish in time is none: the reply then counts as changed.
+        snapshots[session] = await trees(of: folders)
         snapshotOrder.removeAll { $0 == session }
         snapshotOrder.append(session)
         while snapshotOrder.count > Self.maxSnapshots {
@@ -187,11 +190,10 @@ final class FlowCheckRunner {
         }
     }
 
-    /// Whether a file in `folders` changed since the snapshot of `session`; true without one, as
-    /// nothing tells it did not.
+    /// Whether a file in `folders` changed since the snapshot of `session`; true without one or
+    /// when the trees cannot be read in time, as nothing tells it did not.
     private func changed(session: String, folders: [URL]) async -> Bool {
-        guard let before = snapshots[session] else { return true }
-        let now = await trees(of: folders)
+        guard let before = snapshots[session], let now = await trees(of: folders) else { return true }
         return folders.contains { folder in
             let key = PathKey.normalized(folder)
             guard let old = before[key], let new = now[key] else { return true }
@@ -200,14 +202,37 @@ final class FlowCheckRunner {
     }
 
     /// The tree of each folder, by normalized path; a folder git cannot read is left out.
-    private func trees(of folders: [URL]) async -> [String: String] {
-        var trees: [String: String] = [:]
-        for folder in folders {
-            do {
-                trees[PathKey.normalized(folder)] = try await git.worktreeTree(in: folder)
-            } catch {
-                Self.log.error("Snapshot of a working copy failed: \(String(describing: error), privacy: .private)")
+    ///
+    /// - Returns: `nil` when the folders together take longer than ``snapshotLimit``, which is part
+    ///   of the line's budget the hook server and Claude Code wait for.
+    private func trees(of folders: [URL]) async -> [String: String]? {
+        let git = self.git
+        let reading = Task { () -> [String: String]? in
+            var trees: [String: String] = [:]
+            for folder in folders {
+                do {
+                    trees[PathKey.normalized(folder)] = try await git.worktreeTree(in: folder)
+                } catch {
+                    if Task.isCancelled { return nil }
+                    Self.log.error("Snapshot of a working copy failed: \(String(describing: error), privacy: .private)")
+                }
             }
+            return Task.isCancelled ? nil : trees
+        }
+        let limit = snapshotLimit
+        let deadline = Task {
+            try? await Task.sleep(for: limit)
+            reading.cancel()
+        }
+        defer { deadline.cancel() }
+        // The server's deadline cancels the caller; the reading stops with it.
+        let trees = await withTaskCancellationHandler {
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+        if trees == nil {
+            Self.log.warning("Snapshot of the working copies took too long; the reply counts as changed")
         }
         return trees
     }

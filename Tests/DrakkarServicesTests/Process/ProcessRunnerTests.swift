@@ -63,6 +63,32 @@ struct ProcessRunnerTests {
         #expect(try await runner.run(request).stdoutText == "unset:1\n")
     }
 
+    @Test("A timed-out shell that stops its process group takes its children with it")
+    func stopsProcessGroup() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "drakkar-child-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        // A child that ignores SIGTERM outlives the shell; only SIGKILL to the group reaches it.
+        var request = shell(
+            "(trap '' TERM; sleep 30) & echo $! > '\(file.path(percentEncoded: false))'; wait",
+            timeout: .milliseconds(500),
+            grace: .milliseconds(300)
+        )
+        request.stopsProcessGroup = true
+        await #expect(throws: ProcessError.self) { try await runner.run(request) }
+        let text = String(
+            bytes: FileManager.default.contents(atPath: file.path(percentEncoded: false)) ?? Data(),
+            encoding: .utf8
+        )
+        let child = try #require(text.flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+        var gone = false
+        for _ in 0..<300 where !gone {
+            gone = kill(child, 0) != 0
+            if !gone { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        if !gone { kill(child, SIGKILL) }
+        #expect(gone)
+    }
+
     @Test("A missing program is a typed error")
     func missingExecutable() async {
         await #expect(throws: ProcessError.executableNotFound("drakkar-no-such-tool")) {

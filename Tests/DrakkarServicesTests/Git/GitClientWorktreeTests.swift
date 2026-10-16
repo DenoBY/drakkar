@@ -100,6 +100,7 @@ struct GitClientWorktreeTests {
         try await repo.commitAll("init")
         let index = try await git.gitPath("index", in: repo.url)
         let indexBefore = FileManager.default.contents(atPath: index.path(percentEncoded: false))
+        let objectsBefore = objectFiles(in: repo)
 
         let clean = try await git.worktreeTree(in: repo.url)
         #expect(clean.count == 40)
@@ -112,8 +113,9 @@ struct GitClientWorktreeTests {
         #expect(added != clean)
         try repo.write("a.txt", "changed")
         #expect(try await git.worktreeTree(in: repo.url) != added)
-        // The user's index and staging are untouched.
+        // The user's index, staging and object store are untouched.
         #expect(FileManager.default.contents(atPath: index.path(percentEncoded: false)) == indexBefore)
+        #expect(objectFiles(in: repo) == objectsBefore)
         #expect(try await repo.git("status", "--porcelain").contains("?? new.txt"))
 
         // A linked worktree has an index of its own.
@@ -122,6 +124,22 @@ struct GitClientWorktreeTests {
         let linked = try await git.worktreeTree(in: path)
         try repo.write("b.txt", "b", in: path)
         #expect(try await git.worktreeTree(in: path) != linked)
+        #expect(objectFiles(in: repo) == objectsBefore)
+    }
+
+    /// Every file under `.git/objects`, by relative path.
+    private func objectFiles(in repo: TempRepository) -> Set<String> {
+        let objects = repo.url.appending(path: ".git/objects").path(percentEncoded: false)
+        var files: Set<String> = []
+        let enumerator = FileManager.default.enumerator(atPath: objects)
+        while let path = enumerator?.nextObject() as? String {
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: objects + "/" + path, isDirectory: &isFolder), !isFolder.boolValue
+            {
+                files.insert(path)
+            }
+        }
+        return files
     }
 
     @Test("Renames a branch and reports which branches exist")
