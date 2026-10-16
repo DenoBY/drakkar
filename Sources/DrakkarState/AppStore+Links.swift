@@ -171,10 +171,23 @@ extension AppStore {
 
     private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
-    /// Returns the context a session starting in the pane `agentID` gets: in a linked workspace,
-    /// the other repositories of the task; `nil` anywhere else.
-    func sessionStartContext(forAgent agentID: String) async -> String? {
+    /// Returns the context a session or subagent starting in the pane `agentID` gets.
+    ///
+    /// A session (`SessionStart`) gets the Always rules of its project's flow; in a linked workspace
+    /// both a session and a subagent (`SubagentStart`) get the other repositories of the task. The rules
+    /// stay out of subagents: a role has its own instructions.
+    ///
+    /// - Returns: `nil` when there is nothing to add.
+    func sessionStartContext(forAgent agentID: String, event: HookEvent.Name) async -> String? {
         guard let place = place(ofAgent: agentID) else { return nil }
+        let rules = event == .sessionStart ? flows.rulesContext(forProject: place.project.project.root) : nil
+        let linked = await linkedSessionContext(place)
+        let parts = [linked, rules].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// The other repositories of the linked workspace of `place`; `nil` when it is not linked.
+    private func linkedSessionContext(_ place: AgentPlace) async -> String? {
         let workspace = place.project.workspace(of: place.tab)
         guard let link = link(of: workspace) else { return nil }
         let others = link.others(than: workspace.path).map(\.worktree)

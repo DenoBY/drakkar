@@ -127,6 +127,61 @@ struct ShellIntegrationTests {
         #expect(plain["DRAKKAR_ADD_DIRS"] == "")
     }
 
+    @Test("A shell pane gets its project's folder of flow plugins; a pane without one gets it emptied")
+    func flowPluginsEnvironment() {
+        let integration = ShellIntegration(folder: folder)
+        let plugins = URL(filePath: "/support/flow-plugins/projects/app-0a1b2c/", directoryHint: .isDirectory)
+        let pane = integration.environment(paneID: "pane-1", shell: nil, inherited: [:], flowPlugins: plugins)
+        #expect(pane["DRAKKAR_FLOW_PLUGINS"] == "/support/flow-plugins/projects/app-0a1b2c/")
+        let plain = integration.environment(paneID: "pane-1", shell: nil, inherited: ["DRAKKAR_FLOW_PLUGINS": "/stale"])
+        #expect(plain["DRAKKAR_FLOW_PLUGINS"] == "")
+    }
+
+    @Test("The shim adds the flow plugins after --add-dir and before --mcp-config while the folder exists")
+    func flowPlugins() async throws {
+        let setup = try ShimSetup(mcpConfig: "/support/mcp.json")
+        let plugins = try setup.temp.folder("flow plugins/projects/app-0a1b2c").path(percentEncoded: false)
+        let linked = try await setup.run(
+            ["hi"],
+            environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "DRAKKAR_ADD_DIRS": "/l/ws-3/front"]
+        )
+        #expect(
+            linked.arguments == [
+                "--add-dir", "/l/ws-3/front", "--plugin-dir", plugins, "--mcp-config", "/support/mcp.json",
+                "--settings", setup.settingsFile, "hi",
+            ]
+        )
+        let mine = try await setup.run(["--plugin-dir", "mine"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins])
+        #expect(
+            mine.arguments == [
+                "--plugin-dir", plugins, "--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile,
+                "--plugin-dir", "mine",
+            ]
+        )
+        let missing = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins + "-gone"])
+        #expect(missing.arguments == ["--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile, "hi"])
+        for skipped in [["-p", "hi"], ["--settings", "mine.json"]] {
+            #expect(try await setup.run(skipped, environment: ["DRAKKAR_FLOW_PLUGINS": plugins]).arguments == skipped)
+        }
+        let inside = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "CLAUDECODE": "1"])
+        #expect(inside.arguments == ["hi"])
+        #expect(
+            setup.integration.shimScript(
+                endpoint: setup.endpoint,
+                settingsFile: URL(filePath: "/s.json"),
+                fallbacks: []
+            )
+            .contains(
+                """
+                flow_plugins=${DRAKKAR_FLOW_PLUGINS-}
+                if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
+                  set -- --plugin-dir "$flow_plugins" "$@"
+                fi
+                """
+            )
+        )
+    }
+
     @Test(
         "In a linked workspace the shim adds each worktree with --add-dir before --settings, unless the user passed --add-dir"
     )

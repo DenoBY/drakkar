@@ -61,7 +61,9 @@ package struct ClaudeLaunch: Sendable, Hashable {
 ///
 /// Every start passes `--settings` with the hook file, resumes and forks included: the hooks live
 /// only in that file, never in the user's `~/.claude/settings.json`. Every start also passes
-/// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools.
+/// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools, and `--plugin-dir`
+/// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
+/// skills and roles.
 package struct ClaudeLauncher: Sendable {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
@@ -70,6 +72,9 @@ package struct ClaudeLauncher: Sendable {
 
     /// The option that adds MCP servers from a file; the user's own servers stay.
     static let mcpConfigOption = "--mcp-config"
+
+    /// The option that loads plugins for one session; a folder of plugins loads each child.
+    static let pluginDirOption = "--plugin-dir"
 
     private let endpoint: HookEndpoint
     private let settingsFile: URL
@@ -116,13 +121,15 @@ package struct ClaudeLauncher: Sendable {
     ///   - directory: Working directory; a resumed session must start in the folder it ran in.
     ///   - additionalDirectories: The other worktrees of a linked workspace, passed with `--add-dir`
     ///     to every start, resumes and forks included, together with their `CLAUDE.md`.
+    ///   - pluginFolder: The project's folder of flow plugins, passed with `--plugin-dir`; `nil` for none.
     /// - Returns: The command, environment and folder for the terminal surface.
     package func launch(
         _ start: ClaudeStart,
         claude: URL,
         agentID: String,
         in directory: URL,
-        additionalDirectories: [URL] = []
+        additionalDirectories: [URL] = [],
+        pluginFolder: URL? = nil
     ) -> ClaudeLaunch {
         let sessionArguments: [String]
         let sessionID: String
@@ -147,6 +154,8 @@ package struct ClaudeLauncher: Sendable {
         let directoryArguments = additionalDirectories.flatMap {
             [Self.addDirOption, $0.path(percentEncoded: false)]
         }
+        // One value; it also ends the values of `--add-dir`.
+        let pluginArguments = pluginFolder.map { [Self.pluginDirOption, $0.path(percentEncoded: false)] } ?? []
         // `--mcp-config` takes several values too; `--settings` after it ends the list.
         let mcpArguments = mcpConfigFile.map { [Self.mcpConfigOption, $0.path(percentEncoded: false)] } ?? []
         var environment = [
@@ -164,7 +173,7 @@ package struct ClaudeLauncher: Sendable {
         return ClaudeLaunch(
             executable: claude,
             // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
-            arguments: sessionArguments + directoryArguments + mcpArguments + [
+            arguments: sessionArguments + directoryArguments + pluginArguments + mcpArguments + [
                 "--settings", settingsFile.path(percentEncoded: false),
             ] + (prompt.map { ["--", $0] } ?? []),
             environment: environment,

@@ -55,6 +55,15 @@ final class DiskWorkspaces {
     private let mover: WorktreeTrash.Mover
     private nonisolated(unsafe) var processes: [Int32] = []
 
+    /// Flows in memory and the plugins built from them in `<base>/support`.
+    struct Flows {
+        let store: FakeFlowStore
+        let plugins: FlowPluginWriter
+    }
+
+    /// The app's flows; `nil` when the harness runs without them.
+    let flows: Flows?
+
     /// Creates the repositories, each with one commit on `main`.
     ///
     /// - Parameters:
@@ -69,6 +78,7 @@ final class DiskWorkspaces {
     ///     in for a trash on another volume.
     ///   - portProbe: Tells which ports are in use; the real sockets by default.
     ///   - portAllocator: The range and size of the workspaces' blocks of ports.
+    ///   - flows: The app's flows, kept in memory and built into `<base>/support`; `nil` runs without.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -78,12 +88,15 @@ final class DiskWorkspaces {
         sessions: (ClaudeHome) -> any SessionStore = { _ in FakeSessions() },
         mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename,
         portProbe: any PortProbe = SocketPortProbe(),
-        portAllocator: PortBlockAllocator = .standard
+        portAllocator: PortBlockAllocator = .standard,
+        flows: [Flow]? = nil
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
+        let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: FlowPluginWriter(folder: support)) }
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner
@@ -101,6 +114,7 @@ final class DiskWorkspaces {
                 appState: appState
             )
             .watching(with: fileWatcher)
+            .following(self.flows)
             .worktrees(
                 trash: mover,
                 ports: PortLedger(probe: portProbe, allocator: portAllocator),
@@ -174,6 +188,7 @@ final class DiskWorkspaces {
                 appState: appState
             )
             .watching(with: fileWatcher)
+            .following(flows)
             // A new run's ledger remembers nothing: only the markers say which blocks are held.
             .worktrees(
                 trash: mover,
@@ -381,6 +396,14 @@ extension StoreServices {
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        return services
+    }
+
+    /// The services with flows and their plugins; `nil` keeps them off.
+    fileprivate func following(_ flows: DiskWorkspaces.Flows?) -> StoreServices {
+        var services = self
+        services.flowStore = flows?.store
+        services.flowPlugins = flows?.plugins
         return services
     }
 

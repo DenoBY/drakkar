@@ -119,7 +119,8 @@ extension ProjectStore {
                     paneID: pane.agentID,
                     shell: shell,
                     inherited: services.environment,
-                    additionalDirectories: tab.map(linkedDirectories(of:)) ?? []
+                    additionalDirectories: tab.map(linkedDirectories(of:)) ?? [],
+                    flowPlugins: app?.flows.pluginFolder(forProject: project.root)
                 ) ?? [:]
             let workspace = tab.map(workspaceEnvironment(of:)) ?? [:]
             let environment = integration.merging(workspace) { _, own in own }

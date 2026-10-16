@@ -50,6 +50,47 @@ struct ClaudeLauncherTests {
         }
     }
 
+    @Test("Every kind of start passes the project's flow plugins after --add-dir, before --mcp-config")
+    func pluginFolder() throws {
+        let config = URL(filePath: "/support/claude-mcp.json")
+        let plugins = URL(
+            filePath: "/Users/dev/Library/Application Support/Drakkar/flow-plugins/projects/sundial-0a1b2c/"
+        )
+        let docs = URL(filePath: "/Users/dev/docs/", directoryHint: .isDirectory)
+        let launcher = try launcher(mcpConfigFile: config)
+        let starts: [ClaudeStart] = [
+            .new(sessionID: sessionID),
+            .request(sessionID: sessionID, prompt: "go"),
+            .resume(sessionID: "abc"),
+            .fork(sessionID: "abc", newSessionID: forkID),
+        ]
+        for start in starts {
+            let launch = launcher.launch(
+                start,
+                claude: claude,
+                agentID: "p",
+                in: directory,
+                additionalDirectories: [docs],
+                pluginFolder: plugins
+            )
+            let arguments = launch.arguments
+            let index = try #require(arguments.firstIndex(of: "--add-dir"))
+            #expect(
+                Array(arguments[index...].prefix(8)) == [
+                    "--add-dir", "/Users/dev/docs/", "--plugin-dir", plugins.path(percentEncoded: false),
+                    "--mcp-config", "/support/claude-mcp.json", "--settings", settingsFile.path(percentEncoded: false),
+                ]
+            )
+            // --settings closes the options: only the prompt after `--` may follow it.
+            let settings = try #require(arguments.firstIndex(of: "--settings"))
+            #expect(arguments[(settings + 2)...].allSatisfy { $0 == "--" || $0 == "go" })
+            #expect(arguments.filter { $0 == "--plugin-dir" }.count == 1)
+            #expect(launch.commandLine.contains("--plugin-dir '/Users/dev/Library/Application Support/"))
+        }
+        let without = launcher.launch(.new(sessionID: sessionID), claude: claude, agentID: "p", in: directory)
+        #expect(!without.arguments.contains("--plugin-dir"))
+    }
+
     private func launch(_ start: ClaudeStart) throws -> ClaudeLaunch {
         try launcher().launch(start, claude: claude, agentID: "pane-3", in: directory)
     }

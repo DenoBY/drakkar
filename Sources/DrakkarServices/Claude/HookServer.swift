@@ -4,8 +4,9 @@ import Network
 import Synchronization
 import os
 
-/// Text added to Claude's context when a session starts in the pane `agentID`; `nil` adds nothing.
-package typealias SessionContextProvider = @Sendable (_ agentID: String) async -> String?
+/// Text added to Claude's context when a session or a subagent starts in the pane `agentID`; `nil`
+/// adds nothing. `event` is `.sessionStart` or `.subagentStart`.
+package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: HookEvent.Name) async -> String?
 
 /// Takes what Claude Code passed to the status line of the pane `agentID` (`nil` when the request
 /// named none) and returns Drakkar's line for it, ANSI colours included.
@@ -252,9 +253,9 @@ struct RequestHandler: Sendable {
     /// What to answer a request with.
     enum Reply: Sendable, Hashable {
         case status(HTTPStatus)
-        /// A session or subagent named `hookEventName` started in the pane `agentID`; the reply may
-        /// carry context for it.
-        case sessionStart(agentID: String, hookEventName: String)
+        /// A session or subagent started in the pane `agentID` (`event` is `.sessionStart` or
+        /// `.subagentStart`); the reply may carry context for it.
+        case sessionStart(agentID: String, event: HookEvent.Name)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
         /// The status line input of the pane `agentID`; the reply is Drakkar's line.
@@ -290,8 +291,7 @@ struct RequestHandler: Sendable {
             continuation.yield(event)
             if let agent, contexts.isSet {
                 switch event.name {
-                case .sessionStart: return .sessionStart(agentID: agent, hookEventName: "SessionStart")
-                case .subagentStart: return .sessionStart(agentID: agent, hookEventName: "SubagentStart")
+                case .sessionStart, .subagentStart: return .sessionStart(agentID: agent, event: event.name)
                 default: break
                 }
             }
@@ -304,11 +304,12 @@ struct RequestHandler: Sendable {
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
     /// hook's JSON output, or an empty reply when there is none.
-    func sessionStartResponse(agentID: String, hookEventName: String = "SessionStart") async -> Data {
-        guard let context = await contexts.context(for: agentID), !context.isEmpty else {
+    func sessionStartResponse(agentID: String, event: HookEvent.Name = .sessionStart) async -> Data {
+        guard let context = await contexts.context(for: agentID, event: event), !context.isEmpty else {
             return HTTPStatus.ok.response
         }
-        return HTTPStatus.ok.response(json: Self.sessionStartOutput(context, hookEventName: hookEventName))
+        let name = event == .subagentStart ? "SubagentStart" : "SessionStart"
+        return HTTPStatus.ok.response(json: Self.sessionStartOutput(context, hookEventName: name))
     }
 
     /// The JSON output of a `SessionStart` or `SubagentStart` command hook that adds `context`
@@ -368,9 +369,9 @@ final class SessionContextSource: Sendable {
         provider.withLock { $0 != nil }
     }
 
-    func context(for agentID: String) async -> String? {
+    func context(for agentID: String, event: HookEvent.Name) async -> String? {
         guard let provider = provider.withLock({ $0 }) else { return nil }
-        return await provider(agentID)
+        return await provider(agentID, event)
     }
 }
 
@@ -456,13 +457,10 @@ private final class HookConnection: Sendable {
                     switch self.handler.handle(request) {
                     case .status(let status):
                         self.respond(status.response)
-                    case .sessionStart(let agentID, let hookEventName):
+                    case .sessionStart(let agentID, let event):
                         let handler = self.handler
                         Task {
-                            let reply = await handler.sessionStartResponse(
-                                agentID: agentID,
-                                hookEventName: hookEventName
-                            )
+                            let reply = await handler.sessionStartResponse(agentID: agentID, event: event)
                             self.respond(reply)
                         }
                     case .statusLine(let agentID, let status):
