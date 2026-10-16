@@ -46,6 +46,13 @@ struct SettingsDecodingTests {
         #expect(settings == expected)
     }
 
+    @Test("The default flow is `default` in older files and reads back when set")
+    func defaultFlow() throws {
+        #expect(try decode(#"{"cursor": "block"}"#).defaultFlow == "default")
+        #expect(try decode(#"{"defaultFlow": "work"}"#).defaultFlow == "work")
+        #expect(try decode(#"{"defaultFlow": 3}"#).defaultFlow == "default")
+    }
+
     @Test("An explicit null clears an optional setting")
     func nullClearsOptional() throws {
         #expect(try decode(#"{"claudePath": null, "shell": "/bin/zsh"}"#).claudePath == nil)

@@ -114,6 +114,19 @@ struct AppStateStoreTests {
         #expect(migrated.setupCommand == "uv sync")
     }
 
+    @Test("A project's flow survives a save and load; entries without one use the default flow")
+    func projectFlow() throws {
+        let entry = ProjectPreferences(root: Self.root, flow: "work")
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded.flow == "work")
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync"}"#
+        #expect(try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8)).flow == nil)
+        let wrongType = #"{"root": "file:///Users/dev/Projects/sundial/", "flow": 7}"#
+        #expect(try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8)).flow == nil)
+    }
+
     @Test("Tabs of closed projects survive a save and load")
     func closedProjects() async throws {
         let folder = try TempFolder()

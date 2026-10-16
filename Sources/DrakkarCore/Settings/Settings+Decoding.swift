@@ -6,7 +6,7 @@ extension Settings {
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
-        case claudeStatusLine, statusLineSegments
+        case claudeStatusLine, statusLineSegments, defaultFlow
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, shortcutsFollowKeyPosition
@@ -41,6 +41,7 @@ extension Settings {
         values.update(&dockBadge, .dockBadge)
         values.update(&claudeStatusLine, .claudeStatusLine)
         values.update(&statusLineSegments, .statusLineSegments)
+        values.update(&defaultFlow, .defaultFlow)
         values.update(&worktreesFolder, .worktreesFolder)
         // The old default moves to the new root; workspaces already in it stay and keep working.
         if worktreesFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == Self.oldDefaultWorktreesFolder {

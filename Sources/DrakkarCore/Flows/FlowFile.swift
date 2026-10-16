@@ -1,0 +1,468 @@
+import Foundation
+
+/// Reads and writes the files of a flow folder.
+///
+/// A flow is a folder `flows/<flow-slug>/` with a `flow.json` and one `<line-id>.md` per line.
+/// People edit these files by hand, so the format is small and strict.
+///
+/// `flow.json` holds the flow's name and the order of its lines:
+///
+///     {"lines": ["reviewer", "run-tests"], "name": "Default"}
+///
+/// A line file is a header between two `---` lines, then the line's long text:
+///
+///     ---
+///     kind: role
+///     title: Reviewer
+///     enabled: true
+///     call-it-for: Reviewing the diff before finishing
+///     model: sonnet
+///     access: read-only
+///     ---
+///
+///     Read the diff and list real problems only.
+///
+/// Header lines are `key: value`, one per line; blank lines are skipped. A value is the rest of the
+/// line with surrounding spaces removed; wrap it in `"…"` to keep surrounding spaces (Drakkar writes
+/// an empty value as `""`). There are no
+/// comments, lists, escapes or multi-line values. An unknown key, a repeated key or a value outside
+/// a key's list is an error. Every kind takes `title` (default: the file name) and `enabled` (`true`
+/// or `false`, default `true`). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
+/// command may run is not in these files: Drakkar keeps approvals on this Mac (see
+/// ``FlowLine/approvalText(inFlow:)``), so editing a file cannot approve it. Kinds, their keys and
+/// what the text below the header is:
+///
+/// - `rule` — the rule text.
+/// - `rule-when-fits` — `when` (required); the rule text.
+/// - `skill` — `name` (kebab-case, default: the file name), `when` (required); the `SKILL.md` body.
+/// - `role` — `call-it-for` (required), `model` (`same-as-main`, `opus`, `sonnet`, `haiku`; default
+///   `same-as-main`), `access` (`read-only`, `can-edit`; default `read-only`); the instructions.
+/// - `role-done` — `role` (the role's file name, required), `time-limit`; the command.
+/// - `message-command` — `time-limit`; the command.
+/// - `tool-check` — `timing` (`before`, `after`, `after-failure`), `tools` (such as `Edit, Write`
+///   or `Bash: git commit*`, empty for all), `action` (`command`, `reminder`), all required;
+///   `time-limit`; the command or the reminder.
+/// - `finish-check` — `condition` (`always`, `files-changed`; default `always`), `action`
+///   (`command`, `reminder`, `hand-to`; required), `role` (only with `hand-to`, required there),
+///   `time-limit`; the command, the reminder, or what to ask the role.
+/// - `raw-hook` — `event` (required), `matcher` (default empty); the hook handler as a JSON object.
+/// - `plugin` — `plugin` (the imported plugin's folder name, required); no text.
+package enum FlowFile {
+    /// The name of a flow's manifest file.
+    package static let manifestName = "flow.json"
+    /// The extension of line files.
+    package static let lineExtension = "md"
+
+    // MARK: - Line files
+
+    /// Reads a line file.
+    ///
+    /// - Parameters:
+    ///   - data: The file's bytes.
+    ///   - id: The file name without `.md`.
+    /// - Returns: The line, with `id` as its id.
+    /// - Throws: `FlowFileError` naming the file and the problem.
+    package static func parseLine(_ data: Data, id: String) throws(FlowFileError) -> FlowLine {
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw FlowFileError(file: fileName(of: id), problem: .notText)
+        }
+        return try parseLine(text, id: id)
+    }
+
+    /// Reads the text of a line file.
+    ///
+    /// - Parameters:
+    ///   - text: The file's text.
+    ///   - id: The file name without `.md`.
+    /// - Returns: The line, with `id` as its id.
+    /// - Throws: `FlowFileError` naming the file and the problem.
+    package static func parseLine(_ text: String, id: String) throws(FlowFileError) -> FlowLine {
+        let file = fileName(of: id)
+        let (pairs, body) = try split(text, file: file)
+        var header = try Header(file: file, pairs: pairs)
+        let kindName = try header.required("kind")
+        let title = header.optional("title") ?? id
+        let enabled = try header.bool("enabled", default: true)
+        let kind = try parseKind(kindName, id: id, header: &header, body: body)
+        try header.checkAllUsed(kind: kindName)
+        return FlowLine(id: id, title: title, enabled: enabled, kind: kind)
+    }
+
+    /// The text of a line file for `line`; reading it back gives `line`.
+    package static func serialize(_ line: FlowLine) -> String {
+        var pairs: [(String, String)] = [("kind", kindName(of: line.kind)), ("title", line.title)]
+        pairs.append(("enabled", line.enabled ? "true" : "false"))
+        let (fields, body) = fieldsAndBody(of: line.kind)
+        pairs += fields
+        var text = "---\n"
+        for (key, value) in pairs {
+            text += "\(key): \(headerValue(value))\n"
+        }
+        text += "---\n"
+        if !body.isEmpty {
+            text += "\n\(body)\n"
+        }
+        return text
+    }
+
+    /// The name of the file of line `id`.
+    package static func fileName(of id: String) -> String {
+        "\(id).\(lineExtension)"
+    }
+
+    // MARK: - Manifest
+
+    /// Reads `flow.json`.
+    ///
+    /// Keys other than `name` and `lines` are ignored; a missing `lines` is an empty order.
+    ///
+    /// - Throws: `FlowFileError` when the file is not a JSON object with a string `name`.
+    package static func parseManifest(_ data: Data) throws(FlowFileError) -> FlowManifest {
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw manifestError("not valid JSON")
+        }
+        guard let fields = object as? [String: Any] else { throw manifestError("not a JSON object") }
+        guard let name = fields["name"] as? String else { throw manifestError("missing \"name\"") }
+        guard let lines = fields["lines"] else { return FlowManifest(name: name) }
+        guard let ids = lines as? [String] else { throw manifestError("\"lines\" is not a list of line names") }
+        return FlowManifest(name: name, lines: ids)
+    }
+
+    /// The contents of `flow.json` for `manifest`.
+    package static func serialize(_ manifest: FlowManifest) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // Two plain fields: encoding cannot fail.
+        let data = (try? encoder.encode(ManifestJSON(name: manifest.name, lines: manifest.lines))) ?? Data()
+        return data + Data("\n".utf8)
+    }
+
+    private struct ManifestJSON: Encodable {
+        var name: String
+        var lines: [String]
+    }
+
+    private static func manifestError(_ reason: String) -> FlowFileError {
+        FlowFileError(file: manifestName, problem: .invalidManifest(reason))
+    }
+
+    // MARK: - Kinds
+
+    private enum KindName {
+        static let rule = "rule"
+        static let ruleWhenFits = "rule-when-fits"
+        static let skill = "skill"
+        static let role = "role"
+        static let roleDone = "role-done"
+        static let messageCommand = "message-command"
+        static let toolCheck = "tool-check"
+        static let finishCheck = "finish-check"
+        static let rawHook = "raw-hook"
+        static let plugin = "plugin"
+    }
+
+    /// The `kind` value of a line file.
+    static func kindName(of kind: FlowLine.Kind) -> String {
+        switch kind {
+        case .rule: KindName.rule
+        case .ruleWhenFits: KindName.ruleWhenFits
+        case .skill: KindName.skill
+        case .role: KindName.role
+        case .roleDone: KindName.roleDone
+        case .messageCommand: KindName.messageCommand
+        case .toolCheck: KindName.toolCheck
+        case .finishCheck: KindName.finishCheck
+        case .rawHook: KindName.rawHook
+        case .plugin: KindName.plugin
+        }
+    }
+
+    // One flat case per kind keeps the format readable next to the doc above.
+    // swiftlint:disable:next cyclomatic_complexity
+    private static func parseKind(
+        _ name: String,
+        id: String,
+        header: inout Header,
+        body: String
+    ) throws(FlowFileError) -> FlowLine.Kind {
+        switch name {
+        case KindName.rule:
+            return .rule(text: body)
+        case KindName.ruleWhenFits:
+            return .ruleWhenFits(when: try header.required("when"), text: body)
+        case KindName.skill:
+            let skillName = try header.name("name", default: id)
+            return .skill(FlowSkill(name: skillName, when: try header.required("when"), body: body))
+        case KindName.role:
+            let callItFor = try header.required("call-it-for")
+            let model = try header.choice("model", default: FlowRole.Model.sameAsMain)
+            let access = try header.choice("access", default: FlowRole.Access.readOnly)
+            return .role(FlowRole(callItFor: callItFor, instructions: body, model: model, access: access))
+        case KindName.roleDone:
+            let role = try header.name("role", default: nil)
+            return .roleDone(FlowRoleDone(role: role, command: body, timeLimit: try header.timeLimit()))
+        case KindName.messageCommand:
+            return .messageCommand(FlowCommand(command: body, timeLimit: try header.timeLimit()))
+        case KindName.toolCheck:
+            return .toolCheck(try parseToolCheck(header: &header, body: body))
+        case KindName.finishCheck:
+            return .finishCheck(try parseFinishCheck(header: &header, body: body))
+        case KindName.rawHook:
+            let event = try header.required("event")
+            let matcher = header.optional("matcher") ?? ""
+            let isObject = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) is [String: Any]
+            guard isObject else { throw FlowFileError(file: header.file, problem: .invalidHookJSON) }
+            return .rawHook(FlowRawHook(event: event, matcher: matcher, handler: body))
+        case KindName.plugin:
+            let plugin = try header.required("plugin")
+            guard body.isEmpty else { throw FlowFileError(file: header.file, problem: .unexpectedBody(kind: name)) }
+            return .plugin(name: plugin)
+        default:
+            throw FlowFileError(file: header.file, problem: .unknownValue(key: "kind", value: name))
+        }
+    }
+
+    private enum ToolActionName: String {
+        case command, reminder
+    }
+
+    private enum CheckActionName: String {
+        case command, reminder
+        case handTo = "hand-to"
+    }
+
+    private static func parseToolCheck(header: inout Header, body: String) throws(FlowFileError) -> FlowToolCheck {
+        let timing = try header.requiredChoice("timing", as: FlowToolCheck.Timing.self)
+        let tools = try header.required("tools")
+        let action: FlowCheckAction =
+            switch try header.requiredChoice("action", as: ToolActionName.self) {
+            case .command: .command(body)
+            case .reminder: .reminder(body)
+            }
+        return FlowToolCheck(timing: timing, tools: tools, action: action, timeLimit: try header.timeLimit())
+    }
+
+    private static func parseFinishCheck(header: inout Header, body: String) throws(FlowFileError) -> FlowFinishCheck {
+        let condition = try header.choice("condition", default: FlowFinishCheck.Condition.always)
+        let actionName = try header.requiredChoice("action", as: CheckActionName.self)
+        let action: FlowFinishCheck.Action
+        switch actionName {
+        case .command: action = .command(body)
+        case .reminder: action = .reminder(body)
+        case .handTo: action = .handTo(role: try header.name("role", default: nil), message: body)
+        }
+        if actionName != .handTo, header.optional("role") != nil {
+            throw FlowFileError(file: header.file, problem: .roleWithoutHandTo)
+        }
+        return FlowFinishCheck(condition: condition, action: action, timeLimit: try header.timeLimit())
+    }
+
+    /// The kind's header fields in file order, and its text below the header.
+    private static func fieldsAndBody(of kind: FlowLine.Kind) -> ([(String, String)], String) {
+        switch kind {
+        case .rule(let text):
+            return ([], text)
+        case .ruleWhenFits(let when, let text):
+            return ([("when", when)], text)
+        case .skill(let skill):
+            return ([("name", skill.name), ("when", skill.when)], skill.body)
+        case .role(let role):
+            let fields = [
+                ("call-it-for", role.callItFor), ("model", role.model.rawValue), ("access", role.access.rawValue),
+            ]
+            return (fields, role.instructions)
+        case .roleDone(let done):
+            return ([("role", done.role), timeLimitField(done.timeLimit)], done.command)
+        case .messageCommand(let command):
+            return ([timeLimitField(command.timeLimit)], command.command)
+        case .toolCheck(let check):
+            return fieldsAndBody(of: check)
+        case .finishCheck(let check):
+            return fieldsAndBody(of: check)
+        case .rawHook(let hook):
+            return ([("event", hook.event), ("matcher", hook.matcher)], hook.handler)
+        case .plugin(let name):
+            return ([("plugin", name)], "")
+        }
+    }
+
+    private static func fieldsAndBody(of check: FlowToolCheck) -> ([(String, String)], String) {
+        let (action, text) =
+            switch check.action {
+            case .command(let command): (ToolActionName.command, command)
+            case .reminder(let reminder): (ToolActionName.reminder, reminder)
+            }
+        let fields = [
+            ("timing", check.timing.rawValue), ("tools", check.tools), ("action", action.rawValue),
+            timeLimitField(check.timeLimit),
+        ]
+        return (fields, text)
+    }
+
+    private static func fieldsAndBody(of check: FlowFinishCheck) -> ([(String, String)], String) {
+        var fields = [("condition", check.condition.rawValue)]
+        let text: String
+        switch check.action {
+        case .command(let command):
+            fields.append(("action", CheckActionName.command.rawValue))
+            text = command
+        case .reminder(let reminder):
+            fields.append(("action", CheckActionName.reminder.rawValue))
+            text = reminder
+        case .handTo(let role, let message):
+            fields += [("action", CheckActionName.handTo.rawValue), ("role", role)]
+            text = message
+        }
+        fields.append(timeLimitField(check.timeLimit))
+        return (fields, text)
+    }
+
+    private static func timeLimitField(_ limit: Duration) -> (String, String) {
+        ("time-limit", String(limit.components.seconds))
+    }
+
+    // MARK: - Header syntax
+
+    /// Splits a line file into header pairs and the trimmed text below the header.
+    private static func split(_ text: String, file: String) throws(FlowFileError) -> ([(String, String)], String) {
+        var normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        if normalized.hasPrefix("\u{FEFF}") {
+            normalized.removeFirst()
+        }
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else {
+            throw FlowFileError(file: file, problem: .noHeader)
+        }
+        guard
+            let close = lines.indices.dropFirst().first(where: {
+                lines[$0].trimmingCharacters(in: .whitespaces) == "---"
+            })
+        else {
+            throw FlowFileError(file: file, problem: .unclosedHeader)
+        }
+        var pairs: [(String, String)] = []
+        for index in 1..<close {
+            let line = lines[index]
+            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            guard let colon = line.firstIndex(of: ":") else {
+                throw FlowFileError(file: file, problem: .malformedLine(number: index + 1, text: String(line)))
+            }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            guard isKey(key) else {
+                throw FlowFileError(file: file, problem: .malformedLine(number: index + 1, text: String(line)))
+            }
+            pairs.append((key, unquoted(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))))
+        }
+        let body = lines[(close + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+        return (pairs, body)
+    }
+
+    private static func isKey(_ key: String) -> Bool {
+        guard let first = key.unicodeScalars.first, ("a"..."z").contains(first) else { return false }
+        return key.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+    }
+
+    private static func unquoted(_ value: String) -> String {
+        guard value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") else { return value }
+        return String(value.dropFirst().dropLast())
+    }
+
+    /// `value` as one header line, quoted when reading it back would otherwise change it.
+    private static func headerValue(_ value: String) -> String {
+        let single = value.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ")
+        let needsQuotes =
+            single.isEmpty || single != single.trimmingCharacters(in: .whitespaces)
+            || (single.count >= 2 && single.hasPrefix("\"") && single.hasSuffix("\""))
+        return needsQuotes ? "\"\(single)\"" : single
+    }
+
+    /// Header values of one file, tracking which keys the kind used.
+    private struct Header {
+        let file: String
+        private var values: [String: String] = [:]
+        private var order: [String] = []
+        private var used: Set<String> = []
+
+        init(file: String, pairs: [(String, String)]) throws(FlowFileError) {
+            self.file = file
+            for (key, value) in pairs {
+                guard values[key] == nil else { throw FlowFileError(file: file, problem: .duplicateKey(key)) }
+                values[key] = value
+                order.append(key)
+            }
+        }
+
+        mutating func optional(_ key: String) -> String? {
+            used.insert(key)
+            return values[key]
+        }
+
+        mutating func required(_ key: String) throws(FlowFileError) -> String {
+            guard let value = optional(key) else { throw FlowFileError(file: file, problem: .missingKey(key)) }
+            return value
+        }
+
+        mutating func bool(_ key: String, default fallback: Bool) throws(FlowFileError) -> Bool {
+            switch optional(key) {
+            case nil: return fallback
+            case "true": return true
+            case "false": return false
+            case let value?: throw FlowFileError(file: file, problem: .notBoolean(key: key, value: value))
+            }
+        }
+
+        mutating func choice<Value: RawRepresentable<String>>(
+            _ key: String,
+            default fallback: Value
+        ) throws(FlowFileError) -> Value {
+            guard let raw = optional(key) else { return fallback }
+            guard let value = Value(rawValue: raw) else {
+                throw FlowFileError(file: file, problem: .unknownValue(key: key, value: raw))
+            }
+            return value
+        }
+
+        /// A value from a fixed list that the file must set.
+        mutating func requiredChoice<Value: RawRepresentable<String>>(
+            _ key: String,
+            as _: Value.Type
+        ) throws(FlowFileError) -> Value {
+            let raw = try required(key)
+            guard let value = Value(rawValue: raw) else {
+                throw FlowFileError(file: file, problem: .unknownValue(key: key, value: raw))
+            }
+            return value
+        }
+
+        /// A kebab-case name; `nil` default makes the key required.
+        mutating func name(_ key: String, default fallback: String?) throws(FlowFileError) -> String {
+            let value: String
+            if let fallback {
+                value = optional(key) ?? fallback
+            } else {
+                value = try required(key)
+            }
+            guard FlowSlug.isValid(value) else {
+                throw FlowFileError(file: file, problem: .invalidName(key: key, value: value))
+            }
+            return value
+        }
+
+        mutating func timeLimit() throws(FlowFileError) -> Duration {
+            guard let raw = optional("time-limit") else { return FlowLine.defaultTimeLimit }
+            guard let seconds = Int64(raw), seconds >= 1, seconds <= FlowLine.maxTimeLimit.components.seconds else {
+                throw FlowFileError(file: file, problem: .invalidTimeLimit(raw))
+            }
+            return .seconds(seconds)
+        }
+
+        func checkAllUsed(kind: String) throws(FlowFileError) {
+            if let unknown = order.first(where: { !used.contains($0) }) {
+                throw FlowFileError(file: file, problem: .unknownKey(key: unknown, kind: kind))
+            }
+        }
+    }
+}
