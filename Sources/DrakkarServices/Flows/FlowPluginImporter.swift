@@ -579,7 +579,8 @@ package actor FlowPluginImporter: FlowPluginImports {
             directoryHint: .isDirectory
         )
         do {
-            try FlowPluginWriter.write(FlowPluginExport.allFiles(of: flow, imported: imported, label: label), into: staging)
+            let files = FlowPluginExport.allFiles(of: flow, imported: imported, label: label)
+            try FlowPluginWriter.write(files, into: staging)
             // rename(2) would replace an empty folder made meanwhile; the check above already asked.
             guard rename(staging.path(percentEncoded: false), path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

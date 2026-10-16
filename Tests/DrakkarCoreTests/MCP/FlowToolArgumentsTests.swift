@@ -90,7 +90,8 @@ struct FlowToolArgumentsTests {
     func lineSet() throws {
         var rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
         rule.set = "planning"
-        let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."]).line(id: "plan", replacing: rule)
+        let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])
+            .line(id: "plan", replacing: rule)
         #expect(skill.set == "planning")
         let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build"])
             .line(id: "plan", replacing: rule)

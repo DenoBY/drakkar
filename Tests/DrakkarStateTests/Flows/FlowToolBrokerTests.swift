@@ -254,7 +254,8 @@ struct FlowToolBrokerTests {
         let created = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning", "about": "Plan first."])
         #expect(!created.isError, "\(created.text)")
         #expect(try json(created)["set"]?.stringValue == "planning")
-        #expect(fixture.flows.flow("default")?.sets == [FlowSet(id: "planning", name: "Planning", about: "Plan first.")])
+        let planning = FlowSet(id: "planning", name: "Planning", about: "Plan first.")
+        #expect(fixture.flows.flow("default")?.sets == [planning])
         let notice = try #require(fixture.flows.notices.last)
         #expect(notice.title == "claude created a set · Planning" && !notice.awaitsAllow && notice.line == nil)
         let sets = try json(await fixture.call(FlowMCPTools.flowGet))["sets"]?.arrayValue
