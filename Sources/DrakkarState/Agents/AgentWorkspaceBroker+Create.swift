@@ -5,11 +5,21 @@ import Foundation
 extension AgentWorkspaceBroker {
     static let creationOff = "Creating workspaces is turned off in Drakkar Settings."
 
+    /// How long a finished call is kept, so the same call repeated gets its workspaces back.
+    static let retryWindow = Duration.seconds(600)
+
     /// `create_workspaces`: one child workspace of the caller's per task, all at once.
     ///
-    /// The text is a JSON array with one object per task, in the order given; when the caller's folder
-    /// holds uncommitted changes a line after it says the new workspaces start without them.
-    func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo) async -> MCPToolResult {
+    /// Answers as soon as every task's worktree is added (or its creation failed), long before a slow
+    /// setup ends: those tasks report `setting_up` or `waiting_for_setup_approval`, and their copies,
+    /// setups and agents go on in the project. The same call from the same agent while it runs, or
+    /// within ``retryWindow`` after, gets the same workspaces with their current status instead of new
+    /// ones: a retry after a dropped connection makes no duplicates.
+    ///
+    /// The text is a JSON array with one object per task, in the order given; a line after it explains
+    /// the statuses still in progress, and when the caller's folder holds uncommitted changes a line
+    /// says the new workspaces start without them.
+    func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
         let tasks: [WorkspaceTaskArguments]
         switch WorkspaceTaskArguments.parse(arguments) {
@@ -17,15 +27,41 @@ extension AgentWorkspaceBroker {
         case .failure(let error): return .error(error.message)
         }
         let project = info.project
-        let parent = info.workspace
-        let fromParent = tasks.contains { $0.base == .parent }
-        let leftBehind = fromParent ? await uncommittedNote(of: parent, in: project) : nil
-        let results = await project.newChildWorkspaces(parent: parent, requests: tasks.map(Self.request(from:)))
-        let entries = results.map { entry(of: $0, caller: project) }
+        let requests = tasks.map(Self.request(from:))
+        let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: requests)
+        forgetOldCreationCalls()
+        let call: CreationCall
+        if let earlier = creationCalls[key] {
+            call = earlier
+        } else {
+            // Kept before the first await: the same call arriving meanwhile joins this one.
+            call = CreationCall(count: requests.count)
+            creationCalls[key] = call
+            let fromParent = tasks.contains { $0.base == .parent }
+            call.leftBehind = fromParent ? await uncommittedNote(of: info.workspace, in: project) : nil
+            call.start(project: project, parent: info.workspace, requests: requests)
+        }
+        await call.answer()
+        let states = call.states
+        let entries = states.map { entry(of: $0, caller: project) }
         var text = Self.text(of: .array(entries))
-        let made = results.contains { (try? $0.get()) != nil }
-        if made, let leftBehind { text += "\n" + leftBehind }
+        let made = states.contains(where: \.isMade)
+        if states.contains(where: \.isInProgress) { text += "\n" + Self.inProgressNote }
+        if made, let leftBehind = call.leftBehind { text += "\n" + leftBehind }
         return MCPToolResult(text: text, isError: !made)
+    }
+
+    private static let inProgressNote =
+        "setting_up: the worktree exists and its files are copied or its setup runs; its agent starts when that "
+        + "ends. waiting_for_setup_approval: the user is asked to approve the repository's setup first. "
+        + "workspace_status tells how each one gets on."
+
+    /// Drops the calls that ended longer than ``retryWindow`` ago.
+    private func forgetOldCreationCalls() {
+        let now = ContinuousClock.now
+        creationCalls = creationCalls.filter { _, call in
+            call.endedAt.map { now - $0 < Self.retryWindow } ?? true
+        }
     }
 
     private static func request(from task: WorkspaceTaskArguments) -> ChildWorkspaceRequest {
@@ -47,11 +83,24 @@ extension AgentWorkspaceBroker {
 
     /// One task's object: `{workspace, name, branch, path, status, project?, linked?}`, or
     /// `{status: failed, error}`.
-    private func entry(of result: ChildWorkspaceResult, caller: ProjectStore) -> LSPAny {
-        switch result {
-        case .failure(let failure):
+    private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
+        switch state {
+        case .added(let added):
+            var object: [String: LSPAny] = [
+                "workspace": .string(added.id),
+                "name": .string(added.name),
+                "branch": .string(added.branch),
+                "path": .string(WorkspaceEnvironment.path(of: added.path)),
+                "status": .string(added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up"),
+            ]
+            if added.project !== caller { object["project"] = .string(added.project.project.name) }
+            if !added.linkedPaths.isEmpty {
+                object["linked"] = .array(added.linkedPaths.map { .string(WorkspaceEnvironment.path(of: $0)) })
+            }
+            return .object(object)
+        case .finished(.failure(let failure)):
             return ["status": "failed", "error": .string(failure.message)]
-        case .success(let child):
+        case .finished(.success(let child)):
             let store = app?.projects.first { $0.workspaces.contains { $0 === child.workspace } }
             var object: [String: LSPAny] = [
                 "workspace": .string(store.map { id(of: child.workspace, in: $0) } ?? child.workspace.folderName),
@@ -69,9 +118,10 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// `created`, `setting_up`, `waiting_for_setup_approval` or `setup_failed`.
+    /// `created`, `setting_up`, `waiting_for_setup_approval` or `setup_failed`, as the workspace is now:
+    /// a repeated call may come long after the child was made.
     private static func status(of child: ChildWorkspace, in store: ProjectStore?) -> String {
-        switch child.stage {
+        switch store?.agentStage(of: child.workspace) ?? child.stage {
         case .waitingForSetupApproval: return "waiting_for_setup_approval"
         case .setupFailed: return "setup_failed"
         case .agentStarted:

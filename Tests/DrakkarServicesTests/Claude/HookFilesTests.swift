@@ -1,0 +1,35 @@
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Hook files")
+struct HookFilesTests {
+    private func endpoint() throws -> HookEndpoint {
+        HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:49152/hook")), token: "secret")
+    }
+
+    @Test("Hooks, MCP config and shim are written; the shim passes the MCP config")
+    func all() throws {
+        let temp = try TempFolder()
+        let folder = AppSupportFolder(url: temp.url)
+        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        #expect(files.settings == folder.file(HookSettings.fileName))
+        #expect(files.mcpConfig == folder.file(MCPConfig.fileName))
+        let shim = try String(contentsOf: temp.url.appending(path: "bin/claude"), encoding: .utf8)
+        #expect(shim.contains(MCPConfig.fileName))
+    }
+
+    @Test("An MCP config that cannot be written leaves the tools out; the hooks and the shim are still written")
+    func mcpConfigFails() throws {
+        let temp = try TempFolder()
+        // A folder squatting on the file's name makes the write fail.
+        _ = try temp.folder(MCPConfig.fileName + "/inside")
+        let folder = AppSupportFolder(url: temp.url)
+        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        #expect(files.mcpConfig == nil)
+        #expect(FileManager.default.fileExists(atPath: files.settings.path(percentEncoded: false)))
+        let shim = try String(contentsOf: temp.url.appending(path: "bin/claude"), encoding: .utf8)
+        #expect(!shim.contains("--mcp-config"))
+    }
+}

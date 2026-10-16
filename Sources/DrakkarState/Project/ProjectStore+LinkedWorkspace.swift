@@ -30,10 +30,15 @@ extension ProjectStore {
     /// projects' rows appear in their windows when they are open, else when they open next. When any
     /// project refuses, what the others made is removed again; nothing is shown, the caller decides.
     ///
-    /// - Parameter request: Branch, base, task and the other projects; `alsoIn` names projects other
-    ///   than this one.
+    /// - Parameters:
+    ///   - request: Branch, base, task and the other projects; `alsoIn` names projects other than this one.
+    ///   - onAdded: Called with every member's workspace, this project's first, once all are added,
+    ///     while files are still copied and setups run; it may come after the creation has returned.
     /// - Returns: This project's member, or why nothing was made; `.refused` carries the rolled back card.
-    func createLinkedWorkspace(_ request: NewWorkspaceRequest) async -> WorkspaceCreationResult {
+    func createLinkedWorkspace(
+        _ request: NewWorkspaceRequest,
+        onAdded: (@MainActor @Sendable ([Workspace]) -> Void)? = nil
+    ) async -> WorkspaceCreationResult {
         let others = request.alsoIn.map(\.projectRoot)
         let branch = Self.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
@@ -64,7 +69,8 @@ extension ProjectStore {
                 options,
                 progress: { [weak self] copied in
                     Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
-                }
+                },
+                added: Self.hop(onAdded)
             )
             guard let model = adoptLink(created, options: options, request: request, pending: pending.id) else {
                 return .failure(.unavailable("The linked workspace has no member here."))
@@ -222,6 +228,7 @@ extension ProjectStore {
                     task: options.task,
                     createdBy: options.createdBy
                 )
+                store.forgetWorkspaceState(at: made.workspace.path)
                 store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
                 store.reportProblems(of: made)
                 // The agent runs here; the other project only answers for its own setup.
@@ -233,6 +240,8 @@ extension ProjectStore {
         }
         guard let primary = created.members.first else { return nil }
         workspaceGeneration += 1
+        // Nothing kept for an earlier workspace at this path belongs to this one.
+        forgetWorkspaceState(at: primary.workspace.path)
         let model = adoptCreated(
             primary.workspace,
             linkID: link.id,

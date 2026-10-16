@@ -143,7 +143,7 @@ private final class TwoRepositories {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: DiskProbe(),
-                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: GitWorktreeInventory(
                     git: client,

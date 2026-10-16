@@ -73,6 +73,24 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace {
+        try await create(
+            options,
+            in: project,
+            layout: layout,
+            preferences: preferences,
+            progress: progress,
+            added: nil
+        )
+    }
+
+    package func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (Workspace) -> Void)?
+    ) async throws -> CreatedWorkspace {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
@@ -80,6 +98,7 @@ package struct GitWorktreeManager: WorktreeManager {
         let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
         }
+        added?(workspace)
         return await prepare(workspace, ports: block, in: project, preferences: preferences, progress: progress)
     }
 

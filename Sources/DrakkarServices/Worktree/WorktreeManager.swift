@@ -309,6 +309,20 @@ package protocol WorktreeManager: Sendable {
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace
 
+    /// Creates a workspace as `create(_:in:layout:preferences:progress:)` does and says when its
+    /// worktree is added, before anything is copied or run.
+    ///
+    /// - Parameter added: Called once, off the main actor, with the workspace as soon as its worktree
+    ///   and marker are there; not called when the creation fails before that.
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (Workspace) -> Void)?
+    ) async throws -> CreatedWorkspace
+
     /// Runs the project's setup command in an existing workspace, such as after the user approved it.
     ///
     /// - Returns: How the command ended, `nil` when the project has none.
@@ -388,6 +402,17 @@ package protocol WorktreeManager: Sendable {
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws(LinkedCreationError) -> CreatedLink
 
+    /// Creates a linked workspace as `createLinked(_:progress:)` does and says when every member's
+    /// worktree is added, before anything is copied or run.
+    ///
+    /// - Parameter added: Called once, off the main actor, with each member's workspace in the order
+    ///   of the options as soon as all of them are added; not called when the creation fails.
+    func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable ([Workspace]) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink
+
     /// Writes the link a worktree belongs to into its marker; a worktree without a marker is left alone.
     ///
     /// - Parameters:
@@ -412,6 +437,32 @@ package protocol WorktreeManager: Sendable {
 }
 
 extension WorktreeManager {
+    /// Creates the workspace and says it was added once all of it is done: for managers that add,
+    /// copy and set up in one step.
+    package func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (Workspace) -> Void)?
+    ) async throws -> CreatedWorkspace {
+        let created = try await create(options, in: project, layout: layout, preferences: preferences, progress: progress)
+        added?(created.workspace)
+        return created
+    }
+
+    /// Creates the linked workspace and says it was added once all of it is done.
+    package func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable ([Workspace]) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
+        let created = try await createLinked(options, progress: progress)
+        added?(created.members.map(\.workspace))
+        return created
+    }
+
     /// Gives no ports: for managers whose workspaces have no markers.
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
         [:]

@@ -45,7 +45,7 @@ final class GitHarness {
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
-                writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: folder) }
+                writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: folder)) }
             )
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))

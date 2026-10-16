@@ -101,6 +101,11 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity = SubagentActivity()
+    /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
+    ///
+    /// One set for all projects: linked workspaces share `<root>/links`, which every project counts
+    /// among its used names, so two projects creating at once could otherwise pick the same name.
+    @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -158,11 +163,11 @@ package final class AppStore {
     private static func makeLauncher(_ services: StoreServices) async -> ClaudeLauncher? {
         do {
             let endpoint = try await services.hookServer.start()
-            let file = try services.writeHookSettings(endpoint)
+            let files = try services.writeHookSettings(endpoint)
             return ClaudeLauncher(
                 endpoint: endpoint,
-                settingsFile: file,
-                mcpConfigFile: services.mcpConfigFile,
+                settingsFile: files.settings,
+                mcpConfigFile: files.mcpConfig,
                 environment: services.environment
             )
         } catch {

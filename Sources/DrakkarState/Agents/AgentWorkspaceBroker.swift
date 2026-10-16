@@ -11,6 +11,9 @@ import Foundation
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
+    /// `create_workspaces` calls still creating or ended within ``retryWindow``, so a repeated call
+    /// makes no duplicates.
+    var creationCalls: [CreationCall.Key: CreationCall] = [:]
 
     init(app: AppStore) {
         self.app = app
@@ -59,7 +62,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.workspaceInfo:
             return MCPToolResult(text: Self.text(of: workspaceInfo(info)))
         case DrakkarMCPTools.createWorkspaces:
-            return await createWorkspaces(arguments, for: info)
+            return await createWorkspaces(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.listWorkspaces:
             return listWorkspaces(for: info)
         case DrakkarMCPTools.workspaceStatus:

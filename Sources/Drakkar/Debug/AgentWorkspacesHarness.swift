@@ -44,7 +44,7 @@ final class AgentWorkspacesHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in URL(filePath: "/dev/null") }
+            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)

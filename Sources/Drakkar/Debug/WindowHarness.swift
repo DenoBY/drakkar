@@ -570,7 +570,7 @@ private final class DemoServices: Sendable {
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in URL(filePath: "/dev/null") },
+            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: worktrees,
             occupancy: DemoOccupancy()
         )

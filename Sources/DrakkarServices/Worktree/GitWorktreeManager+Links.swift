@@ -31,6 +31,14 @@ extension GitWorktreeManager {
         _ options: LinkedWorkspaceOptions,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws(LinkedCreationError) -> CreatedLink {
+        try await createLinked(options, progress: progress, added: nil)
+    }
+
+    package func createLinked(
+        _ options: LinkedWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added report: (@Sendable ([Workspace]) -> Void)?
+    ) async throws(LinkedCreationError) -> CreatedLink {
         let members = options.members
         guard let root = options.primary.layout.root else {
             throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
@@ -48,6 +56,7 @@ extension GitWorktreeManager {
             try await addLinkedWorktrees(options, root: root)
         }
         let (name, branch) = (added.name, added.branch)
+        report?(added.folders.map { Workspace(name: name, path: $0, branch: branch, isMain: false) })
         var created: [CreatedWorkspace] = []
         var copied = CopyProgress()
         for (index, (member, folder)) in zip(members, added.folders).enumerated() {

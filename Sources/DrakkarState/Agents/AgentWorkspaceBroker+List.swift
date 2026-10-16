@@ -41,6 +41,11 @@ extension AgentWorkspaceBroker {
         else { return .error("`workspace` is required: an id such as ws-4, as list_workspaces gives it.") }
         let project = info.project
         guard let workspace = find(name, in: project) else {
+            if let creating = project.creatingWorkspaces.first(where: { pending in
+                [pending.name, pending.title].contains { $0?.caseInsensitiveCompare(name) == .orderedSame }
+            }) {
+                return MCPToolResult(text: Self.text(of: Self.facts(ofCreating: creating)))
+            }
             return .error("No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces.")
         }
         var object = facts(of: workspace, in: project)
@@ -57,6 +62,22 @@ extension AgentWorkspaceBroker {
             object["parent"] = .string(id(of: parent, in: project))
         }
         return MCPToolResult(text: Self.text(of: .object(object)))
+    }
+
+    /// What is known of a workspace still being created: its worktree exists, files are copied or its
+    /// setup runs, and its agent has not started.
+    private static func facts(ofCreating pending: PendingWorkspace) -> LSPAny {
+        var object: [String: LSPAny] = [
+            "workspace": .string(pending.name),
+            "name": .string(pending.title ?? pending.name),
+            "status": "setting_up",
+            "created_by": .string(pending.createdBy.rawValue),
+            "agent": "not running",
+            "setup": "running",
+            "merged": false,
+        ]
+        if let copied = pending.progress?.files { object["copied_files"] = .number(Double(copied)) }
+        return .object(object)
     }
 
     /// The workspace of `project` that `name` names: its id, folder, name or branch.

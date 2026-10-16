@@ -78,6 +78,20 @@ extension ProjectStore {
         setupStatuses[PathKey.normalized(path)] = status
     }
 
+    /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
+    /// path: its agent's task, its setup strip and running setup, its place in "Run this setup?".
+    ///
+    /// A `ws-N` path is used again once its folder is gone, so none of this may outlive the workspace.
+    func forgetWorkspaceState(at path: URL) {
+        let key = PathKey.normalized(path)
+        agentTasks[key] = nil
+        if setupStatuses[key] != nil { setupStatuses[key] = nil }
+        if runningSetups[key] != nil { runningSetups[key] = nil }
+        portsAsked.remove(key)
+        let approvals = setupApprovals.compactMap { $0.without(key) }
+        if approvals != setupApprovals { setupApprovals = approvals }
+    }
+
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
     ///
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip; a setup
@@ -169,7 +183,9 @@ extension ProjectStore {
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     private func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
         if agent == .claude, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
-            if let task = agentTasks.removeValue(forKey: PathKey.normalized(path)) {
+            let task = agentTasks.removeValue(forKey: PathKey.normalized(path))
+            // A task kept for an earlier workspace at this path is not this one's.
+            if let task, task.workspace === workspace(of: tab) {
                 pane.kind = .claude
                 launch(pane, start: task.start)
             } else {
@@ -186,14 +202,13 @@ extension ProjectStore {
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let key = PathKey.normalized(path)
+        guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         runningSetups[key] = Self.firstCommand(of: workspaceSettings().setup)
         let outcome = await services.worktrees.setup(path, in: project.root, preferences: preferences)
+        // Re-check after await: the workspace may have been deleted meanwhile, its state with it
+        // (``forgetWorkspaceState(at:)``), and another made at its path.
+        guard workspaces.contains(where: { $0 === workspace }) else { return }
         runningSetups[key] = nil
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }) else {
-            setSetupStatus(nil, at: path)
-            return
-        }
         finishSetup(outcome, in: path, agent: agent, agentRuns: agentRuns)
     }
 
