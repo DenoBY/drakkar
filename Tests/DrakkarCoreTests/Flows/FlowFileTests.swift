@@ -361,6 +361,12 @@ struct FlowFileTests {
                 "reviewer.md: the text below the header is not a JSON object"
             ),
             ("---\nkind: plugin\nplugin: x\n---\nnotes\n", "reviewer.md: a plugin line takes no text below the header"),
+            ("---\nkind: rule\nset: My Set\n---\n", #"reviewer.md: set "My Set" is not kebab-case, like my-name"#),
+            ("---\nkind: plugin\nplugin: x\nset: review\n---\n", #"reviewer.md: a plugin line takes no "set""#),
+            (
+                "---\nkind: role-done\nrole: reviewer\nset: review\n---\nls\n",
+                #"reviewer.md: a role-done line is in its role's set, so it takes no "set""#
+            ),
         ]
     )
     func brokenLine(text: String, message: String) {
@@ -407,6 +413,93 @@ struct FlowFileTests {
         }
     }
 
+    @Test("A line's set is written after enabled, only when it has one, and reads back")
+    func lineSet() throws {
+        let line = FlowLine(id: "a", title: "A", enabled: false, set: "review", kind: .rule(text: "Text."))
+        let text = FlowFile.serialize(line)
+        #expect(text == "---\nkind: rule\ntitle: A\nenabled: false\nset: review\n---\n\nText.\n")
+        #expect(try FlowFile.parseLine(text, id: "a") == line)
+        var outside = line
+        outside.set = nil
+        #expect(!FlowFile.serialize(outside).contains("set:"))
+    }
+
+    @Test("flow.json keeps its sets in order; a flow without sets writes no sets key")
+    func manifestSets() throws {
+        let manifest = FlowManifest(
+            name: "Default",
+            lines: ["reviewer"],
+            sets: [
+                FlowSet(id: "review", name: "Review", about: "Review before finishing", enabled: false),
+                FlowSet(id: "planning", name: "Planning"),
+            ]
+        )
+        let data = FlowFile.serialize(manifest)
+        let expected = """
+            {
+              "lines" : [
+                "reviewer"
+              ],
+              "name" : "Default",
+              "sets" : [
+                {
+                  "about" : "Review before finishing",
+                  "enabled" : false,
+                  "id" : "review",
+                  "name" : "Review"
+                },
+                {
+                  "about" : "",
+                  "enabled" : true,
+                  "id" : "planning",
+                  "name" : "Planning"
+                }
+              ]
+            }
+
+            """
+        #expect(String(bytes: data, encoding: .utf8) == expected)
+        #expect(try FlowFile.parseManifest(data) == manifest)
+        let plain = FlowManifest(name: "Default", lines: ["reviewer"])
+        #expect(!(String(bytes: FlowFile.serialize(plain), encoding: .utf8) ?? "").contains("sets"))
+        let defaults = #"{"name": "W", "sets": [{"id": "a", "name": "A"}]}"#
+        #expect(try FlowFile.parseManifest(Data(defaults.utf8)).sets == [FlowSet(id: "a", name: "A")])
+    }
+
+    @Test("A set flow.json cannot read is left out and reported; the first of two with one id is kept")
+    func badSets() throws {
+        let json = """
+            {"name": "W", "sets": [
+              {"id": "ok", "name": "Ok"},
+              {"name": "No id"},
+              {"id": "no-name"},
+              {"id": "Bad Id", "name": "Bad"},
+              {"id": "ok", "name": "Again"},
+              {"id": "flag", "name": "Flag", "enabled": 1},
+              {"id": "about", "name": "About", "about": 2},
+              "text",
+              {"id": "off", "name": "Off", "enabled": false}
+            ]}
+            """
+        var skipped: [FlowFileError] = []
+        let manifest = try FlowFile.parseManifest(Data(json.utf8), skipped: &skipped)
+        #expect(manifest.sets == [FlowSet(id: "ok", name: "Ok"), FlowSet(id: "off", name: "Off", enabled: false)])
+        #expect(
+            skipped.map(\.description) == [
+                #"flow.json: set 2 has no "id""#,
+                #"flow.json: set "no-name" has no "name""#,
+                #"flow.json: set id "Bad Id" is not kebab-case, like my-set"#,
+                #"flow.json: set "ok" is listed twice; the first one is used"#,
+                #"flow.json: set "flag": "enabled" must be true or false"#,
+                #"flow.json: set "about": "about" is not text"#,
+                "flow.json: set 8 is not a JSON object",
+            ]
+        )
+        #expect(throws: FlowFileError(file: "flow.json", problem: .invalidManifest(#""sets" is not a list of sets"#))) {
+            try FlowFile.parseManifest(Data(#"{"name": "W", "sets": {}}"#.utf8))
+        }
+    }
+
     @Test("A flow keeps the manifest's order, skips ids without a file and puts unlisted lines last by id")
     func order() {
         let lines = ["c", "a", "b", "d"].map { FlowLine(id: $0, title: $0, kind: .rule(text: "")) }
@@ -417,5 +510,10 @@ struct FlowFileTests {
         )
         #expect(flow.lines.map(\.id) == ["b", "c", "a", "d"])
         #expect(flow.manifest == FlowManifest(name: "Work", lines: ["b", "c", "a", "d"]))
+
+        let sets = [FlowSet(id: "review", name: "Review", enabled: false)]
+        let withSets = Flow(slug: "work", manifest: FlowManifest(name: "Work", sets: sets), lines: lines)
+        #expect(withSets.sets == sets)
+        #expect(withSets.manifest.sets == sets)
     }
 }

@@ -8,9 +8,14 @@ import Foundation
 /// are. A skill written as one `<line-id>.md` file before skills were folders is still read.
 /// People edit these files by hand, so the format is small and strict.
 ///
-/// `flow.json` holds the flow's name and the order of its lines:
+/// `flow.json` holds the flow's name, the order of its lines and its sets, if it has any:
 ///
-///     {"lines": ["reviewer", "run-tests"], "name": "Default"}
+///     {"lines": ["reviewer", "run-tests"], "name": "Default",
+///      "sets": [{"about": "Review before finishing", "enabled": true, "id": "review", "name": "Review"}]}
+///
+/// A set needs `id` (kebab-case; lines name the set by it, so renaming the set keeps it) and `name`;
+/// `about` defaults to empty and `enabled` (`true` or `false`) to `true`. A set without them, with a
+/// bad id or with an id listed before is left out and reported; the other sets are read.
 ///
 /// A line file is a header between two `---` lines, then the line's long text:
 ///
@@ -30,7 +35,10 @@ import Foundation
 /// an empty value as `""`). There are no
 /// comments, lists, escapes or multi-line values. An unknown key, a repeated key or a value outside
 /// a key's list is an error. Every kind takes `title` (default: the file name) and `enabled` (`true`
-/// or `false`, default `true`). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
+/// or `false`, default `true`). Every kind but `plugin` and `role-done` takes `set`, the id of a set
+/// in `flow.json`; the line then works only while that set is on, and a line naming a set
+/// `flow.json` does not have does nothing. A `role-done` line is in its role's set and works only
+/// while its role does. `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
 /// command may run is not in these files: Drakkar keeps approvals on this Mac (see
 /// ``FlowLine/approvalText(inFlow:)``), so editing a file cannot approve it. Kinds, their keys and
 /// what the text below the header is:
@@ -90,9 +98,13 @@ package enum FlowFile {
         let kindName = try header.required("kind")
         let title = header.optional("title") ?? id
         let enabled = try header.bool("enabled", default: true)
+        let set = try header.optionalName("set")
         let kind = try parseKind(kindName, id: id, header: &header, body: body)
         try header.checkAllUsed(kind: kindName)
-        return FlowLine(id: id, title: title, enabled: enabled, kind: kind)
+        if set != nil, kindName == KindName.plugin || kindName == KindName.roleDone {
+            throw FlowFileError(file: file, problem: .setNotAllowed(kind: kindName))
+        }
+        return FlowLine(id: id, title: title, enabled: enabled, set: set, kind: kind)
     }
 
     /// The text of a line file for `line`; reading it back gives `line`.
@@ -103,10 +115,14 @@ package enum FlowFile {
 
     /// Returns the header pairs and the text of the file of `line`.
     ///
-    /// Pairs are in file order: `kind`, `title`, `enabled`, then the kind's keys.
+    /// Pairs are in file order: `kind`, `title`, `enabled`, `set` when the line has one, then the
+    /// kind's keys.
     package static func fields(of line: FlowLine) -> (header: [(String, String)], text: String) {
         var pairs: [(String, String)] = [("kind", kindName(of: line.kind)), ("title", line.title)]
         pairs.append(("enabled", line.enabled ? "true" : "false"))
+        if let set = line.set {
+            pairs.append(("set", set))
+        }
         let (fields, body) = fieldsAndBody(of: line.kind)
         return (pairs + fields, body)
     }
@@ -135,10 +151,28 @@ package enum FlowFile {
 
     /// Reads `flow.json`.
     ///
-    /// Keys other than `name` and `lines` are ignored; a missing `lines` is an empty order.
+    /// Keys other than `name`, `lines` and `sets` are ignored; a missing `lines` is an empty order, a
+    /// missing `sets` no sets.
     ///
     /// - Throws: `FlowFileError` when the file is not a JSON object with a string `name`.
     package static func parseManifest(_ data: Data) throws(FlowFileError) -> FlowManifest {
+        var skipped: [FlowFileError] = []
+        return try parseManifest(data, skipped: &skipped)
+    }
+
+    /// Reads `flow.json`, leaving out the sets that cannot be read.
+    ///
+    /// - Parameters:
+    ///   - data: The file's bytes.
+    ///   - skipped: Gets one error per set left out: without `id` or `name`, with a bad id, or with an
+    ///     id listed before (the first one is kept).
+    /// - Returns: The manifest with the sets that read.
+    /// - Throws: `FlowFileError` when the file is not a JSON object with a string `name`, or its
+    ///   `lines` or `sets` is not a list.
+    package static func parseManifest(
+        _ data: Data,
+        skipped: inout [FlowFileError]
+    ) throws(FlowFileError) -> FlowManifest {
         let object: Any
         do {
             object = try JSONSerialization.jsonObject(with: data)
@@ -147,23 +181,80 @@ package enum FlowFile {
         }
         guard let fields = object as? [String: Any] else { throw manifestError("not a JSON object") }
         guard let name = fields["name"] as? String else { throw manifestError("missing \"name\"") }
-        guard let lines = fields["lines"] else { return FlowManifest(name: name) }
-        guard let ids = lines as? [String] else { throw manifestError("\"lines\" is not a list of line names") }
-        return FlowManifest(name: name, lines: ids)
+        var ids: [String] = []
+        if let lines = fields["lines"] {
+            guard let list = lines as? [String] else { throw manifestError("\"lines\" is not a list of line names") }
+            ids = list
+        }
+        var sets: [FlowSet] = []
+        if let records = fields["sets"] {
+            guard let list = records as? [Any] else { throw manifestError("\"sets\" is not a list of sets") }
+            for (index, record) in list.enumerated() {
+                do throws(FlowFileError) {
+                    let set = try parseSet(record, number: index + 1)
+                    guard !sets.contains(where: { $0.id == set.id }) else {
+                        throw setError("set \"\(set.id)\" is listed twice; the first one is used")
+                    }
+                    sets.append(set)
+                } catch {
+                    skipped.append(error)
+                }
+            }
+        }
+        return FlowManifest(name: name, lines: ids, sets: sets)
     }
 
-    /// The contents of `flow.json` for `manifest`.
+    /// The contents of `flow.json` for `manifest`; `sets` only when it has any, so a flow without
+    /// sets keeps the file it had.
     package static func serialize(_ manifest: FlowManifest) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        // Two plain fields: encoding cannot fail.
-        let data = (try? encoder.encode(ManifestJSON(name: manifest.name, lines: manifest.lines))) ?? Data()
+        let sets = manifest.sets.map { SetJSON(id: $0.id, name: $0.name, about: $0.about, enabled: $0.enabled) }
+        let json = ManifestJSON(name: manifest.name, lines: manifest.lines, sets: sets.isEmpty ? nil : sets)
+        // Plain fields: encoding cannot fail.
+        let data = (try? encoder.encode(json)) ?? Data()
         return data + Data("\n".utf8)
     }
 
     private struct ManifestJSON: Encodable {
         var name: String
         var lines: [String]
+        var sets: [SetJSON]?
+    }
+
+    private struct SetJSON: Encodable {
+        var id: String
+        var name: String
+        var about: String
+        var enabled: Bool
+    }
+
+    /// One entry of `sets`; `number` counts from 1 and names an entry without an id.
+    private static func parseSet(_ record: Any, number: Int) throws(FlowFileError) -> FlowSet {
+        guard let fields = record as? [String: Any] else { throw setError("set \(number) is not a JSON object") }
+        guard let id = fields["id"] as? String else { throw setError("set \(number) has no \"id\"") }
+        guard FlowSlug.isValid(id) else { throw setError("set id \"\(id)\" is not kebab-case, like my-set") }
+        guard let name = fields["name"] as? String,
+            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw setError("set \"\(id)\" has no \"name\"") }
+        var about = ""
+        if let value = fields["about"] {
+            guard let text = value as? String else { throw setError("set \"\(id)\": \"about\" is not text") }
+            about = text
+        }
+        var enabled = true
+        if let value = fields["enabled"] {
+            // JSONSerialization reads 0 and 1 as numbers that also cast to Bool; only true and false count.
+            guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                throw setError("set \"\(id)\": \"enabled\" must be true or false")
+            }
+            enabled = flag.boolValue
+        }
+        return FlowSet(id: id, name: name, about: about, enabled: enabled)
+    }
+
+    private static func setError(_ reason: String) -> FlowFileError {
+        FlowFileError(file: manifestName, problem: .invalidSet(reason))
     }
 
     private static func manifestError(_ reason: String) -> FlowFileError {
@@ -466,6 +557,15 @@ package enum FlowFile {
             } else {
                 value = try required(key)
             }
+            guard FlowSlug.isValid(value) else {
+                throw FlowFileError(file: file, problem: .invalidName(key: key, value: value))
+            }
+            return value
+        }
+
+        /// A kebab-case name the file may leave out.
+        mutating func optionalName(_ key: String) throws(FlowFileError) -> String? {
+            guard let value = optional(key) else { return nil }
             guard FlowSlug.isValid(value) else {
                 throw FlowFileError(file: file, problem: .invalidName(key: key, value: value))
             }

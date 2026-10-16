@@ -27,6 +27,11 @@ package struct FlowFileError: Error, Sendable, Hashable, CustomStringConvertible
         case unexpectedBody(kind: String)
         case invalidHookJSON
         case invalidManifest(String)
+        /// A set in `flow.json` that is left out, such as one without an id; the rest of the file is read.
+        case invalidSet(String)
+        /// `set` in a line that cannot be in a set of its own: a plugin, or a "when the role finishes"
+        /// line, which is in its role's set.
+        case setNotAllowed(kind: String)
         /// A `SKILL.md` in a line's folder that is not a skill: only a skill is a folder.
         case notSkillInFolder(kind: String)
         /// A skill folder with more than `files` files or `megabytes` MB besides `SKILL.md`.
@@ -62,6 +67,11 @@ package struct FlowFileError: Error, Sendable, Hashable, CustomStringConvertible
         case .unexpectedBody(let kind): "a \(kind) line takes no text below the header"
         case .invalidHookJSON: "the text below the header is not a JSON object"
         case .invalidManifest(let reason): reason
+        case .invalidSet(let reason): reason
+        case .setNotAllowed(let kind):
+            kind == "role-done"
+                ? "a role-done line is in its role's set, so it takes no \"set\""
+                : "a \(kind) line takes no \"set\""
         case .notSkillInFolder(let kind): "a folder holds a skill, so its SKILL.md must be kind skill, not \(kind)"
         case .skillFolderTooBig(let files, let megabytes):
             "the skill folder holds more than \(files) files or \(megabytes) MB; move some out"
