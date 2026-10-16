@@ -406,11 +406,16 @@ package actor FlowPluginImporter: FlowPluginImports {
     package static func contents(of folder: URL) throws(FlowPluginError) -> FlowPluginContents {
         guard let manifest = data(folder, ".claude-plugin/plugin.json") else { throw .noManifest }
         var contents = FlowPluginContents(name: try FlowPluginContents.name(fromManifest: manifest))
-        let skills = entries(folder, "skills").filter {
-            data(folder, "skills/\($0)/SKILL.md") != nil
+        contents.skills = entries(folder, "skills").compactMap { item(folder, "skills/\($0)/SKILL.md", fallback: $0) }
+        for command in markdownFiles(in: folder.appending(path: "commands")) {
+            let name = String(command.dropLast(3))
+            // Claude Code names a command after its file, whatever its header says.
+            guard let found = item(folder, "commands/\(command)", fallback: name) else { continue }
+            contents.skills.append(FlowPluginItem(name: name, description: found.description))
         }
-        contents.skills = skills.count + markdownFiles(in: folder.appending(path: "commands")).count
-        contents.agents = entries(folder, "agents").filter { $0.hasSuffix(".md") }.count
+        contents.agents = entries(folder, "agents").filter { $0.hasSuffix(".md") }.compactMap {
+            item(folder, "agents/\($0)", fallback: String($0.dropLast(3)))
+        }
         for hooks in componentFiles("hooks", manifest: manifest, folder: folder, standard: "hooks/hooks.json") {
             contents.hooks += FlowPluginContents.hooks(from: hooks)
         }
@@ -498,6 +503,12 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     private static func data(_ folder: URL, _ path: String) -> Data? {
         FileManager.default.contents(atPath: folder.appending(path: path).path(percentEncoded: false))
+    }
+
+    /// The skill, command or agent in the file at `path`, `nil` when there is no file.
+    private static func item(_ folder: URL, _ path: String, fallback: String) -> FlowPluginItem? {
+        guard let data = data(folder, path) else { return nil }
+        return FlowPluginItem(markdown: String(data: data, encoding: .utf8) ?? "", fallback: fallback)
     }
 
     /// The home folder without a trailing slash, for `~` in a source's text.
