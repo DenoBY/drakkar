@@ -124,6 +124,10 @@ package struct GitWorktreeManager: WorktreeManager {
         let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
         if let root = layout.root {
             try Self.prepareRoot(root)
+            // A Location inside the repository: its workspaces and copies are not the main checkout's work.
+            if let folder = layout.rootFolder(inside: project) {
+                try await excludeFromStatus(folder, in: project)
+            }
         } else {
             try await excludeFromStatus(layout.legacyFolder, in: project)
         }
@@ -476,35 +480,16 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as
     /// untracked files of the main checkout.
+    ///
+    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be read or written.
     private func excludeFromStatus(_ folder: String, in project: URL) async throws {
         let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
-        let pattern = "/\(folder.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/"
-        let fileManager = FileManager.default
-        var current = ""
-        if fileManager.fileExists(atPath: exclude.path(percentEncoded: false)) {
-            do {
-                current = try String(contentsOf: exclude, encoding: .utf8)
-            } catch {
-                throw WorktreeError.fileOperationFailed(
-                    path: exclude.path(percentEncoded: false),
-                    reason: error.localizedDescription
-                )
-            }
-        }
-        let lines = current.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        let equivalents = [
-            pattern, String(pattern.dropFirst()), String(pattern.dropLast()), String(pattern.dropFirst().dropLast()),
-        ]
-        guard !lines.contains(where: equivalents.contains) else { return }
-        let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
         do {
-            try fileManager.createDirectory(at: exclude.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data((current + separator + pattern + "\n").utf8).write(to: exclude, options: .atomic)
-        } catch {
-            throw WorktreeError.fileOperationFailed(
-                path: exclude.path(percentEncoded: false),
-                reason: error.localizedDescription
-            )
+            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+        } catch WorkspaceFilesError.readFailed(let path, let reason) {
+            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
+        } catch WorkspaceFilesError.writeFailed(let path, let reason) {
+            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
         }
     }
 
