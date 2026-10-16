@@ -111,7 +111,11 @@ struct FlowsPageTests {
     func notes() {
         let empty = Flow(slug: "a", name: "A")
         let full = Flow(slug: "b", name: "B", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: ""))])
-        #expect(FlowsPage.listNote(of: empty, isDefault: true, projects: ["x"]) == "default · x")
+        #expect(FlowsPage.listNote(of: empty, isDefault: true, projects: ["x"]) == "all projects")
+        #expect(
+            FlowsPage.listNote(of: empty, isDefault: true, projects: [], elsewhere: ["drakkar", "familiar"])
+                == "all projects except drakkar, familiar"
+        )
         #expect(FlowsPage.listNote(of: empty, isDefault: false, projects: []) == "empty")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: []) == "not used")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: ["x", "y"]) == "x, y")
