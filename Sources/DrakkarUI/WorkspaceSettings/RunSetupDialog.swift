@@ -168,9 +168,7 @@ enum RunSetupDialog {
 
     /// The folder of the agent that asked for the batch, `ws-3`; `nil` when a person made them.
     private static func creator(of approval: SetupApproval, project: ProjectStore) -> String? {
-        guard let first = project.workspace(at: approval.workspace), first.createdBy == .agent else { return nil }
-        guard let parent = project.parentWorkspace(of: first) else { return project.mainName }
-        return parent.folderName
+        project.workspace(at: approval.workspace).flatMap(project.creatorName(of:))
     }
 
     /// Show output on the Setup failed strip: the end of what the setup printed.

@@ -69,15 +69,28 @@ struct LinkChipContent: Equatable {
     var additions: Int?
     var deletions: Int?
 
-    /// True when the other half has no changes yet: the chip is outlined and dimmed.
-    var isEmpty: Bool {
-        (additions ?? 0) == 0 && (deletions ?? 0) == 0
+    /// True when the other half's project is not open, so its changes are not known.
+    var isUnknown: Bool {
+        additions == nil && deletions == nil
     }
 
-    /// `frontend: +54 −2 · Open in frontend`.
+    /// True when the other half is known to have no changes yet: the chip is outlined and dimmed.
+    var isEmpty: Bool {
+        !isUnknown && (additions ?? 0) == 0 && (deletions ?? 0) == 0
+    }
+
+    /// True when the chip shows the other half's counts.
+    var showsCounts: Bool {
+        !isUnknown && !isEmpty
+    }
+
+    /// `frontend: +54 −2 · Open in frontend`; `frontend: not open · Open in frontend` while Drakkar
+    /// does not know.
     var hint: String {
         let counts: String
-        if isEmpty {
+        if isUnknown {
+            counts = "not open"
+        } else if isEmpty {
             counts = "no changes"
         } else {
             let added = (additions ?? 0) > 0 ? "+\(additions ?? 0)" : ""
@@ -126,8 +139,8 @@ final class LinkChip: Surface {
     func show(_ content: LinkChipContent) {
         name.stringValue = content.project ?? ""
         name.isHidden = content.project == nil
-        counts.isHidden = content.isEmpty
-        if !content.isEmpty {
+        counts.isHidden = !content.showsCounts
+        if content.showsCounts {
             let font = DesignTokens.Text.monoSmall.nsFont
             let text = RichText.counts(content.additions ?? 0, content.deletions ?? 0, font: font)
             counts.attributedStringValue = text.value

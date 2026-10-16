@@ -160,6 +160,9 @@ package final class WorkspacesSidebar: FlippedView {
         // The sidebar sizes this view to its content: opening a group of copies changes no store, so
         // nothing else would make it measure again.
         enclosingScrollView?.superview?.needsLayout = true
+        if let handed = project.app?.takeRowClick(in: project) {
+            clickRow(handed, project: project)
+        }
     }
 
     private func renderWorkspaces(
@@ -181,11 +184,8 @@ package final class WorkspacesSidebar: FlippedView {
             return
         }
         workspacesTitle.text = "WORKSPACES"
-        let listed = project.workspaces.count - Self.mainChildren(of: project).count
-        workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         order.append(Slot(workspacesTitle, WorkspacesSidebarMetrics.labelHeight, WorkspacesSidebarMetrics.sectionGap))
-        noWorkspaces.isHidden = listed > 0 || !project.creatingWorkspaces.isEmpty
-        if !noWorkspaces.isHidden { order.append(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0)) }
+        let firstRow = order.count
 
         let alive = Set(project.workspaces.map(\.path))
         for (path, row) in rows where !alive.contains(path) {
@@ -207,22 +207,32 @@ package final class WorkspacesSidebar: FlippedView {
             elsewhereRows[path] = nil
         }
         appendPending(project, into: &order)
+        // The rows this section shows, those of other projects' children and of the ones being made
+        // included (`Main.dc.html`, "Proposal — agent workspaces", blocks 2 and 3).
+        let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
+        workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
+        // A workspace whose ws-N is still being picked has no row yet.
+        noWorkspaces.isHidden = listed > 0 || project.creatingWorkspaces.contains { $0.name.isEmpty }
+        if !noWorkspaces.isHidden {
+            order.insert(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0), at: firstRow)
+        }
         order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
         appendExternal(project: project, activeTab: activeTab, into: &order)
     }
 
-    /// The workspaces being created at the top of the list and the card of one that could not be;
-    /// those made under a listed workspace stand under it.
+    /// The workspaces being created at the end of the list and the card of one that could not be;
+    /// those made under a listed workspace stand under it, those an agent in the main checkout asked
+    /// for under main.
     private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
-        // The name is not known until the next free ws-N comes back.
-        let named = project.creatingWorkspaces.filter { !$0.name.isEmpty }
+        let named = Self.namedPending(of: project)
         let alive = Set(named.map(\.id))
         for (id, row) in creatingRows where !alive.contains(id) {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
         let listed = Set(project.workspaces.map { LinkNames.pathKey($0.path) })
-        for pending in named where pending.parent.map({ !listed.contains(LinkNames.pathKey($0)) }) ?? true {
+        for pending in named where !Self.isUnderMain(pending) {
+            guard pending.parent.map({ !listed.contains(LinkNames.pathKey($0)) }) ?? true else { continue }
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.workspaceError {
@@ -234,14 +244,26 @@ package final class WorkspacesSidebar: FlippedView {
         }
     }
 
-    /// The "creating…" row of a workspace being made: a child one has a grey ring and "by claude"
-    /// (`Main.dc.html`, "Proposal — agent workspaces", block 2).
+    /// The workspaces being made that have a row: the name is not known until the next free ws-N
+    /// comes back.
+    private static func namedPending(of project: ProjectStore) -> [PendingWorkspace] {
+        project.creatingWorkspaces.filter { !$0.name.isEmpty }
+    }
+
+    /// True for a workspace being made that an agent in the main checkout asked for: it stands where
+    /// it will live, under YOUR BRANCH.
+    private static func isUnderMain(_ pending: PendingWorkspace) -> Bool {
+        pending.createdBy == .agent && pending.parent == nil
+    }
+
+    /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring and
+    /// "by claude" (`Main.dc.html`, "Proposal — agent workspaces", block 2).
     private func pendingRow(_ pending: PendingWorkspace, depth: Int) -> Slot {
         let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
         var content = WorkspaceRowContent(
             name: pending.rowName,
             note: pending.note,
-            status: pending.parent == nil ? .working : .idle,
+            status: pending.createdBy == .agent ? .idle : .working,
             noteColor: Theme.Color.textMuted,
             isCurrent: false,
             diff: nil,
@@ -295,6 +317,9 @@ package final class WorkspacesSidebar: FlippedView {
             appendWorkspace(workspace, depth: 1, context: context, into: &order, shown: &shown)
             appendChildren(of: workspace, depth: 2, context: context, into: &order, shown: &shown)
         }
+        for pending in Self.namedPending(of: project) where Self.isUnderMain(pending) {
+            order.append(pendingRow(pending, depth: 1))
+        }
     }
 
     /// The row of a listed workspace with what stands under it: its actions, tabs and agents' copies.
@@ -307,8 +332,10 @@ package final class WorkspacesSidebar: FlippedView {
     ) {
         let project = context.project
         let status = project.status(of: workspace)
+        let indent = WorkspaceRowContent.indent(ofDepth: depth)
         if workspace.path == context.renamingPath {
             let row = renameRow?.1 ?? makeRenameRow(workspace, status: status.dotStyle)
+            row.depthIndent = indent
             order.append(Slot(row, row.height(forWidth: bounds.width), 0))
             rows[workspace.path]?.isHidden = true
             return
@@ -324,6 +351,7 @@ package final class WorkspacesSidebar: FlippedView {
                 : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
         )
         order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+        let under = order.count
         if isMissing {
             order.append(missingActions(for: workspace, project: project))
         } else if let actions = unlinkedActions(for: workspace, project: project) {
@@ -331,6 +359,9 @@ package final class WorkspacesSidebar: FlippedView {
         }
         appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
         appendAgentCopies(of: workspace, project: project, into: &order)
+        for slot in order[under...] {
+            (slot.view as? DepthIndented)?.depthIndent = indent
+        }
     }
 
     /// The children of `workspace`, nested, then those being made under it.
@@ -362,7 +393,8 @@ package final class WorkspacesSidebar: FlippedView {
     }
 
     /// A child that lives only in another repository of a linked parent: dimmed, its project's tag in
-    /// place of the counts, `claude in frontend · working`; a click opens it in that project.
+    /// place of the counts, `claude in frontend · working`; a click switches to that project and
+    /// clicks its row there.
     private func elsewhereRow(_ child: ChildRow, depth: Int) -> Slot {
         let store = child.project
         let workspace = child.workspace
@@ -390,8 +422,7 @@ package final class WorkspacesSidebar: FlippedView {
         let row = WorkspaceRowView()
         row.onOpen = { [weak store, weak workspace] in
             guard let store, let workspace else { return }
-            store.app?.select(store)
-            store.open(workspace)
+            store.app?.handRowClick(workspace, to: store)
         }
         elsewhereRows[workspace.path] = row
         addSubview(row)
@@ -409,8 +440,8 @@ package final class WorkspacesSidebar: FlippedView {
             lines.append(task)
         }
         lines.append("\(workspace.branch ?? workspace.folderName) · from \(parentName)")
-        if workspace.createdBy == .agent {
-            lines.append("Created by claude in \(parent?.folderName ?? parentName)")
+        if let creator = project.creatorName(of: workspace) {
+            lines.append("Created by claude in \(creator)")
         }
         return lines.joined(separator: "\n")
     }
@@ -434,7 +465,7 @@ package final class WorkspacesSidebar: FlippedView {
         }
     }
 
-    /// What a workspace row shows: name, note, status and its diff against main.
+    /// What a workspace row shows: name, note, status and its diff against the branch it merges into.
     private func rowContent(
         _ workspace: WorkspaceModel,
         status: AgentStatus,
@@ -711,9 +742,9 @@ package final class WorkspacesSidebar: FlippedView {
         let branch = workspace.branch ?? workspace.folderName
         let hooks = self.hooks
         let openHint = "Switch to the ✻ \(workspace.name) tab"
-        let reviewHint = "Changes of \(workspace.name) against main"
-        let pushHint = "git push -u origin \(branch)"
         let mergeTarget = project.mergeTarget(of: workspace)
+        let reviewHint = "Changes of \(workspace.name) against \(mergeTarget.name)"
+        let pushHint = "git push -u origin \(branch)"
         let mergeInto = mergeTarget.isParent ? mergeTarget.name : "main"
         let entries: [MenuEntry] =
             [

@@ -260,6 +260,30 @@ private final class MergeDialog {
         update()
     }
 
+    /// The line under "Delete workspace after merge" with the current ticks.
+    private func afterText() -> (String, RGBA) {
+        var losses: [String] = []
+        if facts.unsentNotes > 0 {
+            losses.append(ReviewNaming.plural(facts.unsentNotes, "unsent note", "unsent notes"))
+        }
+        if !facts.uncommittedInWorkspace.isEmpty {
+            losses.append(facts.uncommittedInWorkspace.joined(separator: ", ") + " (uncommitted)")
+        }
+        let name = facts.workspace.name
+        if deleteAfter {
+            return losses.isEmpty
+                ? ("Removes the folder, the branch and the ✻ \(name) tab.", Theme.Color.textMuted)
+                : ("Lost after the merge: " + losses.joined(separator: " and ") + ".", Theme.Color.statusWaiting)
+        }
+        // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be
+        // lost (SEC-5); a squash leaves the branch's own commits outside the target.
+        if facts.workspace.createdBy == .agent, way != .squash {
+            let removal = "Off: Drakkar removes it once it is clean and its claude is idle, with Undo."
+            return (removal, Theme.Color.textMuted)
+        }
+        return ("Off: the workspace and ✻ \(name) stay; the branch is merged.", Theme.Color.textMuted)
+    }
+
     private func update() {
         let commits = ReviewNaming.plural(facts.commits.count, "commit", "commits")
         for (index, button) in ways.enumerated() {
@@ -274,24 +298,9 @@ private final class MergeDialog {
             case .squash: "Turns the \(commits) into one new commit on \(facts.target), titled after the session."
             case .rebase: "Replays the \(commits) on top of \(facts.target): straight history, no merge commit."
             }
-        var losses: [String] = []
-        if facts.unsentNotes > 0 {
-            losses.append(ReviewNaming.plural(facts.unsentNotes, "unsent note", "unsent notes"))
-        }
-        if !facts.uncommittedInWorkspace.isEmpty {
-            losses.append(facts.uncommittedInWorkspace.joined(separator: ", ") + " (uncommitted)")
-        }
-        let name = facts.workspace.name
-        if deleteAfter {
-            afterHint.stringValue =
-                losses.isEmpty
-                ? "Removes the folder, the branch and the ✻ \(name) tab."
-                : "Lost after the merge: " + losses.joined(separator: " and ") + "."
-            afterHint.color = losses.isEmpty ? Theme.Color.textMuted : Theme.Color.statusWaiting
-        } else {
-            afterHint.stringValue = "Off: the workspace and ✻ \(name) stay; the branch is merged."
-            afterHint.color = Theme.Color.textMuted
-        }
+        let (after, afterColor) = afterText()
+        afterHint.stringValue = after
+        afterHint.color = afterColor
         run.title =
             switch way {
             case .mergeCommit: "Merge"

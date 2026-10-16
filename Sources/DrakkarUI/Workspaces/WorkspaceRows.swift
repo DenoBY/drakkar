@@ -53,6 +53,11 @@ struct WorkspaceRowContent: Equatable {
     /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
     var elsewhere: String?
 
+    /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
+    static func indent(ofDepth depth: Int) -> CGFloat {
+        CGFloat(depth) * RowMetrics.childIndent
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
@@ -290,9 +295,19 @@ package enum CountFit: Equatable {
     }
 }
 
+/// A row that stands under a workspace and moves in with it when that workspace is a child.
+@MainActor
+protocol DepthIndented: AnyObject {
+    /// The indent of the workspace above, ``WorkspaceRowContent/indent(ofDepth:)``.
+    var depthIndent: CGFloat { get set }
+}
+
 /// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ● working`.
-package final class TabRowView: Surface {
+package final class TabRowView: Surface, DepthIndented {
     var onOpen: (() -> Void)?
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
     private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     private let trailing = StatusWordView(diameter: Metrics.dotMedium)
@@ -338,14 +353,15 @@ package final class TabRowView: Surface {
         super.layout()
         typealias Dims = RowMetrics
         let height = bounds.height
-        place(glyph, x: Dims.tabIndent, height: height, width: Dims.glyphWidth)
+        let tabIndent = depthIndent + Dims.tabIndent
+        place(glyph, x: tabIndent, height: height, width: Dims.glyphWidth)
         var right = bounds.width - DesignTokens.Space.s10
         if !trailing.isHidden {
             let width = trailing.intrinsicContentSize.width
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + DesignTokens.Space.s8
         }
-        let nameX = Dims.tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
+        let nameX = tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
         count.isHidden = true
         if !countText.isEmpty {
             let gap = DesignTokens.Space.s8
@@ -380,9 +396,12 @@ package final class TabRowView: Surface {
 }
 
 /// The row of a workspace whose name is being edited.
-package final class WorkspaceRenameRow: Surface {
+package final class WorkspaceRenameRow: Surface, DepthIndented {
     let field: InlineRenameField
     private let dot: StatusDotView
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
 
     init(name: String, status: DotStyle) {
         field = InlineRenameField(text: name, note: "The tab and the list change; the branch and folder stay.")
@@ -397,7 +416,7 @@ package final class WorkspaceRenameRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private var textX: CGFloat { RowMetrics.padding * 2 + RowMetrics.dotGap }
+    private var textX: CGFloat { depthIndent + RowMetrics.padding * 2 + RowMetrics.dotGap }
 
     func height(forWidth width: CGFloat) -> CGFloat {
         RowMetrics.renameTop + field.height(forWidth: width - textX - RowMetrics.padding) + RowMetrics.renameBottom
@@ -407,7 +426,12 @@ package final class WorkspaceRenameRow: Surface {
         super.layout()
         typealias Dims = RowMetrics
         let dotSize = Metrics.dotLarge
-        dot.frame = NSRect(x: Dims.padding, y: Dims.renameTop + Dims.renameDotTop, width: dotSize, height: dotSize)
+        dot.frame = NSRect(
+            x: depthIndent + Dims.padding,
+            y: Dims.renameTop + Dims.renameDotTop,
+            width: dotSize,
+            height: dotSize
+        )
         field.frame = NSRect(
             x: textX - Dims.renameFieldPull,
             y: Dims.renameTop,

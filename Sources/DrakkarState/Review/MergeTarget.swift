@@ -70,16 +70,28 @@ extension ProjectStore {
             target: target,
             task: marker?.task,
             createdBy: marker?.createdBy ?? .user,
-            parentName: marker.map(creatorFolderName(of:))
+            parentName: marker.map { creatorFolderName(parent: $0.parent.map(Self.folderURL)) }
         )
     }
 
-    /// The folder the agent that asked for a workspace worked in: its parent's `ws-N`, the main
-    /// checkout's branch without a parent.
-    private func creatorFolderName(of marker: DrakkarWorktreeMarker) -> String {
-        guard let parent = marker.parent else { return mainName }
-        let key = PathKey.normalized(URL(filePath: parent, directoryHint: .isDirectory))
-        return copies.first { PathKey.normalized($0.path) == key }?.folderName
-            ?? URL(filePath: parent, directoryHint: .isDirectory).lastPathComponent
+    /// The folder of the agent that asked for `workspace`, the `X` of "Created by claude in X"; `nil`
+    /// for one a person made.
+    ///
+    /// The one answer the row's hint, Run this setup? and the merge message give: the parent's `ws-N`
+    /// while it is listed and after it is gone, the main checkout's branch for an agent there.
+    package func creatorName(of workspace: WorkspaceModel) -> String? {
+        guard workspace.createdBy == .agent else { return nil }
+        return creatorFolderName(parent: workspace.markerParent)
+    }
+
+    private func creatorFolderName(parent: URL?) -> String {
+        guard let parent else { return mainName }
+        let key = PathKey.normalized(parent)
+        if key == PathKey.normalized(main.path) { return mainName }
+        return copies.first { PathKey.normalized($0.path) == key }?.folderName ?? parent.lastPathComponent
+    }
+
+    private static func folderURL(_ path: String) -> URL {
+        URL(filePath: path, directoryHint: .isDirectory)
     }
 }

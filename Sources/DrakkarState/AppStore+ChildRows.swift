@@ -11,7 +11,35 @@ package struct ChildRow {
     package let isElsewhere: Bool
 }
 
+/// A row click for the sidebar of another project: a child row that lives there, or a linked
+/// workspace's primary half.
+package struct HandedRowClick: Hashable, Sendable {
+    /// ``ProjectStore/id`` of the project whose sidebar takes it.
+    package let project: URL
+    /// The folder of the clicked row's workspace.
+    package let workspace: URL
+}
+
 extension AppStore {
+    /// Shows `project` in Workspaces and hands its sidebar a click on the row of `workspace`.
+    ///
+    /// That sidebar clicks the row as the user would, so a row without tabs gets its menu there
+    /// instead of an agent started (`Main.dc.html`, "row menu without tabs").
+    package func handRowClick(_ workspace: WorkspaceModel, to project: ProjectStore) {
+        select(project)
+        project.show(.workspaces)
+        handedRowClick = HandedRowClick(project: project.id, workspace: workspace.path)
+    }
+
+    /// The workspace whose row click was handed to `project`; the click is cleared as it is taken.
+    ///
+    /// - Returns: `nil` when no click waits for `project` or its workspace is gone.
+    package func takeRowClick(in project: ProjectStore) -> WorkspaceModel? {
+        guard let click = handedRowClick, click.project == project.id else { return nil }
+        handedRowClick = nil
+        return project.listedWorkspace(at: click.workspace)
+    }
+
     /// The rows under `workspace` in the sidebar of `project`.
     ///
     /// For a workspace that is not linked they are its children. A linked parent shows the children of
