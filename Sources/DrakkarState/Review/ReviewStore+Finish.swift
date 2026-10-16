@@ -261,7 +261,7 @@ extension ReviewStore {
             )
         case .merged(_, let uncommitted):
             closeDialog(ifStill: generation)
-            await markMerged(workspace)
+            await markMerged(workspace, into: facts.into)
             let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
             var stash: String?
             if case .keptInStash(let commit) = uncommitted { stash = commit }
@@ -428,12 +428,15 @@ extension ReviewStore {
         return nil
     }
 
-    /// Remembers the branch tip that went in, so the row says "merged" until the branch moves.
-    private func markMerged(_ workspace: WorkspaceModel) async {
+    /// Remembers the branch tip that went in and the target's commit that holds it, so the row says
+    /// "merged" until the branch moves on or the target loses that commit.
+    private func markMerged(_ workspace: WorkspaceModel, into target: MergeTarget) async {
         guard let project else { return }
         do {
-            let tip = try await project.services.git.status(in: workspace.path).head
-            workspace.markMerged(tip: tip)
+            let git = project.services.git
+            let tip = try await git.status(in: workspace.path).head
+            let commit = try await git.status(in: target.folder).head
+            workspace.markMerged(tip: tip, commit: commit)
         } catch {
             Self.log.error("Reading the merged tip failed: \(String(describing: error), privacy: .private)")
         }
