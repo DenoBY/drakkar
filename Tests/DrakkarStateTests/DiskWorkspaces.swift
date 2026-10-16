@@ -39,6 +39,8 @@ final class DiskWorkspaces {
     let claudeHome: ClaudeHome
     let appState = FakeAppState()
     let settings = FakeSettings()
+    /// Finds `claude` at `/bin/claude` until a test says it is missing.
+    let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
     /// The services' hook server, process runner and file watcher; a silent fake, the harness's runner
@@ -79,7 +81,7 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            ).watching(with: fileWatcher).locating(with: locator)
         )
         center = Self.reviewCenter()
         for name in repositories {
@@ -144,7 +146,7 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            ).watching(with: fileWatcher).locating(with: locator)
         )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
@@ -338,6 +340,13 @@ extension StoreServices {
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        return services
+    }
+
+    /// The services with `locator` in place of theirs.
+    fileprivate func locating(with locator: any ClaudeLocator) -> StoreServices {
+        var services = self
+        services.claudeLocator = locator
         return services
     }
 }

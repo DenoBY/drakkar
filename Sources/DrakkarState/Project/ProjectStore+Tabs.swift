@@ -360,11 +360,16 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Starts claude again in the pane: the same session when it has one, a new one otherwise.
+    /// Starts claude again in the pane: the start that could not run, the same session when it has
+    /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
         pane.kind = .claude
         let start: ClaudeStart =
-            if pane.hasTranscript, let session = pane.sessionID { .resume(sessionID: session) } else {
+            if let unlaunched = pane.unlaunchedStart {
+                unlaunched
+            } else if pane.hasTranscript, let session = pane.sessionID {
+                .resume(sessionID: session)
+            } else {
                 .new(sessionID: UUID())
             }
         launch(pane, start: start)
