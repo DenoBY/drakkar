@@ -404,8 +404,15 @@ final class DeleteDialog {
     }
 
     /// What happens to the branch with the current ticks.
+    ///
+    /// A branch that stays under children that stay is no lost work: its commits are in theirs
+    /// (`ReviewRollback.dc.html`, "Proposal — agent workspaces").
     private func branchState() -> (String, RGBA) {
-        branchState(merged: isBranchMerged, base: facts.target)
+        let kept = keptChildren
+        if !kept.isEmpty, !isBranchMerged, !losesBranch {
+            return ("kept · in " + kept.map(\.name).joined(separator: ", "), Theme.Color.textMuted)
+        }
+        return branchState(merged: isBranchMerged, base: facts.target)
     }
 
     /// What happens to a branch measured against `base`; a linked workspace names the base of each.

@@ -65,6 +65,10 @@ enum ReviewMetrics {
     static let targetRowRight: CGFloat = 8
     static let targetRowGap: CGFloat = 10
     static let targetNoteLine: CGFloat = 16
+    /// A child workspace sits one step in, `padding-left: 28px` against 8, with "by claude" 8 before the
+    /// counts (`Git.dc.html`, "Proposal — agent workspaces", block 1).
+    static let targetChildIndent: CGFloat = 20
+    static let targetByAgentGap: CGFloat = 8
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.
     static let targetStatHeight: CGFloat = 24
     static let targetStatPadding: CGFloat = 6

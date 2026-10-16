@@ -140,8 +140,11 @@ final class CopyStateView: FlippedView {
 
 /// `⑂ N agent worktrees` under a workspace or YOUR BRANCH: a chevron, the count and, while closed,
 /// the most important state of the copies.
-final class WorktreeGroupRow: Surface {
+final class WorktreeGroupRow: Surface, DepthIndented {
     var onToggle: (() -> Void)?
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
     private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
     private let title = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
@@ -173,8 +176,9 @@ final class WorktreeGroupRow: Surface {
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
         let chevronTop = (height - Dims.chevronSize) / 2
-        chevron.frame = NSRect(x: Dims.chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
-        let iconX = Dims.chevronX + Dims.chevronSize + Dims.chevronGap + Dims.gap
+        let chevronX = depthIndent + Dims.chevronX
+        chevron.frame = NSRect(x: chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
+        let iconX = chevronX + Dims.chevronSize + Dims.chevronGap + Dims.gap
         let iconTop = (height - Dims.iconSize) / 2
         let iconInset = (Dims.iconColumn - Dims.iconSize) / 2
         icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
@@ -196,8 +200,11 @@ final class WorktreeGroupRow: Surface {
 }
 
 /// One agent's copy under an open `⑂` row: icon, folder name in mono, state.
-final class AgentCopyRow: Surface {
+final class AgentCopyRow: Surface, DepthIndented {
     var onOpen: (() -> Void)?
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
@@ -229,8 +236,9 @@ final class AgentCopyRow: Surface {
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
         let inset = (Dims.iconColumn - Dims.iconSize) / 2
+        let copyIndent = depthIndent + Dims.copyIndent
         icon.frame = NSRect(
-            x: Dims.copyIndent + inset,
+            x: copyIndent + inset,
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize
@@ -238,7 +246,7 @@ final class AgentCopyRow: Surface {
         let width = state.intrinsicContentSize.width
         let right = bounds.width - Dims.rightPadding
         state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-        let nameX = Dims.copyIndent + Dims.iconColumn + Dims.gap
+        let nameX = copyIndent + Dims.iconColumn + Dims.gap
         place(name, x: nameX, height: height, width: max(0, right - width - Dims.gap - nameX))
     }
 
@@ -265,12 +273,15 @@ struct RowAction {
 
 /// Accent links under a row, wrapping onto a second line in a narrow sidebar:
 /// `Review  Send to claude  Delete…`, `Forget  Show in Finder`.
-final class RowActionsView: FlippedView {
-    private let indent: CGFloat
+final class RowActionsView: FlippedView, DepthIndented {
+    private let baseIndent: CGFloat
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
     private var buttons: [ChromeButton] = []
 
     init(indent: CGFloat) {
-        self.indent = indent
+        baseIndent = indent
         super.init(frame: .zero)
     }
 
@@ -301,6 +312,7 @@ final class RowActionsView: FlippedView {
     /// The links' frames from the left edge, wrapped at `width`.
     private func frames(forWidth width: CGFloat) -> [NSRect] {
         typealias Dims = WorktreeRowMetrics
+        let indent = depthIndent + baseIndent
         var x = indent
         var y: CGFloat = 0
         return buttons.map { button in
