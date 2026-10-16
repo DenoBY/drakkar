@@ -84,10 +84,7 @@ package final class WindowCoordinator {
         if let project {
             controller = controllers.values.first { $0.model.projects.contains { $0 === project } }
         } else {
-            controller =
-                NSApp.orderedWindows.lazy.compactMap { window in
-                    self.controllers.values.first { $0.window === window }
-                }.first ?? controllers.values.first
+            controller = frontmostController
         }
         guard let controller, let target = project ?? controller.project,
             let pane = target.openShellOnTheRight()
@@ -96,6 +93,24 @@ package final class WindowCoordinator {
         bringForward(target, in: controller)
         pool.typeAtPrompt(command, in: pane, project: target)
         return target.project.name
+    }
+
+    /// Edit with the agent on Settings › Flows: opens a tab of `agent` about flow `flowName` in the
+    /// main checkout of the frontmost project window's project; the window comes to the front.
+    ///
+    /// - Returns: The project's name and the tab; `nil` when no project is open.
+    package func editFlow(_ flowName: String, with agent: AgentKind) -> (project: String, tab: UUID)? {
+        guard let controller = frontmostController, let project = controller.project else { return nil }
+        let tab = project.startFlowEditor(flowName: flowName, agent: agent)
+        bringForward(project, in: controller)
+        return (project.project.name, tab.id)
+    }
+
+    /// The project window nearest the front, even while Settings is the key window.
+    private var frontmostController: ProjectWindowController? {
+        NSApp.orderedWindows.lazy.compactMap { window in
+            self.controllers.values.first { $0.window === window }
+        }.first ?? controllers.values.first
     }
 
     /// Shows a project's Workspace settings over its window and brings the window forward.

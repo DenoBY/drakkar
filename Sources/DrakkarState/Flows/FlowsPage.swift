@@ -327,6 +327,7 @@ package enum FlowsPage {
         case .writeFailed(let path, let reason):
             message = reason
             file = URL(filePath: path)
+        case .changedSince: message = "it changed since it was shown; look at it again"
         case nil: message = error.localizedDescription
         }
         return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)
@@ -408,6 +409,20 @@ package enum FlowsPage {
         }
         if !projects.isEmpty { return projects.joined(separator: ", ") }
         return flow.lines.contains(where: \.enabled) ? "not used" : "empty"
+    }
+
+    /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`, or
+    /// `changed outside Drakkar · waiting for Allow` when no agent's tool call wrote it.
+    ///
+    /// - Parameter author: The agent from ``FlowsStore/waitingAuthor(of:in:)``.
+    /// - Returns: The detail shown right of the line.
+    package static func waitingText(author: String?) -> String {
+        "\(author.map { "added by \($0)" } ?? "changed outside Drakkar") · waiting for Allow"
+    }
+
+    /// The tooltip of a waiting line's switch.
+    package static func waitingSwitchHelp(author: String?) -> String {
+        "Allow it first: " + (author.map { "\($0) added it" } ?? "it was changed outside Drakkar")
     }
 
     /// Where the flow is used, under its name.

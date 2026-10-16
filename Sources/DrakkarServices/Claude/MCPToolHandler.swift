@@ -17,7 +17,7 @@ package protocol MCPToolHandler: Sendable {
     /// Runs a tool for the agent in the pane `agentID`.
     ///
     /// - Parameters:
-    ///   - tool: One of `DrakkarMCPTools.names`.
+    ///   - tool: One of `DrakkarMCPTools.names` or `FlowMCPTools.names`.
     ///   - arguments: The `arguments` object as the agent sent it, unchecked.
     ///   - agentID: The pane id from `X-Drakkar-Agent`.
     /// - Returns: The result; an unknown pane or bad arguments give an error result for the agent.
@@ -68,7 +68,9 @@ struct MCPResponder: Sendable {
             return HTTPStatus.ok.response(json: body)
         case .listTools(let id):
             // Before the store is ready the agent still learns the tools; calls say to wait.
-            let list = await handler?.tools() ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes)
+            let list =
+                await handler?.tools()
+                ?? DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes) + FlowMCPTools.definitions()
             return HTTPStatus.ok.response(json: MCPProtocol.toolsResponse(id: id, tools: list))
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult

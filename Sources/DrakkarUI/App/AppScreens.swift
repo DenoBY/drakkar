@@ -68,9 +68,16 @@ package final class AppScreens {
     // MARK: - Settings
 
     /// Opens Settings on `page` (`agents`, `general`…), or on the page it had for `nil`.
-    package func openSettings(page: String?) {
+    ///
+    /// - Parameters:
+    ///   - page: The page's raw value.
+    ///   - flow: On Settings › Flows, the flow to show (slug) and the line to open in it.
+    package func openSettings(page: String?, flow: (slug: String, line: String?)? = nil) {
         let controller = settingsWindow ?? SettingsWindowController(model: settingsModel)
         settingsWindow = controller
+        if let flow {
+            settingsModel.flowsPage.show(flow: flow.slug, line: flow.line)
+        }
         controller.present(page: page.flatMap(SettingsPage.init(rawValue:)))
     }
 

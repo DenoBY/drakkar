@@ -9,12 +9,14 @@ import Foundation
 /// Welcome, the first run and Settings in the states the boards draw, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
-/// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
+/// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
+/// settings-<page> (general, appearance, terminal,
 /// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
 /// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
 /// (its PreCompact hook open), settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
+/// settings-flows-claude (after ✻ Edit with claude),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
@@ -170,6 +172,8 @@ final class AppScreensHarness {
             welcome.query = "p"
         case "notices":
             showNotices(in: controller.window)
+        case "notices-flows":
+            showFlowNotices(in: controller.window)
         default:
             break
         }
@@ -185,6 +189,14 @@ final class AppScreensHarness {
         }
         if state.hasPrefix("settings-flows") {
             await FlowsHarnessFixture.settle(store, projects: projects)
+        }
+        if state == "settings-flows-claude" {
+            screens.settingsModel.flowsPage.agentOpened = FlowsPageState.AgentTab(
+                flow: "mine",
+                agent: .claude,
+                project: "drakkar",
+                tabID: UUID()
+            )
         }
     }
 
@@ -216,6 +228,35 @@ final class AppScreensHarness {
                 title: "Initialized git in drakkar",
                 detail: "Branch main · nothing committed yet",
                 actionTitle: "Commit…"
+            ),
+        ]
+        for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
+    }
+
+    /// The flow notices of `Settings.dc.html` (picture 2), as claude's flow tools raise them.
+    private func showFlowNotices(in window: NSWindow?) {
+        guard let window else { return }
+        let links = { (allow: Bool) in
+            (allow ? [NoticeLink("Allow") {}] : []) + [NoticeLink("Show") {}, NoticeLink("Undo") {}]
+        }
+        let notices = [
+            NoticeView(
+                mark: .agent(AgentKind.claude.mark),
+                title: "claude added a check · swift test",
+                detail: "Mine · waits for you · claude in drakkar · fix-reattach",
+                links: links(true)
+            ),
+            NoticeView(
+                mark: .agent(AgentKind.claude.mark),
+                title: "Strict review · Reviewer now on Opus",
+                detail: "claude in drakkar · main",
+                links: links(false)
+            ),
+            NoticeView(
+                mark: .agent(AgentKind.claude.mark),
+                title: "New flow · Docs only",
+                detail: "claude in drakkar · main",
+                links: links(false)
             ),
         ]
         for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }

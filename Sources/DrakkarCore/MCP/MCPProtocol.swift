@@ -77,7 +77,9 @@ package enum MCPProtocol {
     ///   - body: The HTTP request body.
     ///   - knownTools: Names `tools/call` accepts; another name is an invalid-params error.
     /// - Returns: The step; batches are rejected, as no client Drakkar serves sends them.
-    package static func step(for body: Data, knownTools: Set<String> = DrakkarMCPTools.names) -> Step {
+    package static func step(for body: Data, knownTools: Set<String> = DrakkarMCPTools.names.union(FlowMCPTools.names))
+        -> Step
+    {
         guard let json = try? JSONDecoder().decode(LSPAny.self, from: body) else {
             return .rejected(
                 errorResponse(id: nil, RPCResponseError(code: RPCResponseError.parseError, message: "Parse error"))

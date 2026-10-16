@@ -15,6 +15,9 @@ package enum FlowStoreError: Error, Sendable, Hashable {
     /// hand edit in it is never overwritten.
     case brokenManifest(flow: String)
     case writeFailed(path: String, reason: String)
+    /// The line, or the flow when `line` is `nil`, is no longer what the user was shown: an Allow
+    /// or an Undo would act on something else.
+    case changedSince(flow: String, line: String?)
 }
 
 /// An earlier text of a line file, kept in the flow history.
@@ -50,13 +53,21 @@ package protocol FlowStore: Sendable {
     ///   - approvedByUser: True only for a save the user made in Drakkar's own interface: a line
     ///     that runs something is then allowed to run as saved. Any other save leaves a changed
     ///     command waiting for Allow.
+    ///   - agent: The agent whose tool call made the save, remembered for a text left waiting for
+    ///     Allow so the page can name it; `nil` for the user.
     /// - Throws: `FlowStoreError`.
-    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError)
+    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy agent: AgentKind?)
+        async throws(FlowStoreError)
 
-    /// Allows line `id` of `flow` to run as it is now: the user's Allow.
+    /// Allows line `id` of `flow` to run, the user's Allow, only if it still runs what `shown` runs.
     ///
-    /// - Throws: `FlowStoreError`.
-    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError)
+    /// - Parameters:
+    ///   - id: The line.
+    ///   - flow: The flow's slug.
+    ///   - shown: The line as the user saw it when clicking Allow.
+    /// - Throws: `FlowStoreError.changedSince` when what the line runs changed after it was shown,
+    ///   so an Allow never approves a command the user did not see.
+    func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError)
 
     /// Removes the line `id` from `flow`; its last text goes to the history.
     ///
@@ -87,6 +98,15 @@ package protocol FlowStore: Sendable {
 
     /// Earlier texts of line `id` in `flow`, newest first.
     func history(of id: String, in flow: String) async -> [FlowLineVersion]
+}
+
+extension FlowStore {
+    /// Writes `line` into `flow` for the user, not for an agent.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError) {
+        try await saveLine(line, in: flow, approvedByUser: approvedByUser, changedBy: nil)
+    }
 }
 
 /// `FlowStore` on `flows/` in Drakkar's Application Support folder, with history in `flow-history/`.
@@ -180,12 +200,15 @@ package actor FileFlowStore: FlowStore {
         flows.sort { ($0.name.localizedLowercase, $0.slug) < ($1.name.localizedLowercase, $1.slug) }
         let approvals = loadedApprovals()
         var awaiting: Set<FlowLineRef> = []
+        var changedBy: [FlowLineRef: String] = [:]
         for flow in flows {
             for line in flow.lines where !approvals.isApproved(line, inFlow: flow.slug) {
-                awaiting.insert(FlowLineRef(flow: flow.slug, line: line.id))
+                let ref = FlowLineRef(flow: flow.slug, line: line.id)
+                awaiting.insert(ref)
+                changedBy[ref] = approvals.author(of: line, inFlow: flow.slug)
             }
         }
-        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting)
+        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting, changedBy: changedBy)
     }
 
     private func loadedApprovals() -> FlowApprovals {
@@ -265,11 +288,25 @@ package actor FileFlowStore: FlowStore {
 
     // MARK: - Changes
 
-    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) throws(FlowStoreError) {
+    package func saveLine(
+        _ line: FlowLine,
+        in flow: String,
+        approvedByUser: Bool,
+        changedBy agent: AgentKind?
+    ) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
-        var manifest = try manifestForChange(try existingFlow(flow))
+        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(current)
         if approvedByUser, let approval = FlowApprovals.key(for: line, inFlow: flow) {
             try approve(approval)
+        } else if let agent, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+            // An agent that turns on, or adds back, a line that runs something needs the user's
+            // Allow again, even for a command allowed before.
+            let previous = current.line(line.id)
+            if line.enabled, previous?.enabled != true {
+                try revoke(approval)
+            }
+            try recordChange(approval, by: agent)
         }
         let file = lineFile(flow: flow, line: line.id)
         let text = Data(FlowFile.serialize(line).utf8)
@@ -284,9 +321,10 @@ package actor FileFlowStore: FlowStore {
         refresh()
     }
 
-    package func approveLine(_ id: String, in flow: String) throws(FlowStoreError) {
+    package func approveLine(_ id: String, in flow: String, as shown: FlowLine) throws(FlowStoreError) {
         guard let line = try existingFlow(flow).line(id) else { throw .noSuchLine(flow: flow, line: id) }
         guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { return }
+        guard approval == FlowApprovals.key(for: shown, inFlow: flow) else { throw .changedSince(flow: flow, line: id) }
         try approve(approval)
         refresh()
     }
@@ -295,6 +333,32 @@ package actor FileFlowStore: FlowStore {
         var updated = loadedApprovals()
         do {
             try updated.approve(key)
+        } catch {
+            throw .writeFailed(
+                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
+                reason: "\(error)"
+            )
+        }
+        approvals = updated
+    }
+
+    private func revoke(_ key: String) throws(FlowStoreError) {
+        var updated = loadedApprovals()
+        do {
+            try updated.revoke(key)
+        } catch {
+            throw .writeFailed(
+                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
+                reason: "\(error)"
+            )
+        }
+        approvals = updated
+    }
+
+    private func recordChange(_ key: String, by agent: AgentKind) throws(FlowStoreError) {
+        var updated = loadedApprovals()
+        do {
+            try updated.recordChange(key, by: agent.rawValue)
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),

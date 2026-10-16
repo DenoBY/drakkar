@@ -106,6 +106,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.openWorkspaceSettings(for: project)
         }
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
+        hooks.showFlow = { [weak screens] flow, line in
+            screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
+        }
+        screens.settingsModel.editFlowWithAgent = { [weak coordinator] agent, name in
+            coordinator?.editFlow(name, with: agent)
+        }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
             version: Self.version,

@@ -90,17 +90,31 @@ package enum FlowFile {
 
     /// The text of a line file for `line`; reading it back gives `line`.
     package static func serialize(_ line: FlowLine) -> String {
+        let (pairs, body) = fields(of: line)
+        return text(header: pairs, body: body)
+    }
+
+    /// Returns the header pairs and the text of the file of `line`.
+    ///
+    /// Pairs are in file order: `kind`, `title`, `enabled`, then the kind's keys.
+    package static func fields(of line: FlowLine) -> (header: [(String, String)], text: String) {
         var pairs: [(String, String)] = [("kind", kindName(of: line.kind)), ("title", line.title)]
         pairs.append(("enabled", line.enabled ? "true" : "false"))
         let (fields, body) = fieldsAndBody(of: line.kind)
-        pairs += fields
+        return (pairs + fields, body)
+    }
+
+    /// The text of a line file with `header` pairs and `body` below them; ``parseLine(_:id:)`` reads
+    /// it back, checking every key and value.
+    package static func text(header: [(String, String)], body: String) -> String {
         var text = "---\n"
-        for (key, value) in pairs {
+        for (key, value) in header {
             text += "\(key): \(headerValue(value))\n"
         }
         text += "---\n"
-        if !body.isEmpty {
-            text += "\n\(body)\n"
+        let trimmed = body.trimmingCharacters(in: .newlines)
+        if !trimmed.isEmpty {
+            text += "\n\(trimmed)\n"
         }
         return text
     }

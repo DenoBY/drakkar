@@ -44,7 +44,8 @@ package struct NoticeLink {
 
 /// A notice at the bottom right of the window that fades by itself: `● Initialized git in notes`.
 package final class NoticeView: Surface {
-    private let dot: StatusDotView
+    /// The status dot or the `✻` before the title.
+    private let dot: NSView
     private let title: TextLabel
     private let detail: TextLabel?
     private let links: [ChromeButton]
@@ -87,8 +88,35 @@ package final class NoticeView: Surface {
     ///   - title: First line.
     ///   - detail: Muted text under the title; wraps onto up to three lines.
     ///   - links: Links after the detail, in order; each closes the notice.
-    package init(dot: DotStyle, title: String, detail: String?, links: [NoticeLink]) {
-        self.dot = StatusDotView(dot, diameter: Metrics.dotLarge)
+    package convenience init(dot: DotStyle, title: String, detail: String?, links: [NoticeLink]) {
+        self.init(mark: .dot(dot), title: title, detail: detail, links: links)
+    }
+
+    /// What stands before a notice's title.
+    package enum Mark {
+        /// A status dot.
+        case dot(DotStyle)
+        /// An agent's mark, such as claude's `✻`, in the accent colour: a change the agent made, as
+        /// the flow notices of `Settings.dc.html` (picture 2) show.
+        case agent(String)
+    }
+
+    /// Creates a notice with `mark` before the title and links after the detail.
+    ///
+    /// - Parameters:
+    ///   - mark: The dot or glyph before the title.
+    ///   - title: First line.
+    ///   - detail: Muted text under the title; wraps onto up to three lines.
+    ///   - links: Links after the detail, in order; each closes the notice.
+    package init(mark: Mark, title: String, detail: String?, links: [NoticeLink]) {
+        switch mark {
+        case .dot(let style):
+            self.dot = StatusDotView(style, diameter: Metrics.dotLarge)
+        case .agent(let mark):
+            let glyph = TextLabel(mark, style: DesignTokens.Text.small, color: Theme.Color.accent)
+            glyph.alignment = .center
+            self.dot = glyph
+        }
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         self.detail = detail.map(Self.detailLabel)
         self.links = links.map { link in
@@ -213,7 +241,18 @@ package final class NoticeView: Surface {
             height: Dims.close
         )
         let dotSize = Metrics.dotLarge
-        dot.frame = NSRect(x: left, y: Dims.firstLineCentre - dotSize / 2, width: dotSize, height: dotSize)
+        if let glyph = dot as? TextLabel {
+            // The glyph is wider than the dot's column; it stays centred on the dot's place.
+            let size = glyph.intrinsicContentSize
+            glyph.frame = NSRect(
+                x: left + dotSize / 2 - size.width / 2,
+                y: Dims.firstLineCentre - size.height / 2,
+                width: size.width,
+                height: size.height
+            )
+        } else {
+            dot.frame = NSRect(x: left, y: Dims.firstLineCentre - dotSize / 2, width: dotSize, height: dotSize)
+        }
         let titleWidth = closeButton.frame.minX - left - Dims.titleRight
         place(title, x: left + Dims.textX, top: Dims.paddingTop, height: Dims.titleHeight, width: titleWidth)
         let arranged = arrangement(width: bounds.width)

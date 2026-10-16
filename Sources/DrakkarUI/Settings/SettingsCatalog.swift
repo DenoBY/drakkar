@@ -165,6 +165,7 @@ enum SettingsKey: String, CaseIterable {
                 words: FlowGroup.allCases.map(\.name) + [
                     "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
                     "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes",
+                    "Edit with claude", "ask claude",
                 ]
             )
         case .worktrees:

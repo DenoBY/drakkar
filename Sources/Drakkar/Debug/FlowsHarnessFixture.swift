@@ -133,7 +133,12 @@ enum FlowsHarnessFixture {
     @MainActor
     static func settle(_ store: AppStore, projects: URL) async {
         for (flow, line) in allowed {
-            try? await store.flows.approveLine(line, in: flow)
+            guard let shown = store.flows.flow(flow)?.line(line) else { continue }
+            try? await store.flows.approveLine(line, in: flow, as: shown)
+        }
+        // claude added Mine's swift test through the flow tools: the page names it.
+        if let waiting = store.flows.flow("mine")?.lines.first(where: { $0.title == "Run swift test" }) {
+            try? await store.flows.saveLine(waiting, in: "mine", approvedByUser: false, changedBy: .claude)
         }
         store.flows.setFlow(
             "strict-review",
