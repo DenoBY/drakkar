@@ -4,17 +4,16 @@ import Foundation
 
 extension ProjectStore {
     /// True when a new workspace would copy a `.env` that points at main's database and nothing
-    /// sets up its own: no setup, `.env` on the copy list, a database key in it, not dismissed.
+    /// sets up its own: no setup, a `.env` file (`.env`, `.env.local`, …) on the copy list with a
+    /// database key in it, not dismissed.
     package var sharedDatabaseWarning: Bool {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let settings = workspaceSettings()
-        let envURL = project.root.appending(path: ".env")
-        // A `.env` is a few lines; reading it where the form is built is cheap.
-        let envText = try? String(contentsOf: envURL, encoding: .utf8)
+        // `.env` files are a few lines; reading them where the form is built is cheap.
         return SharedDatabaseWarning.applies(
             hasSetup: settings.setup != nil,
             copy: settings.copy,
-            envText: envText,
+            envFiles: ProjectEnvFiles.read(in: project.root),
             dismissed: preferences.hideSharedDatabaseWarning
         )
     }
