@@ -156,6 +156,30 @@ package final class FlowsStore {
         await reload()
     }
 
+    /// Writes `set` into `flow`, adding it at the end when it is new.
+    ///
+    /// - Parameters:
+    ///   - set: The set; its id stays when it is renamed.
+    ///   - flow: The flow's slug.
+    ///   - author: An agent's tool call; `nil` for the user. A line an agent's change makes work waits
+    ///     for the user's Allow again.
+    /// - Throws: `FlowStoreError`.
+    package func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange? = nil)
+        async throws(FlowStoreError)
+    {
+        try await files(flow).saveSet(set, in: flow, changedBy: author)
+        await reload()
+    }
+
+    /// Removes set `id` from `flow`, with its lines or, for `keepLines`, leaving them out of any set
+    /// (the lines of a set that is off are turned off).
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) {
+        try await files(flow).deleteSet(id, in: flow, keepLines: keepLines)
+        await reload()
+    }
+
     /// Allows line `id` of `flow` to run, the user's Allow, if it still runs what `shown` runs.
     ///
     /// - Parameters:
@@ -264,7 +288,9 @@ package final class FlowsStore {
     /// The Always rules of the project's flow for a starting session, with the line about the flow
     /// tools; `nil` when the flow has no enabled line.
     func rulesContext(forProject root: URL) -> String? {
-        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: flow) else { return nil }
+        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: runnable(flow)) else {
+            return nil
+        }
         if context.omitted > 0 {
             Self.log.warning(
                 "Always rules cut to \(FlowRulesContext.limit, privacy: .public) characters, \(context.omitted, privacy: .public) left out"
@@ -275,28 +301,38 @@ package final class FlowsStore {
 
     // MARK: - Checks
 
-    /// Line `id` of `flow` when it may run now: it is enabled and not waiting for the user's Allow.
+    /// Line `id` of `flow` when it may run now: it works (``Flow/isActive(_:)``) and does not wait for
+    /// the user's Allow.
     ///
     /// `flow` comes from the hook's URL: a running session keeps the flow it started with until
     /// claude restarts, even after its project moves to another flow. Asked on every check, so
-    /// turning a line off or changing its command stops it at once, before the plugins are rebuilt.
+    /// turning a line or its set off or changing its command stops it at once, before the plugins
+    /// are rebuilt.
     func runnableLine(_ id: String, inFlow flow: String) -> FlowLine? {
-        guard let line = self.flow(flow)?.line(id), line.enabled, !isAwaitingApproval(id, in: flow) else {
-            return nil
-        }
+        guard let flow = self.flow(flow), let line = runnable(flow).line(id), line.enabled else { return nil }
         return line
     }
 
-    /// The flows as the plugins are built from them: lines waiting for Allow are off, so their hooks
-    /// are left out.
+    /// The flows as the plugins are built from them: lines that do nothing or wait for Allow are
+    /// off, so their skills, roles and hooks are left out.
     var runnableFlows: [Flow] {
-        flows.map { flow in
-            var runnable = flow
-            for index in runnable.lines.indices where isAwaitingApproval(runnable.lines[index].id, in: flow.slug) {
-                runnable.lines[index].enabled = false
-            }
-            return runnable
+        flows.map(runnable(_:))
+    }
+
+    /// `flow` with every line that does not run now turned off: lines waiting for Allow, and lines
+    /// that do nothing (``Flow/runnable``), such as those of a set that is off or the "when the role
+    /// finishes" line of a role that is off or waiting.
+    func runnable(_ flow: Flow) -> Flow {
+        withoutWaiting(flow).runnable
+    }
+
+    /// `flow` with its lines waiting for the user's Allow turned off.
+    func withoutWaiting(_ flow: Flow) -> Flow {
+        var allowed = flow
+        for index in allowed.lines.indices where isAwaitingApproval(allowed.lines[index].id, in: flow.slug) {
+            allowed.lines[index].enabled = false
         }
+        return allowed
     }
 
     /// Builds the checks of every flow against the hook server at `endpoint`, whose port is new on

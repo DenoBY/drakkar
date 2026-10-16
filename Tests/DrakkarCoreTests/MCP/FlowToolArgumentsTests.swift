@@ -86,6 +86,35 @@ struct FlowToolArgumentsTests {
         #expect(command.kind == .finishCheck(FlowFinishCheck(action: .command("swift test"))))
     }
 
+    @Test("A line's set: kept on a new kind, dropped for role-done, \"\" takes the line out")
+    func lineSet() throws {
+        var rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
+        rule.set = "planning"
+        let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."]).line(id: "plan", replacing: rule)
+        #expect(skill.set == "planning")
+        let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build"])
+            .line(id: "plan", replacing: rule)
+        #expect(done.set == nil)
+        #expect(try parsed(["set": ""]).line(id: "plan", replacing: rule).set == nil)
+        #expect(try parsed(["set": "review"]).line(id: "plan", replacing: rule).set == "review")
+        let added = try parsed(["kind": "rule", "text": "Plan.", "set": "planning"]).line(id: "new", replacing: nil)
+        #expect(added.set == "planning")
+    }
+
+    @Test("flow_set_save: a new set needs a name; fields are checked for shape")
+    func setArguments() throws {
+        func failure(_ arguments: [String: LSPAny]) -> String? {
+            if case .failure(let error) = FlowSetArguments.parse(arguments) { return error.message }
+            return nil
+        }
+        #expect(failure([:])?.contains("`name` is required for a new set") == true)
+        #expect(failure(["set": "x", "colour": "red"]) == "`colour` is not a field of a set.")
+        #expect(failure(["set": "x", "enabled": "maybe"]) == "`enabled` must be true or false.")
+        #expect(failure(["set": 3]) == "`set` must be a string.")
+        let parsed = try FlowSetArguments.parse(["set": " planning ", "about": " Plan. ", "enabled": false]).get()
+        #expect(parsed == FlowSetArguments(set: "planning", about: "Plan.", enabled: false))
+    }
+
     @Test("The MCP server accepts the flow tool names")
     func knownNames() throws {
         let body = Data(

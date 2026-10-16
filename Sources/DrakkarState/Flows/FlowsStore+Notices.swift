@@ -65,6 +65,9 @@ enum FlowUndo: Sendable, Hashable {
     case createdFlow(String, lines: [FlowLine])
     /// The name `flow` had and the name the agent gave it.
     case renamedFlow(String, previous: String, written: String)
+    /// Set `id` of `flow`: as it was (`nil` when the agent created it) and as the agent wrote it.
+    /// Undo of a created set ungroups it, so lines moved into it since stay, out of any set.
+    case set(flow: String, id: String, previous: FlowSet?, written: FlowSet)
 }
 
 /// A change an agent made through the flow tools: which agent, and what Undo restores.
@@ -157,6 +160,13 @@ extension FlowsStore {
             try await deleteFlow(flow)
         case .renamedFlow(let flow, let previous, _):
             try await renameFlow(flow, to: previous)
+        case .set(let flow, let id, let previous, _):
+            if let previous {
+                // The user's Undo: a set the agent turned off works again with the Allows it had.
+                try await saveSet(previous, in: flow)
+            } else if self.flow(flow)?.set(id) != nil {
+                try await deleteSet(id, in: flow, keepLines: true)
+            }
         }
     }
 
@@ -170,6 +180,11 @@ extension FlowsStore {
             guard current.lines == lines else { throw .changedSince(flow: flow, line: nil) }
         case .renamedFlow(let flow, _, let written):
             guard self.flow(flow)?.name == written else { throw .changedSince(flow: flow, line: nil) }
+        case .set(let flow, let id, let previous, let written):
+            let current = self.flow(flow)?.set(id)
+            // A created set already removed leaves nothing to undo.
+            if previous == nil, current == nil { return }
+            guard current == written else { throw .changedSince(flow: flow, line: nil) }
         }
     }
 

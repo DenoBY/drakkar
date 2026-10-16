@@ -13,19 +13,20 @@ package enum FlowMCPTools {
     package static let flowLineSave = "flow_line_save"
     package static let flowLineDelete = "flow_line_delete"
     package static let flowSave = "flow_save"
+    package static let flowSetSave = "flow_set_save"
 
     /// Every flow tool name.
     ///
     /// None picks the flow a project uses or the default flow: an agent nudged
     /// by a repository must not move a project onto a flow whose commands are already allowed, so
     /// only the user does that, in Settings › Flows.
-    package static let names: Set<String> = [flowsList, flowGet, flowLineSave, flowLineDelete, flowSave]
+    package static let names: Set<String> = [flowsList, flowGet, flowLineSave, flowLineDelete, flowSave, flowSetSave]
 
     /// The keys of a line's file header besides `kind`, `title` and `enabled`, as `flow_line_save`
     /// takes them.
     package static let lineFieldKeys = [
         "when", "name", "call-it-for", "model", "access", "role", "timing", "tools", "action", "condition",
-        "event", "matcher", "time-limit",
+        "event", "matcher", "time-limit", "set",
     ]
 
     private static let onlyWhenAsked =
@@ -34,23 +35,28 @@ package enum FlowMCPTools {
     private static let allowNote =
         " A line that runs a command or a hook (role-done, message-command, a tool-check or finish-check "
         + "with action command, raw-hook, a skill whose text runs !`command`) is saved but waits for the "
-        + "user's Allow in Drakkar before it runs; so does such a line you turn on."
+        + "user's Allow in Drakkar before it runs; so does such a line you make work again: turned on, or "
+        + "taken out of a set that is off."
+    private static let setsNote =
+        " A set groups lines that work together; a line in a set works only while the set is on."
 
     /// Returns the tool definitions for `tools/list`.
     package static func definitions() -> [MCPTool] {
         [
             MCPTool(
                 name: flowsList,
-                description: "List the Drakkar flows: named sets of rules, skills, roles and checks that set how "
+                description: "List the Drakkar flows: named lists of rules, skills, roles and checks that set how "
                     + "you, the agent, work in a project. Shows which flow is the default (used by every project that "
-                    + "chose none), which one this project uses, and the projects that chose each. Only the user "
-                    + "changes which flow a project uses, in Settings › Flows.",
+                    + "chose none), which one this project uses, the projects that chose each, and each flow's sets. "
+                    + "Only the user changes which flow a project uses, in Settings › Flows.",
                 inputSchema: ["type": "object", "properties": [:]]
             ),
             MCPTool(
                 name: flowGet,
-                description: "Show a Drakkar flow with every line: kind, title, whether it is on, its fields and "
-                    + "text, and whether it waits for the user's Allow. Without `flow`, this project's flow.",
+                description: "Show a Drakkar flow with its sets and every line: kind, title, whether it is on "
+                    + "(`enabled`, its own switch), its set, its fields and text, whether it waits for the user's "
+                    + "Allow, and `active`: whether it works now (on, its set on, its role on for role-done, not "
+                    + "waiting for Allow). Without `flow`, this project's flow." + setsNote,
                 inputSchema: [
                     "type": "object",
                     "properties": ["flow": flowProperty],
@@ -66,8 +72,10 @@ package enum FlowMCPTools {
                     + "command run on each user message), tool-check (timing before|after|after-failure, tools "
                     + "such as `Edit, Write` or `Bash: git commit*`, action command|reminder; text), finish-check "
                     + "(condition always|files-changed, action command|reminder|hand-to, role for hand-to; "
-                    + "text), raw-hook (event, matcher; text = hook handler JSON). Updating a line changes only "
-                    + "the fields given." + allowNote + onlyWhenAsked,
+                    + "text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
+                    + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "
+                    + "role's set. Updating a line changes only the fields given; a new kind keeps the title, "
+                    + "switch and set." + setsNote + allowNote + onlyWhenAsked,
                 inputSchema: lineSchema
             ),
             MCPTool(
@@ -98,6 +106,33 @@ package enum FlowMCPTools {
                         "name": ["type": "string", "description": "The new flow's name, or the new name."],
                     ],
                     "required": ["action", "name"],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: flowSetSave,
+                description: "Create or change a set of a Drakkar flow: lines that work together and are turned on "
+                    + "and off together, such as a skill with the checks it needs. A new set is on and empty; put "
+                    + "lines in it with flow_line_save `set`. You can rename a set, change its about, or turn it "
+                    + "off; only the user turns a set on, in Settings › Flows. A line that runs a command and "
+                    + "starts working by your change waits for the user's Allow." + onlyWhenAsked,
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "flow": flowProperty,
+                        "set": [
+                            "type": "string",
+                            "description": .string(
+                                "The set's id, as flow_get shows it. Omit to create a set; its id comes from the name."
+                            ),
+                        ],
+                        "name": ["type": "string", "description": "The set's name; required for a new set."],
+                        "about": ["type": "string", "description": "What the set is for, in a sentence or two."],
+                        "enabled": [
+                            "type": "boolean",
+                            "description": "false turns the set off; only the user turns it on.",
+                        ],
+                    ],
                     "additionalProperties": false,
                 ]
             ),
@@ -138,6 +173,10 @@ package enum FlowMCPTools {
         for key in ["when", "name", "call-it-for", "role", "tools", "event", "matcher"] {
             properties[key] = ["type": "string"]
         }
+        properties["set"] = [
+            "type": "string",
+            "description": "The id of a set of the flow, as flow_get shows it; \"\" for none.",
+        ]
         return ["type": "object", "properties": .object(properties), "additionalProperties": false]
     }
 }

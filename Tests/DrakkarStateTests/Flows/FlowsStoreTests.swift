@@ -406,4 +406,23 @@ struct FlowsStoreTests {
                 == FlowRulesContext.toolsLine
         )
     }
+
+    @Test("A session gets no Always rule of a set that is off, nor of a set the flow does not have")
+    func sessionContextSkipsSetOff() async throws {
+        var flow = Flow(slug: "default", name: "Default", lines: [Self.rule])
+        flow.sets = [FlowSet(id: "planning", name: "Planning", enabled: false)]
+        flow.lines.append(
+            FlowLine(id: "plan-first", title: "Plan first", set: "planning", kind: .rule(text: "Plan first."))
+        )
+        flow.lines.append(FlowLine(id: "lost", title: "Lost", set: "gone", kind: .rule(text: "Lost rule.")))
+        let harness = Harness(flowStore: FakeFlowStore([flow]))
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let context = try #require(
+            await harness.store.sessionStartContext(forAgent: pane.agentID, event: .sessionStart)
+        )
+        #expect(context.contains("Tests first"))
+        #expect(!context.contains("Plan first"))
+        #expect(!context.contains("Lost rule"))
+    }
 }

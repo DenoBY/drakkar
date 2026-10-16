@@ -234,6 +234,94 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.notices.last?.awaitsAllow == true)
     }
 
+    private static let tests = FlowLine(
+        id: "tests",
+        title: "Tests",
+        kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
+    )
+
+    /// The `active` and `enabled` flow_get shows for line `id` of the default flow.
+    private func state(of id: String, in fixture: Fixture) async throws -> (active: Bool?, enabled: Bool?) {
+        let lines = try #require(try json(await fixture.call(FlowMCPTools.flowGet))["lines"]?.arrayValue)
+        let line = lines.first { $0["id"]?.stringValue == id }
+        return (line?["active"]?.boolValue, line?["enabled"]?.boolValue)
+    }
+
+    @Test("A set from a tool is on and empty; lines moved into it keep working; Undo ungroups it")
+    func setCreated() async throws {
+        let fixture = try await fixture()
+        try await fixture.flows.saveLine(Self.tests, in: "default", approvedByUser: true)
+        let created = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning", "about": "Plan first."])
+        #expect(!created.isError, "\(created.text)")
+        #expect(try json(created)["set"]?.stringValue == "planning")
+        #expect(fixture.flows.flow("default")?.sets == [FlowSet(id: "planning", name: "Planning", about: "Plan first.")])
+        let notice = try #require(fixture.flows.notices.last)
+        #expect(notice.title == "claude created a set · Planning" && !notice.awaitsAllow && notice.line == nil)
+        let sets = try json(await fixture.call(FlowMCPTools.flowGet))["sets"]?.arrayValue
+        #expect(sets?.first?["set"]?.stringValue == "planning" && sets?.first?["enabled"]?.boolValue == true)
+        let list = try json(await fixture.call(FlowMCPTools.flowsList))["flows"]?.arrayValue
+        #expect(list?.first?["sets"]?.arrayValue?.first?["name"]?.stringValue == "Planning")
+
+        let moved = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "set": "planning"])
+        #expect(!moved.isError, "\(moved.text)")
+        #expect(fixture.flows.flow("default")?.line("tests")?.set == "planning")
+        #expect(!fixture.flows.isAwaitingApproval("tests", in: "default"))
+        #expect(try await state(of: "tests", in: fixture) == (true, true))
+
+        await fixture.flows.undo(notice)
+        #expect(fixture.flows.flow("default")?.sets.isEmpty == true)
+        let line = try #require(fixture.flows.flow("default")?.line("tests"))
+        #expect(line.set == nil && line.enabled)
+        #expect(!fixture.flows.isAwaitingApproval("tests", in: "default"))
+    }
+
+    @Test("An agent turns a set off but never on; Undo turns it back on with its Allows")
+    func setOff() async throws {
+        let fixture = try await fixture()
+        var line = Self.tests
+        line.set = "planning"
+        _ = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning"])
+        try await fixture.flows.saveLine(line, in: "default", approvedByUser: true)
+
+        let off = await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": false])
+        #expect(!off.isError, "\(off.text)")
+        let notice = try #require(fixture.flows.notices.last)
+        #expect(notice.title == "claude turned off a set · Planning")
+        #expect(try await state(of: "tests", in: fixture) == (false, true))
+
+        let on = await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": true])
+        #expect(on.isError && on.text.contains("Only the user turns a set on"))
+        #expect(fixture.flows.flow("default")?.set("planning")?.enabled == false)
+
+        _ = await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "name": "Plan"])
+        #expect(fixture.flows.notices.last?.title == "claude renamed a set · Plan")
+        await fixture.flows.undo(try #require(fixture.flows.notices.last))
+        await fixture.flows.undo(notice)
+        #expect(fixture.flows.flow("default")?.set("planning") == FlowSet(id: "planning", name: "Planning"))
+        #expect(!fixture.flows.isAwaitingApproval("tests", in: "default"))
+        #expect(try await state(of: "tests", in: fixture) == (true, true))
+    }
+
+    @Test("A line an agent takes out of a set that is off waits for Allow; an unknown set is an error")
+    func outOfSetOff() async throws {
+        let fixture = try await fixture()
+        var line = Self.tests
+        line.set = "planning"
+        _ = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning", "enabled": false])
+        try await fixture.flows.saveLine(line, in: "default", approvedByUser: true)
+        #expect(!fixture.flows.isAwaitingApproval("tests", in: "default"))
+
+        let unknown = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "set": "nope"])
+        #expect(unknown.isError && unknown.text.contains("has no set nope"), "\(unknown.text)")
+
+        let out = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "set": ""])
+        #expect(!out.isError, "\(out.text)")
+        #expect(try json(out)["waiting_for_allow"]?.boolValue == true)
+        #expect(fixture.flows.flow("default")?.line("tests")?.set == nil)
+        #expect(fixture.flows.isAwaitingApproval("tests", in: "default"))
+        #expect(try await state(of: "tests", in: fixture) == (false, true))
+    }
+
     @Test("✻ Edit with claude opens a claude tab in the main checkout that asks about the flow; needs a window")
     func editWithClaude() async throws {
         let harness = Harness(flowStore: FakeFlowStore([Flow(slug: "default", name: "Default")]))
