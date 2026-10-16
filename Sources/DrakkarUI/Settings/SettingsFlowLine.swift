@@ -240,6 +240,12 @@ private struct FlowLineEditor: View {
                 edited.when = value
                 line.kind = .skill(edited)
             }
+            let hint = "SKILL.md below its header: claude reads it when the task fits."
+            area("Text", skill.body, hint: hint) { line, value in
+                var edited = skill
+                edited.body = value
+                line.kind = .skill(edited)
+            }
             skillFiles(skill)
         case .role(let role):
             roleFields(role)
@@ -324,16 +330,25 @@ private struct FlowLineEditor: View {
             "Files",
             hint: "A skill folder: claude reads SKILL.md when the task fits and may use the files next to it."
         ) {
-            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s12) {
-                Text(FlowsPage.skillFilesText(skill))
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                if isSaved, let folder = model.flowsFolder {
-                    SettingsLink(title: "Reveal in Finder") {
-                        model.reveal(folder.appending(path: flow.slug).appending(path: current.id))
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s12) {
+                    Text(FlowsPage.skillFilesText(skill))
+                        .font(fonts.mono)
+                        .foregroundStyle(Theme.Color.textBody.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if isSaved, let folder = model.flowsFolder {
+                        SettingsLink(title: "Reveal in Finder") {
+                            model.reveal(folder.appending(path: flow.slug).appending(path: current.id))
+                        }
+                        .help("The skill’s folder: SKILL.md and the files next to it")
                     }
-                    .help("The skill’s folder: SKILL.md and the files next to it")
+                }
+                // Symlinks are not part of the skill: say which were left out.
+                ForEach(FlowsPage.skipped(current.id, in: flow.slug, issues: model.app.flows.issues), id: \.self) {
+                    Text($0)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.statusWaiting.color)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.top, SettingsMetrics.labelTop)

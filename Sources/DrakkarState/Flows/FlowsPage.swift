@@ -101,8 +101,12 @@ package enum FlowWaitReason: Sendable, Hashable {
     case added(AgentKind)
     /// The user added it from `~/.claude`, and it runs something the sheet did not show.
     case imported
-    /// A skill or "when the task fits" rule that runs something, with no change Drakkar saw.
-    case runs
+    /// A skill or "when the task fits" rule whose text runs a command as it loads, with no change
+    /// Drakkar saw.
+    case runsCommand
+    /// A skill whose only runnable part is an executable file next to SKILL.md, with no change
+    /// Drakkar saw.
+    case runsScript
     /// It was changed outside Drakkar.
     case outside
 }
@@ -438,10 +442,16 @@ package enum FlowsPage {
             switch reason {
             case .added(let agent): "added by \(agent.name)"
             case .imported: "imported"
-            case .runs: "runs a command"
+            case .runsCommand: "runs a command"
+            case .runsScript: "runs a script"
             case .outside: "changed outside Drakkar"
             }
         return why + " · waiting for Allow"
+    }
+
+    /// The files left out of the skill folder of line `id` in `flow`: `skipped: notes.md (a symlink)`.
+    package static func skipped(_ id: String, in flow: String, issues: [FlowIssue]) -> [String] {
+        issues.filter { $0.isSkippedFile && $0.file == "\(flow)/\(id)" }.map(\.message)
     }
 
     /// What a waiting skill or "when the task fits" rule runs, shown in the open line:
@@ -465,7 +475,8 @@ package enum FlowsPage {
             switch reason {
             case .added(let agent): "\(agent.name) added it"
             case .imported: "it was imported and runs something"
-            case .runs: "it runs a command"
+            case .runsCommand: "it runs a command"
+            case .runsScript: "it runs a script"
             case .outside: "it was changed outside Drakkar"
             }
         return "Allow it first: " + why

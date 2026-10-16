@@ -59,18 +59,34 @@ extension FlowLine {
 extension FlowLine {
     /// What a skill or a "when the task fits" rule runs by itself, for the line waiting for Allow.
     ///
-    /// Every executable file of the folder, then the command its text runs as it loads. Empty for
-    /// other kinds, whose command is their own field.
+    /// Every executable file of the folder, then every command its text runs as it loads (each
+    /// ` ```! ` block whole, each `` !`command` ``). Empty for other kinds, whose command is their own
+    /// field.
     package var runsByItself: [String] {
         switch kind {
         case .skill(let skill):
-            let files = skill.files.filter(\.executable).map { "\($0.path) (executable)" }
-            return files + (FlowPluginContents.loadCommand(in: skill.body).map { [$0] } ?? [])
+            return skill.files.filter(\.executable).map { "\($0.path) (executable)" } + Self.commands(in: skill.body)
         case .ruleWhenFits(_, let text):
-            return FlowPluginContents.loadCommand(in: text).map { [$0] } ?? []
+            return Self.commands(in: text)
         default:
             return []
         }
+    }
+
+    /// Whether the line runs a command as claude loads it, not only a script next to it.
+    package var runsLoadCommand: Bool {
+        switch kind {
+        case .skill(let skill): FlowPluginContents.runs(body: skill.body) != nil
+        case .ruleWhenFits(_, let text): FlowPluginContents.runs(body: text) != nil
+        default: false
+        }
+    }
+
+    /// The load commands of `text`; whatever made the text need Allow is always listed.
+    private static func commands(in text: String) -> [String] {
+        let commands = FlowPluginContents.loadCommands(in: text)
+        guard commands.isEmpty, let first = FlowPluginContents.loadCommand(in: text) else { return commands }
+        return [first]
     }
 }
 

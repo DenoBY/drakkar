@@ -22,7 +22,8 @@ package struct FlowApprovals: Sendable {
     private let file: URL
     /// Approval keys, see ``key(for:inFlow:)``.
     package private(set) var keys: Set<String>
-    /// The agent (`AgentKind` raw value) that wrote each text still waiting for Allow, by its key.
+    /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent, `imported`,
+    /// `outside`), by its key.
     ///
     /// It only says who to name on the page; it never approves anything.
     package private(set) var changedBy: [String: String]
@@ -49,19 +50,19 @@ package struct FlowApprovals: Sendable {
         }
     }
 
-    /// The agent that wrote the current text of `line`, when it waits for Allow and an agent wrote it.
+    /// The ``FlowChange/mark`` of the current text of `line`, when it waits for Allow and has one.
     package func author(of line: FlowLine, inFlow flow: String) -> String? {
         guard let key = Self.key(for: line, inFlow: flow), !keys.contains(key) else { return nil }
         return changedBy[key]
     }
 
-    /// Records that `agent` wrote the text with approval `key`, and saves the file.
+    /// Records that `author` (a ``FlowChange/mark``) wrote the text with approval `key`, and saves the file.
     ///
     /// - Throws: `PersistenceError.writeFailed`.
-    package mutating func recordChange(_ key: String, by agent: String) throws(PersistenceError) {
-        guard !keys.contains(key), changedBy[key] != agent else { return }
+    package mutating func recordChange(_ key: String, by author: String) throws(PersistenceError) {
+        guard !keys.contains(key), changedBy[key] != author else { return }
         var changes = changedBy
-        changes[key] = agent
+        changes[key] = author
         if changes.count > Self.changeLimit {
             // Keys carry no time; dropping arbitrary extra entries only loses names, never approvals.
             for extra in changes.keys.filter({ $0 != key }).prefix(changes.count - Self.changeLimit) {

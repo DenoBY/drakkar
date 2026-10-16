@@ -19,7 +19,7 @@ package final class FlowsStore {
     package private(set) var issues: [FlowIssue] = []
     /// Lines that run something and wait for the user's Allow; Drakkar does not run them.
     package private(set) var awaitingApproval: Set<FlowLineRef> = []
-    /// The agent (`AgentKind` raw value) whose tool call wrote a waiting line's current text.
+    /// Who wrote a waiting line's current text, a ``FlowChange/mark``; see ``waitReason(of:in:)``.
     package private(set) var changedBy: [FlowLineRef: String] = [:]
     /// True once the flows are read.
     package private(set) var isLoaded = false
@@ -93,17 +93,17 @@ package final class FlowsStore {
 
     /// Why line `id` of `flow` waits for Allow, as the page words it.
     ///
-    /// Without a remembered change, a skill or "when the task fits" rule waits because it runs
-    /// something (a line written before Drakkar asked Allow for those, or Drakkar not running when
-    /// it was edited); any other line was changed outside Drakkar.
+    /// Without a remembered change, a skill or "when the task fits" rule waits because it runs a
+    /// command, or only a script (a line written before Drakkar asked Allow for those, or Drakkar not
+    /// running when it was edited); any other line was changed outside Drakkar.
     package func waitReason(of id: String, in flow: String) -> FlowWaitReason {
         switch changedBy[FlowLineRef(flow: flow, line: id)].flatMap(FlowChange.init(mark:)) {
         case .agent(let agent): return .added(agent)
         case .imported: return .imported
         case .outside: return .outside
         case nil:
-            let runsByItself = self.flow(flow)?.line(id).map { !$0.runsByItself.isEmpty } ?? false
-            return runsByItself ? .runs : .outside
+            guard let line = self.flow(flow)?.line(id), !line.runsByItself.isEmpty else { return .outside }
+            return line.runsLoadCommand ? .runsCommand : .runsScript
         }
     }
 

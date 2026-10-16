@@ -249,9 +249,14 @@ package actor FileFlowStore: FlowStore {
                 )
                 continue
             }
+            var skipped: [String] = []
             read(path: path, lastGood: previous?.line(id), into: &lines, issues: &issues) { () throws(FlowFileError) in
-                try readSkillFolder(skill, id: id)
+                let (line, left) = try readSkillFolder(skill, id: id)
+                skipped = left
+                return line
             }
+            // A symlink is not part of the skill; the user sees what was left out of it.
+            issues += skipped.map { FlowIssue.skipped($0, inSkill: "\(slug)/\(id)") }
         }
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
             let id = file.deletingPathExtension().lastPathComponent
@@ -297,8 +302,9 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// The skill in the folder `folder`: its `SKILL.md` and the files next to it.
-    private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> FlowLine {
+    /// The skill in the folder `folder`: its `SKILL.md` and the files next to it, with the paths left
+    /// out of it, such as `notes.md (a symlink)`.
+    private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> (FlowLine, [String]) {
         var line = try FlowFile.parseLine(try readLine(skillFile(in: folder)), id: id)
         guard case .skill(var skill) = line.kind else {
             throw FlowFileError(
@@ -306,10 +312,11 @@ package actor FileFlowStore: FlowStore {
                 problem: .notSkillInFolder(kind: FlowFile.kindName(of: line.kind))
             )
         }
-        skill.files = try FlowSkillFolder.read(folder).files
+        let contents = try FlowSkillFolder.read(folder)
+        skill.files = contents.files
         skill.isFolder = true
         line.kind = .skill(skill)
-        return line
+        return (line, contents.skipped)
     }
 
     /// Whether `url` is a folder with a `SKILL.md`, following symlinks.

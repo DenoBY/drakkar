@@ -626,5 +626,22 @@ struct FlowStoreSkillFolderTests {
             return
         }
         #expect(skill.files.map(\.path) == ["scripts/collect.sh", "template.md"])
+        // The skipped symlink is reported on the line, which stays in use.
+        #expect(await fresh.load().issues == [FlowIssue.skipped("secret (a symlink)", inSkill: "default/notes")])
+    }
+
+    @Test("One file over the limit is too big, not unreadable")
+    func oversizedFile() throws {
+        let temp = try TempFolder()
+        let big = try temp.write("", to: "skill/big.bin")
+        let handle = try #require(FileHandle(forWritingAtPath: big.path(percentEncoded: false)))
+        try handle.truncate(atOffset: UInt64(FlowSkillFolder.byteLimit + 1))
+        try handle.close()
+        #expect {
+            try FlowSkillFolder.read(temp.url.appending(path: "skill"))
+        } throws: { error in
+            (error as? FlowFileError)?.problem
+                == .skillFolderTooBig(files: FlowSkillFolder.fileLimit, megabytes: FlowSkillFolder.byteLimit >> 20)
+        }
     }
 }

@@ -47,17 +47,17 @@ package enum FlowSkillFolder {
                 skipped.append(type == .typeSymbolicLink ? "\(path) (a symlink)" : "\(path) (not a file)")
                 continue
             }
+            let tooBig = error(.skillFolderTooBig(files: fileLimit, megabytes: byteLimit >> 20))
             // The size on disk is checked before reading, so a huge file is never loaded.
-            bytes += (enumerator.fileAttributes?[.size] as? Int) ?? 0
-            guard files.count < fileLimit, bytes <= byteLimit else {
-                throw error(.skillFolderTooBig(files: fileLimit, megabytes: byteLimit >> 20))
-            }
+            let size = (enumerator.fileAttributes?[.size] as? Int) ?? 0
+            guard files.count < fileLimit, bytes + size <= byteLimit else { throw tooBig }
             let url = base.appending(path: path, directoryHint: .notDirectory)
-            guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)),
-                data.count <= byteLimit
-            else {
+            guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
                 throw error(.unreadable("\(path) cannot be read"))
             }
+            // A file that grew since it was listed counts as it was read.
+            bytes += data.count
+            guard bytes <= byteLimit else { throw tooBig }
             let permissions = (enumerator.fileAttributes?[.posixPermissions] as? Int) ?? 0
             files.append(file(path: path, data: data, executable: permissions & 0o111 != 0))
         }

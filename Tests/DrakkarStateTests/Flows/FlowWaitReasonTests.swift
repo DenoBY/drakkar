@@ -12,7 +12,7 @@ struct FlowWaitReasonTests {
         return FlowLine(id: id, title: id, kind: .skill(FlowSkill(name: id, when: "Notes", body: body, files: [file])))
     }
 
-    @Test("Imported, runs a command, changed outside Drakkar, added by an agent")
+    @Test("Imported, runs a command, runs a script, changed outside Drakkar, added by an agent")
     func labels() async throws {
         let store = FakeFlowStore([Flow(slug: "default", name: "Default")], tracksApprovals: true)
         let harness = Harness(flowStore: store)
@@ -27,6 +27,11 @@ struct FlowWaitReasonTests {
             approvedByUser: false,
             changedBy: .outside
         )
+        try await flows.saveLine(
+            Self.skill("script", body: "Run it.", executable: true),
+            in: "default",
+            approvedByUser: false
+        )
         let command = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
         try await flows.saveLine(command, in: "default", approvedByUser: false)
         try await flows.saveLine(
@@ -36,17 +41,18 @@ struct FlowWaitReasonTests {
             changedBy: .agent(.claude)
         )
 
-        let texts = ["imported", "found", "edited", "tests", "say"].map {
+        let texts = ["imported", "found", "script", "edited", "tests", "say"].map {
             FlowsPage.waitingText(flows.waitReason(of: $0, in: "default"))
         }
         #expect(
             texts == [
                 "imported · waiting for Allow", "runs a command · waiting for Allow",
+                "runs a script · waiting for Allow",
                 "changed outside Drakkar · waiting for Allow", "changed outside Drakkar · waiting for Allow",
                 "added by claude · waiting for Allow",
             ]
         )
-        #expect(FlowsPage.waitingSwitchHelp(.runs) == "Allow it first: it runs a command")
+        #expect(FlowsPage.waitingSwitchHelp(.runsCommand) == "Allow it first: it runs a command")
     }
 
     @Test("A waiting skill shows every executable file and its command, never cut to a few")
@@ -62,9 +68,15 @@ struct FlowWaitReasonTests {
                 == "Runs: scripts/collect.sh (executable) · z/run.sh (executable) · !`git log --oneline -20`"
         )
         #expect(FlowsPage.runsText(of: Self.skill("plain", body: "Read it.")) == nil)
+        // Two commands and a block: every one, the block whole.
+        let body = "Log: !`git log -5`, then !`git status`.\n\n```!\nls -la\npwd\n```\nDone."
+        #expect(
+            FlowsPage.runsText(of: Self.skill("many", body: body))
+                == "Runs: ```!\nls -la\npwd\n``` · !`git log -5` · !`git status`"
+        )
         #expect(
             FlowsPage.runsText(of: FlowLine(id: "r", title: "R", kind: .ruleWhenFits(when: "w", text: "```!\nls\n```")))
-                == "Runs: a ```! block"
+                == "Runs: ```!\nls\n```"
         )
     }
 }
