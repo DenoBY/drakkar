@@ -217,7 +217,8 @@ package final class WorkspaceRowView: Surface {
     }
 }
 
-/// Whether "by claude" keeps its place after a workspace's name.
+/// Whether "by claude" keeps its place after a workspace's name; `28 clean ·` before Clean up follows
+/// the same rule.
 package enum ByAgentFit {
     /// True while the whole name fits with everything after it; a narrow sidebar drops "by claude"
     /// before the name is cut, as the row's tooltip says who created it.
