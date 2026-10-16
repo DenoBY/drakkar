@@ -162,4 +162,24 @@ struct ReviewTreeTests {
         #expect(entry.name == "b.py")
         #expect(ReviewFile(path: "n", kind: .untracked, additions: 0, deletions: 0).letter == "A")
     }
+
+    @Test("Only a deleted file has a hint, counting its lines")
+    func deletedHint() {
+        #expect(
+            ReviewFile(path: "a.py", kind: .deleted, additions: 0, deletions: 12).deletedHint == "Deleted · 12 lines"
+        )
+        #expect(ReviewFile(path: "a.py", kind: .deleted, additions: 0, deletions: 1).deletedHint == "Deleted · 1 line")
+        #expect(
+            ReviewFile(path: "a.png", kind: .deleted, additions: 0, deletions: 0, isBinary: true).deletedHint
+                == "Deleted"
+        )
+        for kind in [FileChangeKind.added, .modified, .renamed, .copied, .untracked, .conflicted] {
+            #expect(ReviewFile(path: "a.py", kind: kind, additions: 1, deletions: 3).deletedHint == nil)
+        }
+        #expect(
+            GitFileEntry(path: "a.py", kind: .deleted, additions: 0, deletions: 4).deletedHint == "Deleted · 4 lines"
+        )
+        #expect(GitFileEntry(path: "a.png", kind: .deleted, additions: nil, deletions: nil).deletedHint == "Deleted")
+        #expect(GitFileEntry(path: "a.py", kind: .renamed, additions: 0, deletions: 4).deletedHint == nil)
+    }
 }

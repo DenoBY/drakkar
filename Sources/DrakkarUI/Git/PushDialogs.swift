@@ -310,7 +310,7 @@ package final class CommitFileLine: Surface {
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(file: GitFileEntry) {
-        name = TextLabel(file.name, font: Typography.row, color: GitColors.kind(file.kind))
+        name = GitColors.name(file.name, kind: file.kind, font: Typography.row)
         folder = TextLabel(file.folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         counts.attributedStringValue = GitFormat.counts(
@@ -318,7 +318,7 @@ package final class CommitFileLine: Surface {
             deletions: file.deletions,
             font: DesignTokens.Text.monoSmall.nsFont
         )
-        toolTip = file.path
+        toolTip = [file.path, file.deletedHint].compactMap(\.self).joined(separator: "\n")
         [name, folder, counts].forEach(addSubview)
     }
 

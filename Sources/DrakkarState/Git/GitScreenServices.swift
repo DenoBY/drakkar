@@ -50,6 +50,11 @@ package struct GitFileEntry: Sendable, Hashable, Identifiable {
         )
     }
 
+    /// The tooltip of the file's row: `Deleted · 12 lines` for a deleted file, `nil` for other changes.
+    package var deletedHint: String? {
+        kind == .deleted ? ReviewNaming.deletedHint(lines: deletions) : nil
+    }
+
     /// The file name: `session.py`.
     package var name: String {
         path.split(separator: "/").last.map(String.init) ?? path
