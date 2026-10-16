@@ -215,6 +215,8 @@ struct TrashEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "undone")
         try disk.write("undone.txt", "u\n", in: workspace.path)
         let head = try await disk.commitAll("undone", in: workspace.path)
+        // A count sees the branch ahead first, so the merge below is noticed as one from a terminal.
+        await project.refreshGit()
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "feature/undone", in: repo)
         await project.refreshGit()
         try await delete(workspace, in: project, disk: disk)
@@ -234,8 +236,11 @@ struct TrashEndToEndTests {
         let review = disk.center.store(for: project)
         for (name, dropSquash) in [("kept-squash", true), ("gone-squash", false)] {
             let workspace = try await disk.newWorkspace(in: project, type: "feature", name: name)
+            // Two commits: a squash of one commit within the same second is that very commit, already in main.
             try disk.write("\(name).txt", "s\n", in: workspace.path)
-            let head = try await disk.commitAll(name, in: workspace.path)
+            try await disk.commitAll(name, in: workspace.path)
+            try disk.write("\(name).txt", "s2\n", in: workspace.path)
+            let head = try await disk.commitAll("\(name) 2", in: workspace.path)
             await review.beginMerge(workspace)
             await review.runMerge(.squash, deleteAfter: true)
             #expect(!disk.exists(workspace.path))
