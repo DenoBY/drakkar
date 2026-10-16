@@ -676,6 +676,55 @@ struct LiveClaudeTests {
         #expect(run.result.contains("PELICAN-42"))
     }
 
+    @Test("14b: a set that is off keeps its role and rule from claude; a set that is on loads them")
+    func flowSets() async throws {
+        let scout = FlowRole(callItFor: "Finding where something is in the code", instructions: "Search.")
+        let flow = Flow(
+            slug: "default",
+            name: "Default",
+            lines: [
+                FlowLine(id: "word-on", title: "Word on", set: "on", kind: .rule(text: "The first word is HERON-7.")),
+                FlowLine(id: "scout-on", title: "Scout on", set: "on", kind: .role(scout)),
+                FlowLine(
+                    id: "word-off",
+                    title: "Word off",
+                    set: "off",
+                    kind: .rule(text: "The second word is EGRET-9.")
+                ),
+                FlowLine(id: "scout-off", title: "Scout off", set: "off", kind: .role(scout)),
+            ],
+            sets: [FlowSet(id: "on", name: "On"), FlowSet(id: "off", name: "Off", enabled: false)]
+        )
+        let fixture = try await fixture(flows: [flow])
+        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let folder = try #require(
+            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+        )
+        let validate = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: LiveClaude.binary ?? "claude",
+                arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],
+                timeout: .seconds(60)
+            )
+        )
+        #expect(validate.status == 0)
+
+        let run = try await claude(
+            "Do not use any tools. Answer in two lines. Line 1: the exact names of every subagent type you can "
+                + "launch whose name starts with \"drakkar:\", comma-separated. Line 2: quote verbatim every Drakkar "
+                + "flow rule you were given, or write NONE.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false)]
+        )
+        LiveClaude.report("14b: \(run.result)")
+        #expect(run.result.contains("drakkar:scout-on"))
+        #expect(!run.result.contains("scout-off"))
+        #expect(run.result.contains("HERON-7"))
+        #expect(!run.result.contains("EGRET-9"))
+    }
+
     // MARK: - 15–19: flow checks
 
     /// A fixture whose project follows `lines`, and the folder `claude` gets with `--plugin-dir`.
