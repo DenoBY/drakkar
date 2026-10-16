@@ -71,9 +71,13 @@ struct FlowLineRow: View {
                 .settingsButtonStyle()
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
                 HStack(spacing: DesignTokens.Space.s10) {
+                    // Not fixed-size: a long `when` or command would widen the page past the window.
+                    // An HStack gives a short note its whole width and a long one at most half the row.
                     Text(detail)
                         .foregroundStyle(detailColor.color)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(detail)
                     if isWaiting {
                         SettingsLink(title: "Allow") { actions.allow(line) }
                             .help(
@@ -81,10 +85,10 @@ struct FlowLineRow: View {
                                     ? "Turns it on: Drakkar will run this command in every project with this flow"
                                     : "Shows what it runs first; then claude loads it in every project with this flow"
                             )
+                            .fixedSize()
                     }
                 }
                 .font(fonts.small)
-                .fixedSize()
             }
             .padding(.leading, row.isNested ? FlowsSettingsMetrics.nestedRowLeading : FlowsSettingsMetrics.rowLeading)
             .padding(.trailing, FlowsSettingsMetrics.rowLeading)
