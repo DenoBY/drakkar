@@ -7,6 +7,18 @@ extension GitClient {
     package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
         try await merge(branch, strategy: strategy, stashingUncommitted: true, in: repository)
     }
+
+    /// Returns true when `target` holds everything of `revision`.
+    ///
+    /// It does when `revision` is in its history, or when merging `revision` into it would change no
+    /// file, as after a squash.
+    package func holds(_ target: String, _ revision: String, in repository: URL) async throws -> Bool {
+        if try await commitCount("\(target)..\(revision)", in: repository) == 0 { return true }
+        let merged = try await checkMerge(revision, into: target, in: repository)
+        guard merged.isClean, let tree = merged.tree else { return false }
+        // A branch merged into itself writes its own tree: the tree `target` has now.
+        return try await checkMerge(target, into: target, in: repository).tree == tree
+    }
 }
 
 extension CLIGitClient {

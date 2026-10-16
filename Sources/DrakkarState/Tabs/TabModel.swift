@@ -249,6 +249,13 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var stoppedAgent: AgentKind?
     /// Tip of the branch when Review merged it into the main branch; cleared once the branch moves on.
     package internal(set) var mergedTip: String?
+    /// The commit of the target branch that holds the merge: the merge or squash commit, or the tip
+    /// itself; once the target branch lost it (a reset there), the merge is forgotten.
+    package internal(set) var mergeCommit: String?
+    /// The commit the branch was at when a count last saw it ahead of the branch it merges into, and
+    /// that branch: the same target then reaching that very commit means a merge, a reset of the branch
+    /// does not.
+    @ObservationIgnored private(set) var aheadTip: (commit: String, target: String)?
     /// What ran in the workspace's last tab, to start it again on click.
     var lastAgent: AgentKind?
     var lastSessionID: String?
@@ -387,8 +394,15 @@ package final class WorkspaceModel: Identifiable {
         mergedTip != nil
     }
 
-    func markMerged(tip: String?) {
+    /// Notes the branch merged at `tip`, held in the target branch by `commit`; `nil` forgets it.
+    func markMerged(tip: String?, commit: String? = nil) {
         mergedTip = tip
+        mergeCommit = tip == nil ? nil : commit ?? tip
+    }
+
+    /// Remembers the commit a count saw the branch ahead of `target` at; `nil` once it is not ahead.
+    func noteAhead(at tip: (commit: String, target: String)?) {
+        aheadTip = tip
     }
 
     func markStopped(_ agent: AgentKind?) {

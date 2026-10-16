@@ -32,10 +32,16 @@ struct RemovalSnapshot {
     /// `choice` as this removal applies it: "when merged" becomes `-D` at a verified squashed tip,
     /// since `git branch -d` refuses a squashed branch.
     func effective(_ choice: RemovalChoice) -> RemovalChoice {
-        guard squashedAtTip, choice.deleteBranch == .ifMerged else { return choice }
+        guard forcesVerifiedTip(choice) else { return choice }
         var forced = choice
         forced.deleteBranch = .force
         return forced
+    }
+
+    /// True when `choice` deletes the target's branch with `-D` only because its tip was verified merged,
+    /// not because the user agreed to lose its commits.
+    func forcesVerifiedTip(_ choice: RemovalChoice) -> Bool {
+        squashedAtTip && choice.deleteBranch == .ifMerged
     }
 
     /// Plans the removal with `choice`.
@@ -363,7 +369,7 @@ extension ReviewStore {
         switch fresh.snapshot.plan(choice) {
         case .success(.steps(let steps)):
             closeDialog()
-            await executeRemoval(steps, of: workspace, snapshot: fresh.snapshot)
+            await executeRemoval(steps, of: workspace, snapshot: fresh.snapshot, choice: choice)
         case .success(.needsConfirmation):
             show(.delete(fresh))
             notice = .failure(
@@ -451,16 +457,20 @@ extension ReviewStore {
     /// the target is gone.
     ///
     /// The folders go to the trash under `batch`, where Undo finds them until the purge; Undo links
-    /// the members of `link` again.
+    /// the members of `link` again. A branch `choice` deletes with `-D` only because its tip was
+    /// verified merged goes at the purge only while its merge target still holds it.
     @discardableResult
     func executeRemoval(
         _ steps: [RemovalStep],
         of workspace: WorkspaceModel,
         snapshot: RemovalSnapshot,
+        choice: RemovalChoice,
         batch: UUID = UUID(),
         link: WorkspaceLink? = nil
     ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
+        // Read before anything goes: the target is the parent's branch while the parent is listed.
+        let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
         // Agents must not keep running in folders that are about to disappear.
         for tab in project.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
@@ -477,7 +487,7 @@ extension ReviewStore {
             plan: steps,
             in: root,
             preferences: preferences,
-            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch)
+            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: mergedInto)
         )
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
         project.noteWorkspaceRemoved()

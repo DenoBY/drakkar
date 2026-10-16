@@ -28,7 +28,8 @@ nonisolated struct GitRefreshTargets: Sendable, Hashable {
 
 /// Sends changed paths to the copies they belong to, so a refresh reads only those.
 ///
-/// Changes inside a copy's folder or its gitdir touch that copy. Git's records of worktrees
+/// Changes inside a copy's folder or its gitdir touch that copy; a branch's ref touches the copies on
+/// it and those counted against it. Git's records of worktrees
 /// (`<common dir>/worktrees`, their `locked` and `gitdir` files), a workspaces folder outside any
 /// copy, a moved main branch and `packed-refs` touch the list or every copy: the whole pass runs.
 /// Other files of the common dir (`HEAD`, `index`, objects) touch the main checkout.
@@ -38,11 +39,14 @@ nonisolated struct GitRefreshRouter: Sendable {
         var folder: String
         var gitdir: String?
         var branch: String?
+        /// The branch it is counted against: a child workspace's parent's, a linked workspace's base.
+        var base: String?
 
-        init(folder: String, gitdir: String?, branch: String?) {
+        init(folder: String, gitdir: String?, branch: String?, base: String? = nil) {
             self.folder = GitRefreshRouter.key(folder)
             self.gitdir = gitdir.map(GitRefreshRouter.key)
             self.branch = branch
+            self.base = base
         }
     }
 
@@ -142,7 +146,8 @@ nonisolated struct GitRefreshRouter: Sendable {
                 targets.needsFullPass = true
                 return
             }
-            let owners = copies.filter { $0.branch == branch }
+            // Copies counted against the branch move too: a child whose parent took it in or was reset.
+            let owners = copies.filter { $0.branch == branch || $0.base == branch }
             if !owners.isEmpty {
                 targets.copies.formUnion(owners.map(\.folder))
                 return

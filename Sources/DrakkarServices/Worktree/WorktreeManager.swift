@@ -236,8 +236,9 @@ package struct TrashRequest: Sendable, Hashable {
     package var root: URL?
     /// Groups everything one Delete trashes, so one Undo brings it all back.
     package var batch: UUID
-    /// The branch the removed worktrees were merged into, for Drakkar's own removal of a merged child:
-    /// the purge force-deletes a branch only while this one still holds its tip.
+    /// The branch the removed worktrees were merged into, when their branches go with `-D` because their
+    /// tips were verified merged (a squash, a merge into a parent, Drakkar's own removal of a merged
+    /// child): the purge deletes a branch only while this one still holds its tip.
     package var mergedInto: String?
 
     package init(root: URL?, batch: UUID, mergedInto: String? = nil) {

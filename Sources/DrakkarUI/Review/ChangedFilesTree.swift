@@ -573,7 +573,8 @@ private final class FileRow: TreeRow {
     init(_ file: ReviewFile, depth: Int, notes: Int, highlight: RGBA?) {
         self.depth = depth
         icon = FileIconView(FileIconContent(fileName: file.name))
-        name = TextLabel(file.name, font: Typography.row, color: file.nameColor)
+        icon.isIgnored = GitColors.dimsIcon(file.kind)
+        name = GitColors.name(file.name, kind: file.kind, font: Typography.row)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         if file.isBinary {
@@ -587,6 +588,7 @@ private final class FileRow: TreeRow {
         }
         super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
+        toolTip = file.deletedHint
         [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
         setAccessibilityRole(.button)
@@ -636,12 +638,8 @@ private final class FileRow: TreeRow {
 }
 
 extension ReviewFile {
-    /// The colour the Files tree gives the file's mark; a deleted file, which that tree never shows, is red.
+    /// The colour of the file's name, as every changed-files list gives it.
     var nameColor: RGBA {
-        switch kind {
-        case .added, .copied: Theme.Color.statusDone
-        case .untracked, .deleted, .conflicted: Theme.Color.statusError
-        case .modified, .renamed: Theme.Color.statusWorking
-        }
+        GitColors.kind(kind)
     }
 }

@@ -75,6 +75,9 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var endedShellSession: String?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
+    /// The start that never ran because `claude` could not be launched, such as a request with its
+    /// prompt; Restart and choosing `claude` run it instead of a blank session.
+    @ObservationIgnored var unlaunchedStart: ClaudeStart?
     /// Set on an agent restored at launch until it first reports work: what a resumed session
     /// reports before that (a stop, a permission prompt) is old news, not something to notify.
     var isQuietAfterRestore = false

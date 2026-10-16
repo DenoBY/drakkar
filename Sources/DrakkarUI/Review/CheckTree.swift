@@ -202,10 +202,12 @@ final class CheckTree: FlippedView {
                 isOpen: nil,
                 state: box,
                 icon: FileIconContent(fileName: file.name),
-                name: TextLabel(file.name, font: Typography.row, color: file.nameColor),
+                name: GitColors.name(file.name, kind: file.kind, font: Typography.row),
                 trailing: counts.label(),
                 stretchesName: true
             )
+            view.dimsIcon = GitColors.dimsIcon(file.kind)
+            view.toolTip = file.deletedHint
         }
         view.isCurrent = row.key == cursor
         view.onToggle = { [weak self] in self?.toggle(row) }
@@ -317,6 +319,11 @@ private final class CheckTreeRow: Surface {
     var onPick: (() -> Void)?
     var isCurrent = false {
         didSet { background = isCurrent ? Theme.Color.surfaceSelected : nil }
+    }
+    /// Dims the type icon, as for a deleted file.
+    var dimsIcon: Bool {
+        get { icon?.isIgnored ?? false }
+        set { icon?.isIgnored = newValue }
     }
     private let depth: Int
     private let chevron: IconView?

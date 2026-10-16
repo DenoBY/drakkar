@@ -411,15 +411,34 @@ extension ProjectStore {
         if copy.isWorkspace {
             // A failed count leaves the buttons offered: git then explains itself when they run.
             let ahead = try? await services.git.commitCount("\(base)..HEAD", in: copy.path)
-            if copies.contains(where: { $0 === copy }) { copy.update(commitsAhead: ahead) }
-            // Drakkar's tools report the uncommitted files of agents' children and their parents.
-            if copy.createdBy == .agent || !children(of: copy).isEmpty {
-                let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
-                let status = try? await services.git.status(in: copy.path).excluding(nested: inside)
-                if copies.contains(where: { $0 === copy }) { copy.update(uncommitted: status?.changes.count) }
+            // New files are not in the line counts, yet they are what "Commit first" asks for; Drakkar's
+            // tools report these files too.
+            let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
+            let status = try? await services.git.status(in: copy.path).excluding(nested: inside)
+            // Re-check after await: the copy may have been removed meanwhile.
+            guard copies.contains(where: { $0 === copy }) else { return false }
+            copy.update(commitsAhead: ahead)
+            copy.update(uncommitted: status?.changes.count)
+            if let ahead, let head = status?.head, base == mergeTarget(of: copy).branch {
+                noteMergeOutside(copy, ahead: ahead, head: head, target: base)
+            } else {
+                copy.noteAhead(at: nil)
             }
         }
         return true
+    }
+
+    /// Marks `copy` merged when `target`, the branch it merges into, took the commit it was ahead at.
+    ///
+    /// That is a merge from a terminal or by its agent. A branch reset back to its target moved its
+    /// head, so it says "No commits yet" instead.
+    private func noteMergeOutside(_ copy: WorkspaceModel, ahead: Int, head: String, target: String) {
+        if ahead > 0 {
+            copy.noteAhead(at: (head, target))
+            return
+        }
+        if let seen = copy.aheadTip, seen == (head, target), !copy.isMerged { copy.markMerged(tip: head) }
+        copy.noteAhead(at: nil)
     }
 
     /// The branch a copy is compared with when it has a parent: the parent's branch, or the commit it

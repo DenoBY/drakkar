@@ -40,6 +40,28 @@ enum GitColors {
         }
     }
 
+    /// A file name in a changed-files list: in the colour of its change; a deleted file's is muted and
+    /// struck through, as IDEs show one, so it does not read as a problem.
+    static func name(_ text: String, kind: FileChangeKind, font: NSFont) -> TextLabel {
+        let label = TextLabel(text, font: font, color: Self.kind(kind))
+        if kind == .deleted {
+            label.attributedStringValue = NSAttributedString(
+                string: text,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: Self.kind(kind).nsColor,
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                ]
+            )
+        }
+        return label
+    }
+
+    /// True when a file's type icon is dimmed like an ignored file's: the file is deleted.
+    static func dimsIcon(_ kind: FileChangeKind) -> Bool {
+        kind == .deleted
+    }
+
     /// The kind letter of the Git log and the commit diff tab: `A`, `M`, `D`.
     static func letter(_ kind: FileChangeKind) -> String {
         switch kind {
