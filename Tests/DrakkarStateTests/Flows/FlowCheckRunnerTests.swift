@@ -199,6 +199,15 @@ struct FlowCheckRunnerTests {
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
+    @Test("A running session keeps the flow in its hook URL after its project moves to another flow")
+    func sessionKeepsItsFlow() async throws {
+        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other")])
+        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+        setup.runner.script(.exit(1, "denied"))
+        let output = try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        #expect(Self.reason(output)?.contains("denied") == true)
+    }
+
     @Test("A line turned off while its command runs gives no decision")
     func turnedOffWhileRunning() async throws {
         let setup = try await setup()

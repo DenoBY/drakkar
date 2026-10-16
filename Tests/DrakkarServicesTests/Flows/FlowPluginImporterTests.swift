@@ -58,8 +58,8 @@ struct FlowPluginImporterTests {
         #expect(stage.allowKey == nil)
 
         let plugin = try await importer.commit(stage, allowing: false)
-        #expect(plugin.mayLoad)
-        let copy = importer.folder(of: "team-conventions")
+        let copy = try #require(plugin.loadedFolder)
+        #expect(copy.lastPathComponent.hasPrefix("team-conventions@"))
         #expect(FileManager.default.fileExists(atPath: copy.appending(path: "skills/style/SKILL.md").path))
         #expect(!FileManager.default.fileExists(atPath: copy.appending(path: ".git").path))
         #expect(await importer.imported().map(\.slug) == ["team-conventions"])
@@ -89,6 +89,20 @@ struct FlowPluginImporterTests {
         }
         try await importer.allow("team-conventions", as: key)
         #expect(await importer.imported().first?.isAllowed == true)
+        #expect(await importer.imported().first?.loadedFolder != nil)
+    }
+
+    @Test("A command that runs a command as it loads, or allows tools, waits for Allow too")
+    func runningMarkdown() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        try temp.write("Branch: !`git branch --show-current`", to: "source/commands/branch.md")
+        try temp.write("---\nallowed-tools: Bash(git push:*)\n---\nPush.", to: "source/skills/push/SKILL.md")
+        let stage = try await Self.importer(temp).stage(folder: source)
+        #expect(stage.contents.needsAllow)
+        #expect(stage.contents.runsText.contains("commands/branch.md: runs !`git branch --show-current`"))
+        #expect(stage.contents.runsText.contains("skills/push/SKILL.md: allowed-tools: Bash(git push:*)"))
     }
 
     @Test("A plugin named drakkar is refused")
@@ -101,7 +115,7 @@ struct FlowPluginImporterTests {
         }
     }
 
-    @Test("Update pulls again; a changed hook waits for Allow, a changed skill does not")
+    @Test("Update pulls into a new copy; any change waits for Allow while projects keep the allowed copy")
     func updateFromGit() async throws {
         guard TempRepository.gitAvailable else { return }
         let repository = try await TempRepository()
@@ -114,13 +128,18 @@ struct FlowPluginImporterTests {
 
         let stage = try await importer.stage(git: url)
         #expect(stage.source == .git(url))
-        _ = try await importer.commit(stage, allowing: true)
+        let first = try #require(try await importer.commit(stage, allowing: true).loadedFolder)
         #expect(await importer.imported().first?.isAllowed == true)
+
+        let again = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
+        #expect(again.isAllowed)
+        #expect(again.loadedFolder == first)
 
         try repository.write("skills/style/SKILL.md", "---\nname: style\ndescription: Style\n---\nUse spaces.")
         try await repository.git("commit", "--quiet", "-am", "skill")
         _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
-        #expect(await importer.imported().first?.isAllowed == true)
+        #expect(await importer.imported().first?.isAllowed == false)
+        #expect(await importer.imported().first?.loadedFolder == first)
 
         try repository.write(
             "hooks/hooks.json",
@@ -131,6 +150,17 @@ struct FlowPluginImporterTests {
         let updated = try #require(await importer.imported().first)
         #expect(!updated.isAllowed)
         #expect(updated.contents.hooks.map(\.handler) == ["./other.sh"])
+        // Projects still load the allowed copy, untouched.
+        #expect(updated.loadedFolder == first)
+        let hooks = try String(contentsOf: first.appending(path: "hooks/hooks.json"), encoding: .utf8)
+        #expect(hooks.contains("./check.sh"))
+        let versions = try FileManager.default.contentsOfDirectory(atPath: first.deletingLastPathComponent().path)
+        #expect(versions.count == 2)
+
+        try await importer.allow("team-conventions", as: try #require(updated.allowKey))
+        let allowed = try #require(await importer.imported().first)
+        #expect(allowed.loadedFolder != first)
+        #expect(!FileManager.default.fileExists(atPath: first.path))
     }
 
     @Test("~/.claude is read into roles and skills and never written")

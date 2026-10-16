@@ -13,7 +13,9 @@ struct FlowsPagePluginTests {
             source: .folder("/p/\(slug)"),
             contents: FlowPluginContents(name: name ?? slug, skills: 2),
             allowKey: waiting ? "key" : nil,
-            isAllowed: false
+            isAllowed: !waiting,
+            // A plugin waiting after an Update keeps the copy allowed before.
+            loadedFolder: URL(filePath: "/imported/\(slug)@\(waiting ? "old" : "new")")
         )
     }
 
@@ -42,8 +44,12 @@ struct FlowsPagePluginTests {
         #expect(statuses["d"] == .waitingForAllow(imported[3]))
         #expect(statuses["e"] == .missing)
         #expect(statuses["d"].map(FlowsPage.pluginDetail) == "updated · waiting for Allow")
-        let links = FlowsPage.pluginLinks(of: flow, imported: imported) { URL(filePath: "/imported/\($0)") }
-        #expect(links == [FlowPluginLink(name: "one", folder: URL(filePath: "/imported/one"))])
+        #expect(
+            FlowsPage.pluginLinks(of: flow, imported: imported) == [
+                FlowPluginLink(name: "one", folder: URL(filePath: "/imported/one@new")),
+                FlowPluginLink(name: "wait", folder: URL(filePath: "/imported/wait@old")),
+            ]
+        )
     }
 
     @Test("A new plugin gets a line unless the flow has it; another plugin of its name is refused")

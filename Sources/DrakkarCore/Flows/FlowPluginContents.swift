@@ -15,6 +15,9 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// Files under `bin/`, by path inside it.
     package var binFiles: [String]
     package var servers: [FlowPluginServer]
+    /// Skills, commands and agents that run commands as they load (`` !`cmd` ``) or allow tools
+    /// without asking (`allowed-tools`), as `path: what`.
+    package var runningFiles: [String]
 
     package init(
         name: String,
@@ -22,7 +25,8 @@ package struct FlowPluginContents: Sendable, Hashable {
         agents: Int = 0,
         hooks: [FlowPluginHook] = [],
         binFiles: [String] = [],
-        servers: [FlowPluginServer] = []
+        servers: [FlowPluginServer] = [],
+        runningFiles: [String] = []
     ) {
         self.name = name
         self.skills = skills
@@ -30,11 +34,26 @@ package struct FlowPluginContents: Sendable, Hashable {
         self.hooks = hooks
         self.binFiles = binFiles
         self.servers = servers
+        self.runningFiles = runningFiles
     }
 
     /// Whether the plugin runs anything on this Mac, and so waits for the user's Allow.
     package var needsAllow: Bool {
-        !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty
+        !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty || !runningFiles.isEmpty
+    }
+
+    /// What a skill, command or agent file runs by itself, `nil` for plain text: its `allowed-tools`,
+    /// or the first `` !`command` `` (or ` ```! ` block) Claude Code runs as it loads the file.
+    package static func runs(markdown text: String) -> String? {
+        let (header, body) = Frontmatter.split(text)
+        if let tools = header.value("allowed-tools") { return "allowed-tools: \(tools)" }
+        if let start = body.range(of: "!`") {
+            let rest = body[start.upperBound...]
+            let command = rest.prefix { $0 != "`" && $0 != "\n" }
+            return "runs !`\(command)`"
+        }
+        if body.contains("```!") { return "runs a ```! block" }
+        return nil
     }
 
     /// The short note of its line, such as `4 skills, 1 agent, hooks`.
@@ -46,6 +65,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
         if !binFiles.isEmpty { parts.append("bin") }
+        if !runningFiles.isEmpty { parts.append("runs commands") }
         return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: ", ")
     }
 
@@ -63,6 +83,7 @@ package struct FlowPluginContents: Sendable, Hashable {
         for server in servers {
             lines.append("\(server.kind == .mcp ? "MCP" : "LSP") server \(server.name): \(server.launch)")
         }
+        lines += runningFiles
         return lines.joined(separator: "\n")
     }
 

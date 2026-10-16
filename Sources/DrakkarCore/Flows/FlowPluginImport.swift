@@ -2,33 +2,40 @@ import Foundation
 
 /// A Claude Code plugin copied into Drakkar for flows to load.
 package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
-    /// Its folder in `flow-plugins/imported/`, the `plugin` of its lines and the name of its link in
-    /// a project's plugin folder.
+    /// The `plugin` of its lines and the name of its link in a project's plugin folder.
     package var slug: String
     package var source: FlowPluginSource
+    /// What its newest copy holds.
     package var contents: FlowPluginContents
-    /// The key the user's Allow of what it runs is kept under; `nil` when it runs nothing.
+    /// The key the user's Allow of its newest copy is kept under; `nil` when it runs nothing.
     package var allowKey: String?
-    /// Whether the user allowed what it runs now.
+    /// Whether the newest copy runs nothing or the user allowed it.
     package var isAllowed: Bool
+    /// The copy projects load, the newest one the user allowed or that runs nothing.
+    ///
+    /// After an Update that waits for Allow it is still the one before; `nil` when no copy was ever
+    /// allowed.
+    package var loadedFolder: URL?
 
     package var id: String { slug }
 
-    /// Whether Drakkar may link it into projects: it runs nothing, or the user allowed what it runs now.
-    package var mayLoad: Bool { allowKey == nil || isAllowed }
+    /// Whether Drakkar links a copy of it into projects.
+    package var mayLoad: Bool { loadedFolder != nil }
 
     package init(
         slug: String,
         source: FlowPluginSource,
         contents: FlowPluginContents,
         allowKey: String?,
-        isAllowed: Bool
+        isAllowed: Bool,
+        loadedFolder: URL?
     ) {
         self.slug = slug
         self.source = source
         self.contents = contents
         self.allowKey = allowKey
         self.isAllowed = isAllowed
+        self.loadedFolder = loadedFolder
     }
 }
 

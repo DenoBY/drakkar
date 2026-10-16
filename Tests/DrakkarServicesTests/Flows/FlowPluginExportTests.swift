@@ -71,7 +71,8 @@ struct FlowPluginExportTests {
             source: .git("https://github.com/acme/claude-conventions.git"),
             contents: FlowPluginContents(name: "team-conventions", skills: 4),
             allowKey: nil,
-            isAllowed: true
+            isAllowed: true,
+            loadedFolder: nil
         )
         return FlowPluginExport.files(of: flow, imported: [plugin])
     }

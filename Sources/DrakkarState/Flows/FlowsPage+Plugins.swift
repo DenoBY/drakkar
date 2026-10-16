@@ -6,7 +6,8 @@ import Foundation
 package enum FlowPluginStatus: Sendable, Hashable {
     /// Linked into the projects that follow the flow (when the line is on).
     case loads(ImportedFlowPlugin)
-    /// It runs something the user has not allowed in its current version.
+    /// Its newest copy runs something the user has not allowed; projects keep the copy allowed
+    /// before, if there is one.
     case waitingForAllow(ImportedFlowPlugin)
     /// Another plugin of the flow, or the flow's own, has this name; claude would load only one.
     case clash(name: String)
@@ -81,21 +82,20 @@ extension FlowsPage {
                 }
                 taken.formUnion(names)
             }
-            statuses[line.id] = plugin.mayLoad ? .loads(plugin) : .waitingForAllow(plugin)
+            statuses[line.id] = plugin.isAllowed ? .loads(plugin) : .waitingForAllow(plugin)
         }
         return statuses
     }
 
-    /// The imported plugins `flow` links into its projects: enabled lines that load.
-    package static func pluginLinks(
-        of flow: Flow,
-        imported: [ImportedFlowPlugin],
-        folder: (String) -> URL
-    ) -> [FlowPluginLink] {
+    /// The imported plugins `flow` links into its projects: enabled lines without a clash, each to
+    /// the copy the user allowed; an Update waiting for Allow keeps the copy before it.
+    package static func pluginLinks(of flow: Flow, imported: [ImportedFlowPlugin]) -> [FlowPluginLink] {
         let statuses = pluginStatuses(of: flow, imported: imported)
         return flow.lines.compactMap { line in
-            guard line.enabled, case .loads(let plugin) = statuses[line.id] else { return nil }
-            return FlowPluginLink(name: plugin.slug, folder: folder(plugin.slug))
+            guard line.enabled, let plugin = statuses[line.id]?.plugin, let folder = plugin.loadedFolder else {
+                return nil
+            }
+            return FlowPluginLink(name: plugin.slug, folder: folder)
         }
     }
 
