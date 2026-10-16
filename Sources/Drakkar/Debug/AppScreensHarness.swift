@@ -17,6 +17,8 @@ import Foundation
 /// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
 /// (its PreCompact hook open), settings-flows-skill (its release-notes skill folder open),
 /// settings-flows-command (its Worker's "when it finishes" command open),
+/// settings-flows-sets (Strict review with its Swift set expanded), settings-flows-set-open (that set
+/// open, its ⋯ menu shown), settings-flows-plugin (its team-conventions plugin expanded),
 /// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
@@ -275,9 +277,48 @@ final class AppScreensHarness {
         for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
     }
 
+    /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
+    private func showFlowsSettings() {
+        let model = screens.settingsModel
+        screens.openSettings(page: "flows")
+        switch state {
+        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook", "settings-flows-skill",
+            "settings-flows-command":
+            model.flowsPage.flow = "strict-review"
+            let opened = [
+                "settings-flows-open": "reviewer", "settings-flows-hook": "precompact",
+                "settings-flows-command": "worker-done",
+            ]
+            if let line = opened[state] ?? (state == "settings-flows-skill" ? "release-notes" : nil) {
+                model.flowsPage.open(line)
+            }
+        case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin":
+            model.flowsPage.flow = "strict-review"
+            if state == "settings-flows-plugin" {
+                model.flowsPage.toggleExpanded("plugin:team", in: "strict-review")
+            } else {
+                model.flowsPage.toggleExpanded("swift", in: "strict-review")
+            }
+            if state == "settings-flows-set-open" {
+                model.flowsPage.openSet("swift", in: "strict-review")
+                model.openMenu = "flows.block.swift"
+            }
+        case "settings-flows-add", "settings-flows-import":
+            model.openMenu = state == "settings-flows-add" ? "flows.add" : "flows.import"
+        case "settings-flows-projects":
+            model.openMenu = "flows.projects"
+        default:
+            break
+        }
+    }
+
     private func showSettings() {
         let page = state.split(separator: "-").dropFirst().first.map(String.init)
         let model = screens.settingsModel
+        if state.hasPrefix("settings-flows") {
+            showFlowsSettings()
+            return
+        }
         switch state {
         case "settings-select":
             screens.openSettings(page: "appearance")
@@ -290,23 +331,6 @@ final class AppScreensHarness {
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "font"
-        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook", "settings-flows-skill",
-            "settings-flows-command":
-            screens.openSettings(page: "flows")
-            model.flowsPage.flow = "strict-review"
-            let opened = [
-                "settings-flows-open": "reviewer", "settings-flows-hook": "precompact",
-                "settings-flows-command": "worker-done",
-            ]
-            if let line = opened[state] ?? (state == "settings-flows-skill" ? "release-notes" : nil) {
-                model.flowsPage.open(line)
-            }
-        case "settings-flows-add", "settings-flows-import":
-            screens.openSettings(page: "flows")
-            model.openMenu = state == "settings-flows-add" ? "flows.add" : "flows.import"
-        case "settings-flows-projects":
-            screens.openSettings(page: "flows")
-            model.openMenu = "flows.projects"
         case "settings-installing":
             let config = #"{"servers": {"ruby": {"command": ["bundle", "exec", "ruby-lsp"]}}}"#
             FileManager.default.createFile(

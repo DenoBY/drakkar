@@ -13,27 +13,28 @@ struct FlowLineActions {
 }
 
 /// A line of a flow: its switch, its words and a note; a click opens it in place.
+///
+/// A line that is on but does nothing, as in a set that is off, keeps its own switch on, dimmed,
+/// and its words grey.
 struct FlowLineRow: View {
     var model: SettingsModel
     var flow: Flow
     var row: FlowRow
     var actions: FlowLineActions
+    /// Inside an expanded set, right of its dashed line.
+    var inSet = false
     @Environment(\.settingsFonts) private var fonts
 
     private var line: FlowLine { row.line }
     private var state: FlowsPageState { model.flowsPage }
     private var isOpen: Bool { state.openLine == line.id }
-    /// Whether an imported plugin of the line loads, `nil` for a line of another kind.
-    private var pluginStatus: FlowPluginStatus? {
-        guard case .plugin = line.kind else { return nil }
-        return model.app.flows.pluginStatuses(of: flow)[line.id]
+    private var isWaiting: Bool { model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
+    private var isLit: Bool { flow.isActive(line) && !isWaiting }
+    private var isOn: Bool { line.enabled && !isWaiting }
+    /// Where the switch starts; a "when it finishes" line sits one switch and gap further in.
+    private var leading: CGFloat {
+        FlowsSettingsMetrics.rowLeading(inSet: inSet) + (row.isNested ? FlowsSettingsMetrics.nestStep : 0)
     }
-    private var isWaiting: Bool {
-        guard let pluginStatus else { return model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
-        if case .waitingForAllow = pluginStatus { return true }
-        return false
-    }
-    private var isLit: Bool { line.enabled && !isWaiting }
     /// Why the line waits for Allow, for its detail and its switch.
     private var waitReason: FlowWaitReason { model.app.flows.waitReason(of: line.id, in: flow.slug) }
 
@@ -45,7 +46,9 @@ struct FlowLineRow: View {
                     toggled.enabled.toggle()
                     actions.save(toggled)
                 } label: {
-                    SettingsSwitchTrack(isOn: isLit).contentShape(Rectangle())
+                    SettingsSwitchTrack(isOn: isOn)
+                        .opacity(isOn && !isLit ? FlowsSettingsMetrics.idleSwitchOpacity : 1)
+                        .contentShape(Rectangle())
                 }
                 .settingsButtonStyle(enabled: !isWaiting)
                 .disabled(isWaiting)
@@ -53,11 +56,11 @@ struct FlowLineRow: View {
                 .help(
                     isWaiting
                         ? FlowsPage.waitingSwitchHelp(waitReason)
-                        : isLit ? "Turn off; it stays in the flow" : "Turn on"
+                        : isOn ? (isLit ? "Turn off; it stays in the flow" : offHelp) : "Turn on"
                 )
                 .accessibilityLabel(title.isEmpty ? "New line" : title)
                 .accessibilityAddTraits(.isToggle)
-                .accessibilityValue(isLit ? "on" : "off")
+                .accessibilityValue(isOn ? "on" : "off")
                 Button {
                     model.openMenu = nil
                     state.open(isOpen ? nil : line.id)
@@ -82,17 +85,13 @@ struct FlowLineRow: View {
                         .help(detail)
                     if isWaiting {
                         SettingsLink(title: "Allow") { actions.allow(line) }
-                            .help(
-                                pluginStatus == nil
-                                    ? "Turns it on: Drakkar will run this command in every project with this flow"
-                                    : "Shows what it runs first; then claude loads it in every project with this flow"
-                            )
+                            .help("Turns it on: Drakkar will run this command in every project with this flow")
                             .fixedSize()
                     }
                 }
                 .font(fonts.small)
             }
-            .padding(.leading, row.isNested ? FlowsSettingsMetrics.nestedRowLeading : FlowsSettingsMetrics.rowLeading)
+            .padding(.leading, leading)
             .padding(.trailing, FlowsSettingsMetrics.rowLeading)
             .padding(.vertical, DesignTokens.Space.s2)
             if isOpen {
@@ -100,7 +99,7 @@ struct FlowLineRow: View {
                     model: model,
                     flow: flow,
                     line: line,
-                    isNested: row.isNested,
+                    leading: leading + FlowsSettingsMetrics.nestStep,
                     wasWaiting: isWaiting,
                     save: actions.save,
                     revert: actions.revert,
@@ -117,13 +116,18 @@ struct FlowLineRow: View {
     private var title: String { FlowsPage.title(of: row) }
 
     private var detail: String {
-        if let pluginStatus { return FlowsPage.pluginDetail(pluginStatus) }
-        return isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
+        isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
     }
 
     private var detailColor: RGBA {
-        if case .clash = pluginStatus { return Theme.Color.statusError }
-        return isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted
+        isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted
+    }
+
+    /// Why a line that is on does nothing.
+    private var offHelp: String {
+        if case .roleDone = line.kind { return "Its role is off; turn off this line too" }
+        return line.set.map { flow.set($0) == nil ? "Its set \($0) is not in this flow" : "Its set is off" }
+            .map { $0 + "; turn off this line too" } ?? "Turn off; it stays in the flow"
     }
 
     private var titleColor: RGBA {
@@ -139,7 +143,8 @@ private struct FlowLineEditor: View {
     var model: SettingsModel
     var flow: Flow
     var line: FlowLine
-    var isNested: Bool
+    /// Where the fields start: under the line's words.
+    var leading: CGFloat
     var save: (FlowLine) -> Void
     var revert: (FlowLine, Bool) -> Void
     var remove: () -> Void
@@ -158,7 +163,7 @@ private struct FlowLineEditor: View {
         model: SettingsModel,
         flow: Flow,
         line: FlowLine,
-        isNested: Bool,
+        leading: CGFloat,
         wasWaiting: Bool,
         save: @escaping (FlowLine) -> Void,
         revert: @escaping (FlowLine, Bool) -> Void,
@@ -167,7 +172,7 @@ private struct FlowLineEditor: View {
         self.model = model
         self.flow = flow
         self.line = line
-        self.isNested = isNested
+        self.leading = leading
         self.save = save
         self.revert = revert
         self.remove = remove
@@ -179,10 +184,6 @@ private struct FlowLineEditor: View {
 
     private var state: FlowsPageState { model.flowsPage }
     private var isSaved: Bool { flow.line(line.id) != nil }
-    private var isPlugin: Bool {
-        if case .plugin = current.kind { return true }
-        return false
-    }
 
     private enum Menu {
         static let select = "flows.select"
@@ -193,15 +194,12 @@ private struct FlowLineEditor: View {
         let rev = revision
         VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
             Group {
-                if case .plugin = current.kind {
-                    EmptyView()
-                } else {
-                    field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
-                        SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
-                            change(rev) { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        }
+                field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
+                    SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
+                        change(rev) { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
                     }
                 }
+                setField
                 kindFields
             }
             .id(rev)
@@ -229,7 +227,7 @@ private struct FlowLineEditor: View {
         .padding(
             EdgeInsets(
                 top: DesignTokens.Space.s4,
-                leading: isNested ? FlowsSettingsMetrics.nestedFieldsLeading : FlowsSettingsMetrics.fieldsLeading,
+                leading: leading,
                 bottom: DesignTokens.Space.s12,
                 trailing: DesignTokens.Space.s10
             )
@@ -245,6 +243,38 @@ private struct FlowLineEditor: View {
         current = next
         save(next)
     }
+
+    // MARK: - Set
+
+    /// The Set field: None, the flow's sets, and New set… for a saved line.
+    ///
+    /// A "when it finishes" line has none: it is in its role's set.
+    @ViewBuilder private var setField: some View {
+        switch current.kind {
+        case .roleDone, .plugin:
+            EmptyView()
+        default:
+            let options =
+                [SettingsOption(id: Self.noSet, label: "None")]
+                + flow.sets.map { SettingsOption(id: $0.id, label: $0.name, note: $0.enabled ? nil : "off") }
+                + (isSaved ? [SettingsOption(id: Self.newSet, label: "New set…")] : [])
+            select(
+                "Set",
+                options: options,
+                selected: current.set ?? Self.noSet,
+                hint: "None — the line sits in its group; a set — it moves there."
+            ) { line, id in
+                switch id {
+                case Self.noSet: line.set = nil
+                case Self.newSet: break
+                default: line.set = id
+                }
+            }
+        }
+    }
+
+    private static let noSet = "+none"
+    private static let newSet = "+new-set"
 
     // MARK: - Fields by kind
 
@@ -299,47 +329,8 @@ private struct FlowLineEditor: View {
             finishCheckFields(check)
         case .rawHook(let hook):
             hookFields(hook)
-        case .plugin(let name):
-            pluginFields(name)
-        }
-    }
-
-    /// Where an imported plugin came from, with Update for a repository, and what it holds.
-    @ViewBuilder private func pluginFields(_ name: String) -> some View {
-        let status = model.app.flows.pluginStatuses(of: flow)[current.id]
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        field("Source", hint: nil) {
-            HStack(spacing: DesignTokens.Space.s12) {
-                Text(status?.plugin?.source.text(home: String(home.dropLast(home.hasSuffix("/") ? 1 : 0))) ?? name)
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                if case .git = status?.plugin?.source {
-                    SettingsLink(title: "Update") { update(name) }
-                        .help("Pulls the plugin again from its source")
-                }
-            }
-            .padding(.top, SettingsMetrics.labelTop)
-        }
-        field("Contains", hint: "Loaded as it is; ask claude or edit its own files to change it.") {
-            Text(status.map(FlowsPage.pluginDetail) ?? "")
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textBody.color)
-                .padding(.top, SettingsMetrics.labelTop)
-        }
-    }
-
-    private func update(_ slug: String) {
-        let id = current.id
-        Task { [state, flows = model.app.flows] in
-            do {
-                try await flows.updatePlugin(slug)
-                if state.problem?.line == id { state.problem = nil }
-            } catch {
-                state.problem = FlowProblem(
-                    line: id,
-                    text: "Couldn’t update: " + FlowsPage.importProblem(error, action: "update")
-                )
-            }
+        case .plugin:
+            EmptyView()
         }
     }
 
@@ -535,24 +526,7 @@ private struct FlowLineEditor: View {
     // MARK: - Field kinds
 
     private func field(_ label: String, hint: String?, @ViewBuilder control: () -> some View) -> some View {
-        HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
-            Text(label)
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .padding(.top, SettingsMetrics.labelTop)
-                .frame(width: FlowsSettingsMetrics.fieldLabelWidth, alignment: .leading)
-            VStack(alignment: .leading, spacing: SettingsMetrics.labelTop) {
-                control().zIndex(1)
-                if let hint {
-                    Text(hint)
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: FlowsSettingsMetrics.hintWidth, alignment: .leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        FlowField(label: label, hint: hint, control: control)
     }
 
     private func input(
@@ -603,7 +577,14 @@ private struct FlowLineEditor: View {
                 width: FlowsSettingsMetrics.selectWidth,
                 compact: true,
                 isOpen: Binding(get: { model.openMenu == menu }, set: { model.openMenu = $0 ? menu : nil })
-            ) { id in change(rev) { apply(&$0, id) } }
+            ) { id in
+                if id == Self.newSet {
+                    model.openMenu = nil
+                    state.addSet(to: flow.slug, moving: current.id)
+                    return
+                }
+                change(rev) { apply(&$0, id) }
+            }
         }
         .zIndex(model.openMenu == menu ? 1 : 0)
     }
@@ -678,14 +659,10 @@ private struct FlowLineEditor: View {
                 .help("Back to how it was when you opened it")
             }
             Button(action: remove) {
-                Text(isPlugin ? "Remove" : "Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
+                Text("Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
             }
             .settingsButtonStyle()
-            .help(
-                isPlugin
-                    ? "Gone from this flow; its copy goes too when no flow loads it"
-                    : "Gone from this flow; its text stays in History"
-            )
+            .help("Gone from this flow; its text stays in History")
             Button {
                 model.openMenu = nil
                 state.open(nil)
@@ -760,5 +737,34 @@ private struct FlowLineEditor: View {
     private func replace(with line: FlowLine) {
         current = line
         revision += 1
+    }
+}
+
+/// A field of an open line or set: its label on the left, the control and its hint on the right.
+struct FlowField<Control: View>: View {
+    var label: String
+    var hint: String?
+    @ViewBuilder var control: Control
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
+            Text(label)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .padding(.top, SettingsMetrics.labelTop)
+                .frame(width: FlowsSettingsMetrics.fieldLabelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: SettingsMetrics.labelTop) {
+                control.zIndex(1)
+                if let hint {
+                    Text(hint)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: FlowsSettingsMetrics.hintWidth, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

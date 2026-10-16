@@ -9,6 +9,10 @@ import os
 /// 20 points from the flow, list items `padding: 6px 10px`, New flow 30 tall; 26-point head buttons,
 /// groups 18 apart; lines 34 tall in a `28px 1fr auto` grid (`column-gap: 12px`), nested 50 in; an
 /// open line's fields 50 in (90 nested) with a 96-point label column, selects 220 wide, hints up to 540.
+///
+/// Sets (the flow sets proposal): rows 36 tall; expanded, their lines 24 in right of a dashed line,
+/// rows `padding-left: 26px`, group names 10.5 points at `padding: 6px 10px 2px 50px`; the ⋯ 24 × 22,
+/// its menu 280 wide; a plugin's tag `padding: 1px 6px`.
 enum FlowsSettingsMetrics {
     static let listWidth: CGFloat = 180
     static let columnGap: CGFloat = 20
@@ -30,15 +34,29 @@ enum FlowsSettingsMetrics {
     static let switchColumn: CGFloat = 28
     static let rowMinHeight: CGFloat = 34
     static let rowLeading: CGFloat = 10
-    static let nestedRowLeading: CGFloat = 50
-    static let fieldsLeading: CGFloat = 50
-    static let nestedFieldsLeading: CGFloat = 90
+    /// A switch and the gap after it: a nested line, and an open line's fields, start this further in.
+    static let nestStep: CGFloat = switchColumn + DesignTokens.Space.s12
     static let fieldLabelWidth: CGFloat = 96
     static let selectWidth: CGFloat = 220
     static let hintWidth: CGFloat = 540
     static let actionHeight: CGFloat = 24
     static let emptyPadding: CGFloat = 18
     static let emptyDash: [CGFloat] = [4, 3]
+    static let setRowMinHeight: CGFloat = 36
+    static let setIndent: CGFloat = DesignTokens.Space.s24
+    static let setRowLeading: CGFloat = 26
+    static let subgroupSize: Double = 10.5
+    static let subgroupInsets = EdgeInsets(top: 6, leading: 50, bottom: 2, trailing: 10)
+    static let moreSize = CGSize(width: 24, height: 22)
+    static let setMenuWidth: CGFloat = 280
+    static let tagInsets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
+    /// The switch of a line that is on but does nothing, as in a set that is off.
+    static let idleSwitchOpacity: Double = 0.5
+
+    /// Where a line's switch starts: inside an expanded set, right of its dashed line.
+    static func rowLeading(inSet: Bool) -> CGFloat {
+        inSet ? setRowLeading : rowLeading
+    }
 }
 
 /// Settings › Flows: the flows on the left, the one picked on the right as sentences in groups.
@@ -230,32 +248,23 @@ private struct FlowDetail: View {
                     }
                 }
             }
-            let sections = FlowsPage.sections(of: shownLines)
-            ForEach(sections) { section in
+            let layout = FlowsPage.layout(of: shownLines)
+            if layout.hasSets {
+                setsGroup(layout)
+            }
+            ForEach(layout.sections) { section in
                 SettingsGroup(title: section.group.title, spacing: DesignTokens.Space.s6) {
                     VStack(spacing: DesignTokens.Space.s2) {
-                        ForEach(section.rows.map { KeyedRow(key: rowKey($0), row: $0) }, id: \.key) { keyed in
-                            FlowLineRow(
-                                model: model,
-                                flow: flow,
-                                row: keyed.row,
-                                actions: FlowLineActions(save: save, allow: allow, remove: remove, revert: revert)
-                            )
-                            .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
+                        ForEach(keyedRows(section), id: \.key) { keyed in
+                            FlowLineRow(model: model, flow: flow, row: keyed.row, actions: lineActions)
+                                .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
                         }
                     }
-                    .padding(FlowsSettingsMetrics.linesPadding)
-                    .background(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                            .strokeBorder(Theme.Color.borderDivider.color)
-                    )
+                    .flowLinesBox()
                 }
                 .zIndex(section.rows.contains { $0.line.id == state.openLine } ? 1 : 0)
             }
-            if sections.isEmpty {
+            if layout.isEmpty {
                 Text(
                     "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
                 )
@@ -275,6 +284,18 @@ private struct FlowDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .alert(
+            "Delete the set “\(deletingSet?.name ?? "")” and its lines?",
+            isPresented: Binding(
+                get: { deletingSet != nil },
+                set: { if !$0 { state.deletingSet = nil } }
+            )
+        ) {
+            Button("Delete", role: .destructive) { deleteSet() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their texts stay in the history. Ungroup keeps the lines instead.")
+        }
         .alert("Import a Claude plugin from git", isPresented: Bindable(state).isAskingGit) {
             TextField("URL or owner/repo", text: Bindable(state).gitSource)
             Button("Import") { importFromGit() }
@@ -312,24 +333,73 @@ private struct FlowDetail: View {
         }
     }
 
-    /// The flow's lines with the new line + Add opened, until the flow has it.
+    /// The flow's lines and sets with the new line or set + Add opened, until the flow has it.
     private var shownLines: Flow {
         var shown = flow
         if let draft = state.draft, draft.flow == flow.slug, flow.line(draft.line.id) == nil {
             shown.lines.append(draft.line)
         }
+        if let draft = state.setDraft, draft.flow == flow.slug, flow.set(draft.set.id) == nil {
+            shown.sets.append(draft.set)
+        }
         return shown
     }
 
-    private struct KeyedRow {
-        var key: String
-        var row: FlowRow
+    private func keyedRows(_ section: FlowSection) -> [FlowKeyedRow] {
+        section.rows.map { FlowKeyedRow(row: $0, flow: flow.slug, state: state) }
     }
 
-    /// The row's identity: a new line keeps its row once saved, so the field being typed in keeps focus.
-    private func rowKey(_ row: FlowRow) -> String {
-        guard let draft = state.draft, draft.flow == flow.slug, draft.line.id == row.line.id else { return row.id }
+    private var lineActions: FlowLineActions {
+        FlowLineActions(save: save, allow: allow, remove: remove, revert: revert)
+    }
+
+    /// SETS: the sets, then the imported plugins, in one box.
+    private func setsGroup(_ layout: FlowLayout) -> some View {
+        let setActions = FlowSetActions(
+            save: saveSet,
+            ungroup: ungroupSet,
+            delete: { state.deletingSet = $0.id },
+            export: exportSet
+        )
+        let lines = layout.sets.flatMap(\.lines).map(\.id)
+        let isRaised =
+            state.openSet != nil || state.openLine.map(lines.contains) == true
+            || model.openMenu?.hasPrefix(FlowBlockMenu.prefix) == true
+        return SettingsGroup(title: "SETS", spacing: DesignTokens.Space.s6) {
+            VStack(spacing: DesignTokens.Space.s2) {
+                ForEach(layout.sets.map { (key: setKey($0.set), block: $0) }, id: \.key) { keyed in
+                    FlowSetBlockView(
+                        model: model,
+                        flow: flow,
+                        block: keyed.block,
+                        actions: lineActions,
+                        setActions: setActions
+                    )
+                    .zIndex(isBlockRaised(keyed.block.set.id, lines: keyed.block.lines) ? 1 : 0)
+                }
+                ForEach(layout.plugins) { block in
+                    FlowPluginBlockView(model: model, flow: flow, block: block, actions: lineActions)
+                        .zIndex(model.openMenu == FlowBlockMenu.prefix + "plugin:" + block.line.id ? 1 : 0)
+                }
+            }
+            .flowLinesBox()
+        }
+        .zIndex(isRaised ? 1 : 0)
+    }
+
+    private func isBlockRaised(_ set: String, lines: [FlowLine]) -> Bool {
+        state.openSet == set || lines.contains { $0.id == state.openLine }
+            || model.openMenu?.hasPrefix(FlowBlockMenu.prefix + set) == true
+    }
+
+    /// The set's identity: a new set keeps its block once saved, so the Name field keeps focus.
+    private func setKey(_ set: FlowSet) -> String {
+        guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == set.id else { return set.id }
         return FlowsPage.draftID
+    }
+
+    private var deletingSet: FlowSet? {
+        state.deletingSet.flatMap(flow.set)
     }
 
     // MARK: - Head
@@ -410,20 +480,24 @@ private struct FlowDetail: View {
                 }
                 .settingsButtonStyle()
                 .help("Which projects start claude with this flow")
-            }
-            .font(fonts.small)
-            .settingsMenu(isOpen: isOpen(Menu.projects), below: DesignTokens.Text.small.lineHeight) {
-                SettingsMenu(
-                    items: projectItems,
-                    width: FlowsSettingsMetrics.projectsWidth,
-                    footnote: "A project has one flow. Unticked, it goes back to the default."
-                ) { id in
-                    guard let choice = flows.projectChoices(for: flow.slug).first(where: { $0.id == id }) else {
-                        return
+                .settingsMenu(
+                    isOpen: isOpen(Menu.projects),
+                    below: DesignTokens.Text.small.lineHeight,
+                    gap: DesignTokens.Space.s6
+                ) {
+                    SettingsMenu(
+                        items: projectItems,
+                        width: FlowsSettingsMetrics.projectsWidth,
+                        footnote: FlowsPage.projectsFootnote(isDefault: isDefault)
+                    ) { id in
+                        guard let choice = flows.projectChoices(for: flow.slug).first(where: { $0.id == id }),
+                            choice.canToggle
+                        else { return }
+                        flows.toggleProject(choice.root, in: flow.slug)
                     }
-                    flows.toggleProject(choice.root, in: flow.slug)
                 }
             }
+            .font(fonts.small)
             .id(SettingsKey.flowProjects.rawValue)
         }
     }
@@ -508,15 +582,15 @@ private struct FlowDetail: View {
     }
 
     private var addItems: [SettingsMenuItem] {
-        FlowAddition.allCases.enumerated().map { index, addition in
+        FlowDetailMenus.addItems + [
             SettingsMenuItem(
-                id: "\(index)",
-                label: addition.label,
-                note: addition.group.name,
-                help: "An empty line in \(addition.group.name), open to fill in",
-                startsSection: addition.startsSection
+                id: FlowDetailMenus.setItem,
+                label: "A set",
+                note: "Sets",
+                help: "An empty set, open to name; lines join it with their Set field",
+                startsSection: true
             )
-        }
+        ]
     }
 
     private var actionItems: [SettingsMenuItem] {
@@ -550,14 +624,24 @@ private struct FlowDetail: View {
 
     private var projectItems: [SettingsMenuItem] {
         flows.projectChoices(for: flow.slug).map { choice in
-            SettingsMenuItem(id: choice.id, label: choice.name, note: choice.note, isTicked: choice.isTicked)
+            SettingsMenuItem(
+                id: choice.id,
+                label: choice.name,
+                note: choice.note.isEmpty ? nil : choice.note,
+                help: choice.canToggle ? nil : "Give it a flow of its own to take it off the default",
+                isTicked: choice.isTicked
+            )
         }
     }
 
     private func add(_ id: String) {
         model.openMenu = nil
-        guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return }
-        state.add(FlowAddition.allCases[index], to: flow.slug)
+        if id == FlowDetailMenus.setItem {
+            state.addSet(to: flow.slug)
+            return
+        }
+        guard let addition = FlowDetailMenus.addition(id) else { return }
+        state.add(addition, to: flow.slug)
     }
 
     private func act(_ id: String) {
@@ -591,7 +675,7 @@ private struct FlowDetail: View {
             SettingsMenuItem(
                 id: "folder",
                 label: "Claude plugin from a folder…",
-                note: "Added to this flow under Also loads, as it is.",
+                note: "Added to this flow under Sets, as it is.",
                 noteBelow: true
             ),
             SettingsMenuItem(
@@ -760,6 +844,89 @@ private struct FlowDetail: View {
         }
     }
 
+    // MARK: - Sets
+
+    /// Saves `set` from the page; a new set gets its id from its name first, and the line New set…
+    /// was picked in moves into it.
+    private func saveSet(_ set: FlowSet) {
+        let flow = flow
+        guard let save = state.setToSave(set, in: flow) else { return }
+        let moving = save.moving.flatMap(flow.line)
+        setChange("save", set: save.set.id) { [flows] in
+            try await flows.saveSet(save.set, in: flow.slug)
+            if var line = moving {
+                line.set = save.set.id
+                try await flows.saveLine(line, in: flow.slug, approvedByUser: false)
+            }
+        }
+    }
+
+    private func ungroupSet(_ set: FlowSet) {
+        state.removeSet(set.id, in: flow.slug)
+        guard flow.set(set.id) != nil else { return }
+        let slug = flow.slug
+        setChange("ungroup", set: set.id) { [flows] in try await flows.deleteSet(set.id, in: slug, keepLines: true) }
+    }
+
+    private func deleteSet() {
+        guard let id = state.deletingSet else { return }
+        state.deletingSet = nil
+        state.removeSet(id, in: flow.slug)
+        guard flow.set(id) != nil else { return }
+        let slug = flow.slug
+        setChange("delete", set: id) { [flows] in try await flows.deleteSet(id, in: slug, keepLines: false) }
+    }
+
+    private func exportSet(_ set: FlowSet) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = set.id
+        panel.canCreateDirectories = true
+        panel.prompt = "Export"
+        panel.message = "“\(set.name)” as a Claude plugin folder that works without Drakkar"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let slug = flow.slug
+        Task { [state, flows] in
+            do {
+                try await flows.export(set: set.id, in: slug, to: folder)
+                state.importNote = .init(
+                    flow: slug,
+                    text: "Exported \(set.name) to \(folder.path(percentEncoded: false)).",
+                    isProblem: false
+                )
+            } catch {
+                Self.log.error("Set export failed: \(String(describing: error), privacy: .private)")
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: "export"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    /// Runs a change of set `id`; a failure opens the set and shows why under its fields.
+    private func setChange(_ action: String, set id: String, _ work: @escaping () async throws -> Void) {
+        let problemID = FlowSetActions.problemID(id)
+        let slug = flow.slug
+        Task { [state, model] in
+            do {
+                try await work()
+                if state.problem?.line == problemID { state.problem = nil }
+            } catch {
+                Self.log.error(
+                    "Set \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
+                )
+                if state.openSet != id { state.openSet(id, in: slug) }
+                state.problem = FlowsPage.problem(
+                    error,
+                    action: action,
+                    line: problemID,
+                    flowsFolder: model.flowsFolder
+                )
+            }
+        }
+    }
+
     // MARK: - Lines
 
     /// Saves `line` from the page; a new line gets its file name from its title first.
@@ -852,6 +1019,44 @@ private struct FlowDetail: View {
                 )
             }
         }
+    }
+}
+
+/// Menus of the flow shared by its head and its sets.
+enum FlowDetailMenus {
+    /// The id of + Add › A set.
+    static let setItem = "set"
+
+    /// + Add's kinds of line, by index.
+    static var addItems: [SettingsMenuItem] {
+        FlowAddition.allCases.enumerated().map { index, addition in
+            SettingsMenuItem(
+                id: "\(index)",
+                label: addition.label,
+                note: addition.group.name,
+                help: "An empty line in \(addition.group.name), open to fill in",
+                startsSection: addition.startsSection
+            )
+        }
+    }
+
+    /// The kind of line of item `id` of ``addItems``.
+    static func addition(_ id: String) -> FlowAddition? {
+        guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return nil }
+        return FlowAddition.allCases[index]
+    }
+}
+
+extension View {
+    /// The box around a group's lines: dark, with a hairline border.
+    func flowLinesBox() -> some View {
+        padding(FlowsSettingsMetrics.linesPadding)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
+            )
     }
 }
 

@@ -80,20 +80,68 @@ final class FakeFlowStore: FlowStore, Sendable {
     {
         if approvedByUser {
             approve(line, in: flow)
-        } else if let author, let key = FlowApprovals.key(for: line, inFlow: flow) {
-            // As the file store: an agent turning on or adding back a command needs Allow again.
-            let previous = state.withLock { $0.flow(flow)?.line(line.id) }
-            if case .agent = author, line.enabled, previous?.enabled != true {
-                approvals.withLock { _ = $0?.remove(key) }
+        } else if let author {
+            if case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
+                var after = before
+                Self.put(line, in: &after)
+                withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
             }
+            if let key = FlowApprovals.key(for: line, inFlow: flow) {
+                authors.withLock { $0[key] = author.mark }
+            }
+        }
+        try change(flow) { Self.put(line, in: &$0) }
+    }
+
+    /// As the file store: a line an agent makes work or armed, by any route, waits for Allow again.
+    private func withdrawAllow(of lines: [FlowLine], in flow: String, by author: FlowChange) {
+        for line in lines {
+            guard let key = FlowApprovals.key(for: line, inFlow: flow) else { continue }
+            approvals.withLock { _ = $0?.remove(key) }
             authors.withLock { $0[key] = author.mark }
         }
+    }
+
+    private static func put(_ line: FlowLine, in flow: inout Flow) {
+        if let index = flow.lines.firstIndex(where: { $0.id == line.id }) {
+            flow.lines[index] = line
+        } else {
+            flow.lines.append(line)
+        }
+    }
+
+    private static func put(_ set: FlowSet, in flow: inout Flow) {
+        if let index = flow.sets.firstIndex(where: { $0.id == set.id }) {
+            flow.sets[index] = set
+        } else {
+            flow.sets.append(set)
+        }
+    }
+
+    func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) async throws(FlowStoreError) {
+        var set = set
+        if let author, case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
+            if before.set(set.id)?.enabled == false { set.enabled = false }
+            var after = before
+            Self.put(set, in: &after)
+            withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
+        }
+        try change(flow) { Self.put(set, in: &$0) }
+    }
+
+    func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) {
         try change(flow) { flow in
-            if let index = flow.lines.firstIndex(where: { $0.id == line.id }) {
-                flow.lines[index] = line
+            guard let set = flow.set(id) else { return }
+            let members = Set(flow.lines.filter { flow.setOf($0) == id }.map(\.id))
+            if keepLines {
+                for index in flow.lines.indices where members.contains(flow.lines[index].id) {
+                    flow.lines[index].set = nil
+                    flow.lines[index].enabled = flow.lines[index].enabled && set.enabled
+                }
             } else {
-                flow.lines.append(line)
+                flow.lines.removeAll { members.contains($0.id) }
             }
+            flow.sets.removeAll { $0.id == id }
         }
     }
 
@@ -359,5 +407,24 @@ struct FlowsStoreTests {
             await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart)
                 == FlowRulesContext.toolsLine
         )
+    }
+
+    @Test("A session gets no Always rule of a set that is off, nor of a set the flow does not have")
+    func sessionContextSkipsSetOff() async throws {
+        var flow = Flow(slug: "default", name: "Default", lines: [Self.rule])
+        flow.sets = [FlowSet(id: "planning", name: "Planning", enabled: false)]
+        flow.lines.append(
+            FlowLine(id: "plan-first", title: "Plan first", set: "planning", kind: .rule(text: "Plan first."))
+        )
+        flow.lines.append(FlowLine(id: "lost", title: "Lost", set: "gone", kind: .rule(text: "Lost rule.")))
+        let harness = Harness(flowStore: FakeFlowStore([flow]))
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let context = try #require(
+            await harness.store.sessionStartContext(forAgent: pane.agentID, event: .sessionStart)
+        )
+        #expect(context.contains("Tests first"))
+        #expect(!context.contains("Plan first"))
+        #expect(!context.contains("Lost rule"))
     }
 }

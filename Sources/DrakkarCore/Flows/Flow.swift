@@ -1,12 +1,14 @@
 import Foundation
 
-/// A named set of lines that sets how claude works in the projects that use it.
+/// A named list of lines that sets how claude works in the projects that use it.
 package struct Flow: Sendable, Hashable, Identifiable {
     /// The folder name, a ``FlowSlug``; projects and settings refer to the flow by it.
     package var slug: String
     package var name: String
     /// Lines in the order the user put them.
     package var lines: [FlowLine]
+    /// Sets of lines, in the order of `flow.json`.
+    package var sets: [FlowSet]
 
     package var id: String { slug }
 
@@ -15,10 +17,11 @@ package struct Flow: Sendable, Hashable, Identifiable {
     /// Name of the empty flow Drakkar creates on first launch.
     package static let firstName = "Default"
 
-    package init(slug: String, name: String, lines: [FlowLine] = []) {
+    package init(slug: String, name: String, lines: [FlowLine] = [], sets: [FlowSet] = []) {
         self.slug = slug
         self.name = name
         self.lines = lines
+        self.sets = sets
     }
 
     /// Builds a flow from its manifest and the lines read from its folder.
@@ -35,29 +38,120 @@ package struct Flow: Sendable, Hashable, Identifiable {
             placed.insert(id)
         }
         ordered += lines.filter { !placed.contains($0.id) }.sorted { $0.id < $1.id }
-        self.init(slug: slug, name: manifest.name, lines: ordered)
+        self.init(slug: slug, name: manifest.name, lines: ordered, sets: manifest.sets)
     }
 
-    /// The manifest that stores this flow's name and line order.
+    /// The manifest that stores this flow's name, line order and sets.
     package var manifest: FlowManifest {
-        FlowManifest(name: name, lines: lines.map(\.id))
+        FlowManifest(name: name, lines: lines.map(\.id), sets: sets)
     }
 
     /// The line with `id`.
     package func line(_ id: String) -> FlowLine? {
         lines.first { $0.id == id }
     }
+
+    /// The set with `id`.
+    package func set(_ id: String) -> FlowSet? {
+        sets.first { $0.id == id }
+    }
+
+    // MARK: - Sets
+
+    /// The id of the set `line` is in, `nil` for none; the only way to tell what a set holds.
+    ///
+    /// A "when the role finishes" line is in the set of its role.
+    package func setOf(_ line: FlowLine) -> String? {
+        if case .roleDone(let done) = line.kind {
+            return role(of: done)?.set
+        }
+        return line.set
+    }
+
+    /// Whether `line` does anything: it is on, and so is its set when it has one.
+    ///
+    /// A line naming a set the flow does not have does nothing: a broken or edited `flow.json` never
+    /// turns on what was off. A "when the role finishes" line works only while its role does.
+    package func isActive(_ line: FlowLine) -> Bool {
+        guard line.enabled else { return false }
+        if case .roleDone(let done) = line.kind {
+            guard let role = role(of: done) else { return false }
+            return isActive(role)
+        }
+        guard let id = line.set else { return true }
+        return set(id)?.enabled == true
+    }
+
+    /// The flow with every line that does nothing turned off, for what runs and loads it.
+    package var runnable: Flow {
+        var flow = self
+        flow.lines = lines.map { line in
+            var copy = line
+            copy.enabled = isActive(line)
+            return copy
+        }
+        return flow
+    }
+
+    /// The lines that do something now and did nothing, or were not there, in `previous`.
+    ///
+    /// A line that starts working without the user's own action must wait for Allow again: this
+    /// covers its switch, its set's switch, its `set` key, the set's entry in `flow.json`, and for a
+    /// "when the role finishes" line its role.
+    package func newlyActive(from previous: Flow) -> [FlowLine] {
+        lines.filter { line in
+            isActive(line) && !(previous.line(line.id).map(previous.isActive) ?? false)
+        }
+    }
+
+    /// Whether `line` would work if every set were on: it is on, and for a "when the role
+    /// finishes" line so is its role.
+    package func isArmed(_ line: FlowLine) -> Bool {
+        guard line.enabled else { return false }
+        if case .roleDone(let done) = line.kind {
+            return role(of: done)?.enabled == true
+        }
+        return true
+    }
+
+    /// The lines that do nothing now, only because their set is off, and that were turned on,
+    /// added, or moved to another set since `previous`.
+    ///
+    /// The user turning a set on allows only what the user saw on: a line armed by someone else
+    /// inside a set that is off must wait for Allow too, or it would run with its old Allow once
+    /// the set is turned on. A line that works both before and now keeps working as allowed.
+    package func newlyArmed(from previous: Flow) -> [FlowLine] {
+        lines.filter { line in
+            guard isArmed(line), !isActive(line) else { return false }
+            guard let before = previous.line(line.id) else { return true }
+            return !previous.isArmed(before) || previous.setOf(before) != setOf(line)
+        }
+    }
+
+    /// The lines a change since `previous` made work or armed, in order: what must wait for Allow
+    /// again when the change was not the user's own.
+    package func needsAllowAgain(from previous: Flow) -> [FlowLine] {
+        let ids = Set(newlyActive(from: previous).map(\.id)).union(newlyArmed(from: previous).map(\.id))
+        return lines.filter { ids.contains($0.id) }
+    }
+
+    private func role(of done: FlowRoleDone) -> FlowLine? {
+        guard let role = line(done.role), case .role = role.kind else { return nil }
+        return role
+    }
 }
 
-/// The contents of a flow's `flow.json`: its name and the order of its lines.
+/// The contents of a flow's `flow.json`: its name, the order of its lines and its sets.
 package struct FlowManifest: Sendable, Hashable {
     package var name: String
     /// Line ids in order.
     package var lines: [String]
+    package var sets: [FlowSet]
 
-    package init(name: String, lines: [String] = []) {
+    package init(name: String, lines: [String] = [], sets: [FlowSet] = []) {
         self.name = name
         self.lines = lines
+        self.sets = sets
     }
 }
 
@@ -67,8 +161,9 @@ package struct FlowIssue: Sendable, Hashable {
     package var file: String
     /// What is wrong, such as `unknown model "opuss"`.
     package var message: String
-    /// The line `file` belongs to was read and is in use, only without part of its folder, such as
-    /// a symlink in a skill folder; `false` when the flow keeps the last good version instead.
+    /// `file` was read and is in use, only without part of it, such as a symlink in a skill folder,
+    /// a bad set in `flow.json` or a line's unknown set; `false` when the flow keeps the last good
+    /// version instead.
     package var isSkippedFile: Bool
 
     package init(file: String, message: String, isSkippedFile: Bool = false) {

@@ -11,12 +11,15 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     package var title: String
     /// A disabled line stays in the flow but does nothing.
     package var enabled: Bool
+    /// The id of the ``FlowSet`` the line is in, `nil` for none; see ``Flow/setOf(_:)``.
+    package var set: String?
     package var kind: Kind
 
-    package init(id: String, title: String, enabled: Bool = true, kind: Kind) {
+    package init(id: String, title: String, enabled: Bool = true, set: String? = nil, kind: Kind) {
         self.id = id
         self.title = title
         self.enabled = enabled
+        self.set = set
         self.kind = kind
     }
 

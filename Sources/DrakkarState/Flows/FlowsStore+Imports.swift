@@ -142,8 +142,22 @@ extension FlowsStore {
     ///
     /// - Throws: `FlowPluginError`.
     package func export(_ flow: String, to folder: URL) async throws(FlowPluginError) {
-        guard let runnable = runnableFlows.first(where: { $0.slug == flow }) else { throw .writeFailed(flow) }
-        try await importer().export(runnable, imported: importedPlugins, to: folder)
+        guard let source = self.flow(flow) else { throw .writeFailed(flow) }
+        try await importer().export(runnable(source), imported: importedPlugins, label: .flow(source), to: folder)
+    }
+
+    /// Writes set `id` of `flow` as a standalone Claude Code plugin named after the set into the new
+    /// folder `folder`.
+    ///
+    /// The set's switch does not matter: its lines that are on and not waiting for Allow go in. Roles
+    /// outside the set that its checks hand work to are named in the README.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func export(set id: String, in flow: String, to folder: URL) async throws(FlowPluginError) {
+        guard let source = self.flow(flow), let set = source.set(id),
+            let part = FlowPluginExport.part(ofSet: id, in: withoutWaiting(source))
+        else { throw .writeFailed(id) }
+        try await importer().export(part, imported: importedPlugins, label: .set(set, of: source), to: folder)
     }
 
     private func importer() throws(FlowPluginError) -> any FlowPluginImports {

@@ -147,6 +147,41 @@ struct FlowPluginExportTests {
         #expect(files["scripts/check.sh"] != nil && files["scripts/changed.sh"] != nil)
     }
 
+    @Test("A set that is off exports its own lines that are on, named after the set, its About as description")
+    func setExport() throws {
+        let checking = FlowSet(id: "checking", name: "Checking", about: "Checks before finishing.", enabled: false)
+        var flow = Self.flow
+        flow.sets = [checking]
+        for index in flow.lines.indices where ["notes", "tests", "review", "off"].contains(flow.lines[index].id) {
+            flow.lines[index].set = "checking"
+        }
+        #expect(FlowPluginExport.part(ofSet: "missing", in: flow) == nil)
+        let part = try #require(FlowPluginExport.part(ofSet: "checking", in: flow))
+        #expect(part.lines.map(\.id) == ["notes", "tests", "review", "off"])
+        let files = FlowPluginExport.files(of: part, imported: [], label: .set(checking, of: flow))
+
+        let manifest = try #require(files[".claude-plugin/plugin.json"])
+        #expect(manifest.contains(#""name" : "checking""#))
+        #expect(manifest.contains(#""description" : "Checks before finishing.""#))
+        #expect(files["skills/notes/SKILL.md"] != nil)
+        #expect(files["checks/tests.sh"] == "swift test\n")
+        #expect(files["checks/review.json"]?.contains("Run the checking:reviewer subagent") == true)
+        for left in ["agents/reviewer.md", "rules.md", "checks/off.sh", "checks/status.sh", "checks/reviewer-done.sh"] {
+            #expect(files[left] == nil, "\(left)")
+        }
+        let readme = try #require(files["README.md"])
+        let origin = "made from the set \u{201C}Checking\u{201D} of the Drakkar flow \u{201C}Strict review\u{201D}"
+        #expect(readme.contains(origin))
+        let roles = "not part of this plugin; add them yourself as agents of the same name:\n\n- reviewer\n"
+        #expect(readme.contains(roles))
+        #expect(!readme.contains("team-conventions"))
+
+        // Without an About the description names the set; the whole flow names no missing role.
+        let bare = FlowSet(id: "checking", name: "Checking")
+        #expect(FlowPluginExport.Label.set(bare, of: flow).description.contains("the set \u{201C}Checking\u{201D}"))
+        #expect(Self.files["README.md"]?.contains("not part of this plugin") == false)
+    }
+
     @Test("check.sh: a failing command exits 2 with its output; a held Stop is let go")
     func checkScript() async throws {
         let temp = try TempFolder()
@@ -184,11 +219,13 @@ struct FlowPluginExportTests {
             at: target.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try await importer.export(Self.flow, imported: [], to: target)
+        try await importer.export(Self.flow, imported: [], label: .flow(Self.flow), to: target)
         #expect(FileManager.default.fileExists(atPath: target.appending(path: "hooks/hooks.json").path))
         // Skill folders go whole, executable files staying executable.
         let script = target.appending(path: "skills/notes/bin/x.sh").path(percentEncoded: false)
         #expect(try FileManager.default.attributesOfItem(atPath: script)[.posixPermissions] as? Int == 0o755)
-        await #expect(throws: FlowPluginError.self) { try await importer.export(Self.flow, imported: [], to: target) }
+        await #expect(throws: FlowPluginError.self) {
+            try await importer.export(Self.flow, imported: [], label: .flow(Self.flow), to: target)
+        }
     }
 }

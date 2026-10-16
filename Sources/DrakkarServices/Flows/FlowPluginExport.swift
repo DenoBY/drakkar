@@ -20,30 +20,92 @@ import Foundation
 /// limits; a failing command exits 2 with its output, which Claude Code shows claude, and a check on
 /// changed files compares `git status --porcelain` and `git diff` with a snapshot taken when the
 /// user's message came. Lines waiting for Allow come disabled and are left out, like all disabled
-/// lines; imported plugins are listed in the README, not copied in.
+/// lines; imported plugins are listed in the README, not copied in, and so are roles its checks hand
+/// work to that it does not hold.
+///
+/// A set exports as a plugin of its own: ``part(ofSet:in:)`` is the flow it is built from, named
+/// after the set's id.
 package enum FlowPluginExport {
-    /// Every file of the exported plugin, by path inside its folder: ``files(of:imported:)`` and the
-    /// files of its skill folders, whole.
+    /// What an exported plugin says about itself: its `plugin.json` description and, in its README,
+    /// what it was made from.
+    package struct Label: Sendable, Hashable {
+        /// The `description` of `plugin.json`.
+        package var description: String
+        /// What the plugin was made from, such as `the Drakkar flow “Default”`.
+        package var origin: String
+
+        package init(description: String, origin: String) {
+            self.description = description
+            self.origin = origin
+        }
+
+        /// The label of a whole flow.
+        package static func flow(_ flow: Flow) -> Label {
+            Label(
+                description: "Rules, skills, roles and checks of the flow \u{201C}\(flow.name)\u{201D}.",
+                origin: "the Drakkar flow \u{201C}\(flow.name)\u{201D}"
+            )
+        }
+
+        /// The label of `set` of `flow`: the set's About, or its name without one.
+        package static func set(_ set: FlowSet, of flow: Flow) -> Label {
+            let about = set.about.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Label(
+                description: about.isEmpty
+                    ? "Rules, skills, roles and checks of the set \u{201C}\(set.name)\u{201D}." : about,
+                origin: "the set \u{201C}\(set.name)\u{201D} of the Drakkar flow \u{201C}\(flow.name)\u{201D}"
+            )
+        }
+    }
+
+    /// The flow a set exports as: the lines of set `id` (``Flow/setOf(_:)``), out of any set, as their
+    /// own switches say whether the set is on or off; named after the set, with its id as the slug.
     ///
     /// - Parameters:
+    ///   - id: The set.
     ///   - flow: The flow, lines waiting for Allow already disabled.
+    /// - Returns: The flow, `nil` when `flow` has no set `id`.
+    package static func part(ofSet id: String, in flow: Flow) -> Flow? {
+        guard let set = flow.set(id) else { return nil }
+        let lines = flow.lines.filter { flow.setOf($0) == id }.map { line in
+            var free = line
+            free.set = nil
+            return free
+        }
+        // A "when the role finishes" line of a role that is off still does nothing.
+        return Flow(slug: id, name: set.name, lines: lines).runnable
+    }
+
+    /// Every file of the exported plugin, by path inside its folder: ``files(of:imported:label:)`` and
+    /// the files of its skill folders, whole.
+    ///
+    /// - Parameters:
+    ///   - flow: The flow, lines waiting for Allow already disabled; its slug names the plugin.
     ///   - imported: Imported plugins, to name the ones the flow loads.
+    ///   - label: The plugin's description and origin; `nil` for those of the whole flow.
     /// - Returns: Relative paths and their bytes.
-    package static func allFiles(of flow: Flow, imported: [ImportedFlowPlugin]) -> [String: FlowPluginWriter.PluginFile]
-    {
-        let text = files(of: flow, imported: imported).mapValues { FlowPluginWriter.PluginFile(data: Data($0.utf8)) }
+    package static func allFiles(
+        of flow: Flow,
+        imported: [ImportedFlowPlugin],
+        label: Label? = nil
+    ) -> [String: FlowPluginWriter.PluginFile] {
+        let text = files(of: flow, imported: imported, label: label).mapValues {
+            FlowPluginWriter.PluginFile(data: Data($0.utf8))
+        }
         return text.merging(FlowPluginWriter.skillFiles(of: flow)) { text, _ in text }
     }
 
     /// The text files of the exported plugin, by path inside its folder.
     ///
     /// - Parameters:
-    ///   - flow: The flow, lines waiting for Allow already disabled.
+    ///   - flow: The flow, lines waiting for Allow already disabled; its slug names the plugin.
     ///   - imported: Imported plugins, to name the ones the flow loads.
+    ///   - label: The plugin's description and origin; `nil` for those of the whole flow.
     /// - Returns: Relative paths and their text.
-    package static func files(of flow: Flow, imported: [ImportedFlowPlugin]) -> [String: String] {
+    package static func files(of flow: Flow, imported: [ImportedFlowPlugin], label: Label? = nil) -> [String: String] {
+        let label = label ?? .flow(flow)
         var files = FlowPluginWriter.files(of: flow, hooks: nil)
-        files[".claude-plugin/plugin.json"] = manifest(of: flow)
+        files[".claude-plugin/plugin.json"] = manifest(of: flow, description: label.description)
         var events: [String: [[String: Any]]] = [:]
         var needsChecks = false
         var needsSnapshot = false
@@ -83,7 +145,7 @@ package enum FlowPluginExport {
                 "description": "Checks of the flow \u{201C}\(flow.name)\u{201D}.", "hooks": events,
             ])
         }
-        files["README.md"] = readme(of: flow, imported: imported, hasHooks: !events.isEmpty)
+        files["README.md"] = readme(of: flow, imported: imported, origin: label.origin, hasHooks: !events.isEmpty)
         return files
     }
 
@@ -201,19 +263,20 @@ package enum FlowPluginExport {
             .joined(separator: "\n\n") + "\n"
     }
 
-    private static func manifest(of flow: Flow) -> String {
-        json([
-            "name": flow.slug,
-            "version": "1.0.0",
-            "description": "Rules, skills, roles and checks of the flow \u{201C}\(flow.name)\u{201D}.",
-        ])
+    private static func manifest(of flow: Flow, description: String) -> String {
+        json(["name": flow.slug, "version": "1.0.0", "description": description])
     }
 
-    private static func readme(of flow: Flow, imported: [ImportedFlowPlugin], hasHooks: Bool) -> String {
+    private static func readme(
+        of flow: Flow,
+        imported: [ImportedFlowPlugin],
+        origin: String,
+        hasHooks: Bool
+    ) -> String {
         var text = """
             # \(flow.name)
 
-            A Claude Code plugin made from the Drakkar flow \u{201C}\(flow.name)\u{201D}. It works without Drakkar:
+            A Claude Code plugin made from \(origin). It works without Drakkar:
 
                 claude --plugin-dir <this folder>
 
@@ -241,7 +304,29 @@ package enum FlowPluginExport {
             text += "\n\nThe flow also loads these plugins; they are not part of this one, install them yourself:\n\n"
             text += plugins.joined(separator: "\n")
         }
+        let roles = rolesOutside(flow)
+        if !roles.isEmpty {
+            text += "\n\nChecks hand work to these roles, which are not part of this plugin; add them yourself as "
+            text += "agents of the same name:\n\n"
+            text += roles.map { "- \($0)" }.joined(separator: "\n")
+        }
         return text + "\n"
+    }
+
+    /// The roles the enabled checks of `flow` hand work to that it holds no enabled role for, by name.
+    private static func rolesOutside(_ flow: Flow) -> [String] {
+        let held = Set(
+            flow.lines.compactMap { line -> String? in
+                guard line.enabled, case .role = line.kind else { return nil }
+                return line.id
+            }
+        )
+        let wanted = flow.lines.compactMap { line -> String? in
+            guard line.enabled, case .finishCheck(let check) = line.kind, case .handTo(let role, _) = check.action
+            else { return nil }
+            return role
+        }
+        return Set(wanted).subtracting(held).sorted()
     }
 
     private static func json(_ object: [String: Any]) -> String {

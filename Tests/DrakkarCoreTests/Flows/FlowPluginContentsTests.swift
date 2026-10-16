@@ -46,6 +46,18 @@ struct FlowPluginContentsTests {
         }
     }
 
+    @Test("A skill or agent is named by its header, else by its file; a missing description is empty")
+    func items() {
+        #expect(
+            FlowPluginItem(markdown: "---\nname: style\ndescription: >\n  Keeps\n  style\n---\nTabs.", fallback: "x")
+                == FlowPluginItem(name: "style", description: "Keeps style")
+        )
+        #expect(FlowPluginItem(markdown: "Tabs.", fallback: "style") == FlowPluginItem(name: "style"))
+        let counted = FlowPluginContents(name: "x", skills: 2, agents: 1)
+        #expect(counted.skills.map(\.name) == ["skill-1", "skill-2"])
+        #expect(counted.detail == "2 skills, 1 agent")
+    }
+
     @Test("A ~/.claude agent with every tool can edit; an unknown model stays the same as main")
     func agentMapping() {
         let item = ClaudeHomeItem.agent(

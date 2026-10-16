@@ -3,18 +3,20 @@ import DrakkarState
 import Foundation
 
 /// The flows of the Settings › Flows board, written as files: Mine (the default, its swift test
-/// waiting for Allow), Strict review with every group, and Fast.
+/// waiting for Allow), Strict review with every group and a Swift set of two lines, and Fast.
 enum FlowsHarnessFixture {
     /// The flows by folder: the name, then each line's file name and text, in order.
     private struct Fixture {
         var slug: String
         var name: String
         var lines: [(String, String)]
+        var sets: [FlowSet]
 
-        init(_ slug: String, _ name: String, _ lines: [(String, String)]) {
+        init(_ slug: String, _ name: String, _ lines: [(String, String)], sets: [FlowSet] = []) {
             self.slug = slug
             self.name = name
             self.lines = lines
+            self.sets = sets
         }
     }
 
@@ -49,7 +51,7 @@ enum FlowsHarnessFixture {
                     line(
                         "rule-when-fits",
                         "Swift style",
-                        ["when: Writing or reviewing Swift code"],
+                        ["set: swift", "when: Writing or reviewing Swift code"],
                         "Structured concurrency only, no DispatchQueue. Comments say why, not what."
                     )
                 ),
@@ -76,7 +78,7 @@ enum FlowsHarnessFixture {
                     line(
                         "tool-check",
                         "After each edit: swift format",
-                        ["timing: after", "tools: Edit, Write", "action: command", "time-limit: 60"],
+                        ["set: swift", "timing: after", "tools: Edit, Write", "action: command", "time-limit: 60"],
                         #"swift format -i "$FILE""#
                     )
                 ),
@@ -99,6 +101,9 @@ enum FlowsHarnessFixture {
                     )
                 ),
                 ("team", line("plugin", "team-conventions", ["plugin: team-conventions"], "")),
+            ],
+            sets: [
+                FlowSet(id: "swift", name: "Swift", about: "How Swift is written here, and formatted after each edit")
             ]
         ),
         Fixture("fast", "Fast", [("plan", rule("Plan before big changes", planText))]),
@@ -125,7 +130,7 @@ enum FlowsHarnessFixture {
         for flow in flows {
             let directory = folder.appending(path: flow.slug, directoryHint: .isDirectory)
             try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let manifest = FlowManifest(name: flow.name, lines: flow.lines.map(\.0))
+            let manifest = FlowManifest(name: flow.name, lines: flow.lines.map(\.0), sets: flow.sets)
             manager.createFile(
                 atPath: directory.appending(path: FlowFile.manifestName).path(percentEncoded: false),
                 contents: FlowFile.serialize(manifest)

@@ -6,13 +6,14 @@ import os
 /// Why a flow change could not be made.
 package enum FlowStoreError: Error, Sendable, Hashable {
     case noSuchFlow(String)
+    /// No line, or for a set change no set, with that id.
     case noSuchLine(flow: String, line: String)
-    /// A line id that is not a valid ``FlowSlug``.
+    /// A line or set id that is not a valid ``FlowSlug``.
     case invalidLineID(String)
     /// A flow name that is empty after trimming.
     case emptyName
-    /// The flow's `flow.json` cannot be read; the flow is not changed until it is fixed, so a
-    /// hand edit in it is never overwritten.
+    /// The flow's `flow.json` cannot be read, or has a set that cannot; the flow is not changed
+    /// until it is fixed, so a hand edit in it is never overwritten.
     case brokenManifest(flow: String)
     case writeFailed(path: String, reason: String)
     /// The line, or the flow when `line` is `nil`, is no longer what the user was shown: an Allow
@@ -56,7 +57,10 @@ package protocol FlowStore: Sendable {
     ///     that runs something is then allowed to run as saved. Any other save leaves a changed
     ///     command waiting for Allow.
     ///   - author: Who made the save, an agent's tool call or an import, remembered for a text left
-    ///     waiting for Allow so the page can name it; `nil` for the user.
+    ///     waiting for Allow so the page can name it; `nil` for the user. Any line of the flow an
+    ///     agent's save makes work or armed (turned on, added back, taken out of a set that is off,
+    ///     turned on or moved inside sets that are off, a role whose "when the role finishes" line
+    ///     then works) waits for Allow again, so turning its set on later does not run it.
     /// - Throws: `FlowStoreError`.
     func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy author: FlowChange?)
         async throws(FlowStoreError)
@@ -76,6 +80,30 @@ package protocol FlowStore: Sendable {
     ///
     /// - Throws: `FlowStoreError`.
     func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError)
+
+    /// Writes `set` into the `flow.json` of `flow`, adding it at the end when it is new.
+    ///
+    /// - Parameters:
+    ///   - set: The set; its id stays when it is renamed, its name must not be empty.
+    ///   - flow: The flow's slug.
+    ///   - author: Who made the change, `nil` for the user. A line an agent's change makes work
+    ///     waits for the user's Allow again, even if its text was allowed before.
+    /// - Throws: `FlowStoreError`.
+    func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) async throws(FlowStoreError)
+
+    /// Removes set `id` from `flow`, with its lines or leaving them out of any set.
+    ///
+    /// The lines are written first, then `flow.json`. What a set holds is ``Flow/setOf(_:)``, so a
+    /// role's "when the role finishes" lines go with it.
+    ///
+    /// - Parameters:
+    ///   - id: The set.
+    ///   - flow: The flow's slug.
+    ///   - keepLines: `true` ungroups: the lines stay, out of any set, and the lines of a set that is
+    ///     off are turned off so nothing starts working. `false` deletes the lines too, each into
+    ///     its history.
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the set is not in `flow.json`.
+    func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError)
 
     /// Creates an empty flow.
     ///
@@ -133,6 +161,11 @@ package actor FileFlowStore: FlowStore {
     private let watcher: any FileWatcher
     private let now: @Sendable () -> Date
     private var snapshot: FlowSnapshot?
+    /// The flows as this store knows them, by slug: the last read plus its own changes since.
+    ///
+    /// A line that works on disk but not here started working without the store, so its Allow is
+    /// withdrawn.
+    private var known: [String: Flow] = [:]
     /// SHA-256 of what this store last wrote at each `<flow>/<file>`, `nil` once it removed the file.
     private var ownWrites: [String: String?] = [:]
     private var listeners: [UUID: AsyncStream<FlowSnapshot>.Continuation] = [:]
@@ -161,7 +194,9 @@ package actor FileFlowStore: FlowStore {
             return snapshot
         }
         createFirstFlowIfNeeded()
-        let loaded = readAll()
+        let (flows, issues) = readFlows()
+        known = Self.bySlug(flows)
+        let loaded = makeSnapshot(flows: flows, issues: issues)
         snapshot = loaded
         return loaded
     }
@@ -188,8 +223,9 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// Every flow on disk; a file that cannot be read keeps its version from the last snapshot.
-    private func readAll() -> FlowSnapshot {
+    /// Every flow on disk with the files that could not be read; a file that cannot be read keeps
+    /// its version from the last snapshot.
+    private func readFlows() -> (flows: [Flow], issues: [FlowIssue]) {
         let previous = snapshot
         var flows: [Flow] = []
         var issues: [FlowIssue] = []
@@ -202,6 +238,11 @@ package actor FileFlowStore: FlowStore {
             flows.append(readFlow(slug, in: folder, previous: previous?.flow(slug), issues: &issues))
         }
         flows.sort { ($0.name.localizedLowercase, $0.slug) < ($1.name.localizedLowercase, $1.slug) }
+        return (flows, issues)
+    }
+
+    /// The snapshot of `flows`, with the lines waiting for Allow as the approvals are now.
+    private func makeSnapshot(flows: [Flow], issues: [FlowIssue]) -> FlowSnapshot {
         let approvals = loadedApprovals()
         var awaiting: Set<FlowLineRef> = []
         var changedBy: [FlowLineRef: String] = [:]
@@ -225,11 +266,14 @@ package actor FileFlowStore: FlowStore {
     }
 
     private func readFlow(_ slug: String, in folder: URL, previous: Flow?, issues: inout [FlowIssue]) -> Flow {
+        // Without a last good version a broken flow.json has no sets, so no line in one works.
         var manifest = previous?.manifest ?? FlowManifest(name: slug)
         do throws(FlowFileError) {
-            if let read = try readManifest(slug) {
+            var skipped: [FlowFileError] = []
+            if let read = try readManifest(slug, skipped: &skipped) {
                 manifest = read
             }
+            issues += skipped.map { FlowIssue(file: "\(slug)/\($0.file)", message: $0.message, isSkippedFile: true) }
         } catch {
             issues.append(FlowIssue(file: "\(slug)/\(error.file)", message: error.message))
         }
@@ -281,7 +325,26 @@ package actor FileFlowStore: FlowStore {
                 return line
             }
         }
-        return Flow(slug: slug, manifest: manifest, lines: lines)
+        let flow = Flow(slug: slug, manifest: manifest, lines: lines)
+        for line in flow.lines {
+            guard let set = line.set, flow.set(set) == nil else { continue }
+            issues.append(
+                FlowIssue(
+                    file: "\(slug)/\(Self.relativePath(of: line))",
+                    message: "set \"\(set)\" is not in flow.json, so the line does nothing",
+                    isSkippedFile: true
+                )
+            )
+        }
+        return flow
+    }
+
+    /// The path of the file holding `line` inside its flow's folder.
+    private static func relativePath(of line: FlowLine) -> String {
+        if case .skill(let skill) = line.kind, skill.isFolder {
+            return "\(line.id)/\(FlowFile.skillFileName)"
+        }
+        return FlowFile.fileName(of: line.id)
     }
 
     /// Adds the line `reading` returns to `lines`; when it fails, reports `path` and keeps `lastGood`.
@@ -327,8 +390,9 @@ package actor FileFlowStore: FlowStore {
             && FileManager.default.fileExists(atPath: skillFile(in: url).path(percentEncoded: false))
     }
 
-    /// The flow's `flow.json` as it is on disk, `nil` when there is none.
-    private func readManifest(_ flow: String) throws(FlowFileError) -> FlowManifest? {
+    /// The flow's `flow.json` as it is on disk, `nil` when there is none; `skipped` gets the sets
+    /// left out of it.
+    private func readManifest(_ flow: String, skipped: inout [FlowFileError]) throws(FlowFileError) -> FlowManifest? {
         let file = manifestFile(flow)
         let data: Data
         do {
@@ -338,19 +402,23 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        return try FlowFile.parseManifest(data)
+        return try FlowFile.parseManifest(data, skipped: &skipped)
     }
 
     /// The manifest a change to `flow` starts from, read from disk just before the change.
     ///
-    /// - Throws: `FlowStoreError.brokenManifest` when `flow.json` does not read: writing it from an
-    ///   older version would erase the user's edit.
+    /// - Throws: `FlowStoreError.brokenManifest` when `flow.json` or a set in it does not read:
+    ///   writing it from an older version, or without that set, would erase the user's edit.
     private func manifestForChange(_ flow: Flow) throws(FlowStoreError) -> FlowManifest {
+        var skipped: [FlowFileError] = []
+        let manifest: FlowManifest?
         do throws(FlowFileError) {
-            return try readManifest(flow.slug) ?? flow.manifest
+            manifest = try readManifest(flow.slug, skipped: &skipped)
         } catch {
             throw .brokenManifest(flow: flow.slug)
         }
+        guard skipped.isEmpty else { throw .brokenManifest(flow: flow.slug) }
+        return manifest ?? flow.manifest
     }
 
     private func readLine(_ file: URL) throws(FlowFileError) -> Data {
@@ -375,23 +443,50 @@ package actor FileFlowStore: FlowStore {
         let place = try storage(of: line, in: flow)
         let stored = try asStored(line, at: place)
         let approval = FlowApprovals.key(for: stored, inFlow: flow)
-        if approvedByUser, let approval {
+        if approvedByUser {
             // The user allows what the page showed: a skill whose files changed on disk since keeps
             // waiting, as changed outside Drakkar.
-            if approval == FlowApprovals.key(for: line, inFlow: flow) {
+            if let approval, approval == FlowApprovals.key(for: line, inFlow: flow) {
                 try approve(approval)
-            } else {
+            } else if let approval {
                 try recordChange(approval, by: .outside)
             }
-        } else if let author, let approval {
-            // An agent that turns on, or adds back, a line that runs something needs the user's
-            // Allow again, even for a command allowed before.
-            let previous = current.line(line.id)
-            if case .agent = author, line.enabled, previous?.enabled != true {
-                try revoke(approval)
+        } else if let author {
+            if case .agent = author {
+                let before = known[flow] ?? current
+                var after = before
+                after.put(stored)
+                try withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
             }
+            if let approval {
+                try recordChange(approval, by: author)
+            }
+        }
+        try writeLine(line, at: place, stored: stored, in: flow)
+        if !manifest.lines.contains(line.id) {
+            manifest.lines.append(line.id)
+            try writeManifest(manifest, flow: flow)
+        }
+        known[flow]?.put(stored)
+        refresh()
+    }
+
+    /// Withdraws the Allow of each line of `flow` in `lines` that runs something, noting `author` as
+    /// who wrote it: a line that starts working without the user's own action waits for Allow
+    /// again, even for a text allowed before.
+    private func withdrawAllow(of lines: [FlowLine], in flow: String, by author: FlowChange) throws(FlowStoreError) {
+        for line in lines {
+            guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { continue }
+            try revoke(approval)
             try recordChange(approval, by: author)
         }
+    }
+
+    /// Writes the file of `line` at `place`, keeping the text it replaces in the history; a new
+    /// skill folder also gets the files of `stored`.
+    private func writeLine(_ line: FlowLine, at place: LinePlace, stored: FlowLine, in flow: String)
+        throws(FlowStoreError)
+    {
         let file = place.file
         let text = Data(FlowFile.serialize(line).utf8)
         if let old = try? Data(contentsOf: file), old != text {
@@ -401,11 +496,6 @@ package actor FileFlowStore: FlowStore {
             try writeSkillFiles(skill.files, into: folder, flow: flow, line: line.id)
         }
         try write(text, to: file, key: key(flow, place.relativePath(line.id)))
-        if !manifest.lines.contains(line.id) {
-            manifest.lines.append(line.id)
-            try writeManifest(manifest, flow: flow)
-        }
-        refresh()
     }
 
     /// Where the text of a line lives.
@@ -553,6 +643,15 @@ package actor FileFlowStore: FlowStore {
 
     package func deleteLine(_ id: String, in flow: String) throws(FlowStoreError) {
         var manifest = try manifestForChange(try existingFlow(flow))
+        try removeLine(id, in: flow)
+        manifest.lines.removeAll { $0 == id }
+        try writeManifest(manifest, flow: flow)
+        known[flow]?.lines.removeAll { $0.id == id }
+        refresh()
+    }
+
+    /// Removes the file or skill folder of line `id`, keeping its text in the history.
+    private func removeLine(_ id: String, in flow: String) throws(FlowStoreError) {
         let folder = flowFolder(flow).appending(path: id, directoryHint: .isDirectory)
         // A skill folder goes whole; only its SKILL.md is kept in the history.
         let isFolder = isSkillFolder(folder)
@@ -564,8 +663,69 @@ package actor FileFlowStore: FlowStore {
         } else {
             try remove(file, key: key(flow, FlowFile.fileName(of: id)))
         }
-        manifest.lines.removeAll { $0 == id }
+    }
+
+    // MARK: - Sets
+
+    package func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) throws(FlowStoreError) {
+        guard FlowSlug.isValid(set.id) else { throw .invalidLineID(set.id) }
+        var stored = set
+        stored.name = try validName(set.name)
+        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(current)
+        if let index = manifest.sets.firstIndex(where: { $0.id == set.id }) {
+            // Only the user turns a set on; an agent's save built on a stale read keeps it off.
+            if let author, case .agent = author, !manifest.sets[index].enabled { stored.enabled = false }
+            manifest.sets[index] = stored
+        } else {
+            manifest.sets.append(stored)
+        }
+        if let author, case .agent = author {
+            // Also a new set whose id lines already named: they start working.
+            let before = known[flow] ?? current
+            var after = before
+            after.put(stored)
+            try withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
+        }
         try writeManifest(manifest, flow: flow)
+        known[flow]?.put(stored)
+        refresh()
+    }
+
+    package func deleteSet(_ id: String, in flow: String, keepLines: Bool) throws(FlowStoreError) {
+        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(current)
+        guard let set = manifest.sets.first(where: { $0.id == id }) else { throw .noSuchLine(flow: flow, line: id) }
+        let base = known[flow] ?? current
+        let members = base.lines.filter { base.setOf($0) == id }
+        if keepLines {
+            // Off on disk or as last read: either way its lines did not work, and must not start.
+            let wasOn = set.enabled && base.set(id)?.enabled == true
+            for member in members {
+                var line = member
+                line.set = nil
+                line.enabled = line.enabled && wasOn
+                let place = try storage(of: line, in: flow)
+                let stored = try asStored(line, at: place)
+                try writeLine(line, at: place, stored: stored, in: flow)
+                known[flow]?.put(stored)
+            }
+        } else {
+            for member in members {
+                do throws(FlowStoreError) {
+                    try removeLine(member.id, in: flow)
+                } catch {
+                    // Already gone by hand: nothing left to remove.
+                    guard case .noSuchLine = error else { throw error }
+                }
+            }
+            let removed = Set(members.map(\.id))
+            manifest.lines.removeAll(where: removed.contains)
+            known[flow]?.lines.removeAll { removed.contains($0.id) }
+        }
+        manifest.sets.removeAll { $0.id == id }
+        try writeManifest(manifest, flow: flow)
+        known[flow]?.sets.removeAll { $0.id == id }
         refresh()
     }
 
@@ -573,6 +733,7 @@ package actor FileFlowStore: FlowStore {
         let name = try validName(name)
         let slug = FlowSlug.make(from: name, taken: takenSlugs(), fallback: "flow")
         try writeManifest(FlowManifest(name: name), flow: slug)
+        known[slug] = Flow(slug: slug, name: name)
         refresh()
         return slug
     }
@@ -581,6 +742,7 @@ package actor FileFlowStore: FlowStore {
         var manifest = try manifestForChange(try existingFlow(flow))
         manifest.name = try validName(name)
         try writeManifest(manifest, flow: flow)
+        known[flow]?.name = manifest.name
         refresh()
     }
 
@@ -608,6 +770,15 @@ package actor FileFlowStore: FlowStore {
         var manifest = source.manifest
         manifest.name = name
         try writeManifest(manifest, flow: slug)
+        // Skills of the copy are folders, as it reads them back.
+        let copied = source.lines.map { line in
+            guard case .skill(var skill) = line.kind else { return line }
+            skill.isFolder = true
+            var copy = line
+            copy.kind = .skill(skill)
+            return copy
+        }
+        known[slug] = Flow(slug: slug, manifest: manifest, lines: copied)
         refresh()
         return slug
     }
@@ -632,6 +803,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
+        known[flow] = nil
         refresh()
     }
 
@@ -656,8 +828,16 @@ package actor FileFlowStore: FlowStore {
     }
 
     /// Reads the folder again and tells listeners when something changed.
+    ///
+    /// Whatever differs from ``known`` came from outside this store, so a line it makes work waits
+    /// for Allow; comparing on every read, not only on the watcher's, keeps an edit that lands
+    /// next to the store's own write, in the same file or the same 200 ms, from slipping through.
     private func refresh() {
-        let fresh = readAll()
+        let (flows, issues) = readFlows()
+        withdrawAllowOfOutsideChanges(to: flows)
+        markOutsideEdits(to: flows)
+        known = Self.bySlug(flows)
+        let fresh = makeSnapshot(flows: flows, issues: issues)
         guard fresh != snapshot else { return }
         snapshot = fresh
         for listener in listeners.values {
@@ -699,9 +879,6 @@ package actor FileFlowStore: FlowStore {
 
     private func handle(_ batch: [FileEvent]) {
         guard batch.contains(where: isOutsideChange) else { return }
-        let fresh = readAll()
-        revokeTurnedOn(from: snapshot, to: fresh)
-        markOutsideEdits(from: snapshot, to: fresh)
         refresh()
     }
 
@@ -710,12 +887,11 @@ package actor FileFlowStore: FlowStore {
     /// Without the mark the page says it waits because it runs something, as for a line written
     /// before Drakkar asked Allow for such lines; a waiting command is always "changed outside
     /// Drakkar" unless an agent wrote it, so it needs no mark.
-    private func markOutsideEdits(from before: FlowSnapshot?, to fresh: FlowSnapshot) {
-        guard let before else { return }
-        for flow in fresh.flows {
+    private func markOutsideEdits(to flows: [Flow]) {
+        for flow in flows {
             for line in flow.lines where !line.runsByItself.isEmpty {
                 let approvals = loadedApprovals()
-                guard before.flow(flow.slug)?.line(line.id) != line,
+                guard known[flow.slug]?.line(line.id) != line,
                     let approval = FlowApprovals.key(for: line, inFlow: flow.slug),
                     !approvals.keys.contains(approval), approvals.changedBy[approval] == nil
                 else { continue }
@@ -728,22 +904,24 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// Withdraws the Allow of every line that runs something and an edit outside Drakkar turned
-    /// from off to on, as for an agent that turns one on through the flow tools: it then waits for
-    /// Allow, `changed outside Drakkar`.
-    private func revokeTurnedOn(from before: FlowSnapshot?, to fresh: FlowSnapshot) {
-        guard let before else { return }
-        for flow in fresh.flows {
-            for line in flow.lines where line.enabled {
-                guard before.flow(flow.slug)?.line(line.id)?.enabled == false,
-                    let approval = FlowApprovals.key(for: line, inFlow: flow.slug),
-                    loadedApprovals().keys.contains(approval)
-                else { continue }
-                do {
-                    try revoke(approval)
-                } catch {
-                    Self.log.error("Withdrawing an Allow failed: \(String(describing: error), privacy: .private)")
-                }
+    /// Withdraws the Allow of every line that runs something and that an edit outside Drakkar made
+    /// work or armed (``Flow/needsAllowAgain(from:)``), as for an agent that turns one on through
+    /// the flow tools: it then waits for Allow, `changed outside Drakkar`.
+    ///
+    /// Turning the line or its set on, taking it out of a set that is off, naming a set that
+    /// `flow.json` gains, turning it on or moving it inside sets that are off, or doing any of that
+    /// to the role of a "when the role finishes" line all count; so does a line or flow that was
+    /// not there.
+    private func withdrawAllowOfOutsideChanges(to flows: [Flow]) {
+        for flow in flows {
+            let before = known[flow.slug] ?? Flow(slug: flow.slug, name: flow.name)
+            let approved = flow.needsAllowAgain(from: before).filter { line in
+                FlowApprovals.key(for: line, inFlow: flow.slug).map(loadedApprovals().keys.contains) == true
+            }
+            do {
+                try withdrawAllow(of: approved, in: flow.slug, by: .outside)
+            } catch {
+                Self.log.error("Withdrawing an Allow failed: \(String(describing: error), privacy: .private)")
             }
         }
     }
@@ -895,6 +1073,10 @@ package actor FileFlowStore: FlowStore {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     }
 
+    private static func bySlug(_ flows: [Flow]) -> [String: Flow] {
+        Dictionary(flows.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     private static func hash(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -915,5 +1097,25 @@ package actor FileFlowStore: FlowStore {
             parts.second ?? 0,
             millis
         )
+    }
+}
+
+extension Flow {
+    /// Puts `line` in place of the line with its id, or at the end when there is none.
+    fileprivate mutating func put(_ line: FlowLine) {
+        if let index = lines.firstIndex(where: { $0.id == line.id }) {
+            lines[index] = line
+        } else {
+            lines.append(line)
+        }
+    }
+
+    /// Puts `set` in place of the set with its id, or at the end when there is none.
+    fileprivate mutating func put(_ set: FlowSet) {
+        if let index = sets.firstIndex(where: { $0.id == set.id }) {
+            sets[index] = set
+        } else {
+            sets.append(set)
+        }
     }
 }

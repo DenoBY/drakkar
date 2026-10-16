@@ -16,6 +16,9 @@ extension FlowsStore {
 
     /// The projects the Projects… list of `slug` offers: open and recent ones, and every project
     /// that names it.
+    ///
+    /// A tick means the project is on the flow; in the default flow's list, every project without
+    /// a flow of its own is ticked.
     package func projectChoices(for slug: String) -> [FlowProjectChoice] {
         var seen: Set<String> = []
         var roots: [URL] = []
@@ -25,24 +28,43 @@ extension FlowsStore {
         for root in candidates where seen.insert(PathKey.normalized(root)).inserted {
             roots.append(root)
         }
+        let isDefault = slug == defaultFlow?.slug
         return roots.map { root in
-            let assigned = assignedFlow(forProject: root)
-            let ticked = assigned == slug
-            let note: String
-            if ticked {
-                note = (root.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-            } else {
-                let followsDefault = assigned.flatMap(flow(_:)) == nil
-                note = (flow(forProject: root)?.name ?? "") + (followsDefault ? " · default" : "")
-            }
-            return FlowProjectChoice(root: root, name: projectName(root), isTicked: ticked, note: note)
+            let own = ownFlow(forProject: root)
+            let ticked = isDefault ? own == nil : own?.slug == slug
+            // Board v193: the default flow's list says "uses Default" on its ticked rows too.
+            let note =
+                ticked && !isDefault
+                ? "" : own.map { "own: \($0.name)" } ?? "uses \(defaultFlow?.name ?? Flow.firstName)"
+            return FlowProjectChoice(
+                root: root,
+                name: projectName(root),
+                isTicked: ticked,
+                note: note,
+                canToggle: !(isDefault && ticked)
+            )
         }
     }
 
-    /// Ticks or unticks the project at `root` in the Projects… list of `slug`: a ticked project
-    /// follows `slug`, an unticked one the default flow again.
+    /// Ticks or unticks the project at `root` in the Projects… list of `slug`.
+    ///
+    /// A ticked project follows `slug`, an unticked one the default flow again. In the default
+    /// flow's list a tick takes the project back to the default without naming it, so it follows
+    /// whichever flow is the default later; a ticked project there stays.
     package func toggleProject(_ root: URL, in slug: String) {
+        if slug == defaultFlow?.slug {
+            if ownFlow(forProject: root) != nil { setFlow(nil, forProject: root) }
+            return
+        }
         setFlow(assignedFlow(forProject: root) == slug ? nil : slug, forProject: root)
+    }
+
+    /// The flow the project at `root` names other than the default, `nil` when it follows the default.
+    private func ownFlow(forProject root: URL) -> Flow? {
+        guard let flow = assignedFlow(forProject: root).flatMap(flow(_:)), flow.slug != defaultFlow?.slug else {
+            return nil
+        }
+        return flow
     }
 
     private func projectName(_ root: URL) -> String {
