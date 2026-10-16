@@ -452,6 +452,8 @@ struct FlowSetLines<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
+        // An open line's background keeps off the dashed line.
+        .padding(.leading, FlowsSettingsMetrics.setRuleGap)
         .padding(.bottom, DesignTokens.Space.s6)
         .overlay(alignment: .leading) {
             FlowVerticalLine()
