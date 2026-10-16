@@ -28,6 +28,24 @@ if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -d "$VENDOR/GhosttyKi
   exit 0
 fi
 
+# A git worktree links Vendor to the main checkout's when that has the same
+# build: the files Package.swift falls back to, without a 130 MB copy.
+COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+MAIN=${COMMON%/.git}
+if [ -n "$COMMON" ] && [ "$MAIN" != "$ROOT" ]; then
+  if [ ! -e "$VENDOR" ] && [ -f "$MAIN/Vendor/GhosttyKit.commit" ] \
+    && [ "$(cat "$MAIN/Vendor/GhosttyKit.commit")" = "$WANT" ]; then
+    ln -s "$MAIN/Vendor" "$VENDOR"
+    echo "GhosttyKit linked from the main checkout ($WANT)"
+    exit 0
+  fi
+  # A different build goes into a Vendor of the worktree's own: drop the link
+  # (never write through it) and SwiftPM's cached manifests, which may still
+  # point at the main checkout's.
+  if [ -L "$VENDOR" ]; then rm "$VENDOR"; fi
+  rm -f "$HOME"/Library/Caches/org.swift.swiftpm/manifests/manifest.db*
+fi
+
 if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
   ZIG=$CACHE/zig-aarch64-macos-$ZIG_VERSION/zig
   if [ ! -x "$ZIG" ]; then
