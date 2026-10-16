@@ -96,6 +96,23 @@ struct ChildRowsTests {
         #expect(fixture.disk.app.childRows(of: api, in: fixture.backend).isEmpty)
         #expect(fixture.disk.app.childRows(of: fixture.backend.main, in: fixture.backend).isEmpty)
     }
+
+    @Test("A click on a child that lives in the other project switches there and waits for its sidebar")
+    func handedRowClick() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let signup = try #require(fixture.frontend.workspaces.first { $0.name == "signup" })
+        app.select(fixture.backend)
+        let tabs = fixture.frontend.tabs.count
+        app.handRowClick(signup, to: fixture.frontend)
+        #expect(app.window(of: fixture.frontend)?.selectedProject === fixture.frontend)
+        #expect(fixture.frontend.mode == .workspaces)
+        #expect(app.takeRowClick(in: fixture.backend) == nil)
+        #expect(app.takeRowClick(in: fixture.frontend) === signup)
+        #expect(app.takeRowClick(in: fixture.frontend) == nil)
+        // The row click decides what opens; handing it over starts nothing.
+        #expect(fixture.frontend.tabs.count == tabs)
+    }
 }
 
 @Suite("Workspaces created notice")
@@ -141,6 +158,23 @@ struct WorkspacesCreatedNoticeTests {
         #expect(notice.body == "claude created 3 workspaces · form, api, docs")
         harness.store.openNotice(notice)
         #expect(project.activeTabID == tab.id)
+    }
+
+    @Test("An agent in a background tab of main: the notice opens its tab though another main tab is in front")
+    func askerInMain() async throws {
+        let opened = await open()
+        let (harness, project) = (opened.harness, opened.project)
+        let asker = project.newTab(.shell)
+        let front = project.newTab(.shell)
+        #expect(project.activeTabID == front.id)
+        harness.store.notifyCreated(["form"], parent: project.main, in: project, asker: asker)
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.tabID == asker.id)
+
+        project.activate(asker)
+        let count = harness.store.notices.count
+        harness.store.notifyCreated(["api"], parent: project.main, in: project, asker: asker)
+        #expect(harness.store.notices.count == count)
     }
 
     @Test("Drakkar in the background: a macOS notification")

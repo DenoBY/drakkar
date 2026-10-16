@@ -88,7 +88,8 @@ extension WorkspacesSidebar {
         return Slot(row, row.height(forWidth: bounds.width), 0)
     }
 
-    /// A row click: the member `claude` does not run in jumps to the primary's project and tab.
+    /// A row click: the member `claude` does not run in jumps to the primary's project, whose row
+    /// click then decides between its last tab and the row menu.
     func openRow(_ workspace: WorkspaceModel, project: ProjectStore) {
         guard let app = project.app, let link = app.link(of: workspace), app.state(of: link) == .linked,
             !app.isLinkPrimary(workspace)
@@ -101,23 +102,27 @@ extension WorkspacesSidebar {
             return
         }
         LinkNames.withProject(at: link.primary, app: app) { [weak app] store in
-            app?.select(store)
             // Re-check after a project opened: the link's worktree may be gone meanwhile.
-            guard let model = LinkNames.workspace(at: primary.worktree, in: store) else { return }
-            store.open(model)
+            guard let model = LinkNames.workspace(at: primary.worktree, in: store) else {
+                app?.select(store)
+                return
+            }
+            app?.handRowClick(model, to: store)
         }
     }
 
-    /// The `⇄` chip: the other project, at the same workspace; the primary's tab opens with it.
+    /// The `⇄` chip: the other project, at the same workspace; the primary's row is clicked there.
     func openLinkedProject(of workspace: WorkspaceModel, project: ProjectStore) {
         guard let app = project.app, let link = app.link(of: workspace),
             let other = link.others(than: workspace.path).first
         else { return }
         let otherIsPrimary = LinkNames.pathKey(other.projectRoot) == LinkNames.pathKey(link.primary)
         LinkNames.withProject(at: other.projectRoot, app: app) { [weak app] store in
-            app?.select(store)
-            guard otherIsPrimary, let model = LinkNames.workspace(at: other.worktree, in: store) else { return }
-            store.open(model)
+            guard otherIsPrimary, let model = LinkNames.workspace(at: other.worktree, in: store) else {
+                app?.select(store)
+                return
+            }
+            app?.handRowClick(model, to: store)
         }
     }
 

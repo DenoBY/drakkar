@@ -20,7 +20,11 @@ extension AgentWorkspaceBroker {
         let parent = info.workspace
         let fromParent = tasks.contains { $0.base == .parent }
         let leftBehind = fromParent ? await uncommittedNote(of: parent, in: project) : nil
-        let results = await project.newChildWorkspaces(parent: parent, requests: tasks.map(Self.request(from:)))
+        let results = await project.newChildWorkspaces(
+            parent: parent,
+            requests: tasks.map(Self.request(from:)),
+            asker: info.tab
+        )
         let entries = results.map { entry(of: $0, caller: project) }
         var text = Self.text(of: .array(entries))
         let made = results.contains { (try? $0.get()) != nil }
