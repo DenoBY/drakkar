@@ -1,0 +1,220 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("Flow plugin import")
+struct FlowPluginImporterTests {
+    /// A plugin with three skills (one a command), an agent and, with `runs`, a hook, a bin file and
+    /// an MCP server.
+    private static func writePlugin(into folder: URL, name: String = "team-conventions", runs: Bool) throws {
+        func write(_ path: String, _ text: String) throws {
+            let file = folder.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data(text.utf8).write(to: file)
+        }
+        try write(".claude-plugin/plugin.json", #"{"name": "\#(name)", "version": "1.0.0"}"#)
+        try write("skills/style/SKILL.md", "---\nname: style\ndescription: Style\n---\nUse tabs.")
+        try write("skills/release/SKILL.md", "---\nname: release\ndescription: Release\n---\nTag it.")
+        try write("commands/deploy.md", "Deploy it.")
+        try write("agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews\n---\nReview.")
+        if !FileManager.default.fileExists(atPath: folder.appending(path: ".git").path) {
+            try write(".git/HEAD", "ref: refs/heads/main\n")
+        }
+        guard runs else { return }
+        try write(
+            "hooks/hooks.json",
+            #"{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./check.sh"}]}]}}"#
+        )
+        try write("bin/tool", "#!/bin/sh\necho tool\n")
+        try write(".mcp.json", #"{"mcpServers": {"docs": {"command": "npx", "args": ["docs-server"]}}}"#)
+    }
+
+    private static func importer(_ temp: TempFolder, git: any GitClient = TempRepository.client) -> FlowPluginImporter {
+        FlowPluginImporter(
+            folder: AppSupportFolder(url: temp.url),
+            git: git,
+            claudeHome: temp.url.appending(path: "home")
+        )
+    }
+
+    @Test("A plugin from a folder: counted, copied without .git, needs no Allow when it runs nothing")
+    func importFolder() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        let importer = Self.importer(temp)
+
+        let stage = try await importer.stage(folder: source)
+        #expect(stage.slug == "team-conventions")
+        #expect(stage.contents.skills == 3)
+        #expect(stage.contents.agents == 1)
+        #expect(stage.contents.detail == "3 skills, 1 agent")
+        #expect(!stage.contents.needsAllow)
+        #expect(stage.allowKey == nil)
+
+        let plugin = try await importer.commit(stage, allowing: false)
+        #expect(plugin.mayLoad)
+        let copy = importer.folder(of: "team-conventions")
+        #expect(FileManager.default.fileExists(atPath: copy.appending(path: "skills/style/SKILL.md").path))
+        #expect(!FileManager.default.fileExists(atPath: copy.appending(path: ".git").path))
+        #expect(await importer.imported().map(\.slug) == ["team-conventions"])
+        #expect(await importer.imported().first?.source == .folder(temp.url.path(percentEncoded: false) + "source"))
+    }
+
+    @Test("Hooks, bin and MCP wait for Allow; Allow takes only the key that was shown")
+    func consent() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        let importer = Self.importer(temp)
+
+        let stage = try await importer.stage(folder: source)
+        #expect(stage.contents.needsAllow)
+        #expect(stage.contents.detail == "3 skills, 1 agent, hooks, MCP, bin")
+        #expect(stage.contents.runsText.contains("Hook PreToolUse (Bash): ./check.sh"))
+        #expect(stage.contents.runsText.contains("bin/tool"))
+        #expect(stage.contents.runsText.contains("MCP server docs: npx docs-server"))
+        let key = try #require(stage.allowKey)
+
+        let waiting = try await importer.commit(stage, allowing: false)
+        #expect(!waiting.isAllowed)
+        #expect(!waiting.mayLoad)
+        await #expect(throws: FlowPluginError.changedSince) {
+            try await importer.allow("team-conventions", as: "other")
+        }
+        try await importer.allow("team-conventions", as: key)
+        #expect(await importer.imported().first?.isAllowed == true)
+    }
+
+    @Test("A plugin named drakkar is refused")
+    func reservedName() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, name: "drakkar", runs: false)
+        await #expect(throws: FlowPluginError.reservedName("drakkar")) {
+            try await Self.importer(temp).stage(folder: source)
+        }
+    }
+
+    @Test("Update pulls again; a changed hook waits for Allow, a changed skill does not")
+    func updateFromGit() async throws {
+        guard TempRepository.gitAvailable else { return }
+        let repository = try await TempRepository()
+        try Self.writePlugin(into: repository.url, runs: true)
+        try await repository.git("add", "-A")
+        try await repository.git("commit", "--quiet", "-m", "plugin")
+        let temp = try TempFolder()
+        let importer = Self.importer(temp)
+        let url = "file://" + repository.url.path(percentEncoded: false)
+
+        let stage = try await importer.stage(git: url)
+        #expect(stage.source == .git(url))
+        _ = try await importer.commit(stage, allowing: true)
+        #expect(await importer.imported().first?.isAllowed == true)
+
+        try repository.write("skills/style/SKILL.md", "---\nname: style\ndescription: Style\n---\nUse spaces.")
+        try await repository.git("commit", "--quiet", "-am", "skill")
+        _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
+        #expect(await importer.imported().first?.isAllowed == true)
+
+        try repository.write(
+            "hooks/hooks.json",
+            #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./other.sh"}]}]}}"#
+        )
+        try await repository.git("commit", "--quiet", "-am", "hook")
+        _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
+        let updated = try #require(await importer.imported().first)
+        #expect(!updated.isAllowed)
+        #expect(updated.contents.hooks.map(\.handler) == ["./other.sh"])
+    }
+
+    @Test("~/.claude is read into roles and skills and never written")
+    func claudeHome() async throws {
+        let temp = try TempFolder()
+        try temp.write(
+            "---\nname: Reviewer\ndescription: Reviewing diffs\nmodel: opus\ntools: Read, Grep\ncolor: red\n---\nReview it.",
+            to: "home/agents/reviewer.md"
+        )
+        try temp.write(
+            "---\nname: notes\ndescription: Taking notes\n---\nWrite notes.",
+            to: "home/skills/notes/SKILL.md"
+        )
+        try temp.write("x", to: "home/skills/notes/template.txt")
+        try temp.write(
+            "---\ndescription: Deploying\nargument-hint: env\n---\nDeploy $ARGUMENTS.",
+            to: "home/commands/deploy.md"
+        )
+        let home = temp.url.appending(path: "home")
+        let before = try Self.snapshot(home)
+
+        let items = await Self.importer(temp).claudeHomeItems()
+        #expect(items.map(\.path) == ["agents/reviewer.md", "skills/notes/SKILL.md", "commands/deploy.md"])
+        guard case .role(let role) = items[0].line.kind else {
+            Issue.record("Not a role")
+            return
+        }
+        #expect(items[0].line.id == "reviewer")
+        #expect(role.model == .opus)
+        #expect(role.access == .readOnly)
+        #expect(role.callItFor == "Reviewing diffs")
+        #expect(items[0].dropped == ["tools: Read, Grep", "color"])
+        #expect(items[1].dropped == ["1 more file in its folder"])
+        guard case .skill(let command) = items[2].line.kind else {
+            Issue.record("Not a skill")
+            return
+        }
+        #expect(command.name == "deploy")
+        #expect(command.when == "Deploying")
+        #expect(items[2].dropped == ["argument-hint"])
+        #expect(try Self.snapshot(home) == before)
+    }
+
+    /// Every file under `folder` with its bytes and modification date.
+    private static func snapshot(_ folder: URL) throws -> [String: String] {
+        var files: [String: String] = [:]
+        let enumerator = FileManager.default.enumerator(atPath: folder.path(percentEncoded: false))
+        while let path = enumerator?.nextObject() as? String {
+            let full = folder.appending(path: path).path(percentEncoded: false)
+            let date = try FileManager.default.attributesOfItem(atPath: full)[.modificationDate] as? Date
+            let data = FileManager.default.contents(atPath: full) ?? Data()
+            files[path] = "\(date?.timeIntervalSince1970 ?? 0) \(data.base64EncodedString())"
+        }
+        return files
+    }
+
+    @Test("Imported plugins link next to drakkar; a clash with drakkar or a repeated name is not linked")
+    func linking() async throws {
+        let temp = try TempFolder()
+        let writer = FlowPluginWriter(folder: AppSupportFolder(url: temp.url))
+        let root = URL(filePath: "/Users/dev/Projects/App", directoryHint: .isDirectory)
+        let flow = Flow(slug: "work", name: "Work")
+        let one = try temp.folder("imported/one")
+        let other = try temp.folder("imported/other")
+        let plugins = [
+            FlowPluginLink(name: "one", folder: one),
+            FlowPluginLink(name: "drakkar", folder: other),
+            FlowPluginLink(name: "one", folder: other),
+        ]
+        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: "work", plugins: plugins)])
+        let folder = writer.projectFolder(forProject: root)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["drakkar", "one"])
+        #expect(
+            try FileManager.default.destinationOfSymbolicLink(atPath: folder.appending(path: "one").path)
+                == one.path(percentEncoded: false)
+        )
+        #expect(
+            try FileManager.default.destinationOfSymbolicLink(atPath: folder.appending(path: "drakkar").path)
+                == writer.builtFolder(of: "work").path(percentEncoded: false)
+        )
+
+        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: "work")])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["drakkar"])
+        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: nil, plugins: plugins)])
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+}

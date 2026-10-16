@@ -11,6 +11,12 @@ package struct FlowProblem: Sendable, Hashable {
     package var text: String
     /// The file to show in Finder, when the problem is a file.
     package var file: URL?
+
+    package init(line: String, text: String, file: URL? = nil) {
+        self.line = line
+        self.text = text
+        self.file = file
+    }
 }
 
 /// What Settings › Flows shows besides the flows: the flow picked, the open line, a new line, the
@@ -44,6 +50,31 @@ package final class FlowsPageState {
     package var problem: FlowProblem?
     /// The tab Edit with the agent opened, for the line under the flow's head.
     package var agentOpened: AgentTab?
+    /// A plugin that runs something, shown with what it runs until the user allows it or not.
+    package var pluginQuestion: FlowPluginQuestion?
+    /// Import › Claude plugin from git… asks for the repository.
+    package var isAskingGit = false
+    package var gitSource = ""
+    /// The agents and skills of `~/.claude` to pick from while that sheet is open.
+    package var homeItems: [ClaudeHomeItem]?
+    /// The paths of the picked ones.
+    package var homePicked: Set<String> = []
+    /// What an import, update or export is doing or why it failed, under the flow's head.
+    package var importNote: ImportNote?
+
+    /// A line under the flow's head about an import, an update or an export.
+    package struct ImportNote: Sendable, Hashable {
+        /// The flow it is about.
+        package var flow: String
+        package var text: String
+        package var isProblem: Bool
+
+        package init(flow: String, text: String, isProblem: Bool) {
+            self.flow = flow
+            self.text = text
+            self.isProblem = isProblem
+        }
+    }
 
     /// An agent tab opened to change a flow.
     package struct AgentTab: Sendable, Hashable {

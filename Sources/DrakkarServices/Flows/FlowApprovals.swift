@@ -28,8 +28,14 @@ package struct FlowApprovals: Sendable {
     package private(set) var changedBy: [String: String]
 
     /// Reads the approvals in `folder`; a missing or unreadable file approves nothing.
-    package static func read(folder: AppSupportFolder) -> FlowApprovals {
-        let file = folder.file(fileName)
+    ///
+    /// - Parameters:
+    ///   - folder: Drakkar's Application Support folder.
+    ///   - name: The file: ``fileName`` for flow lines, another for the imported plugins, whose keys
+    ///     their own store keeps.
+    /// - Returns: The approvals, empty when the file is missing or unreadable.
+    package static func read(folder: AppSupportFolder, name: String = fileName) -> FlowApprovals {
+        let file = folder.file(name)
         do {
             guard let data = try JSONFile.read(file) else { return FlowApprovals(file: file, keys: [], changedBy: [:]) }
             let stored = try JSONDecoder().decode(Stored.self, from: data)

@@ -1,0 +1,304 @@
+import Foundation
+
+/// What a Claude Code plugin imported into a flow holds, as Settings › Flows lists it and asks Allow for.
+///
+/// Skills, agents and commands only add text claude reads. Hooks, `bin/` programs and MCP or LSP
+/// servers run on this Mac, so a plugin with any of them waits for the user's Allow before Drakkar
+/// links it into a project.
+package struct FlowPluginContents: Sendable, Hashable {
+    /// The plugin's `name` in `.claude-plugin/plugin.json`: claude's prefix for its skills and agents.
+    package var name: String
+    /// Skills, `commands/` files included: Claude Code treats commands as skills.
+    package var skills: Int
+    package var agents: Int
+    package var hooks: [FlowPluginHook]
+    /// Files under `bin/`, by path inside it.
+    package var binFiles: [String]
+    package var servers: [FlowPluginServer]
+
+    package init(
+        name: String,
+        skills: Int = 0,
+        agents: Int = 0,
+        hooks: [FlowPluginHook] = [],
+        binFiles: [String] = [],
+        servers: [FlowPluginServer] = []
+    ) {
+        self.name = name
+        self.skills = skills
+        self.agents = agents
+        self.hooks = hooks
+        self.binFiles = binFiles
+        self.servers = servers
+    }
+
+    /// Whether the plugin runs anything on this Mac, and so waits for the user's Allow.
+    package var needsAllow: Bool {
+        !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty
+    }
+
+    /// The short note of its line, such as `4 skills, 1 agent, hooks`.
+    package var detail: String {
+        var parts: [String] = []
+        if skills > 0 { parts.append(Self.count(skills, "skill")) }
+        if agents > 0 { parts.append(Self.count(agents, "agent")) }
+        if !hooks.isEmpty { parts.append("hooks") }
+        if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
+        if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
+        if !binFiles.isEmpty { parts.append("bin") }
+        return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: ", ")
+    }
+
+    /// What runs, one item per line, for the Allow question: hook events with their commands, `bin/`
+    /// files, servers with how they start.
+    package var runsText: String {
+        var lines: [String] = []
+        for hook in hooks {
+            let matcher = hook.matcher.isEmpty ? "" : " (\(hook.matcher))"
+            lines.append("Hook \(hook.event)\(matcher): \(hook.handler)")
+        }
+        for file in binFiles {
+            lines.append("bin/\(file)")
+        }
+        for server in servers {
+            lines.append("\(server.kind == .mcp ? "MCP" : "LSP") server \(server.name): \(server.launch)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func count(_ number: Int, _ noun: String) -> String {
+        "\(number) \(noun)\(number == 1 ? "" : "s")"
+    }
+
+    // MARK: - Reading plugin files
+
+    /// The `name` in a plugin's `plugin.json`.
+    ///
+    /// - Throws: `FlowPluginError.badManifest` when the file is not a JSON object with a name.
+    package static func name(fromManifest data: Data) throws(FlowPluginError) -> String {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw .badManifest("plugin.json is not a JSON object")
+        }
+        guard let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
+        else { throw .badManifest("plugin.json has no name") }
+        return name
+    }
+
+    /// Where `plugin.json` puts one kind of component: nothing, inline JSON, or files in the plugin.
+    package enum Reference: Sendable, Hashable {
+        case none
+        /// The component's JSON written into `plugin.json`.
+        case inline(Data)
+        /// Paths relative to the plugin's folder, such as `./config/hooks.json`.
+        case files([String])
+    }
+
+    /// Where the manifest puts `key` (`hooks`, `mcpServers`, `lspServers`).
+    package static func reference(_ key: String, inManifest data: Data) -> Reference {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let value = object[key]
+        else { return .none }
+        if let path = value as? String { return .files([path]) }
+        if let paths = value as? [String] { return .files(paths) }
+        if let inline = value as? [String: Any],
+            let data = try? JSONSerialization.data(withJSONObject: inline, options: [.sortedKeys])
+        {
+            return .inline(data)
+        }
+        return .none
+    }
+
+    /// The hooks of a `hooks.json`, or of the `hooks` object of `plugin.json`, in a stable order.
+    ///
+    /// Both `{"hooks": {"Event": [...]}}` and the bare `{"Event": [...]}` are read. A `command` hook
+    /// shows its command, `http` its URL, the others their type.
+    package static func hooks(from data: Data) -> [FlowPluginHook] {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        let events = (object["hooks"] as? [String: Any]) ?? object
+        var hooks: [FlowPluginHook] = []
+        for event in events.keys.sorted() {
+            guard let groups = events[event] as? [[String: Any]] else { continue }
+            for group in groups {
+                let matcher = group["matcher"] as? String ?? ""
+                for handler in group["hooks"] as? [[String: Any]] ?? [] {
+                    hooks.append(FlowPluginHook(event: event, matcher: matcher, handler: describe(handler)))
+                }
+            }
+        }
+        return hooks
+    }
+
+    /// The servers of an `.mcp.json` / `.lsp.json`, or of the matching object of `plugin.json`, by name.
+    ///
+    /// Both `{"mcpServers": {...}}` and the bare `{"name": {...}}` are read.
+    package static func servers(from data: Data, kind: FlowPluginServer.Kind) -> [FlowPluginServer] {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        let wrapper = kind == .mcp ? "mcpServers" : "lspServers"
+        let servers = (object[wrapper] as? [String: Any]) ?? object
+        return servers.keys.sorted().compactMap { name in
+            guard let server = servers[name] as? [String: Any] else { return nil }
+            return FlowPluginServer(kind: kind, name: name, launch: launch(of: server))
+        }
+    }
+
+    private static func describe(_ handler: [String: Any]) -> String {
+        let type = handler["type"] as? String ?? "command"
+        switch type {
+        case "command": return handler["command"] as? String ?? "command"
+        case "http": return "http \(handler["url"] as? String ?? "")"
+        default: return type
+        }
+    }
+
+    private static func launch(of server: [String: Any]) -> String {
+        if let command = server["command"] as? String {
+            let arguments = server["args"] as? [String] ?? []
+            return ([command] + arguments).joined(separator: " ")
+        }
+        if let command = server["command"] as? [String] {
+            return command.joined(separator: " ")
+        }
+        return server["url"] as? String ?? "?"
+    }
+}
+
+/// A hook of an imported plugin.
+package struct FlowPluginHook: Sendable, Hashable {
+    package var event: String
+    package var matcher: String
+    /// The command, the URL of an `http` hook, or the type of another hook.
+    package var handler: String
+
+    package init(event: String, matcher: String, handler: String) {
+        self.event = event
+        self.matcher = matcher
+        self.handler = handler
+    }
+}
+
+/// An MCP or LSP server an imported plugin starts.
+package struct FlowPluginServer: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable {
+        case mcp, lsp
+    }
+
+    package var kind: Kind
+    package var name: String
+    /// The command with its arguments, or the URL of a remote server.
+    package var launch: String
+
+    package init(kind: Kind, name: String, launch: String) {
+        self.kind = kind
+        self.name = name
+        self.launch = launch
+    }
+}
+
+/// Where an imported plugin came from.
+package enum FlowPluginSource: Sendable, Hashable, Codable {
+    /// A folder on this Mac, by path.
+    case folder(String)
+    /// A git repository, by the URL it is cloned from.
+    case git(String)
+
+    private enum CodingKeys: String, CodingKey {
+        case folder, git
+    }
+
+    /// `{"git": "<url>"}` or `{"folder": "<path>"}`.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let url = try container.decodeIfPresent(String.self, forKey: .git) {
+            self = .git(url)
+        } else {
+            self = .folder(try container.decode(String.self, forKey: .folder))
+        }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .folder(let path): try container.encode(path, forKey: .folder)
+        case .git(let url): try container.encode(url, forKey: .git)
+        }
+    }
+
+    /// The Source field of its line: `git · github.com/acme/claude-conventions`, `folder · ~/x`.
+    package func text(home: String) -> String {
+        switch self {
+        case .folder(let path):
+            let shown = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+            return "folder · \(shown)"
+        case .git(let url):
+            var shown = url
+            for prefix in ["https://", "http://", "ssh://", "git@"] where shown.hasPrefix(prefix) {
+                shown.removeFirst(prefix.count)
+            }
+            if shown.hasSuffix(".git") { shown.removeLast(4) }
+            return "git · \(shown.replacingOccurrences(of: ":", with: "/"))"
+        }
+    }
+
+    /// The URL to clone for what the user typed: a URL as it is, `owner/repo` on GitHub.
+    ///
+    /// Only `https://`, `http://`, `ssh://`, `file://` and `git@host:path` are taken, so nothing that
+    /// reads as an option or another transport reaches `git clone`.
+    ///
+    /// - Returns: The URL, `nil` when the text is neither.
+    package static func gitURL(from input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
+        if ["https://", "http://", "ssh://", "file://"].contains(where: text.hasPrefix) {
+            return text
+        }
+        if text.hasPrefix("git@"), text.contains(":") {
+            return text
+        }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        guard parts.count == 2,
+            parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.hasPrefix("-") }),
+            parts.allSatisfy({ $0.unicodeScalars.allSatisfy(allowed.contains) })
+        else { return nil }
+        let repository = parts[1].hasSuffix(".git") ? String(parts[1]) : "\(parts[1]).git"
+        return "https://github.com/\(parts[0])/\(repository)"
+    }
+}
+
+/// Why importing, updating, linking or exporting a plugin failed, in words for the page.
+package enum FlowPluginError: Error, Sendable, Hashable {
+    case noManifest
+    case badManifest(String)
+    /// The plugin is named like the flow's own plugin.
+    case reservedName(String)
+    /// Another plugin with this folder name came from elsewhere.
+    case nameTaken(name: String, source: String)
+    /// Another plugin of the flow has this name.
+    case nameClash(String)
+    case badGitSource
+    case cloneFailed(String)
+    /// Update on a plugin that came from a folder.
+    case notFromGit
+    case notImported(String)
+    /// What runs changed after it was shown.
+    case changedSince
+    case exportExists(String)
+    case writeFailed(String)
+
+    /// The sentence the page shows.
+    package var message: String {
+        switch self {
+        case .noManifest: "No .claude-plugin/plugin.json in that folder."
+        case .badManifest(let reason): "Not a Claude plugin: \(reason)."
+        case .reservedName(let name): "A plugin named “\(name)” can’t load next to the flow’s own drakkar plugin."
+        case .nameTaken(let name, let source): "A plugin named “\(name)” is imported already, from \(source)."
+        case .nameClash(let name): "Another plugin in this flow is named “\(name)”."
+        case .badGitSource: "Use a repository URL or owner/repo."
+        case .cloneFailed(let reason): "Couldn’t get it from git: \(reason)"
+        case .notFromGit: "It came from a folder; import it again to update."
+        case .notImported(let name): "“\(name)” is not imported on this Mac."
+        case .changedSince: "It changed since it was shown; look at it again."
+        case .exportExists(let path): "\(path) is there already; pick another name."
+        case .writeFailed(let reason): "Couldn’t write it: \(reason)"
+        }
+    }
+}

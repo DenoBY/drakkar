@@ -21,7 +21,16 @@ struct FlowLineRow: View {
     private var line: FlowLine { row.line }
     private var state: FlowsPageState { model.flowsPage }
     private var isOpen: Bool { state.openLine == line.id }
-    private var isWaiting: Bool { model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
+    /// Whether an imported plugin of the line loads, `nil` for a line of another kind.
+    private var pluginStatus: FlowPluginStatus? {
+        guard case .plugin = line.kind else { return nil }
+        return model.app.flows.pluginStatuses(of: flow)[line.id]
+    }
+    private var isWaiting: Bool {
+        guard let pluginStatus else { return model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
+        if case .waitingForAllow = pluginStatus { return true }
+        return false
+    }
     private var isLit: Bool { line.enabled && !isWaiting }
     /// The agent whose tool call wrote the waiting text, `nil` for a change outside Drakkar.
     private var author: String? { model.app.flows.waitingAuthor(of: line.id, in: flow.slug) }
@@ -62,12 +71,16 @@ struct FlowLineRow: View {
                 .settingsButtonStyle()
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
                 HStack(spacing: DesignTokens.Space.s10) {
-                    Text(isWaiting ? FlowsPage.waitingText(author: author) : FlowsPage.detail(of: line, in: flow))
-                        .foregroundStyle((isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted).color)
+                    Text(detail)
+                        .foregroundStyle(detailColor.color)
                         .lineLimit(1)
                     if isWaiting {
                         SettingsLink(title: "Allow") { actions.allow(line) }
-                            .help("Turns it on: Drakkar will run this command in every project with this flow")
+                            .help(
+                                pluginStatus == nil
+                                    ? "Turns it on: Drakkar will run this command in every project with this flow"
+                                    : "Shows what it runs first; then claude loads it in every project with this flow"
+                            )
                     }
                 }
                 .font(fonts.small)
@@ -94,6 +107,16 @@ struct FlowLineRow: View {
     }
 
     private var title: String { FlowsPage.title(of: row) }
+
+    private var detail: String {
+        if let pluginStatus { return FlowsPage.pluginDetail(pluginStatus) }
+        return isWaiting ? FlowsPage.waitingText(author: author) : FlowsPage.detail(of: line, in: flow)
+    }
+
+    private var detailColor: RGBA {
+        if case .clash = pluginStatus { return Theme.Color.statusError }
+        return isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted
+    }
 
     private var titleColor: RGBA {
         if title.isEmpty { return Theme.Color.textFaint }
@@ -134,6 +157,10 @@ private struct FlowLineEditor: View {
 
     private var state: FlowsPageState { model.flowsPage }
     private var isSaved: Bool { flow.line(line.id) != nil }
+    private var isPlugin: Bool {
+        if case .plugin = current.kind { return true }
+        return false
+    }
 
     private enum Menu {
         static let select = "flows.select"
@@ -232,9 +259,45 @@ private struct FlowLineEditor: View {
         case .rawHook(let hook):
             hookFields(hook)
         case .plugin(let name):
-            field("Source", hint: "Loaded as it is; ask claude or edit its own files to change it.") {
-                Text(name).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
-                    .padding(.top, SettingsMetrics.labelTop)
+            pluginFields(name)
+        }
+    }
+
+    /// Where an imported plugin came from, with Update for a repository, and what it holds.
+    @ViewBuilder private func pluginFields(_ name: String) -> some View {
+        let status = model.app.flows.pluginStatuses(of: flow)[current.id]
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        field("Source", hint: nil) {
+            HStack(spacing: DesignTokens.Space.s12) {
+                Text(status?.plugin?.source.text(home: String(home.dropLast(home.hasSuffix("/") ? 1 : 0))) ?? name)
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                if case .git = status?.plugin?.source {
+                    SettingsLink(title: "Update") { update(name) }
+                        .help("Pulls the plugin again from its source")
+                }
+            }
+            .padding(.top, SettingsMetrics.labelTop)
+        }
+        field("Contains", hint: "Loaded as it is; ask claude or edit its own files to change it.") {
+            Text(status.map(FlowsPage.pluginDetail) ?? "")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .padding(.top, SettingsMetrics.labelTop)
+        }
+    }
+
+    private func update(_ slug: String) {
+        let id = current.id
+        Task { [state, flows = model.app.flows] in
+            do {
+                try await flows.updatePlugin(slug)
+                if state.problem?.line == id { state.problem = nil }
+            } catch {
+                state.problem = FlowProblem(
+                    line: id,
+                    text: "Couldn’t update: " + FlowsPage.importProblem(error, action: "update")
+                )
             }
         }
     }
@@ -514,10 +577,14 @@ private struct FlowLineEditor: View {
             }
             Spacer(minLength: 0)
             Button(action: remove) {
-                Text("Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
+                Text(isPlugin ? "Remove" : "Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
             }
             .settingsButtonStyle()
-            .help("Gone from this flow; its text stays in History")
+            .help(
+                isPlugin
+                    ? "Gone from this flow; its copy goes too when no flow loads it"
+                    : "Gone from this flow; its text stays in History"
+            )
             Button {
                 model.openMenu = nil
                 state.open(nil)

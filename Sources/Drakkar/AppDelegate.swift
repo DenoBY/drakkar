@@ -270,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inventory: GitWorktreeInventory(git: git, claudeHome: ClaudeHome()),
             occupancy: SystemWorktreeOccupancy(runner: runner),
             flowStore: FileFlowStore(folder: folder, watcher: watcher),
-            flowPlugins: FlowPluginWriter(folder: folder)
+            flowPlugins: FlowPluginWriter(folder: folder),
+            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: ClaudeHome().root)
         )
     }
 

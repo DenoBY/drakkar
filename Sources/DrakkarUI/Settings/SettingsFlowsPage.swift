@@ -23,6 +23,7 @@ enum FlowsSettingsMetrics {
     static let headGap: CGFloat = 18
     static let addMenuWidth: CGFloat = 290
     static let flowMenuWidth: CGFloat = 250
+    static let importMenuWidth: CGFloat = 330
     static let projectsWidth: CGFloat = 320
     static let historyWidth: CGFloat = 360
     static let linesPadding: CGFloat = 4
@@ -204,9 +205,17 @@ private struct FlowDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.headGap) {
-            head.zIndex(isOpen(Menu.add) || isOpen(Menu.actions) || isOpen(Menu.projects) ? 1 : 0)
+            head.zIndex(
+                isOpen(Menu.add) || isOpen(Menu.imports) || isOpen(Menu.actions) || isOpen(Menu.projects) ? 1 : 0
+            )
             if let opened = state.agentOpened, opened.flow == flow.slug {
                 agentOpenedLine(opened)
+            }
+            if let note = state.importNote, note.flow == flow.slug {
+                Text(note.text)
+                    .font(fonts.small)
+                    .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             let issues = FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows)
             if !issues.isEmpty {
@@ -243,7 +252,7 @@ private struct FlowDetail: View {
             }
             if sections.isEmpty {
                 Text(
-                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add."
+                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
                 )
                 .font(fonts.field)
                 .lineSpacing(SettingsMetrics.editorLine - DesignTokens.Text.small.lineHeight)
@@ -261,6 +270,41 @@ private struct FlowDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .alert("Import a Claude plugin from git", isPresented: Bindable(state).isAskingGit) {
+            TextField("URL or owner/repo", text: Bindable(state).gitSource)
+            Button("Import") { importFromGit() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later.")
+        }
+        .alert(
+            state.pluginQuestion?.title ?? "",
+            isPresented: Binding(
+                get: { state.pluginQuestion != nil },
+                set: { if !$0 { state.pluginQuestion = nil } }
+            ),
+            presenting: state.pluginQuestion
+        ) { question in
+            Button("Allow") { answer(question, allowing: true) }
+            Button("Cancel", role: .cancel) { answer(question, allowing: false) }
+        } message: { question in
+            Text(question.message)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { state.homeItems != nil },
+                set: { if !$0 { state.homeItems = nil } }
+            )
+        ) {
+            ClaudeHomeSheet(
+                flowName: flow.name,
+                items: state.homeItems ?? [],
+                picked: Bindable(state).homePicked,
+                add: addPickedHomeItems,
+                cancel: { state.homeItems = nil }
+            )
+            .environment(\.settingsFonts, fonts)
+        }
     }
 
     /// The flow's lines with the new line + Add opened, until the flow has it.
@@ -287,6 +331,7 @@ private struct FlowDetail: View {
 
     private enum Menu {
         static let add = "flows.add"
+        static let imports = "flows.import"
         static let actions = "flows.actions"
         static let projects = "flows.projects"
     }
@@ -314,6 +359,20 @@ private struct FlowDetail: View {
                     SettingsMenu(items: addItems, width: FlowsSettingsMetrics.addMenuWidth, pick: add)
                 }
                 .id(SettingsKey.flowLines.rawValue)
+                headButton(Menu.imports, highlighted: false) {
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        Text("Import").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                        chevron
+                    }
+                    .padding(.horizontal, DesignTokens.Space.s10)
+                }
+                .settingsMenu(
+                    isOpen: isOpen(Menu.imports),
+                    alignment: .topTrailing,
+                    below: DesignTokens.Size.controlSm
+                ) {
+                    SettingsMenu(items: importItems, width: FlowsSettingsMetrics.importMenuWidth, pick: importFrom)
+                }
                 headButton(Menu.actions, highlighted: false) {
                     SettingsIcon(data: Icon.more.pathData)
                         .icon(
@@ -323,7 +382,7 @@ private struct FlowDetail: View {
                         )
                         .frame(width: DesignTokens.Size.controlSm)
                 }
-                .help("Rename, duplicate, default, delete")
+                .help("Rename, duplicate, default, export, delete")
                 .settingsMenu(
                     isOpen: isOpen(Menu.actions),
                     alignment: .topTrailing,
@@ -332,6 +391,8 @@ private struct FlowDetail: View {
                     SettingsMenu(items: actionItems, width: FlowsSettingsMetrics.flowMenuWidth, pick: act)
                 }
             }
+            // The head's menus hang over the Projects… line below.
+            .zIndex(isOpen(Menu.add) || isOpen(Menu.imports) || isOpen(Menu.actions) ? 1 : 0)
             HStack(spacing: DesignTokens.Space.s10) {
                 Text(FlowsPage.usedText(isDefault: isDefault, projects: flows.projectNames(following: flow.slug)))
                     .foregroundStyle(Theme.Color.textMuted.color)
@@ -464,6 +525,12 @@ private struct FlowDetail: View {
                 isEnabled: !isDefault
             ),
             SettingsMenuItem(
+                id: "export",
+                label: "Export as Claude plugin…",
+                help: "A plugin folder that works without Drakkar; share it or put it in a marketplace",
+                startsSection: true
+            ),
+            SettingsMenuItem(
                 id: "delete",
                 label: "Delete flow…",
                 help: isDefault
@@ -505,8 +572,186 @@ private struct FlowDetail: View {
             Task { [flows] in await flows.setDefaultFlow(flow.slug) }
         case "delete":
             state.isDeleting = true
+        case "export":
+            exportFlow()
         default:
             break
+        }
+    }
+
+    // MARK: - Import and Export
+
+    private var importItems: [SettingsMenuItem] {
+        [
+            SettingsMenuItem(
+                id: "folder",
+                label: "Claude plugin from a folder…",
+                note: "Added to this flow under Also loads, as it is.",
+                noteBelow: true
+            ),
+            SettingsMenuItem(
+                id: "git",
+                label: "Claude plugin from git…",
+                note: "A repository URL or owner/repo; Update pulls it again.",
+                noteBelow: true
+            ),
+            SettingsMenuItem(
+                id: "home",
+                label: "Agents and skills from ~/.claude…",
+                note: "Pick which become roles and skills here; the originals stay.",
+                noteBelow: true
+            ),
+        ]
+    }
+
+    private func importFrom(_ id: String) {
+        model.openMenu = nil
+        state.importNote = nil
+        switch id {
+        case "folder":
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Import"
+            panel.message = "A Claude plugin: a folder with .claude-plugin/plugin.json"
+            guard panel.runModal() == .OK, let folder = panel.url else { return }
+            let slug = flow.slug
+            stage(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
+        case "git":
+            state.gitSource = ""
+            state.isAskingGit = true
+        case "home":
+            let slug = flow.slug
+            Task { [state, flows] in
+                let items = await flows.claudeHomeItems()
+                guard !items.isEmpty else {
+                    state.importNote = .init(
+                        flow: slug,
+                        text: "Nothing in ~/.claude/agents, skills or commands.",
+                        isProblem: false
+                    )
+                    return
+                }
+                state.homePicked = []
+                state.homeItems = items
+            }
+        default:
+            break
+        }
+    }
+
+    /// Clones the repository typed in the git question.
+    func importFromGit() {
+        let source = state.gitSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty else { return }
+        state.importNote = .init(flow: flow.slug, text: "Getting \(source)…", isProblem: false)
+        stage(in: flow.slug) { [flows] in try await flows.stagePlugin(git: source) }
+    }
+
+    /// Stages a plugin, then adds it, or first asks Allow when it runs something.
+    private func stage(in slug: String, _ work: @escaping () async throws -> FlowPluginStage) {
+        Task { [state, flows] in
+            do {
+                let stage = try await work()
+                if stage.contents.needsAllow {
+                    state.importNote = nil
+                    state.pluginQuestion = FlowPluginQuestion(flow: slug, stage: stage)
+                } else {
+                    try await flows.addPlugin(stage, to: slug, allowing: false)
+                    state.importNote = .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)
+                }
+            } catch {
+                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: "import"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    /// The answer to the Allow question: add or allow, or drop the staged copy.
+    func answer(_ question: FlowPluginQuestion, allowing: Bool) {
+        state.pluginQuestion = nil
+        Task { [state, flows] in
+            do {
+                if let stage = question.stage {
+                    guard allowing else {
+                        await flows.discardPlugin(stage)
+                        return
+                    }
+                    try await flows.addPlugin(stage, to: question.flow, allowing: true)
+                    state.importNote = .init(
+                        flow: question.flow,
+                        text: "Added \(stage.contents.name).",
+                        isProblem: false
+                    )
+                } else if let plugin = question.plugin, allowing {
+                    try await flows.allowPlugin(plugin)
+                }
+            } catch {
+                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                if let stage = question.stage { await flows.discardPlugin(stage) }
+                state.importNote = .init(
+                    flow: question.flow,
+                    text: FlowsPage.importProblem(error, action: "import"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    /// Copies the picked agents and skills of `~/.claude` into the flow.
+    func addPickedHomeItems() {
+        let picked = (state.homeItems ?? []).filter { state.homePicked.contains($0.id) }
+        state.homeItems = nil
+        guard !picked.isEmpty else { return }
+        let slug = flow.slug
+        Task { [state, flows] in
+            do {
+                try await flows.add(picked, to: slug)
+                state.importNote = .init(
+                    flow: slug,
+                    text: "Added \(picked.count) from ~/.claude; the originals stay as they are.",
+                    isProblem: false
+                )
+            } catch {
+                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: "add"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    private func exportFlow() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = flow.slug
+        panel.canCreateDirectories = true
+        panel.prompt = "Export"
+        panel.message = "A Claude plugin folder that works without Drakkar"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let slug = flow.slug
+        Task { [state, flows] in
+            do {
+                try await flows.export(slug, to: folder)
+                state.importNote = .init(
+                    flow: slug,
+                    text: "Exported to \(folder.path(percentEncoded: false)).",
+                    isProblem: false
+                )
+            } catch {
+                Self.log.error("Flow export failed: \(String(describing: error), privacy: .private)")
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: "export"),
+                    isProblem: true
+                )
+            }
         }
     }
 
@@ -526,6 +771,13 @@ private struct FlowDetail: View {
     }
 
     private func allow(_ line: FlowLine) {
+        if case .plugin = line.kind {
+            // A plugin is allowed after the question that shows what it runs.
+            if let plugin = flows.pluginStatuses(of: flow)[line.id]?.plugin {
+                state.pluginQuestion = FlowPluginQuestion(flow: flow.slug, plugin: plugin)
+            }
+            return
+        }
         let slug = flow.slug
         // The row's own line: Allow approves only the command the row shows.
         change("allow", line: line.id) { [flows] in try await flows.approveLine(line.id, in: slug, as: line) }
@@ -535,6 +787,10 @@ private struct FlowDetail: View {
         state.remove(line.id, in: flow.slug)
         guard flow.line(line.id) != nil else { return }
         let slug = flow.slug
+        if case .plugin = line.kind {
+            change("remove", line: line.id) { [flows] in try await flows.removePlugin(line: line.id, in: slug) }
+            return
+        }
         change("delete", line: line.id) { [flows] in try await flows.deleteLine(line.id, in: slug) }
     }
 

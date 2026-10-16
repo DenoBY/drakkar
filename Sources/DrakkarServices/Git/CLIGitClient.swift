@@ -332,6 +332,17 @@ package struct CLIGitClient: GitClient {
         try await git(["fetch", "--all", "--prune", "--quiet"], in: repository, timeout: Self.networkTimeout)
     }
 
+    package func clone(_ url: String, into folder: URL) async throws {
+        try await git(
+            [
+                "clone", "--depth", "1", "--no-recurse-submodules", "--quiet", "--", url,
+                folder.path(percentEncoded: false),
+            ],
+            in: folder.deletingLastPathComponent(),
+            timeout: Self.networkTimeout
+        )
+    }
+
     package func pull(_ mode: PullMode, in repository: URL) async throws {
         let modeFlag = mode == .rebase ? "--rebase" : "--no-rebase"
         try await git(

@@ -41,6 +41,8 @@ package struct StoreServices: Sendable {
     package var flowStore: (any FlowStore)?
     /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
+    /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
+    package var flowImports: (any FlowPluginImports)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
 
@@ -66,6 +68,7 @@ package struct StoreServices: Sendable {
         ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
+        flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner()
     ) {
         self.git = git
@@ -90,6 +93,7 @@ package struct StoreServices: Sendable {
         self.ownStatusLine = ownStatusLine
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
+        self.flowImports = flowImports
         self.flowCommands = flowCommands
     }
 

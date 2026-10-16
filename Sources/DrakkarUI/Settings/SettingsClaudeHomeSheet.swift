@@ -1,0 +1,86 @@
+import DrakkarCore
+import SwiftUI
+
+/// Sizes of the Import › Agents and skills from ~/.claude sheet: the width of the flow menus' lists
+/// (Projects… is 320), a list that scrolls past ten rows.
+private enum ClaudeHomeSheetMetrics {
+    static let width: CGFloat = 460
+    static let listHeight: CGFloat = 320
+}
+
+/// Import › Agents and skills from ~/.claude…: ticked agents become roles, skills and commands become
+/// skills of the flow; what a line cannot keep is named under it. `~/.claude` is only read.
+struct ClaudeHomeSheet: View {
+    var flowName: String
+    var items: [ClaudeHomeItem]
+    @Binding var picked: Set<String>
+    var add: () -> Void
+    var cancel: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            Text("Agents and skills from ~/.claude").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text("Ticked ones are copied into “\(flowName)” as roles and skills; the originals stay as they are.")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                    ForEach(items) { item in
+                        row(item)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: ClaudeHomeSheetMetrics.listHeight)
+            HStack(spacing: DesignTokens.Space.s10) {
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button(picked.isEmpty ? "Add" : "Add \(picked.count)", action: add)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(picked.isEmpty)
+            }
+        }
+        .padding(DesignTokens.Space.s20)
+        .frame(width: ClaudeHomeSheetMetrics.width)
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    private func row(_ item: ClaudeHomeItem) -> some View {
+        Toggle(
+            isOn: Binding(
+                get: { picked.contains(item.id) },
+                set: { on in
+                    if on { picked.insert(item.id) } else { picked.remove(item.id) }
+                }
+            )
+        ) {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                HStack(spacing: DesignTokens.Space.s8) {
+                    Text(item.line.title).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
+                    Text("\(kindName(item.kind)) · ~/.claude/\(item.path)")
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if !item.dropped.isEmpty {
+                    Text("Leaves out: \(item.dropped.joined(separator: ", "))")
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private func kindName(_ kind: ClaudeHomeItem.Kind) -> String {
+        switch kind {
+        case .agent: "role"
+        case .skill: "skill"
+        case .command: "skill from a command"
+        }
+    }
+}

@@ -1,0 +1,85 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Flows page plugins")
+struct FlowsPagePluginTests {
+    private static func plugin(_ slug: String, name: String? = nil, waiting: Bool = false) -> ImportedFlowPlugin {
+        ImportedFlowPlugin(
+            slug: slug,
+            source: .folder("/p/\(slug)"),
+            contents: FlowPluginContents(name: name ?? slug, skills: 2),
+            allowKey: waiting ? "key" : nil,
+            isAllowed: false
+        )
+    }
+
+    private static func line(_ id: String, _ plugin: String, enabled: Bool = true) -> FlowLine {
+        FlowLine(id: id, title: plugin, enabled: enabled, kind: .plugin(name: plugin))
+    }
+
+    @Test("The first plugin of a name loads; a later one with that name or named drakkar clashes")
+    func statuses() {
+        let imported = [
+            Self.plugin("one"), Self.plugin("one-copy", name: "One"), Self.plugin("mine", name: "drakkar"),
+            Self.plugin("wait", waiting: true),
+        ]
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: [
+                Self.line("a", "one"), Self.line("b", "one-copy"), Self.line("c", "mine"), Self.line("d", "wait"),
+                Self.line("e", "gone"), Self.line("off", "one", enabled: false),
+            ]
+        )
+        let statuses = FlowsPage.pluginStatuses(of: flow, imported: imported)
+        #expect(statuses["a"] == .loads(imported[0]))
+        #expect(statuses["b"] == .clash(name: "One"))
+        #expect(statuses["c"] == .clash(name: "drakkar"))
+        #expect(statuses["d"] == .waitingForAllow(imported[3]))
+        #expect(statuses["e"] == .missing)
+        #expect(statuses["d"].map(FlowsPage.pluginDetail) == "updated · waiting for Allow")
+        let links = FlowsPage.pluginLinks(of: flow, imported: imported) { URL(filePath: "/imported/\($0)") }
+        #expect(links == [FlowPluginLink(name: "one", folder: URL(filePath: "/imported/one"))])
+    }
+
+    @Test("A new plugin gets a line unless the flow has it; another plugin of its name is refused")
+    func pluginLine() throws {
+        let stage = FlowPluginStage(
+            id: ".stage-1",
+            slug: "one",
+            source: .folder("/p"),
+            contents: FlowPluginContents(name: "One"),
+            allowKey: nil
+        )
+        let empty = Flow(slug: "f", name: "F", lines: [FlowLine(id: "one", title: "x", kind: .rule(text: "x"))])
+        let line = try #require(try FlowsPage.pluginLine(for: stage, in: empty, imported: []))
+        #expect(line.id == "one-2")
+        #expect(line.kind == .plugin(name: "one"))
+        let has = Flow(slug: "f", name: "F", lines: [Self.line("p", "one")])
+        #expect(try FlowsPage.pluginLine(for: stage, in: has, imported: []) == nil)
+        let clash = Flow(slug: "f", name: "F", lines: [Self.line("p", "other")])
+        #expect(throws: FlowPluginError.nameClash("One")) {
+            try FlowsPage.pluginLine(for: stage, in: clash, imported: [Self.plugin("other", name: "one")])
+        }
+    }
+
+    @Test("Agents and skills from ~/.claude get file names the flow does not have")
+    func homeLines() {
+        let items = [
+            ClaudeHomeItem.agent(file: "reviewer.md", text: "Review."),
+            ClaudeHomeItem.command(file: "reviewer.md", text: "Run."),
+        ]
+        let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "reviewer", title: "R", kind: .rule(text: "x"))])
+        let lines = FlowsPage.lines(from: items, in: flow)
+        #expect(lines.map(\.id) == ["reviewer-2", "reviewer-3"])
+        guard case .skill(let skill) = lines[1].kind else {
+            Issue.record("Not a skill")
+            return
+        }
+        #expect(skill.name == "reviewer-3")
+    }
+}
