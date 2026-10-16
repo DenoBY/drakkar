@@ -87,7 +87,10 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher).trashing(with: mover, runner: self.serviceRunner, home: base).locating(with: locator)
+            )
+            .watching(with: fileWatcher)
+            .trashing(with: mover, runner: self.serviceRunner, home: base)
+            .locating(with: locator)
         )
         center = Self.reviewCenter()
         for name in repositories {
@@ -152,7 +155,10 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher).trashing(with: mover, runner: serviceRunner, home: base).locating(with: locator)
+            )
+            .watching(with: fileWatcher)
+            .trashing(with: mover, runner: serviceRunner, home: base)
+            .locating(with: locator)
         )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
