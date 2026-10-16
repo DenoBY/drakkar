@@ -39,7 +39,7 @@ extension AgentWorkspaceBroker {
             creationCalls[key] = call
             let fromParent = tasks.contains { $0.base == .parent }
             call.leftBehind = fromParent ? await uncommittedNote(of: info.workspace, in: project) : nil
-            call.start(project: project, parent: info.workspace, requests: requests)
+            call.start(project: project, parent: info.workspace, requests: requests, asker: info.tab)
         }
         await call.answer()
         let states = call.states

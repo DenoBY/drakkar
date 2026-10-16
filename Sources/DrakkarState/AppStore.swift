@@ -65,6 +65,9 @@ package final class AppStore {
     package internal(set) var windowToFocus: UUID?
     /// Agent notices shown inside Drakkar while it is in front, newest first.
     package internal(set) var notices: [AgentNotice] = []
+    /// A click on a sidebar row handed to the project that lists the row, which takes it with
+    /// ``takeRowClick(in:)``.
+    package internal(set) var handedRowClick: HandedRowClick?
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
@@ -523,14 +526,19 @@ package final class AppStore {
     /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
     ///
     /// A notice in the window while Drakkar is in front, a macOS notification otherwise; Show opens the
-    /// parent's tab (`Main.dc.html`, "Proposal — agent workspaces", block 1).
+    /// tab of the agent that asked (`Main.dc.html`, "Proposal — agent workspaces", block 1). The main
+    /// checkout holds several tabs, so another one of its tabs in front does not count as watching.
     ///
     /// - Parameters:
     ///   - names: The names the children got, in the order asked.
     ///   - parent: The workspace whose agent asked, or the main checkout.
     ///   - project: The project of `parent`.
-    func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore) {
-        guard !names.isEmpty, !isWatching(parent, in: project), let tab = project.tab(for: parent) else { return }
+    ///   - asker: The tab of the agent that asked; `nil` takes the last tab of `parent`.
+    func notifyCreated(_ names: [String], parent: WorkspaceModel, in project: ProjectStore, asker: TabModel? = nil) {
+        let asking = asker.flatMap { tab in project.tabs.contains { $0 === tab } ? tab : nil }
+        guard !names.isEmpty, let tab = asking ?? project.tab(for: parent), !isVisible(tab, in: project) else {
+            return
+        }
         let place = "\(project.project.name) · \(project.title(of: tab))"
         let body = Self.createdBody(names)
         if isActive, let windowID = noticeWindow(for: project) {

@@ -165,13 +165,15 @@ extension ProjectStore {
     /// - Parameters:
     ///   - parent: The workspace whose agent asks, or the main checkout.
     ///   - requests: One per task.
-    ///   - notifies: Tells the user "claude created N workspaces" unless they look at the parent's tab.
+    ///   - notifies: Tells the user "claude created N workspaces" unless they look at the asking tab.
+    ///   - asker: The tab of the agent that asks, which the notice opens.
     ///   - observer: Hears of each request as its worktree is added and as it ends, before the batch ends.
     /// - Returns: One result per request, in the order given.
     package func newChildWorkspaces(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
         notifies: Bool = true,
+        asker: TabModel? = nil,
         observer: ChildCreationObserver? = nil
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
@@ -200,7 +202,9 @@ extension ProjectStore {
         let delegated = await createElsewhere(routes, observer: observer)
         var results = await made
         for (index, result) in delegated { results[index] = result }
-        if notifies { app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self) }
+        if notifies {
+            app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self, asker: asker)
+        }
         return results
     }
 

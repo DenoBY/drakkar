@@ -159,6 +159,29 @@ struct MergeIntoParentTests {
         #expect(try await disk.git("rev-parse", "feature/parent", in: family.repo) == parentHead)
     }
 
+    @Test("Created by names the parent's folder, also once the parent is gone; a person's workspace has none")
+    func creatorName() async throws {
+        let family = try await family(task: "Build it", createdBy: .agent)
+        let project = family.project
+        #expect(project.workspaceTree.map(\.workspace.path) == [family.parent.path, family.child.path])
+        #expect(project.workspaceTree.map(\.depth) == [0, 1])
+        #expect(project.creatorName(of: family.child) == family.parent.folderName)
+        #expect(project.creatorName(of: family.parent) == nil)
+        let message = project.mergeMessage(of: family.child, branch: "feature/child", into: "feature/parent")
+        #expect(message.parentName == family.parent.folderName)
+
+        try await family.disk.git(
+            "worktree",
+            "remove",
+            "--force",
+            family.parent.path.path(percentEncoded: false),
+            in: family.repo
+        )
+        await project.refreshGit()
+        #expect(project.parentWorkspace(of: family.child) == nil)
+        #expect(project.creatorName(of: family.child) == family.parent.folderName)
+    }
+
     @Test("Without its parent the child merges into main")
     func missingParent() async throws {
         let family = try await family(task: "Build it", createdBy: .agent)

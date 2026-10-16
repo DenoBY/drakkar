@@ -2,8 +2,9 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES in the order of the
-/// Workspaces sidebar, each with its agent status and `+N −M`.
+/// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
+/// workspace indented under its parent and marked "by claude", each with its agent status and `+N −M`
+/// (`Git.dc.html`, "Proposal — agent workspaces", block 1).
 ///
 /// ↑↓ move, Return or a click picks, Esc or a click outside closes (`ReviewMode.dc.html`, state 3).
 final class ReviewTargetMenu: Surface, OverlayMenu {
@@ -44,10 +45,11 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             addSubview(label)
             y += Dims.targetHeaderHeight
         }
-        func row(_ workspace: WorkspaceModel) {
+        func row(_ workspace: WorkspaceModel, depth: Int) {
             var look = ReviewTargetLook(workspace, in: project)
             if workspace === current { look.useCounts(of: store) }
             let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
+            row.indent = CGFloat(depth) * Dims.targetChildIndent
             row.frame = NSRect(x: padding, y: y, width: width, height: Dims.targetRowHeight)
             row.onHover = { [weak self, weak row] in
                 guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
@@ -62,7 +64,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             y += Dims.targetRowHeight
         }
         header("YOUR BRANCH")
-        row(project.main)
+        row(project.main, depth: 0)
         if !project.workspaces.isEmpty {
             let divider = Surface(background: Theme.Color.borderControl)
             y += Dims.targetDividerMargin
@@ -75,7 +77,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             addSubview(divider)
             y += 1 + Dims.targetDividerMargin
             header("WORKSPACES")
-            project.workspaces.forEach(row)
+            for (workspace, depth) in project.workspaceTree { row(workspace, depth: depth) }
         }
         y += padding
         contentHeight = y
@@ -173,11 +175,13 @@ private final class MenuCaps: FlippedView {
     }
 }
 
-/// A target: status dot, name over its note, and the `+N −M` chip, outlined in the accent on the
-/// current target.
+/// A target: status dot, name over its note, "by claude" for a workspace an agent asked for, and the
+/// `+N −M` chip, outlined in the accent on the current target.
 private final class TargetRow: Surface {
     let workspace: WorkspaceModel
     let isCurrent: Bool
+    /// How far in a child workspace sits.
+    var indent: CGFloat = 0
     var onHover: (() -> Void)?
     var onPick: (() -> Void)?
     var isHighlighted = false {
@@ -191,6 +195,7 @@ private final class TargetRow: Surface {
     private let note: TextLabel
     private let stat: Surface
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
 
     init(workspace: WorkspaceModel, look: ReviewTargetLook, isCurrent: Bool) {
         self.workspace = workspace
@@ -208,7 +213,8 @@ private final class TargetRow: Surface {
         showsPointingHand = true
         setAccessibilityRole(.menuItem)
         setAccessibilityLabel("\(look.name), \(look.note)")
-        [dot, name, note, stat].forEach(addSubview)
+        byAgent.isHidden = workspace.createdBy != .agent
+        [dot, name, note, byAgent, stat].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -221,7 +227,8 @@ private final class TargetRow: Surface {
         typealias Dims = ReviewMetrics
         let height = bounds.height
         let dotSize = Dims.targetDot
-        dot.frame = NSRect(x: Dims.targetRowLeft, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        let left = indent + Dims.targetRowLeft
+        dot.frame = NSRect(x: left, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         let countsWidth = counts.fittingWidth
         let statWidth = countsWidth + Dims.targetStatPadding * 2
         let statX = bounds.width - Dims.targetRowRight - statWidth
@@ -238,11 +245,19 @@ private final class TargetRow: Surface {
             width: countsWidth,
             height: countsHeight
         )
-        let textX = Dims.targetRowLeft + Dims.targetDot + Dims.targetRowGap
+        let textX = left + Dims.targetDot + Dims.targetRowGap
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
-        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
+        var nameWidth = textWidth
+        if !byAgent.isHidden {
+            let width = byAgent.fittingWidth
+            let byHeight = byAgent.fittingSize.height
+            let byX = max(textX, statX - Dims.targetByAgentGap - width)
+            byAgent.frame = NSRect(x: byX, y: top + (nameHeight - byHeight) / 2, width: width, height: byHeight)
+            nameWidth = max(0, byX - Dims.targetByAgentGap - textX)
+        }
+        name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
     }
 

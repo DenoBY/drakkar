@@ -203,6 +203,20 @@ extension ProjectStore {
         childWorkspaces[workspace.path] ?? []
     }
 
+    /// Every workspace in tree order, each child right under its parent, with its depth: 0 for a
+    /// top-level one, 1 for its child.
+    package var workspaceTree: [(workspace: WorkspaceModel, depth: Int)] {
+        var tree: [(workspace: WorkspaceModel, depth: Int)] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ workspace: WorkspaceModel, depth: Int) {
+            guard seen.insert(ObjectIdentifier(workspace)).inserted else { return }
+            tree.append((workspace, depth))
+            children(of: workspace).forEach { add($0, depth: depth + 1) }
+        }
+        topLevelWorkspaces.forEach { add($0, depth: 0) }
+        return tree
+    }
+
     /// The listed copy `copy` is compared with and merged into: an agent's copy's parent, or a child
     /// workspace's parent workspace while its folder is there; `nil` for any other copy.
     ///

@@ -54,14 +54,19 @@ final class CreationCall {
     }
 
     /// Starts the creations; they go on after the call is answered, until each ends.
-    func start(project: ProjectStore, parent: WorkspaceModel, requests: [ChildWorkspaceRequest]) {
+    func start(project: ProjectStore, parent: WorkspaceModel, requests: [ChildWorkspaceRequest], asker: TabModel?) {
         let observer = ChildCreationObserver(
             added: { [weak self] index, child in self?.note(index, .added(child)) },
             finished: { [weak self] index, result in self?.note(index, .finished(result)) }
         )
         // Unstructured: the creations must outlive the MCP request, which is answered once they are added.
         Task { [weak self] in
-            let results = await project.newChildWorkspaces(parent: parent, requests: requests, observer: observer)
+            let results = await project.newChildWorkspaces(
+                parent: parent,
+                requests: requests,
+                asker: asker,
+                observer: observer
+            )
             self?.end(results)
         }
     }

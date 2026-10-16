@@ -13,7 +13,8 @@ import os
 /// Run with `DRAKKAR_HARNESS=agents`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// nested (three children under `login-redirect` in `backend`), linked (a parent linked with `frontend`:
 /// a pair, a child only in backend and one only in frontend; backend shown), merge (the Merge dialog of
-/// a child into its parent). claude is a stand-in script.
+/// a child into its parent), targets (Review's target list with the children nested), delete (the Delete
+/// dialog of the parent, its children kept). claude is a stand-in script.
 @MainActor
 final class AgentWorkspacesHarness {
     private let store: AppStore
@@ -132,6 +133,17 @@ final class AgentWorkspacesHarness {
             backend.show(.review)
             await settle()
             hooks.merge?(backend, child)
+        } else if state == "targets", let child = children.first {
+            center.store(for: backend).review(child)
+            backend.show(.review)
+            await settle()
+            let chips = NSApp.windows.flatMap { Self.views(of: ReviewTargetChip.self, in: $0.contentView) }
+            chips.first { !$0.isHiddenOrHasHiddenAncestor }?.onPress?()
+        } else if state == "delete" {
+            center.store(for: backend).review(parent)
+            backend.show(.review)
+            await settle()
+            hooks.deleteWorkspace?(backend, parent)
         } else {
             backend.open(parent)
         }
@@ -193,6 +205,11 @@ final class AgentWorkspacesHarness {
                 store.handle(HookEvent(name: name, sessionID: session, agentID: pane.agentID))
             }
         }
+    }
+
+    private static func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
     private func settle(_ seconds: Double = 1.2) async {
