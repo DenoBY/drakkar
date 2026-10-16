@@ -116,7 +116,7 @@ final class DiskWorkspaces {
             notifier: FakeNotifier(),
             fileWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
             environment: [:],
             inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
             occupancy: SystemWorktreeOccupancy(runner: runner)

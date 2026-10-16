@@ -212,6 +212,18 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace {
+        let reports = CreationReports(progress: progress)
+        return try await create(options, in: project, layout: layout, preferences: preferences, reports: reports)
+    }
+
+    /// Adds the worktree, says so, then copies: `duringCreate` stands for the copy and the setup.
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        reports: CreationReports
+    ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-1"
         if failNext.withLock({ value in
             defer { value = false }; return value
@@ -226,9 +238,10 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         }
         createdOptions.withLock { $0.append(options) }
         createdPreferences.withLock { $0.append(preferences) }
-        for step in progressSteps.withLock({ $0 }) { progress?(step) }
-        if let hook = duringCreate.withLock({ $0 }) { await hook() }
         git.repository.withLock { $0.workspaces.append(name) }
+        reports.added?(workspace(name, in: project))
+        for step in progressSteps.withLock({ $0 }) { reports.progress?(step) }
+        if let hook = duringCreate.withLock({ $0 }) { await hook() }
         return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
     }
 
@@ -476,7 +489,7 @@ struct Harness {
                 notifier: notifier,
                 fileWatcher: FakeWatcher(),
                 files: files,
-                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,

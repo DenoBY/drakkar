@@ -46,7 +46,7 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
-                writeHookSettings: { _ in URL(filePath: "/dev/null") }
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))

@@ -66,6 +66,20 @@ package struct SetupApproval: Sendable, Hashable {
 
     /// How many workspaces the answer covers.
     package var workspaceCount: Int { 1 + alsoWaiting.count }
+
+    /// The question without the workspace whose normalized path is `key`: the next one waiting takes
+    /// the first place; `nil` when no workspace is left to answer for.
+    func without(_ key: String) -> SetupApproval? {
+        var approval = self
+        approval.alsoWaiting.removeAll { PathKey.normalized($0.workspace) == key }
+        guard PathKey.normalized(workspace) == key else { return approval }
+        guard !approval.alsoWaiting.isEmpty else { return nil }
+        let next = approval.alsoWaiting.removeFirst()
+        approval.workspace = next.workspace
+        approval.agent = next.agent
+        approval.startsAgent = next.startsAgent
+        return approval
+    }
 }
 
 extension ProjectStore {

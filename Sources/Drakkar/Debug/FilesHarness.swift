@@ -47,7 +47,7 @@ final class FilesHarness {
             notifier: UserNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in try HookSettings.write(for: endpoint, in: support) }
+            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) }
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)

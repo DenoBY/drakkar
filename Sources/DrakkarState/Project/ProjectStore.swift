@@ -109,8 +109,9 @@ package final class ProjectStore: Identifiable {
     /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged
     /// child once its last check passed. Whoever claims it first has it; the other leaves it alone.
     @ObservationIgnored var finishingByUser: Set<String> = []
-    /// `ws-N` names promised to workspaces being created, before their folders exist.
-    @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
+    /// `ws-N` names promised to workspaces being created when the store has no app; with one,
+    /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedWorkspaceNames``).
+    @ObservationIgnored var ownReservedNames: Set<String> = []
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet.

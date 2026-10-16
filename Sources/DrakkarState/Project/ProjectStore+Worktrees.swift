@@ -77,8 +77,9 @@ extension ProjectStore {
         if let existing = known[key] {
             model = existing
         } else {
-            // A folder that is already gone when first seen has no tabs to keep.
-            guard availability == .present else { return nil }
+            // A folder that is already gone when first seen has no tabs to keep; one still being
+            // created keeps its "creating…" row until its creation adopts it.
+            guard availability == .present, !isBeingCreated(entry) else { return nil }
             model = WorkspaceModel(
                 path: entry.worktree.path,
                 isMain: false,
@@ -92,6 +93,13 @@ extension ProjectStore {
         if availability == .missing, tabs(for: model).isEmpty { return nil }
         model.update(from: entry, parent: parent, availability: availability)
         return model
+    }
+
+    /// True for a workspace whose creation, here or in a linked project, still copies files or runs
+    /// its setup: its `ws-N` is still reserved.
+    private func isBeingCreated(_ entry: ClassifiedWorktree) -> Bool {
+        guard entry.kind == .workspace || entry.kind == .legacyWorkspace else { return false }
+        return reservedWorkspaceNames.contains(entry.marker?.name ?? entry.worktree.path.lastPathComponent)
     }
 
     /// Returns the workspaces with the known ones in their old places and new ones after them, in git's order.
@@ -108,7 +116,10 @@ extension ProjectStore {
     /// Takes the new lists, leaving the observed properties alone where nothing changed.
     private func publish(_ lists: CopyLists) {
         if lists.workspaces.map(\.path) != workspaces.map(\.path) {
+            let kept = Set(lists.workspaces.map { PathKey.normalized($0.path) })
+            let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }
             workspaces = lists.workspaces
+            for workspace in gone { forgetWorkspaceState(at: workspace.path) }
             restartSessionCount()
         }
         if lists.agents.mapValues({ $0.map(\.path) }) != agentWorktrees.mapValues({ $0.map(\.path) }) {
@@ -137,7 +148,11 @@ extension ProjectStore {
         ports: PortBlock? = nil
     ) -> WorkspaceModel {
         let key = PathKey.normalized(created.path)
-        if let known = workspaces.first(where: { PathKey.normalized($0.path) == key }) {
+        let index = workspaces.firstIndex { PathKey.normalized($0.path) == key }
+        // A refresh may have listed it already; a model of a removed workspace at the same path is
+        // left over and gives way, its branch and merge state not this one's.
+        if let index, workspaces[index].availability == .present, workspaces[index].branch == created.branch {
+            let known = workspaces[index]
             known.linkID = linkID
             if let ports { known.update(ports: ports) }
             if let origin { known.update(origin: origin) }
@@ -153,8 +168,14 @@ extension ProjectStore {
         model.linkID = linkID
         model.update(ports: ports)
         if let origin { model.update(origin: origin) }
-        model.rename(app?.preferences(for: project.root).workspaceNames[key])
-        workspaces.append(model)
+        if let index {
+            // The display name saved for the path was the removed workspace's.
+            updatePreferences { $0.workspaceNames[key] = nil }
+            workspaces[index] = model
+        } else {
+            model.rename(app?.preferences(for: project.root).workspaceNames[key])
+            workspaces.append(model)
+        }
         restartSessionCount()
         rebuildWorkspaceTree()
         return model
@@ -458,6 +479,7 @@ extension ProjectStore {
         }
         if workspaces.contains(where: { $0 === copy }) {
             workspaces.removeAll { $0 === copy }
+            forgetWorkspaceState(at: copy.path)
             restartSessionCount()
             rebuildWorkspaceTree()
             updatePreferences { $0.workspaceNames[key] = nil }

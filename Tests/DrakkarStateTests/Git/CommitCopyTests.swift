@@ -66,7 +66,7 @@ private final class DiskRepository {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: DiskFiles(),
-                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:]
             )
         )

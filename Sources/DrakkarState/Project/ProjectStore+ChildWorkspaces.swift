@@ -100,10 +100,54 @@ package struct ChildWorkspace {
 /// How one ``ChildWorkspaceRequest`` ended.
 package typealias ChildWorkspaceResult = Result<ChildWorkspace, ChildWorkspaceFailure>
 
+/// A child workspace whose worktree is added while its files are copied and its setup runs; its row
+/// and its agent come when that ends.
+package struct AddedChildWorkspace {
+    /// The project that makes it.
+    package let project: ProjectStore
+    /// Its `ws-N`, the id the tools give it.
+    package let id: String
+    /// The name it got, `-2`… added when the asked one was taken.
+    package let name: String
+    package let branch: String
+    package let path: URL
+    /// The worktrees of the other projects when it is a linked pair.
+    package let linkedPaths: [URL]
+    /// True when its setup will wait for "Run this setup?".
+    package let waitsForApproval: Bool
+}
+
+/// Hears how each request of ``ProjectStore/newChildWorkspaces(parent:requests:notifies:observer:)``
+/// gets on, before the whole batch ends.
+package struct ChildCreationObserver: Sendable {
+    /// The worktree of the request at the index is added; copy, setup and the agent follow.
+    package var added: @MainActor @Sendable (Int, AddedChildWorkspace) -> Void
+    /// The request at the index ended; may be told more than once.
+    package var finished: @MainActor @Sendable (Int, ChildWorkspaceResult) -> Void
+
+    package init(
+        added: @escaping @MainActor @Sendable (Int, AddedChildWorkspace) -> Void,
+        finished: @escaping @MainActor @Sendable (Int, ChildWorkspaceResult) -> Void
+    ) {
+        self.added = added
+        self.finished = finished
+    }
+
+    /// The observer of a batch of one request that is the request at `index` of this batch.
+    func single(at index: Int) -> ChildCreationObserver {
+        ChildCreationObserver(
+            added: { _, child in added(index, child) },
+            finished: { _, result in finished(index, result) }
+        )
+    }
+}
+
 /// The first prompt a new workspace's claude gets, and the title of its tab.
 struct AgentTask {
     var prompt: String
     var title: String
+    /// The workspace made for the task: a later one at the same path must not start with it.
+    let workspace: WorkspaceModel
 
     var start: ClaudeStart { .request(sessionID: UUID(), prompt: prompt) }
 }
@@ -123,12 +167,14 @@ extension ProjectStore {
     ///   - requests: One per task.
     ///   - notifies: Tells the user "claude created N workspaces" unless they look at the asking tab.
     ///   - asker: The tab of the agent that asks, which the notice opens.
+    ///   - observer: Hears of each request as its worktree is added and as it ends, before the batch ends.
     /// - Returns: One result per request, in the order given.
     package func newChildWorkspaces(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
         notifies: Bool = true,
-        asker: TabModel? = nil
+        asker: TabModel? = nil,
+        observer: ChildCreationObserver? = nil
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
         guard case .git(let hasCommits) = repository else {
@@ -149,8 +195,13 @@ extension ProjectStore {
         let chosen = nameChildren(&planned, takenBranches: branches)
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
-        async let made = create(planned)
-        let delegated = await createElsewhere(routes)
+        for (index, plan) in planned.enumerated() {
+            if case .failure(let failure) = plan, !routes[index].isElsewhere {
+                observer?.finished(index, .failure(failure))
+            }
+        }
+        async let made = create(planned, observer: observer)
+        let delegated = await createElsewhere(routes, observer: observer)
         var results = await made
         for (index, result) in delegated { results[index] = result }
         if notifies {
@@ -170,15 +221,35 @@ extension ProjectStore {
         }
     }
 
-    /// Has the other projects make the children routed to them, returning each result by its index.
-    private func createElsewhere(_ routes: [ChildRoute]) async -> [Int: ChildWorkspaceResult] {
-        var results: [Int: ChildWorkspaceResult] = [:]
-        for (index, route) in routes.enumerated() {
-            guard case .elsewhere(let store, let half, let request) = route else { continue }
-            // The project that asked tells the user about the whole batch.
-            results[index] = await store.newChildWorkspaces(parent: half, requests: [request], notifies: false).first
+    /// Has the other projects make the children routed to them, side by side, returning each result by
+    /// its index.
+    private func createElsewhere(
+        _ routes: [ChildRoute],
+        observer: ChildCreationObserver?
+    ) async -> [Int: ChildWorkspaceResult] {
+        await withTaskGroup(of: (Int, ChildWorkspaceResult?).self) { group in
+            for (index, route) in routes.enumerated() {
+                guard case .elsewhere(let store, let half, let request) = route else { continue }
+                group.addTask {
+                    // The project that asked tells the user about the whole batch.
+                    let results = await store.newChildWorkspaces(
+                        parent: half,
+                        requests: [request],
+                        notifies: false,
+                        observer: observer?.single(at: index)
+                    )
+                    return (index, results.first)
+                }
+            }
+            var results: [Int: ChildWorkspaceResult] = [:]
+            for await (index, result) in group {
+                guard let result else { continue }
+                results[index] = result
+                // Again for a refusal the other project gave before it created anything.
+                observer?.finished(index, result)
+            }
+            return results
         }
-        return results
     }
 
     /// Where the child of one request is made.
@@ -187,6 +258,11 @@ extension ProjectStore {
         /// In another project, under its half of the linked parent.
         case elsewhere(ProjectStore, WorkspaceModel, ChildWorkspaceRequest)
         case failed(ChildWorkspaceFailure)
+
+        var isElsewhere: Bool {
+            if case .elsewhere = self { return true }
+            return false
+        }
     }
 
     /// Decides which project makes the child of `request`: for a linked parent whose `repos` leave this
@@ -308,43 +384,70 @@ extension ProjectStore {
         return chosen
     }
 
-    /// Creates the planned workspaces side by side: plain ones through ``createWorkspaces(_:)``, pairs
-    /// through ``createLinkedWorkspace(_:)``.
+    /// Creates the planned workspaces side by side and tells `observer` of each as it ends.
     private func create(
-        _ planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>]
+        _ planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
+        observer: ChildCreationObserver?
     ) async -> [ChildWorkspaceResult] {
-        let requests = planned.compactMap { try? $0.get() }
-        let plain = requests.filter(\.alsoIn.isEmpty)
-        let linked = requests.filter { !$0.alsoIn.isEmpty }
-        async let plainResults = createWorkspaces(plain)
-        async let linkedResults = createLinkedWorkspaces(linked)
-        var made = Array(zip(plain, await plainResults)) + Array(zip(linked, await linkedResults))
-        return planned.map { plan in
-            switch plan {
-            case .failure(let failure):
-                return .failure(failure)
-            case .success(let request):
-                let index = made.firstIndex { $0.0 == request }
-                // Requests of one batch differ by name, so each finds its own result.
-                guard let index else { return .failure(.creation(.unavailable("The workspace was not created."))) }
-                let result = made.remove(at: index).1
-                return result.map { child($0, request: request) }.mapError { .creation($0) }
+        await withTaskGroup(of: (Int, ChildWorkspaceResult).self) { group in
+            for (index, plan) in planned.enumerated() {
+                guard case .success(let request) = plan else { continue }
+                group.addTask { [self] in (index, await createChild(request, index: index, observer: observer)) }
             }
+            var results: [ChildWorkspaceResult] = planned.map { plan in
+                plan.flatMap { _ in .failure(.creation(.unavailable("The workspace was not created."))) }
+            }
+            for await (index, result) in group {
+                results[index] = result
+                observer?.finished(index, result)
+            }
+            return results
         }
     }
 
-    /// Creates linked workspaces at once, returning how each ended in the order given.
-    private func createLinkedWorkspaces(_ requests: [NewWorkspaceRequest]) async -> [WorkspaceCreationResult] {
-        await withTaskGroup(of: (Int, WorkspaceCreationResult).self) { group in
-            for (index, request) in requests.enumerated() {
-                group.addTask { [self] in (index, await createLinkedWorkspace(request)) }
-            }
-            var results: [WorkspaceCreationResult?] = Array(repeating: nil, count: requests.count)
-            for await (index, result) in group {
-                results[index] = result
-            }
-            return results.compactMap(\.self)
+    /// Creates one planned child: an ordinary workspace through ``createWorkspace(_:onAdded:)``, a
+    /// pair through ``createLinkedWorkspace(_:onAdded:)``.
+    private func createChild(
+        _ request: NewWorkspaceRequest,
+        index: Int,
+        observer: ChildCreationObserver?
+    ) async -> ChildWorkspaceResult {
+        let name = request.branchName
+        var report: (@MainActor @Sendable ([Workspace]) -> Void)?
+        if let observer {
+            report = { [self] members in observer.added(index, addedChild(members, name: name)) }
         }
+        let result: WorkspaceCreationResult
+        if !request.alsoIn.isEmpty {
+            result = await createLinkedWorkspace(request, onAdded: report)
+        } else if let report {
+            result = await createWorkspace(request, onAdded: { workspace in report([workspace]) })
+        } else {
+            result = await createWorkspace(request)
+        }
+        return result.map { child($0, request: request) }.mapError { .creation($0) }
+    }
+
+    /// What the caller learns of a child whose worktrees, this project's first, were just added.
+    private func addedChild(_ members: [Workspace], name: String?) -> AddedChildWorkspace {
+        let primary = members.first
+        let id = primary?.name ?? ""
+        return AddedChildWorkspace(
+            project: self,
+            id: id,
+            name: name ?? id,
+            branch: primary?.branch ?? "",
+            path: primary?.path ?? project.root,
+            linkedPaths: members.dropFirst().map(\.path),
+            waitsForApproval: setupNeedsApproval()
+        )
+    }
+
+    /// True when a new workspace's setup comes from the repository and is not approved, so it waits
+    /// for "Run this setup?".
+    private func setupNeedsApproval() -> Bool {
+        let settings = workspaceSettings()
+        return settings.source == .repoFile && settings.setup != nil && !settings.isApproved
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
@@ -407,6 +510,10 @@ extension ProjectStore {
     func holdTask(of request: NewWorkspaceRequest, for model: WorkspaceModel) {
         guard request.startsWithTask, request.agent == .claude, let task = request.task else { return }
         // The name the creator chose, which a fresh workspace's row also shows once its branch is read.
-        agentTasks[PathKey.normalized(model.path)] = AgentTask(prompt: task, title: request.branchName ?? model.name)
+        agentTasks[PathKey.normalized(model.path)] = AgentTask(
+            prompt: task,
+            title: request.branchName ?? model.name,
+            workspace: model
+        )
     }
 }

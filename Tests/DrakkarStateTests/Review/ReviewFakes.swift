@@ -414,7 +414,7 @@ struct ReviewHarness {
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
                 files: files,
-                writeHookSettings: { _ in URL(filePath: "/hooks.json") },
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees

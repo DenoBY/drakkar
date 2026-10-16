@@ -38,7 +38,8 @@ extension ProjectStore {
             try await refreshMainStatus(inventory: inventory)
             guard case .git(true) = repository, let inventory else { return }
             // A list read before a workspace was created would drop it again, and its tab with it.
-            if creatingWorkspaces.isEmpty, generation == workspaceGeneration {
+            // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
+            if generation == workspaceGeneration {
                 adopt(inventory)
             }
             updateFolderWatches()

@@ -59,7 +59,13 @@ struct AgentWorkspaceToolsTests {
         let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task(name)]])
         #expect(!result.isError, "\(result.text)")
         let path = try #require(try json(result).arrayValue?.first?["path"]?.stringValue)
+        await created(fixture)
         return try #require(fixture.project.workspaces.first { WorkspaceEnvironment.path(of: $0.path) == path })
+    }
+
+    /// Waits until the creations the tool answered for before their copy and setup ended are done.
+    private func created(_ fixture: Fixture) async {
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
     }
 
     /// Commits in `child` and merges its branch into the parent with git, as the parent's agent does.
@@ -99,9 +105,35 @@ struct AgentWorkspaceToolsTests {
         let entries = try #require(try json(result).arrayValue)
         #expect(entries.map { $0["branch"] } == ["feature/login-form", "fix/token-refresh-2"])
         #expect(entries.map { $0["name"] } == ["login-form", "token-refresh-2"])
-        #expect(entries.allSatisfy { $0["status"] == "created" })
+        // The answer comes once the worktrees are added; copying may still go on.
+        #expect(entries.allSatisfy { ["created", "setting_up"].contains($0["status"]) })
         #expect(entries.allSatisfy { $0["workspace"]?.stringValue?.hasPrefix("ws-") == true })
+        await created(fixture)
         #expect(fixture.project.children(of: fixture.parent).count == 2)
+        let ids = entries.compactMap { $0["workspace"]?.stringValue }
+        #expect(Set(fixture.project.children(of: fixture.parent).map(\.folderName)) == Set(ids))
+    }
+
+    @Test("The same create_workspaces again, as after a dropped connection, gets the same children")
+    func retry() async throws {
+        let fixture = try await parentOnDisk()
+        let tasks: [String: LSPAny] = ["tasks": [Self.task("login-form"), Self.task("token-refresh", type: "fix")]]
+        let first = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        let again = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        await created(fixture)
+        let third = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        let ids = { (result: MCPToolResult) in try self.json(result).arrayValue?.map { $0["workspace"] } }
+        #expect(try ids(again) == ids(first))
+        #expect(try ids(third) == ids(first))
+        #expect(try json(third).arrayValue?.allSatisfy { $0["status"] == "created" } == true)
+        #expect(fixture.project.children(of: fixture.parent).count == 2)
+        // Another agent asking the same makes its own.
+        let other = try #require(
+            fixture.project.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first
+        )
+        _ = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks, agent: other.agentID)
+        await created(fixture)
+        #expect(fixture.project.children(of: fixture.parent).count == 4)
     }
 
     @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
@@ -113,7 +145,9 @@ struct AgentWorkspaceToolsTests {
         let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
         #expect(!result.isError)
         let lines = result.text.split(separator: "\n")
-        #expect(lines.count == 2)
+        // The line explaining `setting_up` comes in between while the copy goes on.
+        #expect(lines.count == (result.text.contains("\"setting_up\"") ? 3 : 2))
+        await created(fixture)
         let folder = fixture.parent.folderName
         #expect(
             lines.last
