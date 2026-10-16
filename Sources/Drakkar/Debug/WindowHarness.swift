@@ -20,7 +20,8 @@ import Foundation
 /// (the same with Clean up's confirmation open), wssettings, wssettings-repo, runsetup, setupskipped,
 /// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
-/// main checkout's tabs closed, its row clicked: no sessions).
+/// main checkout's tabs closed, its row clicked: no sessions). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
+/// the sidebar's width.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -46,6 +47,7 @@ final class WindowHarness {
             withSessions: state.hasPrefix("rowmenu")
         )
         store = AppStore(services: demo.services)
+        if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         let pool = TerminalPool(app: terminalApp, store: store)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks(), projectList: welcome)

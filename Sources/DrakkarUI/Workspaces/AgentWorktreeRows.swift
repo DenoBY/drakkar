@@ -155,12 +155,13 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     private let state = CopyStateView()
     private let cleanCount = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let cleanUp = ChromeButton("Clean up", style: .link)
+    /// The copies Clean up would remove, for its tooltip once a narrow row drops `28 clean ·`.
+    private var clean = 0
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         cleanUp.textFont = DesignTokens.Text.small.nsFont
-        cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
         cleanUp.onPress = { [weak self] in self?.onCleanUp?() }
         [chevron, icon, title, state, cleanCount, cleanUp].forEach(addSubview)
     }
@@ -178,7 +179,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let showsClean = (clean ?? 0) > 0
         cleanCount.isHidden = !showsClean
         cleanUp.isHidden = !showsClean
-        if let clean, showsClean { cleanCount.stringValue = "\(clean) clean ·" }
+        self.clean = clean ?? 0
+        if showsClean { cleanCount.stringValue = "\(self.clean) clean ·" }
         state.isHidden = rollup == nil || showsClean
         if let rollup { state.show(rollup) }
         toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
@@ -196,21 +198,34 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let iconTop = (height - Dims.iconSize) / 2
         let iconInset = (Dims.iconColumn - Dims.iconSize) / 2
         icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
+        let titleX = iconX + Dims.iconColumn + Dims.gap
         var right = bounds.width - Dims.rightPadding
         if !cleanUp.isHidden {
             let width = cleanUp.intrinsicContentSize.width
             cleanUp.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + Dims.gap
             let countWidth = cleanCount.fittingWidth
-            place(cleanCount, x: right - countWidth, height: height, width: countWidth)
-            right -= countWidth + Dims.gap
+            // The title outranks `28 clean ·`: a narrow row keeps only the link, its tooltip the count.
+            let keepsCount = ByAgentFit.keeps(
+                name: title.fittingWidth,
+                others: width + Dims.gap,
+                byAgent: countWidth + Dims.gap,
+                available: bounds.width - Dims.rightPadding - titleX
+            )
+            if keepsCount {
+                place(cleanCount, x: right - countWidth, height: height, width: countWidth)
+                right -= countWidth + Dims.gap
+                cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
+            } else {
+                cleanCount.frame = .zero
+                cleanUp.toolTip = clean == 1 ? "1 clean copy can go" : "\(clean) clean copies can go"
+            }
         }
         if !state.isHidden {
             let width = state.intrinsicContentSize.width
             state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + Dims.gap
         }
-        let titleX = iconX + Dims.iconColumn + Dims.gap
         place(title, x: titleX, height: height, width: max(0, right - titleX))
     }
 
