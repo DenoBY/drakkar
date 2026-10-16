@@ -129,6 +129,8 @@ extension ProjectStore {
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
         }
         setupCommand = setup
+        // A setup typed here is the project's setup as much as one from the file: strips offer it.
+        promoteSharedDatabaseStrips()
         return true
     }
 
