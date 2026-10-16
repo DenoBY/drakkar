@@ -256,7 +256,11 @@ package final class SettingsModel {
     var footerPath: String {
         switch page {
         case .languages: (languages.userConfigPath as NSString).abbreviatingWithTildeInPath
-        case .flows: (settingsPath as NSString).deletingLastPathComponent + "/flows/"
+        case .flows:
+            flowsFolder.map {
+                ($0.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+            }
+            .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
         default: settingsPath
         }
     }

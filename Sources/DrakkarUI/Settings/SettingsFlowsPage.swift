@@ -13,6 +13,8 @@ enum FlowsSettingsMetrics {
     static let listWidth: CGFloat = 180
     static let columnGap: CGFloat = 20
     static let listItemInsets = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+    /// The name and the note under it: `gap: 1px`.
+    static let listItemGap: CGFloat = 1
     static let listNoteSize: Double = 11.5
     static let newFlowHeight: CGFloat = 30
     static let plusIcon: CGFloat = 11
@@ -36,39 +38,6 @@ enum FlowsSettingsMetrics {
     static let actionHeight: CGFloat = 24
     static let emptyPadding: CGFloat = 18
     static let emptyDash: [CGFloat] = [4, 3]
-}
-
-/// What Settings › Flows shows besides the flows: the flow picked, the open line, the dialogs.
-@Observable
-package final class FlowsPageState {
-    /// A line + Add opened; it is saved once one of its fields is.
-    package struct Draft: Equatable {
-        package var flow: String
-        package var addition: FlowAddition
-        /// The line as filled in; its id becomes a file name on the first save.
-        package var line: FlowLine
-    }
-
-    /// The flow shown, by slug; `nil` or a gone flow shows the default one.
-    package var flow: String?
-    /// The open line by id; ``FlowsPage/draftID`` for a new line not saved yet.
-    package var openLine: String?
-    package var draft: Draft?
-    /// Earlier versions of the open line, for History.
-    var history: [FlowHistoryEntry] = []
-    var isRenaming = false
-    var newName = ""
-    var isDeleting = false
-
-    package init() {}
-
-    /// Opens line `id`, closing a new line that was never saved.
-    package func open(_ id: String?) {
-        // Leaving the new line drops it: saved, the flow has it; never saved, it was empty.
-        if let draft, id != draft.line.id { self.draft = nil }
-        openLine = id
-        history = []
-    }
 }
 
 /// Settings › Flows: the flows on the left, the one picked on the right as sentences in groups.
@@ -144,7 +113,7 @@ struct SettingsFlowsPage: View {
             state.open(nil)
             model.openMenu = nil
         } label: {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.listItemGap) {
                 HStack(spacing: DesignTokens.Space.s6) {
                     Text(flow.name)
                         .font(fonts.body)
@@ -249,8 +218,13 @@ private struct FlowDetail: View {
                 SettingsGroup(title: section.group.title, spacing: DesignTokens.Space.s6) {
                     VStack(spacing: DesignTokens.Space.s2) {
                         ForEach(section.rows.map { KeyedRow(key: rowKey($0), row: $0) }, id: \.key) { keyed in
-                            FlowLineRow(model: model, flow: flow, row: keyed.row, save: save, remove: remove)
-                                .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
+                            FlowLineRow(
+                                model: model,
+                                flow: flow,
+                                row: keyed.row,
+                                actions: FlowLineActions(save: save, allow: allow, remove: remove)
+                            )
+                            .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
                         }
                     }
                     .padding(FlowsSettingsMetrics.linesPadding)
@@ -463,13 +437,7 @@ private struct FlowDetail: View {
     private func add(_ id: String) {
         model.openMenu = nil
         guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return }
-        let addition = FlowAddition.allCases[index]
-        state.draft = FlowsPageState.Draft(
-            flow: flow.slug,
-            addition: addition,
-            line: FlowsPage.blank(addition, id: FlowsPage.draftID)
-        )
-        state.open(FlowsPage.draftID)
+        state.add(FlowAddition.allCases[index], to: flow.slug)
     }
 
     private func act(_ id: String) {
@@ -497,28 +465,44 @@ private struct FlowDetail: View {
     // MARK: - Lines
 
     /// Saves `line` from the page; a new line gets its file name from its title first.
+    ///
+    /// Only a change of what the line runs allows it to run: a line waiting for Allow stays waiting
+    /// when its name, switch or time limit changes.
     private func save(_ line: FlowLine) {
         let flow = flow
-        var line = line
-        if line.id == FlowsPage.draftID, var draft = state.draft {
-            line = FlowsPage.named(line, addition: draft.addition, in: flow)
-            draft.line = line
-            state.draft = draft
-            if state.openLine == FlowsPage.draftID { state.openLine = line.id }
-        } else if state.draft?.line.id == line.id, flow.line(line.id) == nil {
-            state.draft?.line = line
+        guard let line = state.lineToSave(line, in: flow) else { return }
+        let approves = FlowsPage.approves(line, replacing: flow.line(line.id), inFlow: flow.slug)
+        change("save", line: line.id) { [flows] in
+            try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
         }
-        perform("save") { [flows] in try await flows.saveLine(line, in: flow.slug, approvedByUser: true) }
+    }
+
+    private func allow(_ line: FlowLine) {
+        let slug = flow.slug
+        change("allow", line: line.id) { [flows] in try await flows.approveLine(line.id, in: slug) }
     }
 
     private func remove(_ line: FlowLine) {
-        state.open(nil)
-        guard flow.line(line.id) != nil else {
-            state.draft = nil
-            return
+        state.remove(line.id, in: flow.slug)
+        guard flow.line(line.id) != nil else { return }
+        let slug = flow.slug
+        change("delete", line: line.id) { [flows] in try await flows.deleteLine(line.id, in: slug) }
+    }
+
+    /// Runs a change of line `id`; a failure opens the line and shows why in it.
+    private func change(_ action: String, line id: String, _ work: @escaping () async throws -> Void) {
+        Task { [state, model] in
+            do {
+                try await work()
+                if state.problem?.line == id { state.problem = nil }
+            } catch {
+                Self.log.error(
+                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
+                )
+                if state.openLine != id { state.open(id) }
+                state.problem = FlowsPage.problem(error, action: action, line: id, flowsFolder: model.flowsFolder)
+            }
         }
-        let flow = flow
-        perform("delete line") { [flows] in try await flows.deleteLine(line.id, in: flow.slug) }
     }
 
     private func issueLine(_ issue: FlowIssue) -> some View {
@@ -527,7 +511,7 @@ private struct FlowDetail: View {
                 .foregroundStyle(Theme.Color.statusWaiting.color)
                 .fixedSize(horizontal: false, vertical: true)
             if let folder = model.flowsFolder {
-                SettingsLink(title: "Reveal in Finder") { revealInFinder(folder.appending(path: issue.file)) }
+                SettingsLink(title: "Reveal in Finder") { model.reveal(folder.appending(path: issue.file)) }
             }
         }
         .font(fonts.small)
@@ -546,12 +530,9 @@ private struct FlowDetail: View {
     }
 }
 
-/// Shows `url` in Finder, or the nearest folder that exists.
-@MainActor
-func revealInFinder(_ url: URL) {
-    var target = url
-    while !FileManager.default.fileExists(atPath: target.path(percentEncoded: false)), target.pathComponents.count > 1 {
-        target.deleteLastPathComponent()
+extension SettingsModel {
+    /// Shows a flow file in Finder, or the nearest folder of it that exists.
+    func reveal(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([app.flows.nearestExisting(to: url)])
     }
-    NSWorkspace.shared.activateFileViewerSelecting([target])
 }

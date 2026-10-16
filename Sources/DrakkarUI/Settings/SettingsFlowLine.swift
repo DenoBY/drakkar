@@ -3,13 +3,19 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
+/// What a line's row and editor do through the page.
+struct FlowLineActions {
+    var save: (FlowLine) -> Void
+    var allow: (FlowLine) -> Void
+    var remove: (FlowLine) -> Void
+}
+
 /// A line of a flow: its switch, its words and a note; a click opens it in place.
 struct FlowLineRow: View {
     var model: SettingsModel
     var flow: Flow
     var row: FlowRow
-    var save: (FlowLine) -> Void
-    var remove: (FlowLine) -> Void
+    var actions: FlowLineActions
     @Environment(\.settingsFonts) private var fonts
 
     private var line: FlowLine { row.line }
@@ -24,7 +30,7 @@ struct FlowLineRow: View {
                 Button {
                     var toggled = line
                     toggled.enabled.toggle()
-                    save(toggled)
+                    actions.save(toggled)
                 } label: {
                     SettingsSwitchTrack(isOn: isLit).contentShape(Rectangle())
                 }
@@ -56,7 +62,7 @@ struct FlowLineRow: View {
                         .foregroundStyle((isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted).color)
                         .lineLimit(1)
                     if isWaiting {
-                        SettingsLink(title: "Allow") { allow() }
+                        SettingsLink(title: "Allow") { actions.allow(line) }
                             .help("Turns it on: Drakkar will run this command in every project with this flow")
                     }
                 }
@@ -72,8 +78,8 @@ struct FlowLineRow: View {
                     flow: flow,
                     line: line,
                     isNested: row.isNested,
-                    save: save,
-                    remove: { remove(line) }
+                    save: actions.save,
+                    remove: { actions.remove(line) }
                 )
             }
         }
@@ -88,14 +94,6 @@ struct FlowLineRow: View {
     private var titleColor: RGBA {
         if title.isEmpty { return Theme.Color.textFaint }
         return isLit ? Theme.Color.textPrimary : Theme.Color.textMuted
-    }
-
-    private func allow() {
-        let id = line.id
-        let slug = flow.slug
-        Task { [flows = model.app.flows] in
-            try? await flows.approveLine(id, in: slug)
-        }
     }
 }
 
@@ -150,6 +148,17 @@ private struct FlowLineEditor: View {
                 }
             }
             kindFields
+            if let problem = state.problem, problem.line == line.id {
+                HStack(spacing: DesignTokens.Space.s10) {
+                    Text(problem.text)
+                        .foregroundStyle(Theme.Color.statusError.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let file = problem.file {
+                        SettingsLink(title: "Reveal in Finder") { model.reveal(file) }
+                    }
+                }
+                .font(fonts.small)
+            }
             actions.zIndex(model.openMenu == Menu.history ? 1 : 0)
         }
         .padding(
@@ -234,7 +243,7 @@ private struct FlowLineEditor: View {
                     .foregroundStyle(Theme.Color.textBody.color)
                 if isSaved, let folder = model.flowsFolder {
                     SettingsLink(title: "Reveal in Finder") {
-                        revealInFinder(
+                        model.reveal(
                             folder.appending(path: flow.slug).appending(path: FlowFile.fileName(of: current.id))
                         )
                     }

@@ -283,17 +283,53 @@ package enum FlowsPage {
     ///
     /// A skill's name follows the file name, so its folder in the plugin is unique too.
     package static func named(_ draft: FlowLine, addition: FlowAddition, in flow: Flow) -> FlowLine {
-        var line = draft
-        line.id = FlowSlug.make(
-            from: draft.title,
-            taken: Set(flow.lines.map(\.id)),
-            fallback: addition.fallbackID
-        )
+        let id = FlowSlug.make(from: draft.title, taken: Set(flow.lines.map(\.id)), fallback: addition.fallbackID)
+        return renamed(draft, to: id)
+    }
+
+    /// `line` with file name `id`; a skill's name follows it.
+    package static func renamed(_ line: FlowLine, to id: String) -> FlowLine {
+        var line = line
+        line.id = id
         if case .skill(var skill) = line.kind {
-            skill.name = line.id
+            skill.name = id
             line.kind = .skill(skill)
         }
         return line
+    }
+
+    /// Whether a save from the page allows `line` to run.
+    ///
+    /// Only when the user made it or changed what it runs (command, hook, event, matcher, tools,
+    /// role); its name, switch, time limit or a reminder leave a line that waits for Allow waiting.
+    package static func approves(_ line: FlowLine, replacing old: FlowLine?, inFlow flow: String) -> Bool {
+        guard let old else { return true }
+        return old.approvalText(inFlow: flow) != line.approvalText(inFlow: flow)
+    }
+
+    /// The failed change `action` (`save`, `allow`) of line `id`, in words, with the file to reveal.
+    package static func problem(
+        _ error: any Error,
+        action: String,
+        line id: String,
+        flowsFolder: URL?
+    ) -> FlowProblem {
+        let message: String
+        var file: URL?
+        switch error as? FlowStoreError {
+        case .noSuchFlow(let flow): message = "the flow \(flow) is gone"
+        case .noSuchLine(_, let line): message = "\(line) is no longer in the flow"
+        case .invalidLineID(let line): message = "“\(line)” cannot be a file name"
+        case .emptyName: message = "the name is empty"
+        case .brokenManifest(let flow):
+            message = "\(flow)/\(FlowFile.manifestName) cannot be read; fix it first"
+            file = flowsFolder?.appending(path: flow).appending(path: FlowFile.manifestName)
+        case .writeFailed(let path, let reason):
+            message = reason
+            file = URL(filePath: path)
+        case nil: message = error.localizedDescription
+        }
+        return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)
     }
 
     // MARK: - Fields

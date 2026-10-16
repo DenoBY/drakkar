@@ -149,4 +149,71 @@ struct FlowsPageTests {
         #expect(store.assignedFlow(forProject: root) == nil)
         #expect(store.projectNames(following: "work").isEmpty)
     }
+
+    @Test("A new line whose title is typed and closed with Done is saved under that title")
+    func titleThenDone() async throws {
+        let flowStore = FakeFlowStore([Flow(slug: "work", name: "Work")])
+        let harness = Harness(flowStore: flowStore)
+        _ = await harness.open()
+        let flows = harness.store.flows
+        let page = FlowsPageState()
+        page.add(.rule, to: "work")
+        #expect(page.openLine == FlowsPage.draftID)
+
+        // Done closes the line first; the Name field commits as it goes away.
+        page.open(nil)
+        var typed = FlowsPage.blank(.rule, id: FlowsPage.draftID)
+        typed.title = "Tests first"
+        let flow = try #require(flows.flow("work"))
+        let line = try #require(page.lineToSave(typed, in: flow))
+        #expect(line.id == "tests-first")
+        try await flows.saveLine(line, in: "work", approvedByUser: true)
+        #expect(flows.flow("work")?.line("tests-first")?.title == "Tests first")
+
+        // A second field closing with it keeps the name.
+        typed.kind = .rule(text: "Write the test first.")
+        #expect(page.lineToSave(typed, in: try #require(flows.flow("work")))?.id == "tests-first")
+    }
+
+    @Test("A new line closed before a save is named on the late save; a deleted line's late save is dropped")
+    func lateSaves() throws {
+        let flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "rule", title: "", kind: .rule(text: ""))])
+        let page = FlowsPageState()
+        page.add(.role, to: "work")
+        var role = FlowsPage.blank(.role, id: FlowsPage.draftID)
+        role.title = "Reviewer"
+        let saved = try #require(page.lineToSave(role, in: flow))
+        #expect(saved.id == "reviewer")
+        #expect(page.openLine == "reviewer")
+        #expect(page.draft?.line.id == "reviewer")
+
+        page.add(.rule, to: "work")
+        page.remove(FlowsPage.draftID, in: "work")
+        #expect(page.lineToSave(FlowsPage.blank(.rule, id: FlowsPage.draftID), in: flow) == nil)
+        page.remove("rule", in: "work")
+        #expect(page.lineToSave(FlowLine(id: "rule", title: "x", kind: .rule(text: "")), in: flow) == nil)
+        #expect(page.lineToSave(FlowLine(id: "other", title: "x", kind: .rule(text: "")), in: flow)?.id == "other")
+    }
+
+    @Test("Only a change of what a line runs allows it; its name, switch or time limit do not")
+    func approval() {
+        let old = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
+        var renamed = old
+        renamed.title = "Run tests"
+        renamed.enabled = false
+        renamed.kind = .messageCommand(FlowCommand(command: "swift test", timeLimit: .seconds(600)))
+        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f"))
+        var edited = old
+        edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f"))
+        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f"))
+        let reminder = FlowLine(
+            id: "c",
+            title: "C",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("a")))
+        )
+        var reworded = reminder
+        reworded.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("b")))
+        #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f"))
+    }
 }
