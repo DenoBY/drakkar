@@ -28,12 +28,6 @@ final class CreationCall {
             case .finished(let result): (try? result.get()) != nil
             }
         }
-
-        /// True while the task's workspace is still being prepared.
-        var isInProgress: Bool {
-            if case .added = self { return true }
-            return false
-        }
     }
 
     let count: Int

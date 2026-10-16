@@ -148,6 +148,24 @@ struct CreationConcurrencyTests {
         #expect(harness.store.reservedWorkspaceNames.isEmpty)
     }
 
+    @Test("A free name read before a creation alongside made and released it is looked up again")
+    func nameReadBeforeAnotherCreation() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        // The first creation reads "ws-1" as free, then waits.
+        harness.worktrees.slowName.holdNext()
+        let late = Task { await project.createWorkspace(NewWorkspaceRequest(agent: .shell)) }
+        #expect(await eventually { harness.worktrees.slowName.isHolding })
+        // Another takes ws-1, makes it and gives the name back before the first goes on.
+        let early = try await project.createWorkspace(NewWorkspaceRequest(agent: .shell)).get()
+        #expect(early.folderName == "ws-1")
+
+        harness.worktrees.slowName.release()
+        let made = try await late.value.get()
+        #expect(made.folderName == "ws-2")
+        #expect(harness.git.repository.withLock { $0.workspaces } == ["ws-1", "ws-2"])
+    }
+
     // MARK: - create_workspaces
 
     private func broker(_ harness: Harness, _ project: ProjectStore) -> (AgentWorkspaceBroker, String) {

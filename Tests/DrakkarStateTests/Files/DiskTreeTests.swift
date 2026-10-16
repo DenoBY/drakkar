@@ -74,10 +74,11 @@ struct DiskTreeTests {
         store.toggleIgnoredShown()
         disk(project, ["node_modules/x/index.js", "a.js"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
-        files.entriesDelay.withLock { $0 = .milliseconds(400) }
+        files.entriesHeld.withLock { $0 = true }
         store.toggle(try #require(row(store, "node_modules")))
         #expect(store.loadingFolders[project.main.path]?.contains("node_modules") != true)
         #expect(await eventually { store.loadingFolders[project.main.path]?.contains("node_modules") == true })
+        files.entriesHeld.withLock { $0 = false }
         #expect(await eventually { row(store, "node_modules/x") != nil })
         #expect(store.loadingFolders[project.main.path]?.isEmpty != false)
     }

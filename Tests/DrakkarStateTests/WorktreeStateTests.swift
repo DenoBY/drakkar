@@ -61,6 +61,22 @@ struct WorktreeListTests {
         #expect(project.agentWorktrees(of: workspace).map(\.folderName) == ["agent-a", "agent-b"])
     }
 
+    @Test("A refresh that read the list before a newer one does not put its older list back")
+    func olderRefreshLosesToNewer() async {
+        let harness = Harness(repository: FakeRepository())
+        let project = await harness.open()
+        harness.inventory.slowRead.holdNext()
+        let older = Task { await project.refreshGit() }
+        #expect(await eventually { harness.inventory.slowRead.isHolding })
+        harness.addAgentCopy("agent-a", parent: harness.root)
+        await project.refreshGit()
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-a"])
+
+        harness.inventory.slowRead.release()
+        await older.value
+        #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["agent-a"])
+    }
+
     @Test("Worktrees that are neither the project's nor its agents' are listed as external")
     func externalList() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))

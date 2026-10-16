@@ -264,7 +264,8 @@ struct LanguageServerLifecycleTests {
         try await session.synchronize(path: file, text: String(repeating: "x", count: 300_000) + "\n")
         try await session.synchronize(path: file, text: String(repeating: "y", count: 300_000) + "\n")
         let elapsed = await ContinuousClock().measure { await pool.stopAll() }
-        #expect(elapsed < .seconds(3))
+        // Waiting on the blocked writes would never return; the bound only allows for a loaded machine.
+        #expect(elapsed < .seconds(10))
         #expect(await session.isAlive() == false)
     }
 

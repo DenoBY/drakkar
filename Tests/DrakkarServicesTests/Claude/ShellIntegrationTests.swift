@@ -194,7 +194,7 @@ struct ShellIntegrationTests {
                 environment: environment.merging([
                     "HOME": setup.home.path(percentEncoded: false), "GHOSTTY_RESOURCES_DIR": "",
                 ]) { $1 },
-                timeout: .seconds(20)
+                timeout: .seconds(60)
             )
         )
         #expect(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) == "claude: function 1 1 unset")
@@ -298,12 +298,14 @@ private struct ShimSetup {
             "no_proxy": "",
         ]
         variables.merge(environment) { $1 }
+        // Only a guard against a hang: under the parallel suite a freshly written script took over 20 s
+        // to run to its end.
         let result = try await SystemProcessRunner().run(
             ProcessRequest(
                 executable: command?.first ?? integration.shim.path(percentEncoded: false),
                 arguments: command.map { Array($0.dropFirst()) } ?? arguments,
                 environment: variables,
-                timeout: .seconds(20)
+                timeout: .seconds(60)
             )
         )
         let argv = (try? String(contentsOf: temp.url.appending(path: "argv"), encoding: .utf8)) ?? ""

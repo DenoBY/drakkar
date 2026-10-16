@@ -320,6 +320,8 @@ struct SubagentCopiesTests {
 
         send(fixture, .sessionEnd, session: next, reason: "prompt_input_exit")
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        // The branch goes after the folder, in the same check.
+        #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/mywt"))
     }
 

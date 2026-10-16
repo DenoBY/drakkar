@@ -112,6 +112,7 @@ package final class ProjectStore: Identifiable {
     /// `ws-N` names promised to workspaces being created when the store has no app; with one,
     /// ``AppStore/reservedWorkspaceNames`` holds them for every project (``reservedWorkspaceNames``).
     @ObservationIgnored var ownReservedNames: Set<String> = []
+    @ObservationIgnored var ownReleasedNames = 0
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet.
@@ -125,6 +126,10 @@ package final class ProjectStore: Identifiable {
     /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
     /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
+    /// Full git refreshes started so far; each one's number orders the worktree lists they read.
+    @ObservationIgnored var refreshesStarted = 0
+    /// The number of the latest-started refresh whose worktree list is shown.
+    @ObservationIgnored var shownRefresh = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
