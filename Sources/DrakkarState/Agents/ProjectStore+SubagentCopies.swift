@@ -7,6 +7,10 @@ import Foundation
 /// A copy the `worktree-create` hook made may be removed only when its subagent cannot work in it
 /// any more. The hook runs before `SubagentStart` reaches Drakkar, so a copy whose subagent Drakkar
 /// has not heard of counts as working while the session that asked for it is alive.
+///
+/// A subagent's copy is named after its agent (`agent-<id>`); a workflow agent's (`wf_<run>-<n>`) is
+/// not, so the first `SubagentStart` whose `cwd` is such a folder names its agent. Later ones there
+/// are that agent's own subagents.
 struct SubagentActivity {
     /// Subagents that started or reported and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
@@ -14,6 +18,8 @@ struct SubagentActivity {
     private(set) var stopped: Set<String> = []
     /// Sessions that ended and have not started again.
     private(set) var endedSessions: Set<String> = []
+    /// Workflow agents by the normalized path of the copy they started in.
+    private(set) var workflowAgents: [String: String] = [:]
 
     /// Takes what one hook event says.
     mutating func record(_ event: HookEvent) {
@@ -22,6 +28,7 @@ struct SubagentActivity {
             if let id = event.subagentID {
                 running.insert(id)
                 stopped.remove(id)
+                claimWorkflowCopy(at: event.cwd, for: id)
             }
         case .subagentStop:
             if let id = event.subagentID {
@@ -45,14 +52,29 @@ struct SubagentActivity {
         }
     }
 
-    /// Returns whether the agent that asked for the copy with `marker` may still work in it.
+    /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
+    private mutating func claimWorkflowCopy(at cwd: URL?, for id: String) {
+        guard let cwd, SubagentCopy.isWorkflowName(cwd.lastPathComponent) else { return }
+        let key = PathKey.normalized(cwd)
+        if workflowAgents[key] == nil { workflowAgents[key] = id }
+    }
+
+    /// The subagent the copy at `path` with `marker` was made for, when known.
+    func agentID(of marker: DrakkarWorktreeMarker, at path: URL) -> String? {
+        if let id = SubagentCopy.agentID(name: marker.agentName) { return id }
+        guard SubagentCopy.isWorkflowName(marker.agentName) else { return nil }
+        return workflowAgents[PathKey.normalized(path)]
+    }
+
+    /// Returns whether the agent that asked for the copy at `path` with `marker` may still work in it.
     ///
     /// - Parameters:
     ///   - marker: The copy's marker.
+    ///   - path: The copy's folder.
     ///   - liveSessions: Sessions of the `claude` processes running in Drakkar's panes.
     /// - Returns: False only when its subagent stopped, or its session is over.
-    func mayWork(in marker: DrakkarWorktreeMarker, liveSessions: Set<String>) -> Bool {
-        if let id = SubagentCopy.agentID(name: marker.agentName) {
+    func mayWork(in marker: DrakkarWorktreeMarker, at path: URL, liveSessions: Set<String>) -> Bool {
+        if let id = agentID(of: marker, at: path) {
             if running.contains(id) { return true }
             if stopped.contains(id) { return false }
         }
@@ -85,8 +107,8 @@ extension AppStore {
         switch event.name {
         case .subagentStop:
             guard let id = event.subagentID else { return }
-            let name = SubagentCopy.name(agentID: id)
-            matches = { _, marker in marker.agentName == name }
+            let activity = subagentActivity
+            matches = { copy, marker in activity.agentID(of: marker, at: copy.path) == id }
         case .postToolUse where event.toolName == "Agent" || event.toolName == "Task":
             guard let path = event.toolWorktreePath else { return }
             let key = PathKey.normalized(path)
@@ -142,7 +164,8 @@ extension ProjectStore {
         guard let app else { return }
         let live = app.liveClaudeSessions
         let keys = copies.compactMap { copy -> String? in
-            guard let marker = subagentMarker(of: copy), !app.subagentActivity.mayWork(in: marker, liveSessions: live)
+            guard let marker = subagentMarker(of: copy),
+                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
             else { return nil }
             return PathKey.normalized(copy.path)
         }
@@ -171,7 +194,7 @@ extension ProjectStore {
     private func removeIfClean(_ copy: WorkspaceModel) async {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty, let marker = subagentMarker(of: copy),
             let entry = inventoryEntry(of: copy),
-            !app.subagentActivity.mayWork(in: marker, liveSessions: app.liveClaudeSessions)
+            !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
         else { return }
         let git = services.git
         let parent = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
@@ -198,7 +221,7 @@ extension ProjectStore {
             // `branch -d` new commits.
             guard busy.isEmpty, agentWorktrees.values.joined().contains(where: { $0 === copy }),
                 tabs(for: copy).isEmpty, subagentMarker(of: copy) == marker,
-                !app.subagentActivity.mayWork(in: marker, liveSessions: app.liveClaudeSessions)
+                !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
             else { return }
             try await git.removeWorktree(at: copy.path, force: .none, in: project.root)
         } catch {

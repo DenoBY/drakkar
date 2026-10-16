@@ -120,6 +120,11 @@ struct DrakkarWorktreeMarkerTests {
         #expect(SubagentCopy.agentID(name: "mywt") == nil)
         #expect(SubagentCopy.agentID(name: "agent-") == nil)
         #expect(SubagentCopy.name(agentID: "a1") == "agent-a1")
+        #expect(SubagentCopy.isWorkflowName("wf_27dbab16-c23-1"))
+        #expect(!SubagentCopy.isWorkflowName("wf_"))
+        #expect(!SubagentCopy.isWorkflowName("agent-a1"))
+        #expect(!SubagentCopy.isWorkflowName(nil))
+        #expect(SubagentCopy.agentID(name: "wf_27dbab16-c23-1") == nil)
     }
 
     @Test("Data that is not a marker decodes to nil")
