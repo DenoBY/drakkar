@@ -122,7 +122,7 @@ package final class FileIconView: NSView {
     package var outlineColor: RGBA {
         didSet { if outlineColor != oldValue { needsDisplay = true } }
     }
-    /// True for an ignored file: its type icon at 45 %.
+    /// True for an ignored or a deleted file: its type icon at 45 %.
     package var isIgnored = false {
         didSet { if isIgnored != oldValue { needsDisplay = true } }
     }
