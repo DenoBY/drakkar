@@ -27,7 +27,7 @@ enum WorkspacesSidebarMetrics {
 /// "+ New workspace", EXTERNAL, or the Initialize git note in a plain folder.
 ///
 /// Agents' copies are listed under the copy they came from (`WorkspacesSidebar+Worktrees.swift`).
-package final class WorkspacesSidebar: FlippedView {
+package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     weak var project: ProjectStore?
     let hooks: WindowHooks
     /// Opens the New workspace dialog, filled with a request's fields for Try again… on a rolled back card.
@@ -617,6 +617,13 @@ package final class WorkspacesSidebar: FlippedView {
     }
 
     // MARK: - Layout
+
+    /// Takes the clip view's width: narrower while a legacy scroller shows.
+    func resize(width: CGFloat) {
+        guard frame.width != width else { return }
+        setFrameSize(NSSize(width: width, height: frame.height))
+        needsLayout = true
+    }
 
     override package func layout() {
         super.layout()
