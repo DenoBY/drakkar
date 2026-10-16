@@ -16,6 +16,21 @@ package struct HookEndpoint: Sendable, Hashable {
     package var mcpURL: URL {
         url.deletingLastPathComponent().appending(path: "mcp")
     }
+
+    /// Returns where the hooks of a flow line post.
+    ///
+    /// - Parameters:
+    ///   - flow: The flow's slug.
+    ///   - line: The line's id.
+    ///   - limit: The line's time limit; the server waits that long plus a margin for the check.
+    /// - Returns: `http://127.0.0.1:<port>/flow?flow=<slug>&line=<id>&limit=<seconds>`.
+    package func flowURL(flow: String, line: String, limit: Duration) -> URL {
+        url.deletingLastPathComponent().appending(path: "flow").appending(queryItems: [
+            URLQueryItem(name: "flow", value: flow),
+            URLQueryItem(name: "line", value: line),
+            URLQueryItem(name: "limit", value: String(limit.components.seconds)),
+        ])
+    }
 }
 
 /// The settings file passed to `claude --settings` that reports agent status to Drakkar.

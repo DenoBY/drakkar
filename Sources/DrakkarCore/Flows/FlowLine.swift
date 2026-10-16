@@ -25,6 +25,17 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     /// The longest time limit a line may set.
     package static let maxTimeLimit = Duration.seconds(3600)
 
+    /// The time limit of a line that runs at a hook event, `nil` for one that does not.
+    package var timeLimit: Duration? {
+        switch kind {
+        case .roleDone(let done): done.timeLimit
+        case .messageCommand(let command): command.timeLimit
+        case .toolCheck(let check): check.timeLimit
+        case .finishCheck(let check): check.timeLimit
+        case .rule, .ruleWhenFits, .skill, .role, .rawHook, .plugin: nil
+        }
+    }
+
     /// What the line does, with what only that kind of line has.
     package enum Kind: Sendable, Hashable {
         /// Always: text added to every session of the flow.

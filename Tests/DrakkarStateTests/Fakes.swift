@@ -32,6 +32,8 @@ final class FakeGit: GitClient, Sendable {
     /// The folders `status` and `numstat` ran in, in order.
     let statusRuns = Mutex<[URL]>([])
     let numstatRuns = Mutex<[URL]>([])
+    /// The tree `worktreeTree` gives for a folder, by folder name; `tree-0` for one not set.
+    let trees = Mutex<[String: String]>([:])
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -120,6 +122,9 @@ final class FakeGit: GitClient, Sendable {
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
+    func worktreeTree(in repository: URL) async throws -> String {
+        trees.withLock { $0[repository.lastPathComponent] ?? "tree-0" }
+    }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
@@ -419,6 +424,7 @@ struct FakeHookServer: HookServer {
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
+    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 struct FakeSessions: SessionStore {
@@ -520,12 +526,14 @@ struct Harness {
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
     ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
+    ///   - flowCommands: Runs the commands of flow checks.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
-        flowPlugins: (any FlowPlugins)? = nil
+        flowPlugins: (any FlowPlugins)? = nil,
+        flowCommands: any ProcessRunner = SystemProcessRunner()
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -553,7 +561,8 @@ struct Harness {
                 occupancy: occupancy,
                 dropWorktreeEntry: { try entries.drop($0) },
                 flowStore: flowStore,
-                flowPlugins: flowPlugins
+                flowPlugins: flowPlugins,
+                flowCommands: flowCommands
             )
         )
     }

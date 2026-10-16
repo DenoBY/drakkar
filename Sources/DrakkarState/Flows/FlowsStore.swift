@@ -229,6 +229,39 @@ package final class FlowsStore {
         return context.text
     }
 
+    // MARK: - Checks
+
+    /// Line `id` of `flow` when it may run now in the project at `root`: the project follows that
+    /// flow, and the line is enabled and not waiting for the user's Allow.
+    ///
+    /// Asked on every check, so turning a line off or changing its command stops it at once, before
+    /// the plugins are rebuilt.
+    func runnableLine(_ id: String, inFlow flow: String, forProject root: URL) -> FlowLine? {
+        guard let current = self.flow(forProject: root), current.slug == flow, let line = current.line(id),
+            line.enabled, !isAwaitingApproval(id, in: flow)
+        else { return nil }
+        return line
+    }
+
+    /// The flows as the plugins are built from them: lines waiting for Allow are off, so their hooks
+    /// are left out.
+    private var runnableFlows: [Flow] {
+        flows.map { flow in
+            var runnable = flow
+            for index in runnable.lines.indices where isAwaitingApproval(runnable.lines[index].id, in: flow.slug) {
+                runnable.lines[index].enabled = false
+            }
+            return runnable
+        }
+    }
+
+    /// Builds the checks of every flow against the hook server at `endpoint`, whose port is new on
+    /// every launch.
+    func useHookEndpoint(_ endpoint: HookEndpoint) async {
+        await plugins?.useHookEndpoint(endpoint)
+        scheduleSync()
+    }
+
     // MARK: - Start and sync
 
     /// Reads the flows and follows their changes.
@@ -269,7 +302,7 @@ package final class FlowsStore {
                 // Without a flow the project's folder goes, so no claude gets an empty --plugin-dir.
                 targets[key] = FlowPluginProject(root: Self.folderURL(key), flow: flow(forProject: root)?.slug)
             }
-            let done = await plugins.sync(flows: flows, projects: Array(targets.values))
+            let done = await plugins.sync(flows: runnableFlows, projects: Array(targets.values))
             // Re-check after await: a later change sets `needsSync` and the loop goes again.
             linkedRoots = Set(targets.filter { done.contains($0.value.root) }.keys)
         }
@@ -290,10 +323,14 @@ package final class FlowsStore {
     }
 
     private func apply(_ snapshot: FlowSnapshot) {
-        let changed = snapshot.flows != flows
+        var changed = snapshot.flows != flows
         if changed { flows = snapshot.flows }
         if snapshot.issues != issues { issues = snapshot.issues }
-        if snapshot.awaitingApproval != awaitingApproval { awaitingApproval = snapshot.awaitingApproval }
+        if snapshot.awaitingApproval != awaitingApproval {
+            awaitingApproval = snapshot.awaitingApproval
+            // An Allow adds the line's hook to the plugin, a changed command takes it out.
+            changed = true
+        }
         if changed { scheduleSync() }
     }
 }

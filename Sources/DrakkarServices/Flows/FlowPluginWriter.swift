@@ -34,6 +34,11 @@ package protocol FlowPlugins: Sendable {
     ///   - projects: The projects to link.
     /// - Returns: The roots of the projects whose folder now points at their flow.
     func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL>
+
+    /// Sets the hook server the flows' checks post to, for the builds that follow.
+    ///
+    /// The port changes on every launch, so plugins built before this have no checks; sync again after it.
+    func useHookEndpoint(_ endpoint: HookEndpoint) async
 }
 
 /// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads.
@@ -63,18 +68,27 @@ package actor FlowPluginWriter: FlowPlugins {
 
     private let builtRoot: URL
     private let projectsRoot: URL
-    private let hooks: @Sendable (Flow) -> String?
+    private let hooks: @Sendable (Flow, HookEndpoint) -> String?
+    /// The running hook server the checks post to; until it is known plugins get no hooks.
+    private var endpoint: HookEndpoint?
 
     /// Creates a writer; nothing is written until a build, a link or a sync.
     ///
     /// - Parameters:
     ///   - folder: Drakkar's Application Support folder.
-    ///   - hooks: The text of `hooks/hooks.json` for a flow, `nil` for none.
-    package init(folder: AppSupportFolder, hooks: @escaping @Sendable (Flow) -> String? = { _ in nil }) {
+    ///   - hooks: The text of `hooks/hooks.json` for a flow and the hook server, `nil` for none.
+    package init(
+        folder: AppSupportFolder,
+        hooks: @escaping @Sendable (Flow, HookEndpoint) -> String? = FlowHooks.json(for:endpoint:)
+    ) {
         let root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
         builtRoot = root.appending(path: "built", directoryHint: .isDirectory)
         projectsRoot = root.appending(path: "projects", directoryHint: .isDirectory)
         self.hooks = hooks
+    }
+
+    package func useHookEndpoint(_ endpoint: HookEndpoint) {
+        self.endpoint = endpoint
     }
 
     // MARK: - Paths
@@ -151,7 +165,7 @@ package actor FlowPluginWriter: FlowPlugins {
     @discardableResult
     package func build(_ flow: Flow) throws(PersistenceError) -> URL {
         let target = builtFolder(of: flow.slug)
-        let files = Self.files(of: flow, hooks: hooks(flow))
+        let files = Self.files(of: flow, hooks: endpoint.flatMap { hooks(flow, $0) })
         if Self.read(target) == files.mapValues({ Data($0.utf8) }) {
             return target
         }

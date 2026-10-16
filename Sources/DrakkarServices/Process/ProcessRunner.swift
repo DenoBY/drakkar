@@ -9,6 +9,8 @@ package struct ProcessRequest: Sendable, Hashable {
     package var currentDirectory: URL?
     /// Variables set on top of the inherited environment.
     package var environment: [String: String]
+    /// Inherited variables the process must not get, such as a secret of Drakkar's own.
+    package var removedEnvironment: Set<String> = []
     /// Bytes written to stdin before it is closed, `nil` for `/dev/null`.
     package var input: Data?
     /// Time limit after which the process is terminated, `nil` for none.

@@ -29,7 +29,8 @@ package struct CLIGitClient: GitClient {
         in repository: URL,
         input: Data? = nil,
         timeout: Duration? = nil,
-        accepting: Set<Int32> = [0]
+        accepting: Set<Int32> = [0],
+        environment: [String: String] = [:]
     ) async throws -> ProcessResult {
         let request = ProcessRequest(
             executable: executable,
@@ -43,7 +44,7 @@ package struct CLIGitClient: GitClient {
                 "GIT_EDITOR": "true",
                 // Background status calls must not take index.lock from the user's own git.
                 "GIT_OPTIONAL_LOCKS": "0",
-            ],
+            ].merging(environment) { _, own in own },
             input: input,
             timeout: timeout
         )
@@ -402,5 +403,24 @@ package struct CLIGitClient: GitClient {
         let printed = Self.trimmed(try await git(["rev-parse", "--git-common-dir"], in: repository))
         // Printed relative to the working directory when the git directory is inside it.
         return printed.hasPrefix("/") ? URL(filePath: printed) : repository.appending(path: printed)
+    }
+
+    /// How long a snapshot of the working copy may take: `add -A` hashes every changed file.
+    static let snapshotTimeout = Duration.seconds(60)
+
+    package func worktreeTree(in repository: URL) async throws -> String {
+        let index = try await gitPath("index", in: repository)
+        let copy = FileManager.default.temporaryDirectory.appending(path: "drakkar-index-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        // A copy keeps the index's stat cache, so only files changed since it was written are hashed.
+        // Without an index (no commit yet) git starts an empty one at the path.
+        if FileManager.default.fileExists(atPath: index.path(percentEncoded: false)) {
+            try FileManager.default.copyItem(at: index, to: copy)
+        }
+        let own = ["GIT_INDEX_FILE": copy.path(percentEncoded: false)]
+        try await git(["add", "-A"], in: repository, timeout: Self.snapshotTimeout, environment: own)
+        return Self.trimmed(
+            try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: own)
+        )
     }
 }

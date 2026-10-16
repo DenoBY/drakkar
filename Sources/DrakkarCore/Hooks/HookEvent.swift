@@ -41,6 +41,12 @@ package struct HookEvent: Sendable, Hashable {
         package init(_ raw: String) {
             self = Self.known[raw] ?? .other(raw)
         }
+
+        /// The name as `hook_event_name` and `hookSpecificOutput.hookEventName` spell it.
+        package var rawName: String {
+            if case .other(let raw) = self { return raw }
+            return Self.known.first { $0.value == self }?.key ?? ""
+        }
     }
 
     package var name: Name

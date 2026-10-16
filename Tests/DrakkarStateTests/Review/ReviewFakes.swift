@@ -189,6 +189,7 @@ final class ReviewGit: GitClient, Sendable {
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { root.appending(path: ".git") }
+    func worktreeTree(in repository: URL) async throws -> String { "tree" }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {
         state.withLock { state in
             state.renames.append("\(name) -> \(newName)")

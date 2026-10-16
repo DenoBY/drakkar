@@ -92,6 +92,38 @@ struct GitClientWorktreeTests {
         #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 0)
     }
 
+    @Test("The working-copy tree changes with any edit or new file, not with ignored ones; the index stays")
+    func worktreeTree() async throws {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "build/\n")
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        let index = try await git.gitPath("index", in: repo.url)
+        let indexBefore = FileManager.default.contents(atPath: index.path(percentEncoded: false))
+
+        let clean = try await git.worktreeTree(in: repo.url)
+        #expect(clean.count == 40)
+        #expect(try await git.worktreeTree(in: repo.url) == clean)
+        try repo.write("build/out.o", "x")
+        #expect(try await git.worktreeTree(in: repo.url) == clean)
+
+        try repo.write("new.txt", "n")
+        let added = try await git.worktreeTree(in: repo.url)
+        #expect(added != clean)
+        try repo.write("a.txt", "changed")
+        #expect(try await git.worktreeTree(in: repo.url) != added)
+        // The user's index and staging are untouched.
+        #expect(FileManager.default.contents(atPath: index.path(percentEncoded: false)) == indexBefore)
+        #expect(try await repo.git("status", "--porcelain").contains("?? new.txt"))
+
+        // A linked worktree has an index of its own.
+        let path = repo.sibling("ws-1")
+        try await git.addWorktree(at: path, newBranch: "ws-1", base: "HEAD", in: repo.url)
+        let linked = try await git.worktreeTree(in: path)
+        try repo.write("b.txt", "b", in: path)
+        #expect(try await git.worktreeTree(in: path) != linked)
+    }
+
     @Test("Renames a branch and reports which branches exist")
     func rename() async throws {
         let repo = try await TempRepository()

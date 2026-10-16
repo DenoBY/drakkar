@@ -55,6 +55,14 @@ struct ProcessRunnerTests {
         #expect(printed == folder.resolvingSymlinksInPath().path())
     }
 
+    @Test("Removed variables are not inherited, even when the base environment has them")
+    func removedEnvironment() async throws {
+        let runner = SystemProcessRunner(environment: ["PATH": "/usr/bin:/bin", "DRAKKAR_TOKEN": "secret", "KEEP": "1"])
+        var request = shell("echo \"${DRAKKAR_TOKEN-unset}:$KEEP\"")
+        request.removedEnvironment = ["DRAKKAR_TOKEN"]
+        #expect(try await runner.run(request).stdoutText == "unset:1\n")
+    }
+
     @Test("A missing program is a typed error")
     func missingExecutable() async {
         await #expect(throws: ProcessError.executableNotFound("drakkar-no-such-tool")) {

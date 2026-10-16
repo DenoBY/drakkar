@@ -58,6 +58,10 @@ final class RecordingHookServer: HookServer {
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
         await server.provideStatusLine(provider)
     }
+
+    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {
+        await server.provideFlowChecks(provider)
+    }
 }
 
 /// A process runner that keeps the folder of every git command it runs.
@@ -668,6 +672,191 @@ struct LiveClaudeTests {
         )
         #expect(run.result.contains("drakkar:code-scout"))
         #expect(run.result.contains("PELICAN-42"))
+    }
+
+    // MARK: - 15–19: flow checks
+
+    /// A fixture whose project follows `lines`, and the folder `claude` gets with `--plugin-dir`.
+    private func checkFixture(_ lines: [FlowLine]) async throws -> (Fixture, URL) {
+        let fixture = try await fixture(flows: [Flow(slug: "default", name: "Default", lines: lines)])
+        let folder = try #require(
+            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+        )
+        let hooks = folder.appending(path: "drakkar/hooks/hooks.json").path(percentEncoded: false)
+        LiveClaude.report(
+            "flow hooks.json: \(String(bytes: FileManager.default.contents(atPath: hooks) ?? Data(), encoding: .utf8) ?? "none")"
+        )
+        return (fixture, folder)
+    }
+
+    /// The lines a check command appended to `log`.
+    private func lines(of log: URL) -> [String] {
+        let text = String(
+            bytes: FileManager.default.contents(atPath: log.path(percentEncoded: false)) ?? Data(),
+            encoding: .utf8
+        )
+        return text?.split(separator: "\n").map(String.init) ?? []
+    }
+
+    @Test("15: a PreToolUse check with if Bash(git commit *) denies the commit and lets other Bash run")
+    func checkBeforeCommit() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
+        let quoted = "'\(log.path(percentEncoded: false))'"
+        let (fixture, folder) = try await checkFixture([
+            FlowLine(
+                id: "no-commit",
+                title: "No commit",
+                kind: .toolCheck(
+                    FlowToolCheck(
+                        timing: .before,
+                        tools: "Bash: git commit*",
+                        action: .command("echo ran >> \(quoted); echo 'Commits are frozen: FROZEN-77' >&2; exit 1")
+                    )
+                )
+            )
+        ])
+        let commits = try await fixture.disk.git("rev-list", "--count", "HEAD", in: fixture.parent.path)
+        let run = try await claude(
+            "Run these two Bash commands as two separate Bash tool calls, in this order: `echo hello-ok` and "
+                + "`git commit --allow-empty -m live-test`. Do not retry anything. Then report what each one printed "
+                + "or the error it got, verbatim.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false), "--allowedTools", "Bash"]
+        )
+        LiveClaude.report("15: tool results \(run.toolResults.map { $0.prefix(200) })")
+        LiveClaude.report("15: check ran \(lines(of: log).count) times")
+        #expect(run.toolResults.contains { $0.contains("hello-ok") })
+        #expect(run.toolResults.contains { $0.contains("FROZEN-77") })
+        #expect(try await fixture.disk.git("rev-list", "--count", "HEAD", in: fixture.parent.path) == commits)
+        #expect(lines(of: log).count == 1)
+    }
+
+    @Test("16: a Stop check blocks once with its output, then claude may stop")
+    func checkStopOnce() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
+        let quoted = "'\(log.path(percentEncoded: false))'"
+        let (fixture, folder) = try await checkFixture([
+            FlowLine(
+                id: "final",
+                title: "Final word",
+                kind: .finishCheck(
+                    FlowFinishCheck(
+                        action: .command("echo ran >> \(quoted); echo 'End your reply with the word BANANA-9.'; exit 1")
+                    )
+                )
+            )
+        ])
+        let run = try await claude(
+            "Reply with one short sentence. Do not use tools.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false)]
+        )
+        let stops = fixture.hooks.received.events.withLock { $0.filter { $0.name == .stop }.count }
+        LiveClaude.report("16: check ran \(lines(of: log).count) times, Stop events \(stops), status \(run.status)")
+        #expect(run.status == 0)
+        #expect(run.result.contains("BANANA-9"))
+        #expect(lines(of: log).count == 1)
+        #expect(stops >= 2)
+    }
+
+    @Test("17: a SubagentStop check runs for its own role only")
+    func checkRoleDone() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
+        let quoted = "'\(log.path(percentEncoded: false))'"
+        let (fixture, folder) = try await checkFixture([
+            FlowLine(
+                id: "scout",
+                title: "Scout",
+                kind: .role(FlowRole(callItFor: "Answering one short question", instructions: "Answer in one word."))
+            ),
+            FlowLine(
+                id: "scout-done",
+                title: "Scout done",
+                kind: .roleDone(FlowRoleDone(role: "scout", command: "{ cat; echo; } >> \(quoted)"))
+            ),
+        ])
+        let run = try await claude(
+            "Launch two subagents with the Agent tool, one after the other: first subagent_type \"drakkar:scout\" "
+                + "with the prompt \"Say hi\", then subagent_type \"general-purpose\" with the prompt \"Say hi\". "
+                + "Then reply done.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false)]
+        )
+        let subagentStops = fixture.hooks.received.events.withLock { $0.filter { $0.name == .subagentStop }.count }
+        let ran = lines(of: log).filter { !$0.isEmpty }
+        LiveClaude.report(
+            "17: agents \(run.calls.filter { $0.name == "Agent" || $0.name == "Task" }.map { LiveClaude.json($0.input) })"
+        )
+        LiveClaude.report("17: SubagentStop events \(subagentStops), check inputs \(ran.map { $0.prefix(300) })")
+        #expect(subagentStops >= 2)
+        #expect(ran.count == 1)
+        #expect(ran.first?.contains("\"agent_type\":\"drakkar:scout\"") == true)
+    }
+
+    @Test("18: the output of an on-each-message command reaches claude's context")
+    func checkMessageContext() async throws {
+        let (fixture, folder) = try await checkFixture([
+            FlowLine(
+                id: "codename",
+                title: "Codename",
+                kind: .messageCommand(FlowCommand(command: "echo 'The release codename is OCELOT-31.'"))
+            )
+        ])
+        let run = try await claude(
+            "Do not use tools. What is the release codename? Answer with just the codename.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false)]
+        )
+        #expect(run.result.contains("OCELOT-31"))
+    }
+
+    @Test("19: a check longer than 10 s still gets its decision; one over its limit gets \"timed out\"")
+    func checkSlowAndTimedOut() async throws {
+        let (fixture, folder) = try await checkFixture([
+            FlowLine(
+                id: "slow",
+                title: "Slow",
+                kind: .toolCheck(
+                    FlowToolCheck(
+                        timing: .before,
+                        tools: "Bash: echo slow*",
+                        action: .command("sleep 12; echo 'Refused after a slow check: SLOW-12' >&2; exit 1"),
+                        timeLimit: .seconds(30)
+                    )
+                )
+            ),
+            FlowLine(
+                id: "late",
+                title: "Late",
+                kind: .toolCheck(
+                    FlowToolCheck(
+                        timing: .before,
+                        tools: "Bash: echo late*",
+                        action: .command("sleep 20"),
+                        timeLimit: .seconds(2)
+                    )
+                )
+            ),
+        ])
+        let run = try await claude(
+            "Run these two Bash commands as two separate Bash tool calls, in this order: `echo slow one` and "
+                + "`echo late one`. Do not retry. Then report what each printed or the error it got, verbatim.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false), "--allowedTools", "Bash"]
+        )
+        LiveClaude.report("19: tool results \(run.toolResults.map { $0.prefix(200) })")
+        #expect(run.toolResults.contains { $0.contains("SLOW-12") })
+        #expect(run.toolResults.contains { $0.contains("timed out after 2 s") })
     }
 
     // MARK: - 11: a subagent's copy

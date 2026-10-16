@@ -26,7 +26,9 @@ package struct SystemProcessRunner: ProcessRunner {
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         AsyncThrowingStream { continuation in
             let base = baseEnvironment ?? SessionEnvironment.current
-            let environment = base.merging(request.environment) { _, new in new }
+            let environment = base.merging(request.environment) { _, new in new }.filter {
+                !request.removedEnvironment.contains($0.key)
+            }
             guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
                 continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
                 return
