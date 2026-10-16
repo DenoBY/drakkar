@@ -32,7 +32,10 @@ extension FlowsStore {
         return roots.map { root in
             let own = ownFlow(forProject: root)
             let ticked = isDefault ? own == nil : own?.slug == slug
-            let note = ticked ? "" : own.map { "own: \($0.name)" } ?? "uses \(defaultFlow?.name ?? Flow.firstName)"
+            // Board v193: the default flow's list says "uses Default" on its ticked rows too.
+            let note =
+                ticked && !isDefault
+                ? "" : own.map { "own: \($0.name)" } ?? "uses \(defaultFlow?.name ?? Flow.firstName)"
             return FlowProjectChoice(
                 root: root,
                 name: projectName(root),

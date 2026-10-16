@@ -181,7 +181,7 @@ struct FlowsPageTests {
 
         var choice = store.projectChoices(for: "default").first { $0.root == root }
         #expect(choice?.isTicked == true)
-        #expect(choice?.note == "")
+        #expect(choice?.note == "uses Default")
         #expect(choice?.canToggle == false)
         store.toggleProject(root, in: "default")
         #expect(store.assignedFlow(forProject: root) == nil)
