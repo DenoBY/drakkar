@@ -130,13 +130,17 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var lastBranchType: String?
     /// The user chose "Don't show again" on the warning that `.env` points at the main database.
     package var hideSharedDatabaseWarning: Bool
+    /// Slug of the flow claude follows in this project, `nil` for the default flow.
+    ///
+    /// Kept here rather than in `flows/` because it names a folder on this Mac.
+    package var flow: String?
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
     // a hash cannot show which text was approved, so those commands are asked about again.
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
-        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning
+        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
     }
 
     package init(
@@ -150,7 +154,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false,
         lastBranchType: String? = nil,
-        hideSharedDatabaseWarning: Bool = false
+        hideSharedDatabaseWarning: Bool = false,
+        flow: String? = nil
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -163,6 +168,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.favouritesOnly = favouritesOnly
         self.lastBranchType = lastBranchType
         self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
+        self.flow = flow
     }
 
     package init(from decoder: any Decoder) throws {
@@ -181,13 +187,15 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         lastBranchType = try? container.decodeIfPresent(String.self, forKey: .lastBranchType)
         hideSharedDatabaseWarning =
             (try? container.decodeIfPresent(Bool.self, forKey: .hideSharedDatabaseWarning)) ?? false
+        // An unreadable choice falls back to the default flow, not a lost project entry.
+        flow = try? container.decodeIfPresent(String.self, forKey: .flow)
     }
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
-            && lastBranchType == nil && !hideSharedDatabaseWarning
+            && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil
     }
 }
 

@@ -1,0 +1,201 @@
+import Foundation
+
+/// One line of a flow: a rule, a skill, a role, a check or a hook, stored as one Markdown file.
+///
+/// Single-line fields (`title`, `when`, `callItFor`, `tools`, `matcher`, names) hold no line breaks;
+/// long text (rule text, skill body, role instructions, commands, reminders, hook JSON) has no
+/// leading or trailing blank lines. ``FlowFile`` writes values in that shape.
+package struct FlowLine: Sendable, Hashable, Identifiable {
+    /// The file name without `.md`, a ``FlowSlug``.
+    package var id: String
+    package var title: String
+    /// A disabled line stays in the flow but does nothing.
+    package var enabled: Bool
+    /// A command or hook claude added that waits for the user's Allow; it does nothing until then.
+    package var pendingApproval: Bool
+    package var kind: Kind
+
+    package init(id: String, title: String, enabled: Bool = true, pendingApproval: Bool = false, kind: Kind) {
+        self.id = id
+        self.title = title
+        self.enabled = enabled
+        self.pendingApproval = pendingApproval
+        self.kind = kind
+    }
+
+    /// The time limit of a command line whose file does not set one.
+    package static let defaultTimeLimit = Duration.seconds(120)
+    /// The longest time limit a line may set.
+    package static let maxTimeLimit = Duration.seconds(3600)
+
+    /// What the line does, with what only that kind of line has.
+    package enum Kind: Sendable, Hashable {
+        /// Always: text added to every session of the flow.
+        case rule(text: String)
+        /// When the task fits: text claude loads when the task matches `when`.
+        case ruleWhenFits(when: String, text: String)
+        /// A skill claude can call or load when the task matches.
+        case skill(FlowSkill)
+        /// A subagent the main agent hands work to.
+        case role(FlowRole)
+        /// A command run when a role finishes.
+        case roleDone(FlowRoleDone)
+        /// A command run on each message the user sends.
+        case messageCommand(FlowCommand)
+        /// A command or reminder around tool calls.
+        case toolCheck(FlowToolCheck)
+        /// A check before claude finishes a reply.
+        case finishCheck(FlowFinishCheck)
+        /// Any Claude Code hook, as its JSON.
+        case rawHook(FlowRawHook)
+        /// An imported plugin, by its folder name.
+        case plugin(name: String)
+    }
+}
+
+/// A skill of a flow.
+package struct FlowSkill: Sendable, Hashable {
+    /// The skill's kebab-case name, as claude calls it.
+    package var name: String
+    /// When claude should use it.
+    package var when: String
+    /// The `SKILL.md` text below its header.
+    package var body: String
+
+    package init(name: String, when: String, body: String) {
+        self.name = name
+        self.when = when
+        self.body = body
+    }
+}
+
+/// A subagent the main agent hands work to; its name is the line's id.
+package struct FlowRole: Sendable, Hashable {
+    /// The model a role runs on.
+    package enum Model: String, Sendable, Hashable, CaseIterable {
+        case sameAsMain = "same-as-main"
+        case opus, sonnet, haiku
+    }
+
+    /// What a role may do to files.
+    package enum Access: String, Sendable, Hashable, CaseIterable {
+        case readOnly = "read-only"
+        case canEdit = "can-edit"
+    }
+
+    /// When the main agent should call the role.
+    package var callItFor: String
+    package var instructions: String
+    package var model: Model
+    package var access: Access
+
+    package init(callItFor: String, instructions: String, model: Model = .sameAsMain, access: Access = .readOnly) {
+        self.callItFor = callItFor
+        self.instructions = instructions
+        self.model = model
+        self.access = access
+    }
+}
+
+/// A command run when a role finishes.
+package struct FlowRoleDone: Sendable, Hashable {
+    /// The id of the role line.
+    package var role: String
+    package var command: String
+    package var timeLimit: Duration
+
+    package init(role: String, command: String, timeLimit: Duration = FlowLine.defaultTimeLimit) {
+        self.role = role
+        self.command = command
+        self.timeLimit = timeLimit
+    }
+}
+
+/// A shell command with a time limit.
+package struct FlowCommand: Sendable, Hashable {
+    package var command: String
+    package var timeLimit: Duration
+
+    package init(command: String, timeLimit: Duration = FlowLine.defaultTimeLimit) {
+        self.command = command
+        self.timeLimit = timeLimit
+    }
+}
+
+/// What a check does: run a command or remind claude of something.
+package enum FlowCheckAction: Sendable, Hashable {
+    case command(String)
+    case reminder(String)
+}
+
+/// A command or reminder around tool calls.
+package struct FlowToolCheck: Sendable, Hashable {
+    /// When the check runs relative to the tool call.
+    package enum Timing: String, Sendable, Hashable, CaseIterable {
+        case before, after
+        case afterFailure = "after-failure"
+    }
+
+    package var timing: Timing
+    /// The tools it applies to as the user wrote them, such as `Edit, Write` or `Bash: git commit*`;
+    /// empty for every tool.
+    package var tools: String
+    package var action: FlowCheckAction
+    package var timeLimit: Duration
+
+    package init(
+        timing: Timing,
+        tools: String,
+        action: FlowCheckAction,
+        timeLimit: Duration = FlowLine.defaultTimeLimit
+    ) {
+        self.timing = timing
+        self.tools = tools
+        self.action = action
+        self.timeLimit = timeLimit
+    }
+}
+
+/// A check before claude finishes a reply.
+package struct FlowFinishCheck: Sendable, Hashable {
+    /// When the check applies.
+    package enum Condition: String, Sendable, Hashable, CaseIterable {
+        case always
+        /// Only when the reply changed files.
+        case filesChanged = "files-changed"
+    }
+
+    /// What the check does.
+    package enum Action: Sendable, Hashable {
+        case command(String)
+        /// Hands the work to the role with id `role`, asking it `message`.
+        case handTo(role: String, message: String)
+        case reminder(String)
+    }
+
+    package var condition: Condition
+    package var action: Action
+    package var timeLimit: Duration
+
+    package init(condition: Condition = .always, action: Action, timeLimit: Duration = FlowLine.defaultTimeLimit) {
+        self.condition = condition
+        self.action = action
+        self.timeLimit = timeLimit
+    }
+}
+
+/// A Claude Code hook kept as written.
+package struct FlowRawHook: Sendable, Hashable {
+    /// The hook event, such as `PreToolUse`.
+    package var event: String
+    /// The event's matcher, empty for none.
+    package var matcher: String
+    /// The hook handler as a JSON object, such as `{"type": "command", "command": "…"}`.
+    package var handler: String
+
+    package init(event: String, matcher: String = "", handler: String) {
+        self.event = event
+        self.matcher = matcher
+        self.handler = handler
+    }
+}
