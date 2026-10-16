@@ -55,8 +55,8 @@ enum ReviewMetrics {
     static let targetChipBottom: CGFloat = 4
     static let targetDot: CGFloat = 8
     static let targetChevron: CGFloat = 10
-    /// The target menu: 300 wide, `top: 32px` under the chip's top, `padding: 6px`.
-    static let targetMenuWidth: CGFloat = 300
+    /// The target menu: 340 wide, `top: 32px` under the chip's top, `padding: 6px`.
+    static let targetMenuWidth: CGFloat = 340
     static let targetMenuGap: CGFloat = 4
     static let targetMenuPadding: CGFloat = 6
     /// A row: at least 44 tall, `padding: 4px 8px 4px 10px`, columns `10px 1fr auto` 10 apart.
@@ -68,6 +68,13 @@ enum ReviewMetrics {
     /// A child workspace sits one step in, `padding-left: 28px` against 8, with "by claude" 8 before the
     /// counts (`Git.dc.html`, "Proposal — agent workspaces", block 1).
     static let targetChildIndent: CGFloat = 20
+    /// An agent's copy: one line, ⑂ 12 then 8 to its name; the clean-copies line under them.
+    static let targetCopyHeight: CGFloat = 36
+    static let targetCopyIcon: CGFloat = 12
+    static let targetCopyGap: CGFloat = 8
+    /// The clean-copies line: `padding: 2px 8px 6px 50px`, 16-point line.
+    static let targetCopyNoteHeight: CGFloat = 24
+    static let targetCopyNoteTop: CGFloat = 2
     static let targetByAgentGap: CGFloat = 8
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.
     static let targetStatHeight: CGFloat = 24
