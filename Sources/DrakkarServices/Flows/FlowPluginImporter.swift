@@ -50,11 +50,14 @@ package protocol FlowPluginImports: Sendable {
     /// Writes `flow` as a standalone Claude Code plugin into the new folder `folder`.
     ///
     /// - Parameters:
-    ///   - flow: The flow, lines waiting for Allow already off.
+    ///   - flow: The flow, or the part of it a set exports as (``FlowPluginExport/part(ofSet:in:)``),
+    ///     lines waiting for Allow already off; its slug names the plugin.
     ///   - imported: The imported plugins, named in its README.
+    ///   - label: The plugin's description and origin.
     ///   - folder: A folder that does not exist yet.
     /// - Throws: `FlowPluginError.exportExists`, `writeFailed`.
-    func export(_ flow: Flow, imported: [ImportedFlowPlugin], to folder: URL) async throws(FlowPluginError)
+    func export(_ flow: Flow, imported: [ImportedFlowPlugin], label: FlowPluginExport.Label, to folder: URL)
+        async throws(FlowPluginError)
 }
 
 /// Imported plugins under `<AppSupport>/flow-plugins/imported/<slug>@<version>/`, their sources and
@@ -563,7 +566,12 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     // MARK: - Export
 
-    package func export(_ flow: Flow, imported: [ImportedFlowPlugin], to folder: URL) throws(FlowPluginError) {
+    package func export(
+        _ flow: Flow,
+        imported: [ImportedFlowPlugin],
+        label: FlowPluginExport.Label,
+        to folder: URL
+    ) throws(FlowPluginError) {
         let path = folder.path(percentEncoded: false)
         guard !FileManager.default.fileExists(atPath: path) else { throw .exportExists(path) }
         let staging = folder.deletingLastPathComponent().appending(
@@ -571,7 +579,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             directoryHint: .isDirectory
         )
         do {
-            try FlowPluginWriter.write(FlowPluginExport.allFiles(of: flow, imported: imported), into: staging)
+            try FlowPluginWriter.write(FlowPluginExport.allFiles(of: flow, imported: imported, label: label), into: staging)
             // rename(2) would replace an empty folder made meanwhile; the check above already asked.
             guard rename(staging.path(percentEncoded: false), path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
