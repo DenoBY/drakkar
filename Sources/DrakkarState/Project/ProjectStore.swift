@@ -26,7 +26,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
     /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
     package internal(set) var externalWorktrees: [WorkspaceModel] = []
-    /// Every tab, open or running in the background, in creation order.
+    /// Every tab, open or running in the background, in creation order as the user reordered it
+    /// (``moveTab(_:to:)``).
     package internal(set) var tabs: [TabModel] = []
     package internal(set) var activeTabID: UUID?
     /// Commits the main branch is ahead of and behind its upstream.
