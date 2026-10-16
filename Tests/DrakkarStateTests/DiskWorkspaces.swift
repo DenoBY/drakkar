@@ -43,9 +43,9 @@ final class DiskWorkspaces {
     let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
-    /// The services' hook server, process runner and file watcher; a silent fake, the harness's runner
-    /// and a watcher that never reports unless a test passes its own.
-    private let hookServer: any HookServer
+    /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
+    /// harness's runner and a watcher that never reports unless a test passes its own.
+    private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
     /// Renames folders into the trash and back for the app's worktree manager.
@@ -60,6 +60,8 @@ final class DiskWorkspaces {
     ///   - serviceRunner: The runner of the app's services; the harness's own by default.
     ///   - fileWatcher: The app's file watcher; one that never reports by default, so tests refresh
     ///     themselves.
+    ///   - sessions: Makes the app's session store from Claude Code's folder of the harness; one that
+    ///     lists nothing by default.
     ///   - mover: Renames folders into the trash and back; `rename(2)` by default, a failing one stands
     ///     in for a trash on another volume.
     /// - Throws: When a folder or a git command fails.
@@ -68,6 +70,7 @@ final class DiskWorkspaces {
         hookServer: any HookServer = FakeHookServer(),
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
+        sessions: (ClaudeHome) -> any SessionStore = { _ in FakeSessions() },
         mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
@@ -76,15 +79,15 @@ final class DiskWorkspaces {
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
-        self.hookServer = hookServer
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
+        claude = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
         self.mover = mover
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: self.serviceRunner,
-                hookServer: hookServer,
+                claude: claude,
                 settings: settings,
                 appState: appState
             )
@@ -110,7 +113,7 @@ final class DiskWorkspaces {
     private static func services(
         base: URL,
         runner: any ProcessRunner,
-        hookServer: any HookServer,
+        claude: ClaudeDoubles,
         settings: FakeSettings,
         appState: FakeAppState
     ) -> StoreServices {
@@ -120,8 +123,8 @@ final class DiskWorkspaces {
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
             claudeLocator: FakeLocator(),
-            hookServer: hookServer,
-            sessions: FakeSessions(),
+            hookServer: claude.hookServer,
+            sessions: claude.sessions,
             settings: settings,
             appState: appState,
             notifier: FakeNotifier(),
@@ -152,7 +155,7 @@ final class DiskWorkspaces {
             services: Self.services(
                 base: base,
                 runner: serviceRunner,
-                hookServer: hookServer,
+                claude: claude,
                 settings: settings,
                 appState: appState
             )
@@ -345,6 +348,12 @@ final class DiskWorkspaces {
         await project.refreshGit()
         return try #require(project.workspaces.first { !before.contains($0.path) })
     }
+}
+
+/// What the app hears from Claude Code: hook events and session files.
+private struct ClaudeDoubles {
+    let hookServer: any HookServer
+    let sessions: any SessionStore
 }
 
 extension StoreServices {
