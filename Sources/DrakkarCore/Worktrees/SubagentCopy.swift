@@ -16,6 +16,16 @@ package enum SubagentCopy {
         return String(name.dropFirst(namePrefix.count))
     }
 
+    /// Claude Code names the copy of a workflow's agent `wf_<run id>-<n>`, which says nothing of the
+    /// agent's id: only the agent's `SubagentStart`, whose `cwd` is the copy, ties them.
+    package static let workflowPrefix = "wf_"
+
+    /// Returns whether a copy name is one Claude Code gives a workflow's agent.
+    package static func isWorkflowName(_ name: String?) -> Bool {
+        guard let name else { return false }
+        return name.hasPrefix(workflowPrefix) && name.count > workflowPrefix.count
+    }
+
     /// Returns whether removing a copy loses nothing: no uncommitted changes, and no commits beyond
     /// the one it was made from that its parent's branch does not hold.
     ///

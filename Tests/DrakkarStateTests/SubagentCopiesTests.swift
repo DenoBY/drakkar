@@ -43,7 +43,8 @@ struct SubagentCopiesTests {
         subagent: String? = nil,
         tool: String? = nil,
         worktreePath: String? = nil,
-        status: String? = nil
+        status: String? = nil,
+        cwd: String? = nil
     ) {
         fixture.disk.app.handle(
             HookEvent(
@@ -51,6 +52,7 @@ struct SubagentCopiesTests {
                 sessionID: session,
                 agentID: fixture.agent,
                 subagentID: subagent,
+                cwd: cwd.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 toolName: tool,
                 toolWorktreePath: worktreePath.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 toolAgentID: tool == nil ? nil : subagent,
@@ -203,6 +205,52 @@ struct SubagentCopiesTests {
         }
         #expect(await settled(fixture))
         #expect(try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo()).isEmpty)
+    }
+
+    @Test("A workflow agent's copy is its agent's by SubagentStart's cwd: clean it goes on stop, committed after merge")
+    func workflowCopiesFollowTheirAgents() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        // As claude 2.1.301 runs a workflow: WorktreeCreate names the copy after the run, then the agent
+        // starts there with an id the name does not hold.
+        let clean = try await makeCopy(fixture, name: "wf_27dbab16-c23-1")
+        let committed = try await makeCopy(fixture, name: "wf_27dbab16-c23-2")
+        send(fixture, .subagentStart, subagent: "a8d67197de145e85b", cwd: clean)
+        send(fixture, .subagentStart, subagent: "a00a5fa5f1cbd3492", cwd: committed)
+        // The workflow agent's own subagent works in the same folder; it does not own the copy.
+        send(fixture, .subagentStart, subagent: "a1e0c0ffee0000000", cwd: clean)
+        send(fixture, .subagentStop, subagent: "a1e0c0ffee0000000", cwd: clean)
+        try disk.write("beta.txt", "beta\n", in: URL(filePath: committed))
+        try await disk.commitAll("Add beta", in: URL(filePath: committed))
+        await project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: clean)))
+
+        send(fixture, .subagentStop, subagent: "a8d67197de145e85b", cwd: clean)
+        send(fixture, .subagentStop, subagent: "a00a5fa5f1cbd3492", cwd: committed)
+        // The session goes on: no SessionEnd removes them.
+        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: clean)) })
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: committed)))
+        #expect(try await !branchExists(fixture, "drakkar/wf_27dbab16-c23-1"))
+
+        try await disk.git("merge", "--quiet", "--no-edit", "drakkar/wf_27dbab16-c23-2", in: disk.repo())
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: committed)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/wf_27dbab16-c23-2"))
+    }
+
+    @Test("A subagent started in a copy of another name does not own it: the copy waits for SessionEnd")
+    func otherCopiesNotClaimed() async throws {
+        let fixture = try await fixture()
+        // `claude -w mywt`: a subagent of its session starts in the copy.
+        let entered = try await makeCopy(fixture, name: "mywt")
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStart, subagent: "a6", cwd: entered)
+        send(fixture, .subagentStop, subagent: "a6", cwd: entered)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
     }
 
     @Test("PostToolUse of a completed Agent call frees the copy it names when SubagentStop never came")
