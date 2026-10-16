@@ -12,6 +12,12 @@ private struct MergedHalf {
     let target: MergeTarget
     /// The commit its branch is at, the one found in `target`.
     let head: String
+    /// The commit of `target` that holds it: `head` itself, or the one that has its changes when only
+    /// they are there (a squash or a cherry-pick).
+    let mergeCommit: String
+    /// True when `target` has its changes but not all its commits: then the removal deletes its branch
+    /// with `-D` at `head`, verified again at the purge.
+    var changesOnly: Bool { mergeCommit != head }
     let isClean: Bool
     /// True when `branch` is the one made for the child, as its marker names it; only that one may go.
     let isOwnBranch: Bool
@@ -25,7 +31,8 @@ extension ProjectStore {
     /// into it.
     ///
     /// A child its agent asked for (``WorkspaceModel/createdBy``) whose branch got commits of its own
-    /// and is now wholly in its parent's branch shows "merged". When it is also clean, on its own branch
+    /// and is now wholly in its parent's branch, or whose changes are there (``hold(of:in:)``), shows
+    /// "merged". When it is also clean, on its own branch
     /// and its tabs hold only agents that do not work, Drakkar removes it as Delete would, with Undo
     /// (SEC-5's exception to GIT-3).
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
@@ -90,7 +97,7 @@ extension ProjectStore {
         // committed yet, or one only synced with its parent or renamed.
         guard anyOwnWork, !halves.isEmpty else { return }
         for half in halves where half.workspace.mergedTip != half.head {
-            half.workspace.markMerged(tip: half.head, commit: half.head)
+            half.workspace.markMerged(tip: half.head, commit: half.mergeCommit)
         }
         guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch && $0.store.onlyIdleAgents(in: $0.workspace) }) else {
             return
@@ -119,35 +126,45 @@ extension ProjectStore {
         return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }?.marker?.branch
     }
 
-    /// Reads whether the branch of `workspace` is wholly in its parent's and whether it got commits of
-    /// its own since it was made; `nil` when it is not in the parent's branch or git fails.
+    /// Reads whether the parent's branch holds the branch of `workspace`, its commits or at least their
+    /// changes, and whether it got commits of its own since it was made; `nil` when the parent's branch
+    /// lacks some of it or git fails.
     private func mergedHalf(_ workspace: WorkspaceModel) async -> (MergedHalf, ownWork: Bool)? {
         guard let branch = workspace.branch else { return nil }
         let target = mergeTarget(of: workspace)
         let git = services.git
-        let root = project.root
         do {
             // The commits ahead of the parent, as the row counts them; none means it is in the parent's branch.
-            let ahead = try await git.commitCount("\(target.branch)..\(branch)", in: root)
+            let hold = try await hold(of: branch, in: target.branch)
+            let ahead = hold.missing
             // Re-check after await: the workspace may have been removed meanwhile.
             guard workspaces.contains(where: { $0 === workspace }) else { return nil }
             if mergeTarget(of: workspace) == target {
                 workspace.update(commitsAhead: ahead)
                 if ahead > 0 { workspace.noteCommitsAhead() }
             }
-            guard ahead == 0 else { return nil }
+            guard hold.holdsAll else { return nil }
             var ownWork = workspace.wasAhead
             if !ownWork { ownWork = try await hasOwnCommits(branch, besides: target.branch) }
             let inside = inventory.map { nested(in: $0, of: workspace.path) } ?? []
             let status = try await git.status(in: workspace.path).excluding(nested: inside)
             guard let head = status.head, workspaces.contains(where: { $0 === workspace }) else { return nil }
             workspace.update(uncommitted: status.changes.count)
+            var mergeCommit = head
+            if hold != .inHistory {
+                // Asked again at the commit read now: the branch may have moved since.
+                guard case .changes(_, let targetTip) = try await self.hold(of: head, in: target.branch),
+                    workspaces.contains(where: { $0 === workspace })
+                else { return nil }
+                mergeCommit = targetTip
+            }
             let half = MergedHalf(
                 store: self,
                 workspace: workspace,
                 branch: branch,
                 target: target,
                 head: head,
+                mergeCommit: mergeCommit,
                 isClean: status.changes.isEmpty,
                 isOwnBranch: status.branch == branch && ownBranch(of: workspace) == branch
             )
@@ -263,7 +280,9 @@ extension ProjectStore {
         let context = RemovalContext(project: self, base: half.target.branch)
         var snapshot: RemovalSnapshot
         do {
-            snapshot = try await context.snapshot(of: half.workspace.path, mergedTip: nil)
+            // At a tip whose changes only are in the parent's branch, the snapshot counts it merged there.
+            let mergedTip = half.changesOnly ? half.head : nil
+            snapshot = try await context.snapshot(of: half.workspace.path, mergedTip: mergedTip)
         } catch {
             Self.log.error("Reading a merged child failed: \(String(describing: error), privacy: .private)")
             return nil

@@ -39,6 +39,7 @@ package struct CopyCleanupPlan {
 
 /// What a fresh read says about one copy for Clean up.
 private enum CleanupVerdict {
+    /// Nothing to lose: its commits are in the parent's branch, or at least their changes are.
     case clean(head: String)
     case inUse
     case locked(String)
@@ -69,20 +70,21 @@ extension ProjectStore {
     }
 
     /// True when the last check found `copy` clean and unused: no uncommitted files, no commits or
-    /// lines its parent lacks, no process, live lock or tab there.
+    /// lines its parent lacks (commits whose changes the parent has, squashed or cherry-picked, count as
+    /// its own), no process, live lock or tab there.
     ///
     /// A copy whose commits only another branch holds, such as a pushed one, is not clean: Clean up
     /// would keep it.
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
-        copy.busyReasons != nil && copy.uncommittedCount == 0 && copy.commitsAhead == 0 && !copy.isBusy
-            && copy.copyState == .clean && tabs(for: copy).isEmpty
+        copy.busyReasons != nil && copy.uncommittedCount == 0 && (copy.commitsAhead == 0 || copy.changesInParent)
+            && !copy.isBusy && (copy.copyState == .clean || copy.copyState == .merged) && tabs(for: copy).isEmpty
     }
 
     /// Reads every copy under `parentPath` afresh and splits them into those Clean up removes and those
     /// it leaves; `nil` when the row has no copies.
     ///
     /// A copy goes only when it has no uncommitted files, every commit it is on is in the parent's
-    /// branch, nothing works there (a process, a Claude lock, a Drakkar tab, a subagent or workflow
+    /// branch or merging it there would change no file (``hold(of:in:)``), nothing works there (a process, a Claude lock, a Drakkar tab, a subagent or workflow
     /// agent that has not stopped) and no worktree is nested in it. It works the same for copies
     /// without Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
@@ -171,10 +173,10 @@ extension ProjectStore {
         do {
             let status = try await services.git.status(in: copy.path)
             guard status.changes.isEmpty, let head = status.head else { return .work(commits: 0) }
-            let beyond = try await services.git.commitCount("\(parentBranch)..\(head)", in: project.root)
+            let hold = try await hold(of: head, in: parentBranch)
             // Re-check after await: a tab may have opened there meanwhile.
             if isInUse(copy) { return .inUse }
-            return beyond == 0 ? .clean(head: head) : .work(commits: beyond)
+            return hold.holdsAll ? .clean(head: head) : .work(commits: hold.missing)
         } catch {
             Self.log.error("Reading a copy for Clean up failed: \(String(describing: error), privacy: .private)")
             return .work(commits: 0)
@@ -198,8 +200,9 @@ extension ProjectStore {
     /// for 2 minutes; a copy that changed since the confirmation stays.
     ///
     /// Each copy is read again right before it goes (GIT-4). Its branch is deleted at the purge with
-    /// `-d` only, which keeps any commit no other branch holds. A copy git or the trash refused is
-    /// named in the notice with the reason.
+    /// `-d`, which keeps any commit no other branch holds; a branch whose changes only are in the
+    /// parent's goes with `-D`, and only while it is at the same tip and the parent's branch still
+    /// holds it. A copy git or the trash refused is named in the notice with the reason.
     package func runCleanup(_ plan: CopyCleanupPlan) async {
         guard let app, !plan.going.isEmpty, !isCleaningCopies else { return }
         isCleaningCopies = true
@@ -248,10 +251,17 @@ extension ProjectStore {
         // A Delete of the user's on the same copy has it already.
         guard finishingByUser.insert(key).inserted else { return .changed }
         defer { finishingByUser.remove(key) }
-        let snapshot: RemovalSnapshot
+        var snapshot: RemovalSnapshot
+        let changesOnly: Bool
         do {
+            // Asked again: the parent's branch may have moved since the confirmation.
+            let hold = try await hold(of: going.head, in: plan.parentBranch)
+            guard hold.holdsAll else { return .changed }
+            changesOnly = hold != .inHistory
+            // At a tip whose changes only are in the parent's branch, the snapshot counts it merged
+            // there, as Delete does for a squashed tip.
             snapshot = try await RemovalContext(project: self, base: plan.parentBranch)
-                .snapshot(of: copy.path, mergedTip: nil)
+                .snapshot(of: copy.path, mergedTip: changesOnly ? going.head : nil)
         } catch {
             Self.log.error("Reading a copy for Clean up failed: \(String(describing: error), privacy: .private)")
             return .failed(String(describing: error))
@@ -261,14 +271,23 @@ extension ProjectStore {
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
             member.head == going.head, !member.busy.contains(where: \.needsConfirmation),
             member.branch == nil ? member.uniqueCommits == 0 : member.mergedIntoBase,
-            agentWorktrees[plan.parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy),
-            case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged))
+            agentWorktrees[plan.parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy)
         else { return .changed }
+        // `branch -d` refuses a branch git does not see merged: `-D` at this tip, verified again at the
+        // purge.
+        snapshot.squashedAtTip = changesOnly
+        guard case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged)) else {
+            return .changed
+        }
         let result = await services.worktrees.remove(
             plan: steps,
             in: project.root,
             preferences: app.preferences(for: project.root),
-            trash: TrashRequest(root: worktreeLayout?.root, batch: batch)
+            trash: TrashRequest(
+                root: worktreeLayout?.root,
+                batch: batch,
+                mergedInto: changesOnly ? plan.parentBranch : nil
+            )
         )
         app.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }

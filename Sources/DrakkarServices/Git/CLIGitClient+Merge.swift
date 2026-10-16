@@ -14,6 +14,12 @@ extension GitClient {
     /// file, as after a squash.
     package func holds(_ target: String, _ revision: String, in repository: URL) async throws -> Bool {
         if try await commitCount("\(target)..\(revision)", in: repository) == 0 { return true }
+        return try await holdsChanges(target, of: revision, in: repository)
+    }
+
+    /// Returns true when merging `revision` into `target` would change no file: commits missing from its
+    /// history whose changes it has anyway, as after a squash or a cherry-pick.
+    package func holdsChanges(_ target: String, of revision: String, in repository: URL) async throws -> Bool {
         let merged = try await checkMerge(revision, into: target, in: repository)
         guard merged.isClean, let tree = merged.tree else { return false }
         // A branch merged into itself writes its own tree: the tree `target` has now.

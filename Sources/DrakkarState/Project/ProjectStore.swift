@@ -109,6 +109,9 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
+    /// What git's trial merges said about branches whose commits a parent lacks, by both commits:
+    /// whether the parent has their changes anyway (``ProjectStore/hold(of:in:)``).
+    @ObservationIgnored var heldChanges: [HeldChangesKey: Bool] = [:]
     /// Workspaces being merged or removed right now, by normalized path.
     ///
     /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged

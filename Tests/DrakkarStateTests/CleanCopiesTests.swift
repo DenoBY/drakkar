@@ -283,4 +283,79 @@ struct CleanCopiesTests {
         #expect(detail.contains("wf_stuck-1 not deleted: "))
         #expect(detail.count > "wf_stuck-1 not deleted: ".count)
     }
+
+    // MARK: - Changes already in the parent
+
+    /// A copy `editor-fixes-test` with two commits whose changes main took as one squash commit.
+    private func squashedCopy(_ disk: DiskWorkspaces, project: ProjectStore) async throws -> URL {
+        let repo = disk.repo()
+        let base = try await head(of: repo, disk: disk)
+        let copy = try await disk.addClaudeCopy("editor-fixes-test", base: base, in: repo)
+        try disk.write("a.txt", "a\n", in: copy)
+        try await disk.commitAll("a", in: copy)
+        try disk.write("b.txt", "b\n", in: copy)
+        try await disk.commitAll("b", in: copy)
+        try await disk.git("merge", "--squash", "--quiet", "worktree-editor-fixes-test", in: repo)
+        try await disk.commitAll("editor fixes", in: repo)
+        await project.refreshGit()
+        await project.refreshBusy()
+        return copy
+    }
+
+    @Test("A copy squashed into main shows merged and goes; the purge deletes its branch")
+    func squashedCopyGoes() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let copy = try await squashedCopy(disk, project: project)
+
+        let row = try #require(project.agentWorktrees(of: project.main).first)
+        #expect(row.commitsAhead == 2)
+        #expect(row.changesInParent)
+        #expect(row.copyState == .merged)
+        #expect(project.cleanCopyCount(under: project.main.path) == 1)
+
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(names(plan.going) == ["editor-fixes-test"])
+        await project.runCleanup(plan)
+        #expect(!disk.exists(copy))
+        #expect(!(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo)).isEmpty)
+
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo).isEmpty)
+    }
+
+    @Test("A copy with a change main lacks is not clean, though its other commit was squashed into main")
+    func newChangeStays() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let copy = try await squashedCopy(disk, project: project)
+        try disk.write("c.txt", "c\n", in: copy)
+        try await disk.commitAll("c", in: copy)
+        await project.refreshBusy()
+
+        let row = try #require(project.agentWorktrees(of: project.main).first)
+        #expect(!row.changesInParent)
+        #expect(row.copyState == .unmerged(additions: row.additions, deletions: row.deletions))
+        #expect(project.cleanCopyCount(under: project.main.path) == 0)
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(plan.going.isEmpty)
+        #expect(disk.exists(copy))
+    }
+
+    @Test("The purge keeps a squashed copy's branch once main dropped the squash")
+    func revertedSquashKeepsBranch() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let copy = try await squashedCopy(disk, project: project)
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        await project.runCleanup(plan)
+        #expect(!disk.exists(copy))
+
+        try await disk.git("revert", "--no-edit", "--quiet", "HEAD", in: repo)
+        await disk.app.trash.purgeWaiting()
+        #expect(!(try await disk.git("branch", "--list", "worktree-editor-fixes-test", in: repo)).isEmpty)
+    }
 }
