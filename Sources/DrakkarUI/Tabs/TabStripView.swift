@@ -29,6 +29,24 @@ private enum StripMetrics {
     static let closeIcon: CGFloat = 12
     static let closeGap: CGFloat = 6
     static let closeRightPadding: CGFloat = 8
+    /// How long the other tabs take to slide aside for a dragged one, and the dropped one to settle,
+    /// as a browser's tab strip does.
+    static let slideDuration: TimeInterval = 0.15
+}
+
+/// A tab being dragged along the strip to a new place.
+private struct TabDrag {
+    let tab: TabModel
+    /// Where along the tab the mouse holds it.
+    let grip: CGFloat
+    /// The tab's place in the strip when the drag began, where Esc returns it.
+    let origin: Int
+    /// The left edge of the dragged tab, following the mouse.
+    var x: CGFloat
+    /// The place in the strip it would drop at.
+    var target: Int
+    /// True once the mouse is up and the tab slides into its place.
+    var isSettling = false
 }
 
 /// The tabs of a project above its panes: tab buttons, "+" for a new tab and split buttons.
@@ -44,6 +62,7 @@ package final class TabStripView: Surface {
     /// The tab a dragged pane rests on and how far its wait to open has gone, from 0 to 1.
     private var hoverProgress: (tab: UUID, fraction: CGFloat)?
     private let dropMarker = PaneDropMarker()
+    private var tabDrag: TabDrag?
     private var loop: ObservationLoop?
 
     init(project: ProjectStore, hooks: WindowHooks) {
@@ -76,6 +95,7 @@ package final class TabStripView: Surface {
             button.onSelect = { [weak project] in project?.activate(tab) }
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
             button.onClose = { [weak project] in project?.requestClose(tab) }
+            button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
             addSubview(button)
             return button
         }
@@ -83,7 +103,166 @@ package final class TabStripView: Surface {
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
         applyPaneDrag()
+        if let tabDrag, let button = tabButtons.first(where: { $0.tab === tabDrag.tab }) {
+            // Above the others it slides over; the buttons are made again on every change.
+            addSubview(button)
+        }
         needsLayout = true
+    }
+
+    // MARK: - Dragging a tab
+
+    /// Follows a press on a tab: a move of more than a few points along the strip drags the tab to a
+    /// new place in its group, Esc puts it back; a press that does not move is the click that
+    /// already selected it.
+    private func trackPress(on tab: TabModel, from mouseDown: NSEvent) {
+        guard let window, tabDrag == nil else { return }
+        let press = convert(mouseDown.locationInWindow, from: nil).x
+        // A loop of its own, as the pane drag: the strip is the whole drop target and Esc must cancel.
+        while true {
+            guard
+                let event = window.nextEvent(
+                    matching: [.leftMouseDragged, .leftMouseUp, .keyDown],
+                    until: .distantFuture,
+                    inMode: .eventTracking,
+                    dequeue: true
+                )
+            else { continue }
+            if handle(event, pressing: tab, at: press) { return }
+        }
+    }
+
+    /// Handles one event of a press on `tab` that began at `press`; true when the press is over.
+    private func handle(_ event: NSEvent, pressing tab: TabModel, at press: CGFloat) -> Bool {
+        let x = convert(event.locationInWindow, from: nil).x
+        switch event.type {
+        case .leftMouseDragged:
+            if tabDrag == nil, abs(x - press) > PaneDragMetrics.threshold { beginTabDrag(of: tab, pressedAt: press) }
+            if tabDrag != nil { followTabDrag(to: x) }
+            return false
+        case .leftMouseUp:
+            if tabDrag != nil { settleTabDrag(commit: true) }
+            return true
+        case .keyDown where event.keyCode == PaneDragMetrics.escapeKey && tabDrag != nil:
+            settleTabDrag(commit: false)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Starts dragging `tab`, unless it is alone in its group and has nowhere to go.
+    private func beginTabDrag(of tab: TabModel, pressedAt x: CGFloat) {
+        guard let span = project?.stripSpan(of: tab), span.count > 1,
+            let index = tabButtons.firstIndex(where: { $0.tab === tab })
+        else { return }
+        let frame = tabButtons[index].frame
+        tabDrag = TabDrag(tab: tab, grip: x - frame.minX, origin: index, x: frame.minX, target: index)
+        addSubview(tabButtons[index])
+    }
+
+    /// Moves the dragged tab under the mouse at `x`, within its group, and slides the others aside
+    /// when the place it would drop at changes.
+    private func followTabDrag(to x: CGFloat) {
+        guard var drag = tabDrag, let span = project?.stripSpan(of: drag.tab), span.upperBound < tabButtons.count,
+            let index = tabButtons.firstIndex(where: { $0.tab === drag.tab })
+        else { return }
+        let natural = naturalTabFrames()
+        let width = natural[index].width
+        let lowest = natural[span.lowerBound].minX
+        let highest = natural[span.upperBound].maxX - width
+        drag.x = min(max(x - drag.grip, lowest), max(lowest, highest))
+        // The dragged tab passes another once its middle is past the middle of the room both take.
+        var start = lowest
+        var target = span.lowerBound
+        for other in span where other != index {
+            let otherWidth = natural[other].width
+            if drag.x + width / 2 > start + (otherWidth + width) / 2 { target += 1 }
+            start += otherWidth
+        }
+        let moved = target != drag.target
+        drag.target = target
+        tabDrag = drag
+        placeTabs(animated: moved)
+    }
+
+    /// Ends the drag: the tab slides into the place it is dropped at, or back where it was, and the
+    /// new order goes to the project once it is there.
+    private func settleTabDrag(commit: Bool) {
+        guard var drag = tabDrag else { return }
+        if !commit { drag.target = drag.origin }
+        drag.isSettling = true
+        tabDrag = drag
+        let frames = tabFrames()
+        let tab = drag.tab
+        let target = drag.target
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = StripMetrics.slideDuration
+            for (button, frame) in zip(tabButtons, frames) { button.animator().frame = frame }
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, let current = self.tabDrag, current.tab === tab, current.isSettling else { return }
+                self.tabDrag = nil
+                self.project?.moveTab(tab, to: target)
+                self.needsLayout = true
+            }
+        }
+    }
+
+    /// Lays the tabs out for the drag; the others slide when `animated`.
+    private func placeTabs(animated: Bool) {
+        let frames = tabFrames()
+        for (button, frame) in zip(tabButtons, frames) where button.frame != frame {
+            if animated, button.tab !== tabDrag?.tab {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = StripMetrics.slideDuration
+                    button.animator().frame = frame
+                }
+            } else {
+                button.frame = frame
+            }
+        }
+    }
+
+    /// Frames of the tab buttons as the strip lays them out, one after another.
+    private func naturalTabFrames() -> [NSRect] {
+        let height = bounds.height - 1
+        let available = tabsRight - StripMetrics.newButtonRoom
+        var x: CGFloat = 0
+        return tabButtons.map { button in
+            let width = min(button.fittingWidth, max(StripMetrics.squeezedTabWidth, available - x))
+            defer { x += width }
+            return NSRect(x: x, y: 0, width: width, height: height)
+        }
+    }
+
+    /// Frames of the tab buttons: during a drag the dragged one where the mouse holds it (or, settling,
+    /// in its new place) and the others in order around its place.
+    private func tabFrames() -> [NSRect] {
+        let natural = naturalTabFrames()
+        guard let drag = tabDrag, let index = tabButtons.firstIndex(where: { $0.tab === drag.tab }),
+            drag.target < natural.count
+        else { return natural }
+        var order = Array(natural.indices)
+        order.remove(at: index)
+        order.insert(index, at: drag.target)
+        var frames = natural
+        var x: CGFloat = 0
+        for slot in order {
+            frames[slot].origin.x = x
+            x += natural[slot].width
+        }
+        if !drag.isSettling { frames[index].origin.x = drag.x }
+        return frames
+    }
+
+    /// Previews a drag of `tab` moved `offset` points along the strip, for the window harness.
+    package func previewTabDrag(of tab: TabModel, by offset: CGFloat) {
+        layoutSubtreeIfNeeded()
+        guard let button = tabButtons.first(where: { $0.tab === tab }) else { return }
+        let x = button.frame.midX
+        beginTabDrag(of: tab, pressedAt: x)
+        followTabDrag(to: x + offset)
     }
 
     // MARK: - Dragging a pane
@@ -188,6 +367,11 @@ package final class TabStripView: Surface {
         }
     }
 
+    /// The left edge of the split buttons, where the room for tabs and "+" ends.
+    private var tabsRight: CGFloat {
+        bounds.width - DesignTokens.Space.s8 - 2 * (StripMetrics.splitWidth + DesignTokens.Space.s2)
+    }
+
     override package func layout() {
         super.layout()
         typealias Dims = StripMetrics
@@ -199,13 +383,10 @@ package final class TabStripView: Surface {
             button.frame = NSRect(x: right - Dims.splitWidth, y: buttonTop, width: Dims.splitWidth, height: Dims.button)
             right -= Dims.splitWidth + DesignTokens.Space.s2
         }
-        var x: CGFloat = 0
-        let available = right - Dims.newButtonRoom
-        for button in tabButtons {
-            let width = min(button.fittingWidth, max(Dims.squeezedTabWidth, available - x))
-            button.frame = NSRect(x: x, y: 0, width: width, height: height)
-            x += width
-        }
+        let frames = tabFrames()
+        for (button, frame) in zip(tabButtons, frames) { button.frame = frame }
+        // "+" stays after the tabs, wherever the dragged one is.
+        let x = naturalTabFrames().last?.maxX ?? 0
         newButton.frame = NSRect(
             x: x + Dims.newGap,
             y: (height - Dims.newHeight) / 2,
@@ -331,6 +512,8 @@ private final class TabButton: Surface {
     var onMenu: ((NSPoint) -> Void)?
     /// The × or a middle click: closes the tab as its menu's Close tab does.
     var onClose: (() -> Void)?
+    /// A press that selected the tab; the strip follows it to drag the tab.
+    var onPress: ((NSEvent) -> Void)?
     let tab: TabModel
     private weak var project: ProjectStore?
     private let icon: NSView
@@ -518,7 +701,9 @@ private final class TabButton: Surface {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if renameField == nil { onSelect?() }
+        guard renameField == nil else { return }
+        onSelect?()
+        onPress?(event)
     }
 
     override func otherMouseUp(with event: NSEvent) {

@@ -424,4 +424,45 @@ extension ProjectStore {
         tab.rename(trimmed)
         app?.scheduleSave()
     }
+
+    // MARK: - Order
+
+    /// The strip positions a tab can be dragged to: those of the tabs in its group.
+    ///
+    /// The strip groups the main checkout's tabs, then each workspace's in sidebar order, then the
+    /// rest (``orderedTabs``), and the saved layout keeps the order only within a copy, so a tab
+    /// moves among its own group. `nil` when the tab is not in the strip.
+    package func stripSpan(of tab: TabModel) -> ClosedRange<Int>? {
+        let open = openTabs
+        guard open.contains(where: { $0 === tab }) else { return nil }
+        let group = stripGroup(of: tab)
+        let members = open.indices.filter { stripGroup(of: open[$0]) == group }
+        guard let first = members.first, let last = members.last else { return nil }
+        return first...last
+    }
+
+    /// Moves a tab to `index` of ``openTabs``, kept within its group (``stripSpan(of:)``).
+    ///
+    /// Tabs in the background keep their place among the others; the order is saved with the layout.
+    package func moveTab(_ tab: TabModel, to index: Int) {
+        let open = openTabs
+        guard let from = open.firstIndex(where: { $0 === tab }), let span = stripSpan(of: tab) else { return }
+        let target = min(max(index, span.lowerBound), span.upperBound)
+        guard target != from else { return }
+        let neighbor = open[target]
+        var reordered = tabs
+        reordered.removeAll { $0 === tab }
+        guard let at = reordered.firstIndex(where: { $0 === neighbor }) else { return }
+        reordered.insert(tab, at: target > from ? at + 1 : at)
+        tabs = reordered
+        app?.scheduleSave()
+    }
+
+    /// The copy whose terminal tabs `tab` is grouped with in the strip; `nil` for the group at the
+    /// end (custom tabs, agents' and external copies).
+    private func stripGroup(of tab: TabModel) -> URL? {
+        guard tab.content == .panes else { return nil }
+        let path = tab.workspacePath
+        return path == main.path || workspaces.contains(where: { $0.path == path }) ? path : nil
+    }
 }

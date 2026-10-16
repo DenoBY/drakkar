@@ -13,8 +13,9 @@ import Foundation
 /// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
-/// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
-/// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
+/// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
+/// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
+/// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
 /// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
 /// (the same with Clean up's confirmation open), wssettings, wssettings-repo, runsetup, setupskipped,
@@ -213,6 +214,10 @@ final class WindowHarness {
             await showWorktrees(project, open: state != "worktrees")
             return
         }
+        if state == "tabdrag" {
+            await dragTab(project)
+            return
+        }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
         if let controller = anyController, let window = controller.window,
             await movePane(state, project: project, controller: controller, window: window)
@@ -225,6 +230,19 @@ final class WindowHarness {
         }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
+    }
+
+    /// The main checkout's claude tab dragged most of the way over a shell tab, which slid aside.
+    private func dragTab(_ project: ProjectStore) async {
+        if project.mainTabs.count < 2 { project.newTab(.shell) }
+        guard let claude = project.mainTabs.first else { return }
+        project.activate(claude)
+        await settle()
+        for window in NSApp.windows {
+            for area in views(of: WorkspacesArea.self, in: window.contentView) where !area.isHiddenOrHasHiddenAncestor {
+                area.tabStrip.previewTabDrag(of: claude, by: 110)
+            }
+        }
     }
 
     /// ring-buffer's folder goes missing while its tab runs; the copies' activity is read as when a
