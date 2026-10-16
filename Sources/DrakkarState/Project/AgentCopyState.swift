@@ -7,20 +7,30 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     package var uncommitted: Int?
     /// Commits no other branch has; `nil` until read or for a detached copy.
     package var uniqueCommits: Int?
+    /// Commits the parent's branch lacks, even when another branch holds them; `nil` until read.
+    package var commitsAhead: Int?
     /// Lines added and removed against the parent's branch, uncommitted ones included.
     package var additions: Int
     package var deletions: Int
 
-    package init(uncommitted: Int? = nil, uniqueCommits: Int? = nil, additions: Int = 0, deletions: Int = 0) {
+    package init(
+        uncommitted: Int? = nil,
+        uniqueCommits: Int? = nil,
+        commitsAhead: Int? = nil,
+        additions: Int = 0,
+        deletions: Int = 0
+    ) {
         self.uncommitted = uncommitted
         self.uniqueCommits = uniqueCommits
+        self.commitsAhead = commitsAhead
         self.additions = additions
         self.deletions = deletions
     }
 
-    /// True when removing the copy would lose something.
+    /// True when the copy holds something its parent lacks: Clean up keeps it.
     package var exists: Bool {
-        (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || additions > 0 || deletions > 0
+        (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0 || additions > 0
+            || deletions > 0
     }
 }
 

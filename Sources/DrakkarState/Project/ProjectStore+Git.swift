@@ -52,6 +52,13 @@ extension ProjectStore {
             await assignMissingPorts()
             await app?.verifyLinks(touching: project.root)
             await refreshCounts()
+            // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:
+            // copies never checked, on opening the project or new since, get it now; the others when
+            // their row opens or Clean up asks, as the check walks the user's processes.
+            let unchecked = agentWorktrees.values.contains {
+                $0.contains { $0.availability == .present && $0.busyReasons == nil }
+            }
+            if unchecked { await refreshBusy() }
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
         }

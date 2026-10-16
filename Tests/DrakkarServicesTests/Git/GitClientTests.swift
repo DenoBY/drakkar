@@ -78,6 +78,28 @@ struct GitClientTests {
         #expect(branch == [DiffStat(path: "a.txt", additions: 2, deletions: 1)])
     }
 
+    @Test("The branch since its base counts after criss-cross merges, where --merge-base refuses")
+    func numstatAfterCrissCross() async throws {
+        let repo = try await TempRepository()
+        try repo.write("init.txt", "init\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try repo.write("b.txt", "b\n")
+        try await repo.commitAll("b")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("a.txt", "a\n")
+        let onMain = try await repo.commitAll("a")
+        try await repo.git("merge", "--quiet", "--no-edit", "feature")
+        try await repo.git("switch", "--quiet", "feature")
+        try await repo.git("merge", "--quiet", "--no-edit", onMain)
+        try repo.write("c.txt", "c\nc\n")
+        try await repo.commitAll("c")
+        await #expect(throws: (any Error).self) { try await repo.git("diff", "--merge-base", "main") }
+
+        let stats = try await git.numstat(.sinceMergeBase(base: "main"), paths: [], in: repo.url)
+        #expect(stats.contains(DiffStat(path: "c.txt", additions: 2, deletions: 0)))
+    }
+
     @Test("Diff of the working tree works before the first commit")
     func diffWithoutCommits() async throws {
         let repo = try await TempRepository()
