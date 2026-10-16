@@ -12,6 +12,28 @@ package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event
 /// named none) and returns Drakkar's line for it, ANSI colours included.
 package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: ClaudeStatusLine) async -> String
 
+/// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
+package struct FlowCheckRequest: Sendable, Hashable {
+    /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
+    package var agentID: String?
+    /// The flow's slug, from the `flow` query item.
+    package var flow: String
+    /// The line's id, from the `line` query item.
+    package var line: String
+    /// The hook's JSON input as Claude Code sent it.
+    package var body: Data
+
+    package init(agentID: String?, flow: String, line: String, body: Data) {
+        self.agentID = agentID
+        self.flow = flow
+        self.line = line
+        self.body = body
+    }
+}
+
+/// Runs the check of a flow line and returns the hook's JSON output, `nil` for an empty reply.
+package typealias FlowCheckProvider = @Sendable (FlowCheckRequest) async -> Data?
+
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
@@ -40,6 +62,9 @@ package protocol HookServer: Sendable {
     /// Sets who takes the status line input `StatusLineScript` posts and renders the line; until then
     /// the reply is empty.
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async
+
+    /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
+    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
 }
 
 /// Why the hook server is not running.
@@ -56,6 +81,12 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
 /// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
 /// with Drakkar's line as plain text.
+///
+/// `POST /flow?flow=<slug>&line=<id>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
+/// answers with its decision. It is not a hook event: nothing reaches `events`. A check may run a test
+/// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
+/// and once its head is read it moves to a pool of its own: busy checks never take the slots status
+/// hooks need.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -63,9 +94,12 @@ package actor LocalHookServer: HookServer {
     private let continuation: AsyncStream<HookEvent>.Continuation
     private let token: String
     private let slots: ConnectionSlots
+    private let flowSlots: ConnectionSlots
     private let contexts = SessionContextSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
+    private let flowChecks = FlowCheckSource()
+    private let timing: HookServerTiming
     private let version: String
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
@@ -77,11 +111,21 @@ package actor LocalHookServer: HookServer {
     /// - Parameters:
     ///   - token: Secret the requests must carry; a fresh random one by default.
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
+    ///   - maxFlowChecks: Flow checks answered at once, apart from `maxConnections`; more get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
-    package init(token: String = LocalHookServer.makeToken(), maxConnections: Int = 32, version: String = "0.0.0") {
+    ///   - timing: How long requests and answers may take.
+    package init(
+        token: String = LocalHookServer.makeToken(),
+        maxConnections: Int = 32,
+        maxFlowChecks: Int = 16,
+        version: String = "0.0.0",
+        timing: HookServerTiming = HookServerTiming()
+    ) {
         self.token = token
         self.version = version
+        self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
+        flowSlots = ConnectionSlots(limit: maxFlowChecks)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
     }
 
@@ -121,16 +165,20 @@ package actor LocalHookServer: HookServer {
             continuation: continuation,
             contexts: contexts,
             statusLines: statusLines,
-            mcp: MCPResponder(tools: mcpTools, serverVersion: version)
+            flowChecks: flowChecks,
+            mcp: MCPResponder(tools: mcpTools, serverVersion: version),
+            timing: timing
         )
         let queue = self.queue
         let slots = self.slots
+        let flowSlots = self.flowSlots
         listener.newConnectionHandler = { connection in
             guard slots.acquire() else {
                 connection.cancel()
                 return
             }
-            HookConnection(connection: connection, handler: handler, slots: slots).start(on: queue)
+            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), flowSlots: flowSlots)
+                .start(on: queue)
         }
         let port = try await Self.waitUntilReady(listener, on: queue)
         // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
@@ -168,6 +216,15 @@ package actor LocalHookServer: HookServer {
 
     package func provideStatusLine(_ provider: @escaping StatusLineProvider) {
         statusLines.set(provider)
+    }
+
+    package func provideFlowChecks(_ provider: @escaping FlowCheckProvider) {
+        flowChecks.set(provider)
+    }
+
+    /// Flow checks being answered now.
+    nonisolated var openFlowChecks: Int {
+        flowSlots.count
     }
 
     package func stop() {
@@ -232,6 +289,7 @@ enum Route: String, Sendable {
     case hook = "/hook"
     case mcp = "/mcp"
     case statusLine = "/statusline"
+    case flow = "/flow"
 
     /// The route of a request target, the query left out; `nil` for any other path.
     init?(target: String) {
@@ -248,11 +306,15 @@ struct RequestHandler: Sendable {
     let continuation: AsyncStream<HookEvent>.Continuation
     let contexts: SessionContextSource
     let statusLines: StatusLineSource
+    let flowChecks: FlowCheckSource
     let mcp: MCPResponder
+    let timing: HookServerTiming
 
     /// What to answer a request with.
     enum Reply: Sendable, Hashable {
         case status(HTTPStatus)
+        /// A flow line's check; the reply is its decision, given within `deadline`.
+        case flow(FlowCheckRequest, deadline: Duration)
         /// A session or subagent started in the pane `agentID` (`event` is `.sessionStart` or
         /// `.subagentStart`); the reply may carry context for it.
         case sessionStart(agentID: String, event: HookEvent.Name)
@@ -282,6 +344,10 @@ struct RequestHandler: Sendable {
             return .mcp(request)
         }
         let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
+        if route == .flow {
+            // Not a hook event of the agent: the line's own hook, so `events` never sees it.
+            return flowCheck(request, agentID: agent)
+        }
         if route == .statusLine {
             guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
             return .statusLine(agentID: agent, status: status)
@@ -300,6 +366,25 @@ struct RequestHandler: Sendable {
             Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
             return .status(.badRequest)
         }
+    }
+
+    /// A `/flow` request with its flow, line and deadline from the query; 400 without a flow or line.
+    ///
+    /// The deadline is the `limit` the line's hook names (its whole budget, `FlowLine.checkBudget`),
+    /// at most the longest budget a line can have, plus `HookServerTiming.flowCheckMargin`; without
+    /// one, the default limit.
+    func flowCheck(_ request: HTTPRequest, agentID: String?) -> Reply {
+        let items = URLComponents(string: "http://localhost" + request.head.path)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        guard let flow = value("flow"), let line = value("line") else { return .status(.badRequest) }
+        let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
+        let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
+        return .flow(
+            FlowCheckRequest(agentID: agentID, flow: flow, line: line, body: request.body),
+            deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
+        )
     }
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
@@ -357,6 +442,23 @@ final class StatusLineSource: Sendable {
     }
 }
 
+/// The flow check provider, set once the app store is ready and read by every connection.
+final class FlowCheckSource: Sendable {
+    private let provider = Mutex<FlowCheckProvider?>(nil)
+
+    func set(_ provider: @escaping FlowCheckProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    /// The check's decision as the hook's JSON output; empty until a provider is set.
+    func response(to request: FlowCheckRequest) async -> Data {
+        guard let provider = provider.withLock({ $0 }), let output = await provider(request) else {
+            return HTTPStatus.ok.response
+        }
+        return HTTPStatus.ok.response(json: output)
+    }
+}
+
 /// The provider of session context, set once the app store is ready and read by every connection.
 final class SessionContextSource: Sendable {
     private let provider = Mutex<SessionContextProvider?>(nil)
@@ -402,48 +504,99 @@ final class ConnectionSlots: Sendable {
     }
 }
 
+/// The slot one connection holds: in the general pool until a `/flow` head moves it to the checks' pool.
+final class HeldSlot: Sendable {
+    private let pool: Mutex<ConnectionSlots>
+
+    /// Holds a slot already acquired in `pool`.
+    init(_ pool: ConnectionSlots) {
+        self.pool = Mutex(pool)
+    }
+
+    /// Takes a slot in `other` and gives back the one held; `false` when `other` is full, and the
+    /// held slot stays.
+    func move(to other: ConnectionSlots) -> Bool {
+        pool.withLock { pool in
+            guard other.acquire() else { return false }
+            pool.release()
+            pool = other
+            return true
+        }
+    }
+
+    func release() {
+        pool.withLock { $0.release() }
+    }
+}
+
+/// How long the hook server waits for requests and their answers.
+package struct HookServerTiming: Sendable, Hashable {
+    /// How long after the connection opened a request must be read in full and answered.
+    ///
+    /// A hook's reply not sent by then is dropped too; MCP calls and flow checks have deadlines of their own.
+    package var requestTimeout: Duration
+    /// How much longer than its line's time limit a flow check may take to answer: the runner stops
+    /// the command at the limit and then needs a moment to reply.
+    package var flowCheckMargin: Duration
+
+    package init(requestTimeout: Duration = .seconds(10), flowCheckMargin: Duration = .seconds(5)) {
+        self.requestTimeout = requestTimeout
+        self.flowCheckMargin = flowCheckMargin
+    }
+}
+
 /// One accepted connection: reads a request, answers, closes.
 private final class HookConnection: Sendable {
-    /// A request that is not read in full this long after the connection opened is dropped; so is
-    /// a hook's reply that is not sent by then.
-    private static let requestTimeout = DispatchTimeInterval.seconds(10)
     /// How long a read MCP request may take to answer: `create_workspaces` adds worktrees.
     private static let toolTimeout = DispatchTimeInterval.seconds(120)
     private static let readSize = 64 * 1024
 
     private let connection: NWConnection
     private let handler: RequestHandler
-    private let slots: ConnectionSlots
+    private let slot: HeldSlot
     private let reader: Mutex<HTTPRequestReader>
-    /// Set once an MCP request is read, so the request timeout leaves its answer to `toolTimeout`.
-    private let answeringTool = Mutex(false)
+    /// Set once an MCP request or a flow check is read, so the request timeout leaves its answer to
+    /// the deadline of its own.
+    private let answeringLong = Mutex(false)
 
-    init(connection: NWConnection, handler: RequestHandler, slots: ConnectionSlots) {
+    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, flowSlots: ConnectionSlots) {
         self.connection = connection
         self.handler = handler
-        self.slots = slots
-        reader = Mutex(HTTPRequestReader(check: handler.check))
+        self.slot = slot
+        reader = Mutex(
+            HTTPRequestReader(check: { head in
+                if let refused = handler.check(head) { return refused }
+                // Checked and authorised: a flow check gives its general slot back for one of its pool.
+                guard Route(target: head.path) == .flow else { return nil }
+                return slot.move(to: flowSlots) ? nil : .serviceUnavailable
+            })
+        )
     }
 
     func start(on queue: DispatchQueue) {
-        let slots = self.slots
+        let slot = self.slot
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .failed, .waiting:
                 self?.connection.cancel()
             case .cancelled:
                 // Delivered once per connection, whatever ended it.
-                slots.release()
+                slot.release()
             default:
                 break
             }
         }
         connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.requestTimeout) { [weak self] in
-            guard let self, !self.answeringTool.withLock({ $0 }) else { return }
+        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(handler.timing.requestTimeout)) { [weak self] in
+            guard let self, !self.answeringLong.withLock({ $0 }) else { return }
             self.connection.cancel()
         }
         receive(on: queue)
+    }
+
+    private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return .milliseconds(Int(seconds) * 1000 + Int(attoseconds / 1_000_000_000_000_000))
     }
 
     private func receive(on queue: DispatchQueue) {
@@ -469,13 +622,24 @@ private final class HookConnection: Sendable {
                             self.respond(await source.response(agentID: agentID, status: status))
                         }
                     case .mcp(let request):
-                        self.answeringTool.withLock { $0 = true }
+                        self.answeringLong.withLock { $0 = true }
                         queue.asyncAfter(deadline: .now() + Self.toolTimeout) { [weak self] in
                             self?.connection.cancel()
                         }
                         let responder = self.handler.mcp
                         Task {
                             self.respond(await responder.response(to: request))
+                        }
+                    case .flow(let request, let deadline):
+                        self.answeringLong.withLock { $0 = true }
+                        let source = self.handler.flowChecks
+                        let check = Task {
+                            self.respond(await source.response(to: request))
+                        }
+                        // Past the deadline Claude Code is about to give up: stop the check's command too.
+                        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
+                            check.cancel()
+                            self?.connection.cancel()
                         }
                     }
                     return

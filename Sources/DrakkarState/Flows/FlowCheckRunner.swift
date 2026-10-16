@@ -1,0 +1,239 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import os
+
+/// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
+///
+/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only. The line runs
+/// only when the pane's project follows that flow and the line is enabled and allowed, checked on
+/// every request and again after its command: turning a line off works at once, without waiting for
+/// the plugins to be rebuilt.
+///
+/// A command runs as `/bin/sh -c <command>` (one argument, never spliced into another command line)
+/// in the pane's workspace folder, with the hook's JSON input on stdin and without `DRAKKAR_TOKEN`;
+/// an after-tool check gets the edited file in `$FILE`. It is stopped at the line's time limit.
+final class FlowCheckRunner {
+    weak var app: AppStore?
+
+    private let git: any GitClient
+    private let commands: any ProcessRunner
+    /// Trees of the working copies when the user sent the last message, by session id, then folder.
+    private var snapshots: [String: [String: String]] = [:]
+    /// Session ids of ``snapshots``, oldest first.
+    private var snapshotOrder: [String] = []
+
+    /// How many sessions keep a snapshot; the oldest goes first.
+    static let maxSnapshots = 64
+    /// How long reading the trees of all folders may take; tests shorten it.
+    var snapshotLimit = FlowLine.snapshotLimit
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+
+    init(git: any GitClient, commands: any ProcessRunner) {
+        self.git = git
+        self.commands = commands
+    }
+
+    /// Answers a flow line's hook.
+    ///
+    /// - Returns: The hook's JSON output, `nil` for an empty reply: the line does not apply, may not
+    ///   run, or has nothing to say.
+    func reply(to request: FlowCheckRequest) async -> Data? {
+        guard let input = FlowHookInput(json: request.body), let target = target(of: request) else { return nil }
+        let decision = await decide(target, input: input, body: request.body)
+        // Re-check after await: the line may have been turned off or changed while its command ran.
+        guard let current = self.target(of: request), current.line == target.line else { return nil }
+        return decision.output(for: input)
+    }
+
+    // MARK: - Deciding
+
+    /// A line that may run, and where.
+    private struct Target {
+        let line: FlowLine
+        /// The pane's workspace folder.
+        let folder: URL
+        /// The folder and the other repositories of a linked workspace (`--add-dir`).
+        let folders: [URL]
+    }
+
+    private func target(of request: FlowCheckRequest) -> Target? {
+        guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
+            let line = app.flows.runnableLine(
+                request.line,
+                inFlow: request.flow,
+                forProject: place.project.project.root
+            )
+        else { return nil }
+        let folder = place.tab.workspacePath
+        return Target(line: line, folder: folder, folders: [folder] + place.project.linkedDirectories(of: place.tab))
+    }
+
+    private func decide(_ target: Target, input: FlowHookInput, body: Data) async -> FlowDecision {
+        let line = target.line
+        switch (line.kind, input.event) {
+        case (.messageCommand(let command), .userPromptSubmit):
+            let result = await run(command.command, line: line, in: target.folder, input: body)
+            return .messageOutput(title: line.title, command: command.command, result: result)
+        case (.finishCheck(let check), .userPromptSubmit):
+            if check.condition == .filesChanged {
+                await snapshot(session: input.sessionID, folders: target.folders)
+            }
+            return .proceed
+        case (.finishCheck(let check), .stop):
+            return await finish(check, target, input: input, body: body)
+        case (.toolCheck(let check), let event) where Self.event(of: check.timing) == event:
+            switch check.action {
+            case .command(let command):
+                let file = check.timing == .before ? nil : input.filePath
+                let result = await run(command, line: line, in: target.folder, input: body, file: file)
+                return .check(title: line.title, command: command, result: result)
+            case .reminder(let text):
+                return .context(text)
+            }
+        case (.roleDone(let done), .subagentStop):
+            guard !input.stopHookActive, input.agentType == "\(FlowPluginWriter.pluginName):\(done.role)" else {
+                return .proceed
+            }
+            let result = await run(done.command, line: line, in: target.folder, input: body)
+            return .check(title: line.title, command: done.command, result: result)
+        default:
+            return .proceed
+        }
+    }
+
+    /// A check before finishing: at most once per reply, and only on changed files when it says so.
+    private func finish(_ check: FlowFinishCheck, _ target: Target, input: FlowHookInput, body: Data) async
+        -> FlowDecision
+    {
+        guard !input.stopHookActive else { return .proceed }
+        if check.condition == .filesChanged, await !changed(session: input.sessionID, folders: target.folders) {
+            return .proceed
+        }
+        switch check.action {
+        case .command(let command):
+            let result = await run(command, line: target.line, in: target.folder, input: body)
+            return .check(title: target.line.title, command: command, result: result)
+        case .handTo(let role, let message):
+            return .handTo(role: role, message: message)
+        case .reminder(let text):
+            return .context(text)
+        }
+    }
+
+    private static func event(of timing: FlowToolCheck.Timing) -> HookEvent.Name {
+        switch timing {
+        case .before: .preToolUse
+        case .after: .postToolUse
+        case .afterFailure: .postToolUseFailure
+        }
+    }
+
+    // MARK: - Commands
+
+    /// Runs `command` for `line` within the line's time limit.
+    ///
+    /// - Parameters:
+    ///   - command: The command as the user wrote it, run by `/bin/sh -c`.
+    ///   - line: The line, for its time limit.
+    ///   - folder: The working directory.
+    ///   - input: The hook's JSON input, written to the command's stdin.
+    ///   - file: The file the tool call touched, as `$FILE`.
+    /// - Returns: How the command ended.
+    private func run(
+        _ command: String,
+        line: FlowLine,
+        in folder: URL,
+        input: Data,
+        file: String? = nil
+    ) async -> FlowCommandResult {
+        let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
+        var request = ProcessRequest(
+            executable: "/bin/sh",
+            arguments: ["-c", command],
+            currentDirectory: folder,
+            environment: file.map { ["FILE": $0] } ?? [:],
+            input: input,
+            timeout: limit
+        )
+        request.removedEnvironment = [ClaudeEnvironment.token]
+        request.stopsProcessGroup = true
+        do {
+            let result = try await commands.run(request)
+            return .finished(
+                status: result.status,
+                output: FlowCommandResult.tail(stdout: result.stdout, stderr: result.stderr)
+            )
+        } catch ProcessError.timedOut {
+            return .timedOut(after: limit)
+        } catch is CancellationError {
+            // The server's deadline passed: nobody reads the decision any more.
+            return .notStarted(reason: "cancelled")
+        } catch {
+            Self.log.error("A flow check's command did not run: \(String(describing: error), privacy: .private)")
+            return .notStarted(reason: String(describing: error))
+        }
+    }
+
+    // MARK: - Files changed in the reply
+
+    /// Remembers the trees of `folders` as the reply of `session` starts.
+    private func snapshot(session: String, folders: [URL]) async {
+        guard !session.isEmpty else { return }
+        // A snapshot that did not finish in time is none: the reply then counts as changed.
+        snapshots[session] = await trees(of: folders)
+        snapshotOrder.removeAll { $0 == session }
+        snapshotOrder.append(session)
+        while snapshotOrder.count > Self.maxSnapshots {
+            snapshots[snapshotOrder.removeFirst()] = nil
+        }
+    }
+
+    /// Whether a file in `folders` changed since the snapshot of `session`; true without one or
+    /// when the trees cannot be read in time, as nothing tells it did not.
+    private func changed(session: String, folders: [URL]) async -> Bool {
+        guard let before = snapshots[session], let now = await trees(of: folders) else { return true }
+        return folders.contains { folder in
+            let key = PathKey.normalized(folder)
+            guard let old = before[key], let new = now[key] else { return true }
+            return old != new
+        }
+    }
+
+    /// The tree of each folder, by normalized path; a folder git cannot read is left out.
+    ///
+    /// - Returns: `nil` when the folders together take longer than ``snapshotLimit``, which is part
+    ///   of the line's budget the hook server and Claude Code wait for.
+    private func trees(of folders: [URL]) async -> [String: String]? {
+        let git = self.git
+        let reading = Task { () -> [String: String]? in
+            var trees: [String: String] = [:]
+            for folder in folders {
+                do {
+                    trees[PathKey.normalized(folder)] = try await git.worktreeTree(in: folder)
+                } catch {
+                    if Task.isCancelled { return nil }
+                    Self.log.error("Snapshot of a working copy failed: \(String(describing: error), privacy: .private)")
+                }
+            }
+            return Task.isCancelled ? nil : trees
+        }
+        let limit = snapshotLimit
+        let deadline = Task {
+            try? await Task.sleep(for: limit)
+            reading.cancel()
+        }
+        defer { deadline.cancel() }
+        // The server's deadline cancels the caller; the reading stops with it.
+        let trees = await withTaskCancellationHandler {
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+        if trees == nil {
+            Self.log.warning("Snapshot of the working copies took too long; the reply counts as changed")
+        }
+        return trees
+    }
+}

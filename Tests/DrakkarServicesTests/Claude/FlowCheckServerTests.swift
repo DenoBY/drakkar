@@ -1,0 +1,144 @@
+import DrakkarCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarServices
+
+/// Holds callers until it is opened.
+private actor Gate {
+    private var open = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if open { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release() {
+        open = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
+@Suite("Hook server flow checks")
+struct FlowCheckServerTests {
+    private let body = Data(#"{"hook_event_name":"Stop","session_id":"s-1","stop_hook_active":false}"#.utf8)
+    private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
+
+    private func post(_ url: URL, token: String?, body: Data? = nil) async throws -> (Int, Data) {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body ?? self.body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-Drakkar-Token")
+        request.setValue("pane-1", forHTTPHeaderField: "X-Drakkar-Agent")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = 30
+        let (data, response) = try await URLSession(configuration: configuration).data(for: request)
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
+    private func waitUntil(_ condition: @Sendable () -> Bool) async -> Bool {
+        for _ in 0..<500 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    @Test("A check slower than the request timeout still gets its decision back; no hook event comes out")
+    func slowCheck() async throws {
+        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(requestTimeout: .milliseconds(300)))
+        let endpoint = try await server.start()
+        let seen = Mutex<[FlowCheckRequest]>([])
+        let decision = decision
+        await server.provideFlowChecks { request in
+            seen.withLock { $0.append(request) }
+            try? await Task.sleep(for: .seconds(1))
+            return decision
+        }
+        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        let (status, reply) = try await post(url, token: "t0k")
+        #expect(status == 200)
+        #expect(reply == decision)
+        #expect(seen.withLock { $0 } == [FlowCheckRequest(agentID: "pane-1", flow: "work", line: "tests", body: body)])
+
+        // A real hook after it is the first event: the check never reached the stream.
+        _ = try await post(endpoint.url, token: "t0k")
+        var events = server.events.makeAsyncIterator()
+        #expect(await events.next()?.name == .stop)
+        await server.stop()
+    }
+
+    @Test("A busy check pool refuses more checks with 503, while /hook still answers")
+    func separatePool() async throws {
+        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxFlowChecks: 2)
+        let endpoint = try await server.start()
+        let gate = Gate()
+        await server.provideFlowChecks { _ in
+            await gate.wait()
+            return nil
+        }
+        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(60))
+        let first = Task { try await post(url, token: "t0k") }
+        let second = Task { try await post(url, token: "t0k") }
+        #expect(await waitUntil { server.openFlowChecks == 2 })
+        // Both moved out of the general pool once their heads were read.
+        #expect(await waitUntil { server.openConnections == 0 })
+
+        #expect(try await post(url, token: "t0k").0 == 503)
+        for _ in 0..<6 {
+            #expect(try await post(endpoint.url, token: "t0k").0 == 200)
+        }
+
+        await gate.release()
+        #expect(try await first.value.0 == 200)
+        #expect(try await second.value.0 == 200)
+        #expect(await waitUntil { server.openFlowChecks == 0 })
+        await server.stop()
+    }
+
+    @Test("A check past its line's limit plus the margin is dropped and cancelled")
+    func deadline() async throws {
+        let server = LocalHookServer(
+            token: "t0k",
+            timing: HookServerTiming(requestTimeout: .milliseconds(200), flowCheckMargin: .milliseconds(300))
+        )
+        let endpoint = try await server.start()
+        let cancelled = Mutex(false)
+        await server.provideFlowChecks { _ in
+            try? await Task.sleep(for: .seconds(30))
+            cancelled.withLock { $0 = Task.isCancelled }
+            return nil
+        }
+        let started = ContinuousClock.now
+        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        await #expect(throws: (any Error).self) { try await post(url, token: "t0k") }
+        let waited = ContinuousClock.now - started
+        #expect(waited >= .milliseconds(1200) && waited < .seconds(10))
+        #expect(await waitUntil { cancelled.withLock { $0 } })
+        await server.stop()
+    }
+
+    @Test("A check without a flow or line is 400, without the token 401; neither reaches the provider")
+    func refused() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let asked = Mutex(0)
+        await server.provideFlowChecks { _ in
+            asked.withLock { $0 += 1 }
+            return nil
+        }
+        let base = endpoint.url.deletingLastPathComponent().appending(path: "flow")
+        #expect(
+            try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400
+        )
+        #expect(try await post(endpoint.flowURL(flow: "w", line: "l", limit: .seconds(1)), token: "wrong").0 == 401)
+        #expect(try await post(endpoint.flowURL(flow: "w", line: "l", limit: .seconds(1)), token: "t0k").0 == 200)
+        #expect(asked.withLock { $0 } == 1)
+        await server.stop()
+    }
+}

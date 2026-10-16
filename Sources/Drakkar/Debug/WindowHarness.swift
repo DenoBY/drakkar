@@ -798,6 +798,7 @@ private actor DemoGit: GitClient {
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
+    func worktreeTree(in repository: URL) async throws -> String { "tree" }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
@@ -985,6 +986,7 @@ private struct DemoHookServer: HookServer {
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
+    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 private struct DemoSessions: SessionStore {

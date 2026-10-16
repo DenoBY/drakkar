@@ -41,6 +41,8 @@ package struct StoreServices: Sendable {
     package var flowStore: (any FlowStore)?
     /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
+    /// Runs the commands of flow checks.
+    package var flowCommands: any ProcessRunner
 
     package init(
         git: any GitClient,
@@ -63,7 +65,8 @@ package struct StoreServices: Sendable {
         dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
         ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
         flowStore: (any FlowStore)? = nil,
-        flowPlugins: (any FlowPlugins)? = nil
+        flowPlugins: (any FlowPlugins)? = nil,
+        flowCommands: any ProcessRunner = SystemProcessRunner()
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -87,6 +90,7 @@ package struct StoreServices: Sendable {
         self.ownStatusLine = ownStatusLine
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
+        self.flowCommands = flowCommands
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

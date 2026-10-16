@@ -92,6 +92,8 @@ package final class AppStore {
     package internal(set) var linkStates: [UUID: LinkState] = [:]
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
+    /// Runs the checks of the flows when claude's hooks post them.
+    @ObservationIgnored let flowChecks: FlowCheckRunner
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -123,7 +125,9 @@ package final class AppStore {
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
         flows = FlowsStore(store: services.flowStore, plugins: services.flowPlugins)
+        flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         flows.app = self
+        flowChecks.app = self
     }
 
     /// All open projects, window by window.
@@ -139,7 +143,7 @@ package final class AppStore {
     ///   a repository there opens as the first project.
     package func start(launchDirectory: URL?) async {
         settings = await services.settings.load()
-        launcher = Task { [services] in await Self.makeLauncher(services) }
+        launcher = Task { [services, flows] in await Self.makeLauncher(services, flows: flows) }
         await flows.start()
         await services.hookServer.provideSessionContext { [weak self] agentID, event in
             await self?.sessionStartContext(forAgent: agentID, event: event)
@@ -147,6 +151,9 @@ package final class AppStore {
         await services.hookServer.provideMCPTools(AgentWorkspaceBroker(app: self))
         await services.hookServer.provideStatusLine { [weak self] agentID, status in
             await self?.statusLine(status, fromAgent: agentID) ?? ""
+        }
+        await services.hookServer.provideFlowChecks { [weak self] request in
+            await self?.flowChecks.reply(to: request)
         }
         listenForHooks()
         listenForSettings()
@@ -176,9 +183,11 @@ package final class AppStore {
         await save()
     }
 
-    private static func makeLauncher(_ services: StoreServices) async -> ClaudeLauncher? {
+    private static func makeLauncher(_ services: StoreServices, flows: FlowsStore) async -> ClaudeLauncher? {
         do {
             let endpoint = try await services.hookServer.start()
+            // Before the launcher is handed out: a claude started with it waits for this rebuild.
+            await flows.useHookEndpoint(endpoint)
             let files = try services.writeHookSettings(endpoint)
             return ClaudeLauncher(
                 endpoint: endpoint,

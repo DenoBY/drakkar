@@ -24,6 +24,15 @@ final class FakeFlowStore: FlowStore, Sendable {
         for listener in listeners.withLock({ $0 }) { listener.yield(snapshot) }
     }
 
+    /// Marks lines as waiting for Allow, as a command changed outside Drakkar would.
+    func setAwaitingApproval(_ refs: Set<FlowLineRef>) {
+        let snapshot = state.withLock { state in
+            state.awaitingApproval = refs
+            return state
+        }
+        for listener in listeners.withLock({ $0 }) { listener.yield(snapshot) }
+    }
+
     func load() async -> FlowSnapshot { state.withLock { $0 } }
 
     func snapshots() async -> AsyncStream<FlowSnapshot> {
@@ -108,6 +117,8 @@ final class FakeFlowPlugins: FlowPlugins, Sendable {
         }
         return linked
     }
+
+    func useHookEndpoint(_ endpoint: HookEndpoint) async {}
 
     /// The flow the folder of the project at `root` points at.
     @MainActor func flow(of root: URL) -> String? {
