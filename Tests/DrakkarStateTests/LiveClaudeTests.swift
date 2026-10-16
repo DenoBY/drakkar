@@ -62,6 +62,8 @@ final class RecordingRunner: ProcessRunner {
     let gitFolders = Mutex<[String]>([])
     /// The arguments of every git command it runs, from the subcommand on.
     let gitCommands = Mutex<[[String]]>([])
+    /// The exit status of every git command that ran to its end, with its arguments as above.
+    let gitStatuses = Mutex<[(command: [String], status: Int32)]>([])
 
     init(inner: SystemProcessRunner) {
         self.inner = inner
@@ -74,7 +76,25 @@ final class RecordingRunner: ProcessRunner {
             // Without the `-c name=value` options the git client puts first.
             var arguments = request.arguments[...]
             while arguments.first == "-c", arguments.count >= 2 { arguments = arguments.dropFirst(2) }
-            gitCommands.withLock { $0.append(Array(arguments)) }
+            let command = Array(arguments)
+            gitCommands.withLock { $0.append(command) }
+            let events = inner.stream(request)
+            return AsyncThrowingStream { continuation in
+                let task = Task {
+                    do {
+                        for try await event in events {
+                            if case .exited(let status) = event {
+                                self.gitStatuses.withLock { $0.append((command, status)) }
+                            }
+                            continuation.yield(event)
+                        }
+                        continuation.finish()
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
+                }
+                continuation.onTermination = { _ in task.cancel() }
+            }
         }
         return inner.stream(request)
     }
@@ -597,11 +617,18 @@ struct LiveClaudeTests {
         "11: an Agent with isolation worktree works under Drakkar's agents folder; its clean copy goes after it stops"
     )
     func subagentCopy() async throws {
-        let fixture = try await fixture()
-        let tab = try #require(fixture.disk.app.place(ofAgent: fixture.agent)?.tab)
-        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
+        let fixture = try await fixture(serviceRunner: runner)
+        let disk = fixture.disk
+        let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
+        var environment = fixture.project.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
+        let scriptLog = try logRemoveScript(of: fixture)
+        // Every git `claude` runs, its own and the hook scripts', goes through a logging `git` first.
+        let (shimPath, claudeGitLog) = try gitShim(in: disk.base)
+        environment["PATH"] = shimPath
         fixture.hooks.received.events.withLock { $0 = [] }
+        runner.gitCommands.withLock { $0 = [] }
         let run = try await claude(
             "Use the Agent tool exactly once, with isolation \"worktree\" and subagent_type \"general-purpose\". "
                 + "The subagent must only run `pwd` with the Bash tool and report the path; it must not create, "
@@ -616,16 +643,80 @@ struct LiveClaudeTests {
         let events = fixture.hooks.received.events.withLock { $0 }
         // A background Agent call returns `async_launched` without `worktreePath`: the subagent's
         // own events name its folder.
-        let copy = try #require(events.first { $0.name == .subagentStart }?.cwd)
+        let start = try #require(events.first { $0.name == .subagentStart })
+        let copy = try #require(start.cwd)
+        let agentID = try #require(start.subagentID)
         LiveClaude.report("11: copy \(copy.path(percentEncoded: false)); events \(events.map { "\($0.name)" })")
         #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
         #expect(events.contains { $0.name == .subagentStop })
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(copy) })
+        #expect(await eventuallyOnDisk { !disk.exists(copy) })
         #expect(await eventuallyOnDisk { fixture.project.subagentCheckTask == nil })
-        let listed = try await fixture.disk.listedWorktrees(in: fixture.disk.repo())
+        let listed = try await disk.listedWorktrees(in: disk.repo())
         #expect(!listed.contains { $0.hasPrefix(folder) })
-        let branches = try await fixture.disk.git("branch", "--list", "drakkar/agent-*", in: fixture.disk.repo())
+        let branches = try await disk.git("branch", "--list", "drakkar/agent-*", in: disk.repo())
         #expect(branches.isEmpty)
+
+        // Who removed it. Claude Code 2.1.301 neither calls the WorktreeRemove hook for a subagent's
+        // copy nor removes it with its own git: Drakkar's runner removes the copy and its branch, once,
+        // and both succeed (a copy someone else had removed would fail `worktree remove`).
+        let key = PathKey.normalized(copy)
+        let branch = "drakkar/" + SubagentCopy.name(agentID: agentID)
+        let removals = runner.gitStatuses.withLock { results in
+            results.filter {
+                $0.command.starts(with: ["worktree", "remove"]) || $0.command.starts(with: ["branch", "-d"])
+            }
+        }
+        let scriptCalls = (try? String(contentsOf: scriptLog, encoding: .utf8)) ?? ""
+        let claudeGit = ((try? String(contentsOf: claudeGitLog, encoding: .utf8)) ?? "").split(separator: "\n")
+        let claudeRemovals = claudeGit.filter { $0.contains(" worktree ") || $0.contains(" branch ") }
+        LiveClaude.report("11: Drakkar's removals \(removals.map { "\($0.command) -> \($0.status)" })")
+        LiveClaude.report("11: WorktreeRemove script calls \(scriptCalls.split(separator: "\n"))")
+        LiveClaude.report("11: claude's git worktree/branch commands \(claudeRemovals)")
+        let removedCopy = removals.filter {
+            $0.command.starts(with: ["worktree", "remove"])
+                && $0.command.last.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key
+        }
+        #expect(removedCopy.map(\.status) == [0])
+        #expect(removals.filter { $0.command == ["branch", "-d", branch] }.map(\.status) == [0])
+        #expect(scriptCalls.isEmpty)
+        #expect(!claudeRemovals.contains { $0.contains(" worktree remove ") || $0.contains(" branch -") })
+    }
+
+    /// Makes the WorktreeRemove script log each input before it acts; returns the log.
+    private func logRemoveScript(of fixture: Fixture) throws -> URL {
+        let removeScript = WorktreeHooks.paths(in: AppSupportFolder(url: fixture.support)).remove
+        let scriptLog = fixture.disk.base.appending(path: "worktree-remove.log")
+        let script = try String(contentsOf: removeScript, encoding: .utf8)
+        try script.replacingOccurrences(
+            of: "input=$(cat)\n",
+            with: "input=$(cat)\nprintf '%s\\n' \"$input\" >> '\(scriptLog.path(percentEncoded: false))'\n"
+        ).write(to: removeScript, atomically: false, encoding: .utf8)
+        return scriptLog
+    }
+
+    /// A `git` in front of the real one that logs the folder and arguments of each call.
+    ///
+    /// - Returns: The `PATH` with the logging `git` first, and its log.
+    private func gitShim(in base: URL) throws -> (path: String, log: URL) {
+        let bin = base.appending(path: "git-shim", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let log = base.appending(path: "claude-git.log")
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        let real = try #require(
+            path.split(separator: ":").map { "\($0)/git" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        )
+        let shim = bin.appending(path: "git")
+        try """
+        #!/bin/sh
+        printf '%s %s\\n' "$PWD" "$*" >> '\(log.path(percentEncoded: false))'
+        exec '\(real)' "$@"
+
+        """.write(to: shim, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: shim.path(percentEncoded: false)
+        )
+        return ("\(bin.path(percentEncoded: false)):\(path)", log)
     }
 
     // MARK: - 12: two subagents commit, the main agent merges them
@@ -670,14 +761,7 @@ struct LiveClaudeTests {
         let environment = fixture.project.workspaceEnvironment(of: tab)
         let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
         let base = try await disk.git("rev-parse", "HEAD", in: workspace.path)
-        // Claude Code may call the WorktreeRemove script itself: it logs each call before it acts.
-        let removeScript = WorktreeHooks.paths(in: AppSupportFolder(url: fixture.support)).remove
-        let scriptLog = disk.base.appending(path: "worktree-remove.log")
-        let script = try String(contentsOf: removeScript, encoding: .utf8)
-        try script.replacingOccurrences(
-            of: "input=$(cat)\n",
-            with: "input=$(cat)\nprintf '%s\\n' \"$input\" >> '\(scriptLog.path(percentEncoded: false))'\n"
-        ).write(to: removeScript, atomically: false, encoding: .utf8)
+        let scriptLog = try logRemoveScript(of: fixture)
         fixture.hooks.received.events.withLock { $0 = [] }
         fixture.hooks.received.arrivals.withLock { $0 = [] }
         runner.gitCommands.withLock { $0 = [] }
