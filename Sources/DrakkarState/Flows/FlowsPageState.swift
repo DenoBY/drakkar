@@ -175,14 +175,10 @@ package final class FlowsPageState {
         }
     }
 
-    /// A click on the name of set `id`: a collapsed set shows its lines, an expanded one opens its
-    /// Name and About, an open one closes them.
-    package func clickSetName(_ id: String, in flow: String) {
-        if !isExpanded(id, in: flow) {
-            expandedSets.insert(Self.key(id, in: flow))
-        } else {
-            openSet(openSet == id ? nil : id, in: flow)
-        }
+    /// Rename… of set `id`: its lines show and its Name and About open.
+    package func rename(_ id: String, in flow: String) {
+        expandedSets.insert(Self.key(id, in: flow))
+        openSet(id, in: flow)
     }
 
     /// Opens the Name and About of set `id` of `flow`, or closes the open set for `nil`; an open line

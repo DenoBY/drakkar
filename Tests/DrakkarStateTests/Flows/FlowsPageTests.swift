@@ -273,16 +273,18 @@ struct FlowsPageTests {
         #expect(FlowsPage.listNote(of: flow, isDefault: false, projects: []) == "not used")
     }
 
-    @Test("Clicking a set's name expands it, then opens its fields, then closes them; a line closes the set")
+    @Test("A set's name only expands it; Rename… opens its fields; a line closes the set")
     func setOpening() {
         let page = FlowsPageState()
-        page.clickSetName("plan", in: "work")
+        page.toggleExpanded("plan", in: "work")
         #expect(page.isExpanded("plan", in: "work"))
         #expect(!page.isExpanded("plan", in: "other"))
         #expect(page.openSet == nil)
-        page.clickSetName("plan", in: "work")
+        page.toggleExpanded("plan", in: "work")
+        page.rename("plan", in: "work")
+        #expect(page.isExpanded("plan", in: "work"))
         #expect(page.openSet == "plan")
-        page.clickSetName("plan", in: "work")
+        page.openSet(nil, in: "work")
         #expect(page.openSet == nil)
         page.openSet("plan", in: "work")
         page.open("rule")

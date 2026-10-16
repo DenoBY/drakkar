@@ -47,6 +47,10 @@ enum FlowsSettingsMetrics {
     /// Between the dashed line of a set and its lines; the rows' own leading is less by as much, so
     /// switches and titles stay where they were.
     static let setRuleGap: CGFloat = DesignTokens.Space.s6
+    /// A set's About under its name: lined up with the name, past the switch and the chevron.
+    static let setAboutLeading: CGFloat =
+        rowLeading + switchColumn + DesignTokens.Space.s12 + chevron
+        + DesignTokens.Space.s8
     static let setRowLeading: CGFloat = 26 - setRuleGap
     static let subgroupSize: Double = 10.5
     static let subgroupInsets = EdgeInsets(top: 6, leading: 50 - setRuleGap, bottom: 2, trailing: 10)
