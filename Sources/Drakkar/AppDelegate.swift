@@ -258,7 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),
             inventory: GitWorktreeInventory(git: git, claudeHome: ClaudeHome()),
-            occupancy: SystemWorktreeOccupancy(runner: runner)
+            occupancy: SystemWorktreeOccupancy(runner: runner),
+            flowStore: FileFlowStore(folder: folder, watcher: watcher),
+            flowPlugins: FlowPluginWriter(folder: folder)
         )
     }
 

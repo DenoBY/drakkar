@@ -33,6 +33,8 @@ package struct ShellIntegration: Sendable, Hashable {
     package static let binVariable = "DRAKKAR_BIN"
     /// The other worktrees of a linked workspace, one per line; the shim passes each with `--add-dir`.
     package static let addDirsVariable = "DRAKKAR_ADD_DIRS"
+    /// The project's folder of flow plugins; the shim passes it with `--plugin-dir` while it exists.
+    package static let flowPluginsVariable = "DRAKKAR_FLOW_PLUGINS"
     /// Shim paths a run already went through, so two Drakkars' shims never call each other forever.
     static let visitedShims = "DRAKKAR_SHIMS"
     /// bash imports a function `claude` from this variable in every mode, `--posix` included.
@@ -53,13 +55,15 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
     ///   - inherited: The environment the pane would get otherwise.
     ///   - additionalDirectories: The other worktrees of the linked workspace the pane runs in.
+    ///   - flowPlugins: The folder of flow plugins of the pane's project, `nil` for none.
     /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
     ///   included; `.zshenv` here passes control back to Ghostty's integration.
     package func environment(
         paneID: String,
         shell: String?,
         inherited: [String: String],
-        additionalDirectories: [URL] = []
+        additionalDirectories: [URL] = [],
+        flowPlugins: URL? = nil
     ) -> [String: String] {
         let bin = binDirectory.path(percentEncoded: false).trimmingSuffix("/")
         var variables = [
@@ -74,6 +78,8 @@ package struct ShellIntegration: Sendable, Hashable {
             Self.insideClaude: "",
             // Emptied when not linked, for the same reason: a Drakkar started from a linked pane has it.
             Self.addDirsVariable: additionalDirectories.map { $0.path(percentEncoded: false) }.joined(separator: "\n"),
+            // Emptied without one, like the list above.
+            Self.flowPluginsVariable: flowPlugins?.path(percentEncoded: false) ?? "",
         ]
         if Self.isZsh(shell ?? inherited["SHELL"]) {
             variables["ZDOTDIR"] = zshDirectory.path(percentEncoded: false).trimmingSuffix("/")
@@ -143,7 +149,8 @@ package struct ShellIntegration: Sendable, Hashable {
     /// the session that runs it. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
     /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
     /// user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
-    /// `--mcp-config` of the user's.
+    /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
+    /// given more than once) while their folder exists.
     func shimScript(endpoint: HookEndpoint, settingsFile: URL, mcpConfigFile: URL? = nil, fallbacks: [String])
         -> String
     {
@@ -209,6 +216,10 @@ package struct ShellIntegration: Sendable, Hashable {
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
+            flow_plugins=${\(Self.flowPluginsVariable)-}
+            if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
+              set -- \(ClaudeLauncher.pluginDirOption) "$flow_plugins" "$@"
+            fi
             if [ -n "$add_dirs" ]; then
               export \(ClaudeEnvironment.additionalDirectoriesClaudeMD)=1
               kept=$#

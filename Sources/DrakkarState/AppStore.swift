@@ -90,6 +90,8 @@ package final class AppStore {
     package internal(set) var links: [WorkspaceLink] = []
     /// What the last check of each link found, by link id; a link not checked yet counts as linked.
     package internal(set) var linkStates: [UUID: LinkState] = [:]
+    /// The flows, which project follows which, and the plugins built from them.
+    package let flows: FlowsStore
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -120,6 +122,8 @@ package final class AppStore {
         self.services = services
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
+        flows = FlowsStore(store: services.flowStore, plugins: services.flowPlugins)
+        flows.app = self
     }
 
     /// All open projects, window by window.
@@ -136,8 +140,9 @@ package final class AppStore {
     package func start(launchDirectory: URL?) async {
         settings = await services.settings.load()
         launcher = Task { [services] in await Self.makeLauncher(services) }
-        await services.hookServer.provideSessionContext { [weak self] agentID in
-            await self?.sessionStartContext(forAgent: agentID)
+        await flows.start()
+        await services.hookServer.provideSessionContext { [weak self] agentID, event in
+            await self?.sessionStartContext(forAgent: agentID, event: event)
         }
         await services.hookServer.provideMCPTools(AgentWorkspaceBroker(app: self))
         await services.hookServer.provideStatusLine { [weak self] agentID, status in
@@ -150,6 +155,8 @@ package final class AppStore {
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
+        // The projects' flows are known once their preferences are restored.
+        flows.scheduleSync()
         restartFetch()
         watchAgentsForSleep()
         trash.startSweeping { [weak self] in
@@ -165,6 +172,7 @@ package final class AppStore {
         saveTask?.cancel()
         sleepKeeper.stop()
         trash.stop()
+        flows.stop()
         await save()
     }
 
@@ -371,6 +379,9 @@ package final class AppStore {
             return
         }
         let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
+        // A linked workspace gets the flow of the project claude starts in.
+        guard let root = owner(of: pane)?.0.project.root else { return }
+        let pluginFolder = await flows.preparePluginFolder(forProject: root)
         // Re-check after await: the pane may have been closed meanwhile.
         guard let (project, tab) = owner(of: pane) else { return }
         switch location {
@@ -385,7 +396,8 @@ package final class AppStore {
                 claude: executable,
                 agentID: pane.agentID,
                 in: pane.directory,
-                additionalDirectories: project.linkedDirectories(of: tab)
+                additionalDirectories: project.linkedDirectories(of: tab),
+                pluginFolder: pluginFolder
             )
             pane.sessionID = launch.sessionID
             pane.claudeMissing = nil
@@ -696,8 +708,10 @@ package final class AppStore {
                 for await settings in await store.changes() {
                     guard let self else { return }
                     let fetchChanged = settings.fetchIntervalMinutes != self.settings.fetchIntervalMinutes
+                    let flowChanged = settings.defaultFlow != self.settings.defaultFlow
                     self.settings = settings
                     if fetchChanged { self.restartFetch() }
+                    if flowChanged { self.flows.scheduleSync() }
                 }
             }
         )
@@ -786,6 +800,11 @@ package final class AppStore {
     func preferences(for root: URL) -> ProjectPreferences {
         let key = PathKey.normalized(root)
         return preferences.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
+    }
+
+    /// Roots of the projects whose preferences name the flow `slug`.
+    func projectRoots(namingFlow slug: String) -> [URL] {
+        preferences.filter { $0.flow == slug }.map(\.root)
     }
 
     /// Replaces what is kept about a project, for this and later launches.

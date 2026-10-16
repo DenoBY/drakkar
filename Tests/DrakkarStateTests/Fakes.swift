@@ -518,7 +518,15 @@ struct Harness {
     ///   - repository: What the fake git describes.
     ///   - root: A real folder to open instead of a made-up one.
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
-    init(repository: FakeRepository = FakeRepository(), root: URL? = nil, client: (any GitClient)? = nil) {
+    ///   - flowStore: The flows; none by default.
+    ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
+    init(
+        repository: FakeRepository = FakeRepository(),
+        root: URL? = nil,
+        client: (any GitClient)? = nil,
+        flowStore: (any FlowStore)? = nil,
+        flowPlugins: (any FlowPlugins)? = nil
+    ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
@@ -543,7 +551,9 @@ struct Harness {
                 sleepGuard: sleepGuard,
                 inventory: inventory,
                 occupancy: occupancy,
-                dropWorktreeEntry: { try entries.drop($0) }
+                dropWorktreeEntry: { try entries.drop($0) },
+                flowStore: flowStore,
+                flowPlugins: flowPlugins
             )
         )
     }

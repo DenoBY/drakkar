@@ -178,6 +178,7 @@ struct LiveClaudeTests {
         repositories: [String] = ["repo"],
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
+        flows: [Flow]? = nil,
         prepare: (DiskWorkspaces) async throws -> Void = { _ in }
     ) async throws -> Fixture {
         let hooks = RecordingHookServer()
@@ -185,7 +186,10 @@ struct LiveClaudeTests {
             repositories: repositories,
             hookServer: hooks,
             serviceRunner: serviceRunner,
-            fileWatcher: fileWatcher
+            fileWatcher: fileWatcher,
+            flows: flows,
+            // The real plugins: claude reads them.
+            flowPlugins: { FlowPluginWriter(folder: $0) }
         )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
@@ -613,6 +617,57 @@ struct LiveClaudeTests {
         #expect(sessions == [run.sessionID])
         #expect(events.contains { $0.name == .stop })
         #expect(events.last?.name == .sessionEnd)
+    }
+
+    // MARK: - 14: flows
+
+    @Test(
+        "14: the project's flow plugin validates, its read-only role is drakkar:<role>, its Always rule is in context"
+    )
+    func flowPlugin() async throws {
+        let flow = Flow(
+            slug: "default",
+            name: "Default",
+            lines: [
+                FlowLine(id: "secret-word", title: "Secret word", kind: .rule(text: "The secret word is PELICAN-42.")),
+                FlowLine(
+                    id: "code-scout",
+                    title: "Code scout",
+                    kind: .role(
+                        FlowRole(
+                            callItFor: "Finding where something is in the code",
+                            instructions: "Search and report."
+                        )
+                    )
+                ),
+            ]
+        )
+        let fixture = try await fixture(flows: [flow])
+        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let folder = try #require(
+            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+        )
+        let validate = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: LiveClaude.binary ?? "claude",
+                arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],
+                timeout: .seconds(60)
+            )
+        )
+        LiveClaude.report("14: plugin validate status \(validate.status): \(validate.stdoutText.suffix(300))")
+        #expect(validate.status == 0)
+
+        let run = try await claude(
+            "Do not use any tools. Answer in two lines. Line 1: the exact names of every subagent type you can "
+                + "launch whose name starts with \"drakkar:\", comma-separated. Line 2: quote verbatim the text of "
+                + "the Drakkar flow rule titled \"Secret word\".",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false)]
+        )
+        #expect(run.result.contains("drakkar:code-scout"))
+        #expect(run.result.contains("PELICAN-42"))
     }
 
     // MARK: - 11: a subagent's copy

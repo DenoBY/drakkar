@@ -174,7 +174,9 @@ struct HookServerTests {
     func sessionContext() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID in agentID == "linked" ? "This is a linked workspace ws-3." : nil }
+        await server.provideSessionContext { agentID, _ in
+            agentID == "linked" ? "This is a linked workspace ws-3." : nil
+        }
         let start = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"startup"}"#.utf8)
 
         let (status, reply) = try await post(start, to: endpoint, token: "t0k", agent: "linked")
@@ -193,11 +195,16 @@ struct HookServerTests {
     func contextForEverySource() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID in agentID == "linked" ? "ctx" : nil }
+        await server.provideSessionContext { agentID, event in
+            guard agentID == "linked" else { return nil }
+            return event == .subagentStart ? "ctx" : "session ctx"
+        }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)
             let reply = try await post(body, to: endpoint, token: "t0k", agent: "linked").1
-            #expect(String(bytes: reply, encoding: .utf8)?.contains(#""hookEventName":"SessionStart""#) == true)
+            let text = String(bytes: reply, encoding: .utf8) ?? ""
+            #expect(text.contains(#""hookEventName":"SessionStart""#))
+            #expect(text.contains(#""additionalContext":"session ctx""#))
         }
         let sub = Data(
             #"{"hook_event_name":"SubagentStart","session_id":"s-1","agent_id":"a-1","agent_type":"Explore"}"#.utf8

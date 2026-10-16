@@ -76,7 +76,7 @@ struct LinkedWorkspaceTests {
         let (harness, project) = await open()
         let linked = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         let main = project.newTab(.shell).orderedPanes.first
-        let context = await harness.store.sessionStartContext(forAgent: linked?.agentID ?? "")
+        let context = await harness.store.sessionStartContext(forAgent: linked?.agentID ?? "", event: .sessionStart)
         #expect(
             context == """
                 This is a linked workspace ws-3.
@@ -84,8 +84,8 @@ struct LinkedWorkspaceTests {
                 2 files changed). It is a separate git repository: commit its changes there.
                 """
         )
-        #expect(await harness.store.sessionStartContext(forAgent: main?.agentID ?? "") == nil)
-        #expect(await harness.store.sessionStartContext(forAgent: "unknown") == nil)
+        #expect(await harness.store.sessionStartContext(forAgent: main?.agentID ?? "", event: .sessionStart) == nil)
+        #expect(await harness.store.sessionStartContext(forAgent: "unknown", event: .sessionStart) == nil)
     }
 
     @Test("Sessions that start in a linked workspace are kept with the link, each once")

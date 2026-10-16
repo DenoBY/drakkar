@@ -1,0 +1,347 @@
+import CryptoKit
+import DrakkarCore
+import Foundation
+import os
+
+/// A project for ``FlowPlugins/sync(flows:projects:)``: its folder should point at `flow`.
+package struct FlowPluginProject: Sendable, Hashable {
+    /// The project's root folder.
+    package var root: URL
+    /// Slug of the flow claude follows there; `nil` when there is none, which empties its folder.
+    package var flow: String?
+
+    package init(root: URL, flow: String?) {
+        self.root = root
+        self.flow = flow
+    }
+}
+
+/// The flows built into Claude Code plugins, and the folder each project passes to `--plugin-dir`.
+package protocol FlowPlugins: Sendable {
+    /// Returns the folder `claude` gets with `--plugin-dir` in the project at `root`.
+    ///
+    /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
+    /// - Returns: The folder, which may not exist yet.
+    nonisolated func projectFolder(forProject root: URL) -> URL
+
+    /// Builds every flow, drops the plugins of flows that are gone and points each project at its flow.
+    ///
+    /// A project whose flow is `nil`, missing or could not be built loses its folder, so nothing
+    /// passes a folder with no plugin in it.
+    ///
+    /// - Parameters:
+    ///   - flows: Every flow.
+    ///   - projects: The projects to link.
+    /// - Returns: The roots of the projects whose folder now points at their flow.
+    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL>
+}
+
+/// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads.
+///
+/// Layout under `<AppSupport>/flow-plugins/`:
+///
+///     built/<flow>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
+///     built/<flow>/skills/<name>/SKILL.md          skills and "when the task fits" rules
+///     built/<flow>/agents/<role>.md                roles
+///     built/<flow>/hooks/hooks.json                checks and hooks, from `hooks`, when there are any
+///     projects/<key>/drakkar → built/<flow>        one symlink per project
+///
+/// A session loads exactly one `drakkar` plugin, so skills are `/drakkar:<skill>` and roles
+/// `drakkar:<role>` whatever the flow is called. A project's folder never moves: `claude` gets the same
+/// `--plugin-dir` for its whole life, a change of flow swaps the symlink, a change in the flow rebuilds
+/// the folder it points at. Both are replaced in one `rename`, so a starting `claude` never reads half
+/// a plugin.
+package actor FlowPluginWriter: FlowPlugins {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+
+    /// Name of the folder in the Application Support folder.
+    package static let folderName = "flow-plugins"
+    /// Name of every plugin built from a flow, and of the symlink in a project's folder.
+    package static let pluginName = "drakkar"
+    /// The tools of a read-only role: reading and searching, no Bash and no edits.
+    package static let readOnlyTools = "Read, Grep, Glob, WebFetch, WebSearch"
+
+    private let builtRoot: URL
+    private let projectsRoot: URL
+    private let hooks: @Sendable (Flow) -> String?
+
+    /// Creates a writer; nothing is written until a build, a link or a sync.
+    ///
+    /// - Parameters:
+    ///   - folder: Drakkar's Application Support folder.
+    ///   - hooks: The text of `hooks/hooks.json` for a flow, `nil` for none.
+    package init(folder: AppSupportFolder, hooks: @escaping @Sendable (Flow) -> String? = { _ in nil }) {
+        let root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
+        builtRoot = root.appending(path: "built", directoryHint: .isDirectory)
+        projectsRoot = root.appending(path: "projects", directoryHint: .isDirectory)
+        self.hooks = hooks
+    }
+
+    // MARK: - Paths
+
+    nonisolated package func projectFolder(forProject root: URL) -> URL {
+        projectsRoot.appending(path: Self.projectKey(for: root), directoryHint: .isDirectory)
+    }
+
+    /// The folder `flow` is built into.
+    nonisolated package func builtFolder(of flow: String) -> URL {
+        builtRoot.appending(path: flow, directoryHint: .isDirectory)
+    }
+
+    /// A stable folder name for the project at `root`: its folder name, readable, and a hash of the
+    /// whole path, so two projects named alike never share one.
+    nonisolated static func projectKey(for root: URL) -> String {
+        var path = root.standardizedFileURL.path(percentEncoded: false)
+        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let digest = SHA256.hash(data: Data(path.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+        let name = FlowSlug.make(from: root.lastPathComponent, fallback: "project")
+        return "\(name.prefix(32))-\(digest)"
+    }
+
+    // MARK: - Writing
+
+    @discardableResult
+    package func sync(flows: [Flow], projects: [FlowPluginProject]) -> Set<URL> {
+        var built: Set<String> = []
+        for flow in flows {
+            do {
+                try build(flow)
+                built.insert(flow.slug)
+            } catch {
+                Self.log.error("Building the plugin of a flow failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+        removeBuilt(except: Set(flows.map(\.slug)))
+        var linked: Set<URL> = []
+        for project in projects {
+            guard let flow = project.flow, built.contains(flow) else {
+                unlink(project.root)
+                continue
+            }
+            do {
+                try link(project.root, to: flow)
+                linked.insert(project.root)
+            } catch {
+                Self.log.error("Linking a project's flow failed: \(String(describing: error), privacy: .private)")
+                // A link left behind would point at a flow the project no longer follows.
+                unlink(project.root)
+            }
+        }
+        return linked
+    }
+
+    /// Removes the folder of the project at `root`, so a shell's `claude` gets no `--plugin-dir` for it.
+    ///
+    /// The folder holds only the `drakkar` symlink; anything else in it stays, and so does the folder.
+    package func unlink(_ root: URL) {
+        let folder = projectFolder(forProject: root)
+        let link = folder.appending(path: Self.pluginName, directoryHint: .notDirectory).path(percentEncoded: false)
+        let fileManager = FileManager.default
+        if (try? fileManager.destinationOfSymbolicLink(atPath: link)) != nil {
+            try? fileManager.removeItem(atPath: link)
+        }
+        // rmdir(2) removes only an empty folder.
+        rmdir(folder.path(percentEncoded: false))
+    }
+
+    /// Writes the plugin of `flow` into ``builtFolder(of:)``, unless it is there already as it would be.
+    ///
+    /// - Returns: The plugin's folder.
+    /// - Throws: `PersistenceError.writeFailed`.
+    @discardableResult
+    package func build(_ flow: Flow) throws(PersistenceError) -> URL {
+        let target = builtFolder(of: flow.slug)
+        let files = Self.files(of: flow, hooks: hooks(flow))
+        if Self.read(target) == files.mapValues({ Data($0.utf8) }) {
+            return target
+        }
+        let staging = builtRoot.appending(path: ".\(flow.slug).\(UUID().uuidString).tmp", directoryHint: .isDirectory)
+        do {
+            for (path, text) in files {
+                let file = staging.appending(path: path, directoryHint: .notDirectory)
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try Data(text.utf8).write(to: file)
+            }
+            try Self.replace(target, with: staging)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+        return target
+    }
+
+    /// Points the folder of the project at `root` at the built plugin of `flow`.
+    ///
+    /// - Returns: The project's folder.
+    /// - Throws: `PersistenceError.writeFailed`.
+    @discardableResult
+    package func link(_ root: URL, to flow: String) throws(PersistenceError) -> URL {
+        let folder = projectFolder(forProject: root)
+        let link = folder.appending(path: Self.pluginName, directoryHint: .notDirectory)
+        let destination = builtFolder(of: flow).path(percentEncoded: false)
+        let fileManager = FileManager.default
+        if (try? fileManager.destinationOfSymbolicLink(atPath: link.path(percentEncoded: false))) == destination {
+            return folder
+        }
+        let temporary = folder.appending(path: ".\(Self.pluginName).\(UUID().uuidString).tmp")
+        do {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fileManager.createSymbolicLink(
+                atPath: temporary.path(percentEncoded: false),
+                withDestinationPath: destination
+            )
+            // rename(2) replaces the old symlink itself, never what it points at.
+            guard rename(temporary.path(percentEncoded: false), link.path(percentEncoded: false)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw .writeFailed(path: link.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+        return folder
+    }
+
+    /// Removes built plugins whose flow is gone, and folders a crash left half written.
+    private func removeBuilt(except flows: Set<String>) {
+        let items = (try? FileManager.default.contentsOfDirectory(atPath: builtRoot.path(percentEncoded: false))) ?? []
+        for item in items where !flows.contains(item) {
+            try? FileManager.default.removeItem(at: builtRoot.appending(path: item))
+        }
+    }
+
+    /// Puts `staging` in place of `target` in one step; the old folder goes with `staging`.
+    private static func replace(_ target: URL, with staging: URL) throws {
+        let from = staging.path(percentEncoded: false)
+        let to = target.path(percentEncoded: false)
+        if FileManager.default.fileExists(atPath: to) {
+            guard renamex_np(from, to, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            try? FileManager.default.removeItem(at: staging)
+        } else {
+            guard rename(from, to) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+    }
+
+    /// Every file under `folder` by its relative path, `nil` when the folder cannot be read.
+    private static func read(_ folder: URL) -> [String: Data]? {
+        let base = folder.path(percentEncoded: false)
+        guard let enumerator = FileManager.default.enumerator(atPath: base) else { return nil }
+        var files: [String: Data] = [:]
+        while let path = enumerator.nextObject() as? String {
+            let full = folder.appending(path: path).path(percentEncoded: false)
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: full, isDirectory: &isFolder) else { return nil }
+            if isFolder.boolValue { continue }
+            guard let data = FileManager.default.contents(atPath: full) else { return nil }
+            files[path] = data
+        }
+        return files
+    }
+
+    // MARK: - Contents
+
+    /// The files of the plugin of `flow`, by path inside the plugin folder.
+    ///
+    /// Disabled lines are left out. A skill and a "when the task fits" rule are both skills; when two
+    /// would share a folder, the first in the flow's order wins.
+    ///
+    /// - Parameters:
+    ///   - flow: The flow to build.
+    ///   - hooks: The text of `hooks/hooks.json`, `nil` to write none.
+    /// - Returns: Relative paths and their text.
+    package static func files(of flow: Flow, hooks: String?) -> [String: String] {
+        var files = [".claude-plugin/plugin.json": manifest(of: flow)]
+        var skills: Set<String> = []
+        for line in flow.lines where line.enabled {
+            switch line.kind {
+            case .skill(let skill):
+                guard skills.insert(skill.name).inserted else { continue }
+                files["skills/\(skill.name)/SKILL.md"] = skillFile(name: skill.name, when: skill.when, body: skill.body)
+            case .ruleWhenFits(let when, let text):
+                guard skills.insert(line.id).inserted else { continue }
+                files["skills/\(line.id)/SKILL.md"] = skillFile(name: line.id, when: when, body: text)
+            case .role(let role):
+                files["agents/\(line.id).md"] = agentFile(name: line.id, role: role)
+            case .rule, .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook, .plugin:
+                // Rules reach the session through SessionStart; the rest are hooks.
+                continue
+            }
+        }
+        if let hooks {
+            files["hooks/hooks.json"] = hooks
+        }
+        return files
+    }
+
+    /// `plugin.json`: the fixed name, so a session's skills and roles never change prefix.
+    static func manifest(of flow: Flow) -> String {
+        let manifest = PluginManifest(
+            name: pluginName,
+            version: "1.0.0",
+            description: "Rules, skills and roles of the Drakkar flow \u{201C}\(flow.name)\u{201D}.",
+            author: .init(name: "Drakkar")
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // Only strings: encoding cannot fail.
+        let data = (try? encoder.encode(manifest)) ?? Data()
+        return (String(bytes: data, encoding: .utf8) ?? "{}") + "\n"
+    }
+
+    static func skillFile(name: String, when: String, body: String) -> String {
+        frontmatter([("name", name), ("description", yamlString(when))]) + text(body)
+    }
+
+    /// A subagent: "same as main" inherits the model, "read only" allows only the reading tools, and
+    /// "can edit" sets no `tools`, so it gets every tool a subagent may have.
+    static func agentFile(name: String, role: FlowRole) -> String {
+        let model =
+            switch role.model {
+            case .sameAsMain: "inherit"
+            case .opus: "opus"
+            case .sonnet: "sonnet"
+            case .haiku: "haiku"
+            }
+        var fields = [("name", name), ("description", yamlString(role.callItFor)), ("model", model)]
+        if role.access == .readOnly {
+            fields.append(("tools", readOnlyTools))
+        }
+        return frontmatter(fields) + text(role.instructions)
+    }
+
+    private static func frontmatter(_ fields: [(String, String)]) -> String {
+        "---\n" + fields.map { "\($0.0): \($0.1)\n" }.joined() + "---\n"
+    }
+
+    private static func text(_ body: String) -> String {
+        body.isEmpty ? "" : "\n\(body)\n"
+    }
+
+    /// `value` as one line in YAML double quotes; a JSON string is one.
+    static func yamlString(_ value: String) -> String {
+        let line = value.components(separatedBy: .newlines).joined(separator: " ")
+        return quoted(line)
+    }
+
+    private static func quoted(_ value: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        // A string always encodes.
+        return (try? encoder.encode(value)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "\"\""
+    }
+
+    private struct PluginManifest: Encodable {
+        struct Author: Encodable {
+            let name: String
+        }
+
+        let name: String
+        let version: String
+        let description: String
+        let author: Author
+    }
+}

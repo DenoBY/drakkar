@@ -37,6 +37,10 @@ package struct StoreServices: Sendable {
     package var dropWorktreeEntry: @Sendable (URL) throws -> Void
     /// Reads the command of the user's own `statusLine` from Claude Code's settings; `nil` when none.
     package var ownStatusLine: @Sendable () async -> String?
+    /// The flows on disk; `nil` runs claude without flows.
+    package var flowStore: (any FlowStore)?
+    /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
+    package var flowPlugins: (any FlowPlugins)?
 
     package init(
         git: any GitClient,
@@ -57,7 +61,9 @@ package struct StoreServices: Sendable {
         inventory: (any WorktreeInventory)? = nil,
         occupancy: (any WorktreeOccupancy)? = nil,
         dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
-        ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() }
+        ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
+        flowStore: (any FlowStore)? = nil,
+        flowPlugins: (any FlowPlugins)? = nil
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -79,6 +85,8 @@ package struct StoreServices: Sendable {
         self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
         self.dropWorktreeEntry = dropWorktreeEntry
         self.ownStatusLine = ownStatusLine
+        self.flowStore = flowStore
+        self.flowPlugins = flowPlugins
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

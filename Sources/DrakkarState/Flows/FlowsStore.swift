@@ -1,0 +1,299 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// The flows as the app sees them, and the one place that changes them.
+///
+/// Flows come from `FlowStore` (the files in `flows/`, edits by hand included); which flow a project
+/// follows is `ProjectPreferences.flow` (`nil` for the default), the default is `Settings.defaultFlow`.
+/// A slug that names no flow falls back: a project's to the default, the default to `Default`, then
+/// to the first flow. Every change of the flows or of that mapping rebuilds the flow plugins and the
+/// projects' plugin folders (`FlowPlugins`) in the background.
+@Observable
+package final class FlowsStore {
+    /// Every flow, sorted by name.
+    package private(set) var flows: [Flow] = []
+    /// Flow files that could not be read; their flows keep the last good version.
+    package private(set) var issues: [FlowIssue] = []
+    /// Lines that run something and wait for the user's Allow; Drakkar does not run them.
+    package private(set) var awaitingApproval: Set<FlowLineRef> = []
+    /// True once the flows are read.
+    package private(set) var isLoaded = false
+    /// Bumped when a project's flow changes: the mapping lives in the app's project preferences,
+    /// which are not observed, so readers of it observe this instead.
+    private var mappingRevision = 0
+
+    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored private let store: (any FlowStore)?
+    @ObservationIgnored private let plugins: (any FlowPlugins)?
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var syncing: Task<Void, Never>?
+    @ObservationIgnored private var needsSync = false
+    /// Projects asked about this run that may be neither open nor on Welcome, by normalized path.
+    @ObservationIgnored private var askedRoots: [String: URL] = [:]
+    /// Normalized roots of the projects whose plugin folder points at their flow.
+    @ObservationIgnored private var linkedRoots: Set<String> = []
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+
+    /// Creates the store; nothing is read until ``start()``.
+    ///
+    /// - Parameters:
+    ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
+    ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
+    init(store: (any FlowStore)?, plugins: (any FlowPlugins)?) {
+        self.store = store
+        self.plugins = plugins
+    }
+
+    // MARK: - Reading
+
+    /// The flow with `slug`.
+    package func flow(_ slug: String) -> Flow? {
+        flows.first { $0.slug == slug }
+    }
+
+    /// The flow projects follow unless they name another: `Settings.defaultFlow`, else `Default`,
+    /// else the first flow.
+    package var defaultFlow: Flow? {
+        app.flatMap { flow($0.settings.defaultFlow) } ?? flow(Flow.firstSlug) ?? flows.first
+    }
+
+    /// The slug the project at `root` names, `nil` when it follows the default flow.
+    ///
+    /// The slug may name no flow (one deleted by hand): ``flow(forProject:)`` falls back to the default.
+    package func assignedFlow(forProject root: URL) -> String? {
+        _ = mappingRevision
+        return app?.preferences(for: root).flow
+    }
+
+    /// The flow claude follows in the project at `root`.
+    package func flow(forProject root: URL) -> Flow? {
+        assignedFlow(forProject: root).flatMap(flow(_:)) ?? defaultFlow
+    }
+
+    /// Whether line `id` of `flow` waits for the user's Allow.
+    package func isAwaitingApproval(_ id: String, in flow: String) -> Bool {
+        awaitingApproval.contains(FlowLineRef(flow: flow, line: id))
+    }
+
+    // MARK: - Changing
+
+    /// Makes the project at `root` follow `slug`, or the default flow for `nil`.
+    package func setFlow(_ slug: String?, forProject root: URL) {
+        guard let app else { return }
+        var preferences = app.preferences(for: root)
+        guard preferences.flow != slug else { return }
+        preferences.flow = slug
+        app.remember(preferences)
+        mappingRevision += 1
+        scheduleSync()
+    }
+
+    /// Makes `slug` the flow of every project that names none.
+    package func setDefaultFlow(_ slug: String) async {
+        guard let app, app.settings.defaultFlow != slug else { return }
+        var settings = app.settings
+        settings.defaultFlow = slug
+        await app.saveSettings(settings)
+        scheduleSync()
+    }
+
+    /// Writes `line` into `flow`, adding it at the end when it is new.
+    ///
+    /// - Parameters:
+    ///   - line: The line to save.
+    ///   - flow: The flow's slug.
+    ///   - approvedByUser: True only for a save made in Drakkar's own interface: a line that runs
+    ///     something may then run as saved; any other save leaves a changed command waiting for Allow.
+    /// - Throws: `FlowStoreError`.
+    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError) {
+        try await files(flow).saveLine(line, in: flow, approvedByUser: approvedByUser)
+        await reload()
+    }
+
+    /// Removes line `id` from `flow`; its last text stays in the history.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) {
+        try await files(flow).deleteLine(id, in: flow)
+        await reload()
+    }
+
+    /// Allows line `id` of `flow` to run as it is now: the user's Allow.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func approveLine(_ id: String, in flow: String) async throws(FlowStoreError) {
+        try await files(flow).approveLine(id, in: flow)
+        await reload()
+    }
+
+    /// Creates an empty flow.
+    ///
+    /// - Returns: Its slug.
+    /// - Throws: `FlowStoreError`.
+    package func createFlow(named name: String) async throws(FlowStoreError) -> String {
+        let slug = try await files(name).createFlow(named: name)
+        await reload()
+        return slug
+    }
+
+    /// Renames `flow`; its slug stays, so projects keep following it.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func renameFlow(_ flow: String, to name: String) async throws(FlowStoreError) {
+        try await files(flow).renameFlow(flow, to: name)
+        await reload()
+    }
+
+    /// Copies `flow` with its lines and approvals under a new name.
+    ///
+    /// - Returns: The copy's slug.
+    /// - Throws: `FlowStoreError`.
+    package func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String {
+        let slug = try await files(flow).duplicateFlow(flow, named: name)
+        await reload()
+        return slug
+    }
+
+    /// Deletes `flow`; its files go to the history, and the projects that followed it follow the
+    /// default flow.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func deleteFlow(_ flow: String) async throws(FlowStoreError) {
+        try await files(flow).deleteFlow(flow)
+        for root in app?.projectRoots(namingFlow: flow) ?? [] {
+            setFlow(nil, forProject: root)
+        }
+        await reload()
+    }
+
+    /// The flow store, or `noSuchFlow` without one: then there are no flows to change.
+    private func files(_ flow: String) throws(FlowStoreError) -> any FlowStore {
+        guard let store else { throw .noSuchFlow(flow) }
+        return store
+    }
+
+    private func reload() async {
+        guard let store else { return }
+        apply(await store.load())
+    }
+
+    // MARK: - Claude
+
+    /// The folder of flow plugins of the project at `root`, ready for `claude --plugin-dir`.
+    ///
+    /// Waits until the folder points at the project's flow.
+    ///
+    /// - Returns: `nil` without flows, or when the folder could not be written.
+    func preparePluginFolder(forProject root: URL) async -> URL? {
+        guard let plugins else { return nil }
+        let key = PathKey.normalized(root)
+        let folder = plugins.projectFolder(forProject: Self.folderURL(key))
+        // Every change of flows or of the mapping starts a sync, so with none running a linked
+        // folder is current.
+        if syncing == nil, linkedRoots.contains(key) {
+            return folder
+        }
+        if askedRoots[key] == nil || !linkedRoots.contains(key) {
+            askedRoots[key] = root
+            scheduleSync()
+        }
+        await syncing?.value
+        return linkedRoots.contains(key) ? folder : nil
+    }
+
+    /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
+    ///
+    /// The shim passes it to a `claude` typed later, once it exists; it is linked in the background.
+    func pluginFolder(forProject root: URL) -> URL? {
+        guard let plugins, store != nil else { return nil }
+        let key = PathKey.normalized(root)
+        if askedRoots[key] == nil || !linkedRoots.contains(key) {
+            askedRoots[key] = root
+            scheduleSync()
+        }
+        return plugins.projectFolder(forProject: Self.folderURL(key))
+    }
+
+    /// The Always rules of the project's flow for a starting session, `nil` when it has none.
+    func rulesContext(forProject root: URL) -> String? {
+        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: flow) else { return nil }
+        if context.omitted > 0 {
+            Self.log.warning(
+                "Always rules cut to \(FlowRulesContext.limit, privacy: .public) characters, \(context.omitted, privacy: .public) left out"
+            )
+        }
+        return context.text
+    }
+
+    // MARK: - Start and sync
+
+    /// Reads the flows and follows their changes.
+    func start() async {
+        guard let store, listening == nil else { return }
+        apply(await store.load())
+        isLoaded = true
+        scheduleSync()
+        let snapshots = await store.snapshots()
+        listening = Task { [weak self] in
+            for await snapshot in snapshots {
+                self?.apply(snapshot)
+            }
+        }
+    }
+
+    /// Stops following the flows.
+    func stop() {
+        listening?.cancel()
+        listening = nil
+    }
+
+    /// Rebuilds the plugins and relinks every project soon; calls made meanwhile share one pass.
+    func scheduleSync() {
+        guard plugins != nil, isLoaded else { return }
+        needsSync = true
+        guard syncing == nil else { return }
+        syncing = Task { [weak self] in
+            await self?.runSyncs()
+        }
+    }
+
+    private func runSyncs() async {
+        while needsSync, let plugins {
+            needsSync = false
+            var targets: [String: FlowPluginProject] = [:]
+            for (key, root) in rootsToLink() {
+                // Without a flow the project's folder goes, so no claude gets an empty --plugin-dir.
+                targets[key] = FlowPluginProject(root: Self.folderURL(key), flow: flow(forProject: root)?.slug)
+            }
+            let done = await plugins.sync(flows: flows, projects: Array(targets.values))
+            // Re-check after await: a later change sets `needsSync` and the loop goes again.
+            linkedRoots = Set(targets.filter { done.contains($0.value.root) }.keys)
+        }
+        syncing = nil
+    }
+
+    /// Every project Drakkar knows this run, by normalized path.
+    private func rootsToLink() -> [String: URL] {
+        var roots = askedRoots
+        for root in (app?.knownProjects.map(\.root) ?? []) + (app?.projects.map(\.project.root) ?? []) {
+            roots[PathKey.normalized(root)] = root
+        }
+        return roots
+    }
+
+    private static func folderURL(_ key: String) -> URL {
+        URL(filePath: key, directoryHint: .isDirectory)
+    }
+
+    private func apply(_ snapshot: FlowSnapshot) {
+        let changed = snapshot.flows != flows
+        if changed { flows = snapshot.flows }
+        if snapshot.issues != issues { issues = snapshot.issues }
+        if snapshot.awaitingApproval != awaitingApproval { awaitingApproval = snapshot.awaitingApproval }
+        if changed { scheduleSync() }
+    }
+}
