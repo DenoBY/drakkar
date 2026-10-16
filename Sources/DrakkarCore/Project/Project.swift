@@ -40,6 +40,17 @@ package struct Workspace: Sendable, Hashable, Codable, Identifiable {
 package enum AgentKind: String, Sendable, Hashable, Codable {
     case claude
     case shell
+
+    /// The name Drakkar's interface gives it: `claude`.
+    package var name: String { rawValue }
+
+    /// The mark before its name in Drakkar's interface: `✻` for claude, `❯` for a shell.
+    package var mark: String {
+        switch self {
+        case .claude: "✻"
+        case .shell: "❯"
+        }
+    }
 }
 
 /// State of an agent as shown by the status dot and word.

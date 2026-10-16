@@ -10,18 +10,51 @@ import Testing
 final class FakeFlowStore: FlowStore, Sendable {
     private let state: Mutex<FlowSnapshot>
     private let listeners = Mutex<[AsyncStream<FlowSnapshot>.Continuation]>([])
+    /// Approval keys, when the store keeps approvals as the file store does; `nil` leaves
+    /// `awaitingApproval` to ``setAwaitingApproval(_:)``.
+    private let approvals: Mutex<Set<String>?>
+    /// The agent that wrote each unapproved text, by approval key, when approvals are kept.
+    private let authors = Mutex<[String: String]>([:])
 
-    init(_ flows: [Flow]) {
+    /// - Parameters:
+    ///   - flows: The flows at start; every line counts as approved.
+    ///   - tracksApprovals: Keeps approvals as the file store does: a line saved without the user's
+    ///     approval that runs something waits for Allow.
+    init(_ flows: [Flow], tracksApprovals: Bool = false) {
         state = Mutex(FlowSnapshot(flows: flows))
+        let keys = flows.flatMap { flow in flow.lines.compactMap { FlowApprovals.key(for: $0, inFlow: flow.slug) } }
+        approvals = Mutex(tracksApprovals ? Set(keys) : nil)
     }
 
     /// Replaces the flows, as a hand edit in `flows/` would.
     func replace(_ flows: [Flow]) {
+        let approved = approvals.withLock { $0 }
+        let writers = authors.withLock { $0 }
         let snapshot = state.withLock { state in
             state.flows = flows
+            if let approved {
+                var awaiting: Set<FlowLineRef> = []
+                var changedBy: [FlowLineRef: String] = [:]
+                for flow in flows {
+                    for line in flow.lines {
+                        guard let key = FlowApprovals.key(for: line, inFlow: flow.slug), !approved.contains(key)
+                        else { continue }
+                        let ref = FlowLineRef(flow: flow.slug, line: line.id)
+                        awaiting.insert(ref)
+                        changedBy[ref] = writers[key]
+                    }
+                }
+                state.awaitingApproval = awaiting
+                state.changedBy = changedBy
+            }
             return state
         }
         for listener in listeners.withLock({ $0 }) { listener.yield(snapshot) }
+    }
+
+    private func approve(_ line: FlowLine, in flow: String) {
+        guard let key = FlowApprovals.key(for: line, inFlow: flow) else { return }
+        approvals.withLock { _ = $0?.insert(key) }
     }
 
     /// Marks lines as waiting for Allow, as a command changed outside Drakkar would.
@@ -42,7 +75,14 @@ final class FakeFlowStore: FlowStore, Sendable {
         return stream
     }
 
-    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError) {
+    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy agent: AgentKind?)
+        async throws(FlowStoreError)
+    {
+        if approvedByUser {
+            approve(line, in: flow)
+        } else if let agent, let key = FlowApprovals.key(for: line, inFlow: flow) {
+            authors.withLock { $0[key] = agent.rawValue }
+        }
         try change(flow) { flow in
             if let index = flow.lines.firstIndex(where: { $0.id == line.id }) {
                 flow.lines[index] = line
@@ -52,7 +92,11 @@ final class FakeFlowStore: FlowStore, Sendable {
         }
     }
 
-    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError) {}
+    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError) {
+        guard approvals.withLock({ $0 != nil }), let line = state.withLock({ $0.flow(flow)?.line(id) }) else { return }
+        approve(line, in: flow)
+        replace(state.withLock { $0.flows })
+    }
 
     func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) {
         try change(flow) { $0.lines.removeAll { $0.id == id } }
@@ -284,11 +328,12 @@ struct FlowsStoreTests {
         )
         let main = try #require(project.newTab(.shell).orderedPanes.first)
         let rules = """
-            Rules of the Drakkar flow "Default" for this project; follow them. They are kept in Drakkar's \
-            flow, not in files: when the user asks to change them, use Drakkar's flow tools.
+            Rules of the Drakkar flow "Default" for this project; follow them.
 
             ## Tests first
             Write the test first.
+
+            \(FlowRulesContext.toolsLine)
             """
 
         #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart) == rules)
@@ -300,7 +345,11 @@ struct FlowsStoreTests {
         #expect(subagent?.hasPrefix("This is a linked workspace ws-3.") == true)
         #expect(subagent?.contains("Tests first") == false)
 
+        // A flow without Always rules still tells the session where its flow lives.
         harness.store.flows.setFlow("work", forProject: harness.root)
-        #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart) == nil)
+        #expect(
+            await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart)
+                == FlowRulesContext.toolsLine
+        )
     }
 }

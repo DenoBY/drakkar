@@ -50,8 +50,11 @@ package protocol FlowStore: Sendable {
     ///   - approvedByUser: True only for a save the user made in Drakkar's own interface: a line
     ///     that runs something is then allowed to run as saved. Any other save leaves a changed
     ///     command waiting for Allow.
+    ///   - agent: The agent whose tool call made the save, remembered for a text left waiting for
+    ///     Allow so the page can name it; `nil` for the user.
     /// - Throws: `FlowStoreError`.
-    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError)
+    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy agent: AgentKind?)
+        async throws(FlowStoreError)
 
     /// Allows line `id` of `flow` to run as it is now: the user's Allow.
     ///
@@ -87,6 +90,15 @@ package protocol FlowStore: Sendable {
 
     /// Earlier texts of line `id` in `flow`, newest first.
     func history(of id: String, in flow: String) async -> [FlowLineVersion]
+}
+
+extension FlowStore {
+    /// Writes `line` into `flow` for the user, not for an agent.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError) {
+        try await saveLine(line, in: flow, approvedByUser: approvedByUser, changedBy: nil)
+    }
 }
 
 /// `FlowStore` on `flows/` in Drakkar's Application Support folder, with history in `flow-history/`.
@@ -180,12 +192,15 @@ package actor FileFlowStore: FlowStore {
         flows.sort { ($0.name.localizedLowercase, $0.slug) < ($1.name.localizedLowercase, $1.slug) }
         let approvals = loadedApprovals()
         var awaiting: Set<FlowLineRef> = []
+        var changedBy: [FlowLineRef: String] = [:]
         for flow in flows {
             for line in flow.lines where !approvals.isApproved(line, inFlow: flow.slug) {
-                awaiting.insert(FlowLineRef(flow: flow.slug, line: line.id))
+                let ref = FlowLineRef(flow: flow.slug, line: line.id)
+                awaiting.insert(ref)
+                changedBy[ref] = approvals.author(of: line, inFlow: flow.slug)
             }
         }
-        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting)
+        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting, changedBy: changedBy)
     }
 
     private func loadedApprovals() -> FlowApprovals {
@@ -265,11 +280,18 @@ package actor FileFlowStore: FlowStore {
 
     // MARK: - Changes
 
-    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) throws(FlowStoreError) {
+    package func saveLine(
+        _ line: FlowLine,
+        in flow: String,
+        approvedByUser: Bool,
+        changedBy agent: AgentKind?
+    ) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
         var manifest = try manifestForChange(try existingFlow(flow))
         if approvedByUser, let approval = FlowApprovals.key(for: line, inFlow: flow) {
             try approve(approval)
+        } else if let agent, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+            try recordChange(approval, by: agent)
         }
         let file = lineFile(flow: flow, line: line.id)
         let text = Data(FlowFile.serialize(line).utf8)
@@ -295,6 +317,19 @@ package actor FileFlowStore: FlowStore {
         var updated = loadedApprovals()
         do {
             try updated.approve(key)
+        } catch {
+            throw .writeFailed(
+                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
+                reason: "\(error)"
+            )
+        }
+        approvals = updated
+    }
+
+    private func recordChange(_ key: String, by agent: AgentKind) throws(FlowStoreError) {
+        var updated = loadedApprovals()
+        do {
+            try updated.recordChange(key, by: agent.rawValue)
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),

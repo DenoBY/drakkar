@@ -42,6 +42,26 @@ package final class FlowsPageState {
     package var isDeleting = false
     /// The last change that failed.
     package var problem: FlowProblem?
+    /// The tab Edit with the agent opened, for the line under the flow's head.
+    package var agentOpened: AgentTab?
+
+    /// An agent tab opened to change a flow.
+    package struct AgentTab: Sendable, Hashable {
+        /// The flow it is about, by slug.
+        package var flow: String
+        /// The agent in the tab; the line names it.
+        package var agent: AgentKind
+        /// The project whose window got the tab.
+        package var project: String
+        package var tabID: UUID
+
+        package init(flow: String, agent: AgentKind, project: String, tabID: UUID) {
+            self.flow = flow
+            self.agent = agent
+            self.project = project
+            self.tabID = tabID
+        }
+    }
     /// A new line that closed; the saves its fields make as they close still belong to it.
     @ObservationIgnored private var closedDraft: Draft?
     /// A line deleted from the page; the saves its fields make as they close are dropped.
@@ -59,6 +79,13 @@ package final class FlowsPageState {
         openLine = id
         history = []
         problem = nil
+    }
+
+    /// Shows `flow` with line `line` open, as Show on a flow notice does.
+    package func show(flow: String, line: String?) {
+        if self.flow != flow { agentOpened = nil }
+        self.flow = flow
+        open(line)
     }
 
     /// Opens an empty line of `addition` in `flow`.

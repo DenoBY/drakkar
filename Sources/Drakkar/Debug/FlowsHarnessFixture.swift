@@ -135,6 +135,10 @@ enum FlowsHarnessFixture {
         for (flow, line) in allowed {
             try? await store.flows.approveLine(line, in: flow)
         }
+        // claude added Mine's swift test through the flow tools: the page names it.
+        if let waiting = store.flows.flow("mine")?.lines.first(where: { $0.title == "Run swift test" }) {
+            try? await store.flows.saveLine(waiting, in: "mine", approvedByUser: false, changedBy: .claude)
+        }
         store.flows.setFlow(
             "strict-review",
             forProject: projects.appending(path: "drakkar", directoryHint: .isDirectory)

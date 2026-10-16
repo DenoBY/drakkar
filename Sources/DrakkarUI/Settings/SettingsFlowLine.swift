@@ -23,6 +23,8 @@ struct FlowLineRow: View {
     private var isOpen: Bool { state.openLine == line.id }
     private var isWaiting: Bool { model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
     private var isLit: Bool { line.enabled && !isWaiting }
+    /// The agent whose tool call wrote the waiting text, `nil` for a change outside Drakkar.
+    private var author: String? { model.app.flows.waitingAuthor(of: line.id, in: flow.slug) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,7 +40,9 @@ struct FlowLineRow: View {
                 .disabled(isWaiting)
                 .frame(width: FlowsSettingsMetrics.switchColumn)
                 .help(
-                    isWaiting ? "Allow it first: claude added it" : isLit ? "Turn off; it stays in the flow" : "Turn on"
+                    isWaiting
+                        ? FlowsPage.waitingSwitchHelp(author: author)
+                        : isLit ? "Turn off; it stays in the flow" : "Turn on"
                 )
                 .accessibilityLabel(title.isEmpty ? "New line" : title)
                 .accessibilityAddTraits(.isToggle)
@@ -58,7 +62,7 @@ struct FlowLineRow: View {
                 .settingsButtonStyle()
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
                 HStack(spacing: DesignTokens.Space.s10) {
-                    Text(isWaiting ? "added by claude · waiting for Allow" : FlowsPage.detail(of: line, in: flow))
+                    Text(isWaiting ? FlowsPage.waitingText(author: author) : FlowsPage.detail(of: line, in: flow))
                         .foregroundStyle((isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted).color)
                         .lineLimit(1)
                     if isWaiting {

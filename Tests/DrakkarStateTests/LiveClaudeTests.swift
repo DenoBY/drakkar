@@ -183,6 +183,7 @@ struct LiveClaudeTests {
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
         flows: [Flow]? = nil,
+        flowsOnDisk: Bool = false,
         prepare: (DiskWorkspaces) async throws -> Void = { _ in }
     ) async throws -> Fixture {
         let hooks = RecordingHookServer()
@@ -193,7 +194,8 @@ struct LiveClaudeTests {
             fileWatcher: fileWatcher,
             flows: flows,
             // The real plugins: claude reads them.
-            flowPlugins: { FlowPluginWriter(folder: $0) }
+            flowPlugins: { FlowPluginWriter(folder: $0) },
+            flowsOnDisk: flowsOnDisk
         )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
@@ -857,6 +859,48 @@ struct LiveClaudeTests {
         LiveClaude.report("19: tool results \(run.toolResults.map { $0.prefix(200) })")
         #expect(run.toolResults.contains { $0.contains("SLOW-12") })
         #expect(run.toolResults.contains { $0.contains("timed out after 2 s") })
+    }
+
+    // MARK: - 20: flow tools
+
+    @Test("20: asked in words, claude adds a rule file to its Drakkar flow and a check that waits for Allow")
+    func flowTools() async throws {
+        let fixture = try await fixture(flowsOnDisk: true)
+        let flows = fixture.disk.app.flows
+        let folder = fixture.support.appending(path: "flows/default", directoryHint: .isDirectory)
+        let rule = try await claude(
+            "Add a rule 'Use tabs' to my Drakkar flow: indent code with tabs, never spaces.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture
+        )
+        #expect(!rule.calls(of: FlowMCPTools.flowLineSave).isEmpty)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        let texts = files.filter { $0.hasSuffix(".md") }.compactMap { name in
+            String(
+                bytes: FileManager.default.contents(atPath: folder.appending(path: name).path(percentEncoded: false))
+                    ?? Data(),
+                encoding: .utf8
+            )
+        }
+        LiveClaude.report("20: flow files \(files), rule \(texts.first ?? "none")")
+        #expect(texts.contains { $0.contains("kind: rule") && $0.lowercased().contains("tabs") })
+
+        let check = try await claude(
+            "Add a check to my Drakkar flow that runs `echo hi` before you finish each reply.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture
+        )
+        #expect(!check.calls(of: FlowMCPTools.flowLineSave).isEmpty)
+        let line = flows.flow("default")?.lines.first { line in
+            FlowsPage.summary(of: line).contains("echo hi") && line.approvalText(inFlow: "default") != nil
+        }
+        LiveClaude.report("20: check line \(line.map { FlowFile.serialize($0) } ?? "none")")
+        LiveClaude.report("20: notices \(flows.notices.map(\.title))")
+        let id = try #require(line?.id)
+        #expect(flows.isAwaitingApproval(id, in: "default"))
+        #expect(flows.notices.contains { $0.awaitsAllow && $0.line == id })
     }
 
     // MARK: - 11: a subagent's copy

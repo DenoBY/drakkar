@@ -78,6 +78,9 @@ package final class SettingsModel {
     @ObservationIgnored package var showInstallPane: (() -> Void)?
     /// Opens the Workspace settings of a project over its window, from the PROJECTS list.
     @ObservationIgnored package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+    /// Edit with the agent: opens a tab of the agent about a flow (by name) in the frontmost project
+    /// window and returns that project's name and the tab; `nil` when no project is open.
+    @ObservationIgnored package var editFlowWithAgent: ((AgentKind, String) -> (project: String, tab: UUID)?)?
     /// The `flows/` folder, for Reveal in Finder on Settings › Flows.
     @ObservationIgnored package var flowsFolder: URL?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
@@ -228,7 +231,25 @@ package final class SettingsModel {
 
     /// True while a project window is open: Install in terminal needs a project to type in.
     var canInstallInTerminal: Bool {
-        app.windows.contains { !$0.projects.isEmpty }
+        app.hasProjectWindow
+    }
+
+    // MARK: - Flows
+
+    /// Opens a tab of `agent` to change `flow` together and notes it under the flow's head.
+    func edit(_ flow: Flow, with agent: AgentKind) {
+        guard let opened = editFlowWithAgent?(agent, flow.name) else { return }
+        flowsPage.agentOpened = FlowsPageState.AgentTab(
+            flow: flow.slug,
+            agent: agent,
+            project: opened.project,
+            tabID: opened.tab
+        )
+    }
+
+    /// Brings the tab Edit with the agent opened, and its window, to the front.
+    func showAgentTab(_ opened: FlowsPageState.AgentTab) {
+        app.showTab(id: opened.tabID.uuidString)
     }
 
     /// Types the install command of a missing server in the frontmost project, not run.

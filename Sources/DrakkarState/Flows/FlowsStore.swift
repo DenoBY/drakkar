@@ -19,11 +19,18 @@ package final class FlowsStore {
     package private(set) var issues: [FlowIssue] = []
     /// Lines that run something and wait for the user's Allow; Drakkar does not run them.
     package private(set) var awaitingApproval: Set<FlowLineRef> = []
+    /// The agent (`AgentKind` raw value) whose tool call wrote a waiting line's current text.
+    package private(set) var changedBy: [FlowLineRef: String] = [:]
     /// True once the flows are read.
     package private(set) var isLoaded = false
     /// Bumped when a project's flow changes: the mapping lives in the app's project preferences,
     /// which are not observed, so readers of it observe this instead.
     private var mappingRevision = 0
+    /// Changes agents made through the flow tools, each shown in the window of the agent's tab.
+    package internal(set) var notices: [FlowNotice] = []
+    /// The changes agents made through the flow tools that Undo can revert, oldest first; at most
+    /// ``undoLimit``.
+    @ObservationIgnored var agentChanges: [AgentFlowChange] = []
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let store: (any FlowStore)?
@@ -79,6 +86,12 @@ package final class FlowsStore {
         awaitingApproval.contains(FlowLineRef(flow: flow, line: id))
     }
 
+    /// The agent that wrote the text line `id` of `flow` waits with, `nil` when it was changed
+    /// outside Drakkar (by hand, by an agent's own file tools) or does not wait.
+    package func waitingAuthor(of id: String, in flow: String) -> String? {
+        changedBy[FlowLineRef(flow: flow, line: id)]
+    }
+
     // MARK: - Changing
 
     /// Makes the project at `root` follow `slug`, or the default flow for `nil`.
@@ -108,9 +121,15 @@ package final class FlowsStore {
     ///   - flow: The flow's slug.
     ///   - approvedByUser: True only for a save made in Drakkar's own interface: a line that runs
     ///     something may then run as saved; any other save leaves a changed command waiting for Allow.
+    ///   - agent: The agent whose tool call made the save, named while the line waits for Allow.
     /// - Throws: `FlowStoreError`.
-    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError) {
-        try await files(flow).saveLine(line, in: flow, approvedByUser: approvedByUser)
+    package func saveLine(
+        _ line: FlowLine,
+        in flow: String,
+        approvedByUser: Bool,
+        changedBy agent: AgentKind? = nil
+    ) async throws(FlowStoreError) {
+        try await files(flow).saveLine(line, in: flow, approvedByUser: approvedByUser, changedBy: agent)
         await reload()
     }
 
@@ -223,7 +242,8 @@ package final class FlowsStore {
         return plugins.projectFolder(forProject: Self.folderURL(key))
     }
 
-    /// The Always rules of the project's flow for a starting session, `nil` when it has none.
+    /// The Always rules of the project's flow for a starting session, with the line about the flow
+    /// tools; `nil` when the flow has no enabled line.
     func rulesContext(forProject root: URL) -> String? {
         guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: flow) else { return nil }
         if context.omitted > 0 {
@@ -331,6 +351,7 @@ package final class FlowsStore {
         var changed = snapshot.flows != flows
         if changed { flows = snapshot.flows }
         if snapshot.issues != issues { issues = snapshot.issues }
+        if snapshot.changedBy != changedBy { changedBy = snapshot.changedBy }
         if snapshot.awaitingApproval != awaitingApproval {
             awaitingApproval = snapshot.awaitingApproval
             // An Allow adds the line's hook to the plugin, a changed command takes it out.

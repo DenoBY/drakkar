@@ -110,6 +110,8 @@ package final class WindowHooks {
 
     /// Settings ⌘,; the argument names a page such as `agents`, `nil` for the last one.
     package var openSettings: ((String?) -> Void)?
+    /// Settings › Flows on a flow (slug) with a line (id) open: Show on a flow notice.
+    package var showFlow: ((String, String?) -> Void)?
     /// Install in terminal: types an install command, not run, in a new shell pane of the project.
     package var installInTerminal: ((ProjectStore, String) -> Void)?
     /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.

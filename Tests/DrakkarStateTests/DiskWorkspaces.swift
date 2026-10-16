@@ -57,7 +57,7 @@ final class DiskWorkspaces {
 
     /// Flows in memory and the plugins made of them.
     struct Flows {
-        let store: FakeFlowStore
+        let store: any FlowStore
         let plugins: any FlowPlugins
     }
 
@@ -81,6 +81,8 @@ final class DiskWorkspaces {
     ///   - flows: The app's flows, kept in memory; `nil` runs without.
     ///   - flowPlugins: Makes the plugins of `flows` from the support folder `<base>/support`; plugin
     ///     folders kept in memory by default.
+    ///   - flowsOnDisk: Keeps the flows as files in `<base>/support/flows`, starting with the empty
+    ///     `Default`, instead of `flows` in memory.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -92,14 +94,22 @@ final class DiskWorkspaces {
         portProbe: any PortProbe = SocketPortProbe(),
         portAllocator: PortBlockAllocator = .standard,
         flows: [Flow]? = nil,
-        flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() }
+        flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
+        flowsOnDisk: Bool = false
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: flowPlugins(support)) }
+        if flowsOnDisk {
+            self.flows = Flows(
+                store: FileFlowStore(folder: support, watcher: FakeWatcher()),
+                plugins: flowPlugins(support)
+            )
+        } else {
+            self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: flowPlugins(support)) }
+        }
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner

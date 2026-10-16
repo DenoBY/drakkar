@@ -15,24 +15,54 @@ package struct FlowApprovals: Sendable {
     /// Name of the approvals file in the Application Support folder.
     package static let fileName = "flow-approvals.json"
 
+    /// How many texts written by agents and not yet allowed are remembered; older ones are forgotten
+    /// and then read as changed outside Drakkar.
+    static let changeLimit = 200
+
     private let file: URL
     /// Approval keys, see ``key(for:inFlow:)``.
     package private(set) var keys: Set<String>
+    /// The agent (`AgentKind` raw value) that wrote each text still waiting for Allow, by its key.
+    ///
+    /// It only says who to name on the page; it never approves anything.
+    package private(set) var changedBy: [String: String]
 
     /// Reads the approvals in `folder`; a missing or unreadable file approves nothing.
     package static func read(folder: AppSupportFolder) -> FlowApprovals {
         let file = folder.file(fileName)
         do {
-            guard let data = try JSONFile.read(file) else { return FlowApprovals(file: file, keys: []) }
+            guard let data = try JSONFile.read(file) else { return FlowApprovals(file: file, keys: [], changedBy: [:]) }
             let stored = try JSONDecoder().decode(Stored.self, from: data)
-            return FlowApprovals(file: file, keys: Set(stored.approved))
+            return FlowApprovals(file: file, keys: Set(stored.approved), changedBy: stored.changedBy ?? [:])
         } catch {
             // Losing approvals only asks again; it never lets a command run unapproved.
             log.error(
                 "Unreadable flow approvals, nothing is approved: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
-            return FlowApprovals(file: file, keys: [])
+            return FlowApprovals(file: file, keys: [], changedBy: [:])
         }
+    }
+
+    /// The agent that wrote the current text of `line`, when it waits for Allow and an agent wrote it.
+    package func author(of line: FlowLine, inFlow flow: String) -> String? {
+        guard let key = Self.key(for: line, inFlow: flow), !keys.contains(key) else { return nil }
+        return changedBy[key]
+    }
+
+    /// Records that `agent` wrote the text with approval `key`, and saves the file.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    package mutating func recordChange(_ key: String, by agent: String) throws(PersistenceError) {
+        guard !keys.contains(key), changedBy[key] != agent else { return }
+        var changes = changedBy
+        changes[key] = agent
+        if changes.count > Self.changeLimit {
+            // Keys carry no time; dropping arbitrary extra entries only loses names, never approvals.
+            for extra in changes.keys.filter({ $0 != key }).prefix(changes.count - Self.changeLimit) {
+                changes[extra] = nil
+            }
+        }
+        try save(keys, changes)
     }
 
     /// The key an approval of `line` in `flow` is stored under, `nil` when the line runs nothing.
@@ -55,7 +85,9 @@ package struct FlowApprovals: Sendable {
         guard !keys.contains(key) else { return }
         var updated = keys
         updated.insert(key)
-        try save(updated)
+        var changes = changedBy
+        changes[key] = nil
+        try save(updated, changes)
     }
 
     /// Removes the approval `key` and saves the file.
@@ -65,16 +97,20 @@ package struct FlowApprovals: Sendable {
         guard keys.contains(key) else { return }
         var updated = keys
         updated.remove(key)
-        try save(updated)
+        try save(updated, changedBy)
     }
 
-    private mutating func save(_ updated: Set<String>) throws(PersistenceError) {
-        try JSONFile.write(JSONFile.encode(Stored(approved: updated.sorted()), for: file), to: file)
+    private mutating func save(_ updated: Set<String>, _ changes: [String: String]) throws(PersistenceError) {
+        let stored = Stored(approved: updated.sorted(), changedBy: changes.isEmpty ? nil : changes)
+        try JSONFile.write(JSONFile.encode(stored, for: file), to: file)
         keys = updated
+        changedBy = changes
     }
 
     private struct Stored: Codable {
         var version = 1
         var approved: [String]
+        /// Missing in files written before agents were named.
+        var changedBy: [String: String]?
     }
 }

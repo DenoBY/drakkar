@@ -303,6 +303,27 @@ struct FlowStoreApprovalTests {
         )
     }
 
+    @Test("A command an agent saved waits naming the agent, across a new store; Allow or a hand edit drop the name")
+    func agentAuthor() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .claude)
+        let ref = FlowLineRef(flow: "default", line: "tests-pass")
+        #expect(await fixture.store.load().changedBy == [ref: "claude"])
+        let again = FileFlowStore(folder: AppSupportFolder(url: fixture.temp.url), watcher: FakeFileWatcher())
+        #expect(await again.load().changedBy == [ref: "claude"])
+
+        var edited = tests
+        edited.kind = .finishCheck(FlowFinishCheck(action: .command("swift test --quiet")))
+        try await fixture.store.saveLine(edited, in: "default", approvedByUser: false)
+        let snapshot = await fixture.store.load()
+        #expect(snapshot.isAwaitingApproval("tests-pass", in: "default") && snapshot.changedBy.isEmpty)
+
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .claude)
+        try await fixture.store.approveLine("tests-pass", in: "default")
+        #expect(await fixture.store.load().changedBy.isEmpty)
+        #expect(FlowApprovals.read(folder: AppSupportFolder(url: fixture.temp.url)).changedBy.isEmpty)
+    }
+
     @Test("A command changed by hand waits for Allow; a title changed by hand does not")
     func handEdits() async throws {
         let fixture = try Fixture()

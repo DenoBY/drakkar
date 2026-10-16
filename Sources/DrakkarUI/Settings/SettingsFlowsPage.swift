@@ -205,6 +205,9 @@ private struct FlowDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.headGap) {
             head.zIndex(isOpen(Menu.add) || isOpen(Menu.actions) || isOpen(Menu.projects) ? 1 : 0)
+            if let opened = state.agentOpened, opened.flow == flow.slug {
+                agentOpenedLine(opened)
+            }
             let issues = FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows)
             if !issues.isEmpty {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
@@ -240,7 +243,7 @@ private struct FlowDetail: View {
             }
             if sections.isEmpty {
                 Text(
-                    "Nothing here yet: claude works as it does without Drakkar. Use + Add to give it a rule, a role or a check."
+                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add."
                 )
                 .font(fonts.field)
                 .lineSpacing(SettingsMetrics.editorLine - DesignTokens.Text.small.lineHeight)
@@ -299,6 +302,7 @@ private struct FlowDetail: View {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(flow.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color).lineLimit(1)
                 Spacer(minLength: DesignTokens.Space.s8)
+                editWithAgentButton
                 headButton(Menu.add, highlighted: model.isHighlighted(.flowLines)) {
                     HStack(spacing: DesignTokens.Space.s6) {
                         Text("+ Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
@@ -356,6 +360,50 @@ private struct FlowDetail: View {
             }
             .id(SettingsKey.flowProjects.rawValue)
         }
+    }
+
+    /// `✻ Edit with claude`: the accent button of the head, built from the agent it opens; grey
+    /// without a project window to open in.
+    private var editWithAgentButton: some View {
+        let enabled = model.app.hasProjectWindow
+        let agent = FlowEditor.agent
+        return Button {
+            model.openMenu = nil
+            model.edit(flow, with: agent)
+        } label: {
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text(agent.mark).font(fonts.field)
+                Text(FlowEditor.buttonTitle(agent: agent)).font(fonts.field).fontWeight(.semibold)
+            }
+            .foregroundStyle((enabled ? Theme.Color.backdrop : Theme.Color.textFaint).color)
+            .padding(.horizontal, DesignTokens.Space.s12)
+            .frame(height: DesignTokens.Size.controlSm)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill((enabled ? Theme.Color.accent : Theme.Color.surfaceSelected).color)
+            )
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .disabled(!enabled)
+        .help(
+            enabled
+                ? "Opens \(agent.name) in the project window to change this flow together" : "Open a project first"
+        )
+    }
+
+    /// `✻ claude opened in drakkar, new tab “flow: Mine” · Go to tab`.
+    private func agentOpenedLine(_ opened: FlowsPageState.AgentTab) -> some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            Text(opened.agent.mark).foregroundStyle(Theme.Color.accent.color)
+            Text(
+                "\(opened.agent.name) opened in \(opened.project), new tab “\(FlowEditor.tabTitle(flowName: flow.name))”"
+            )
+            .foregroundStyle(Theme.Color.textBody.color)
+            SettingsLink(title: "Go to tab") { model.showAgentTab(opened) }
+                .help("Brings that window and tab to the front")
+        }
+        .font(fonts.small)
     }
 
     private var chevron: some View {
