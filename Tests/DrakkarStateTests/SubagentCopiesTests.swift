@@ -174,6 +174,42 @@ struct SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-a2"))
     }
 
+    @Test("A copy squashed into its parent goes with its branch, which `-d` would have kept")
+    func squashedCopyGoesWithBranch() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        send(fixture, .subagentStart, subagent: "a3")
+        let path = try await makeCopy(fixture, name: "agent-a3")
+        try fixture.disk.write("feature.txt", "done\n", in: URL(filePath: path))
+        try await fixture.disk.commitAll("subagent work", in: URL(filePath: path))
+        try await fixture.disk.git("merge", "--squash", "--quiet", "drakkar/agent-a3", in: repo)
+        try await fixture.disk.commitAll("squash", in: repo)
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a3")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a3"))
+    }
+
+    @Test("A copy with a commit beyond what was squashed into its parent keeps its folder and branch")
+    func copyWithNewCommitKeepsBranch() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        send(fixture, .subagentStart, subagent: "a4")
+        let path = try await makeCopy(fixture, name: "agent-a4")
+        try fixture.disk.write("feature.txt", "done\n", in: URL(filePath: path))
+        try await fixture.disk.commitAll("subagent work", in: URL(filePath: path))
+        try await fixture.disk.git("merge", "--squash", "--quiet", "drakkar/agent-a4", in: repo)
+        try await fixture.disk.commitAll("squash", in: repo)
+        try fixture.disk.write("more.txt", "new\n", in: URL(filePath: path))
+        try await fixture.disk.commitAll("more work", in: URL(filePath: path))
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a4")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(try await branchExists(fixture, "drakkar/agent-a4"))
+    }
+
     @Test("A workspace's copies with commits stay until the workspace merges them, then go with their branches")
     func workspaceCopiesGoAfterMerge() async throws {
         let fixture = try await fixture()
