@@ -39,6 +39,8 @@ final class DiskWorkspaces {
     let claudeHome: ClaudeHome
     let appState = FakeAppState()
     let settings = FakeSettings()
+    /// Finds `claude` at `/bin/claude` until a test says it is missing.
+    let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
     /// The services' hook server, process runner and file watcher; a silent fake, the harness's runner
@@ -46,6 +48,8 @@ final class DiskWorkspaces {
     private let hookServer: any HookServer
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// Renames folders into the trash and back for the app's worktree manager.
+    private let mover: WorktreeTrash.Mover
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Creates the repositories, each with one commit on `main`.
@@ -56,12 +60,15 @@ final class DiskWorkspaces {
     ///   - serviceRunner: The runner of the app's services; the harness's own by default.
     ///   - fileWatcher: The app's file watcher; one that never reports by default, so tests refresh
     ///     themselves.
+    ///   - mover: Renames folders into the trash and back; `rename(2)` by default, a failing one stands
+    ///     in for a trash on another volume.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
         hookServer: any HookServer = FakeHookServer(),
         serviceRunner: (any ProcessRunner)? = nil,
-        fileWatcher: any FileWatcher = FakeWatcher()
+        fileWatcher: any FileWatcher = FakeWatcher(),
+        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -72,6 +79,7 @@ final class DiskWorkspaces {
         self.hookServer = hookServer
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
+        self.mover = mover
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -79,7 +87,10 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            )
+            .watching(with: fileWatcher)
+            .trashing(with: mover, runner: self.serviceRunner, home: base)
+            .locating(with: locator)
         )
         center = Self.reviewCenter()
         for name in repositories {
@@ -144,7 +155,10 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            )
+            .watching(with: fileWatcher)
+            .trashing(with: mover, runner: serviceRunner, home: base)
+            .locating(with: locator)
         )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
@@ -338,6 +352,30 @@ extension StoreServices {
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        return services
+    }
+
+    /// The services with a worktree manager whose trash renames folders with `mover`.
+    fileprivate func trashing(
+        with mover: @escaping WorktreeTrash.Mover,
+        runner: any ProcessRunner,
+        home: URL
+    ) -> StoreServices {
+        var services = self
+        services.worktrees = GitWorktreeManager(
+            git: git,
+            runner: runner,
+            shell: "/bin/sh",
+            home: home,
+            trash: WorktreeTrash(move: mover)
+        )
+        return services
+    }
+
+    /// The services with `locator` in place of theirs.
+    fileprivate func locating(with locator: any ClaudeLocator) -> StoreServices {
+        var services = self
+        services.claudeLocator = locator
         return services
     }
 }

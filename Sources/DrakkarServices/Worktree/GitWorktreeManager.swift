@@ -230,7 +230,7 @@ package struct GitWorktreeManager: WorktreeManager {
                 command,
                 settings: settings,
                 preferences: preferences,
-                in: workspace.path,
+                in: (workspace.path, project),
                 ports: ports
             )
         }
@@ -246,7 +246,7 @@ package struct GitWorktreeManager: WorktreeManager {
             command,
             settings: settings,
             preferences: preferences,
-            in: workspace,
+            in: (workspace, project),
             ports: await portsOf(workspace)
         )
     }
@@ -317,15 +317,31 @@ package struct GitWorktreeManager: WorktreeManager {
     // MARK: - Setup and teardown
 
     /// Runs a setup or teardown command in a workspace, unless it needs an approval it lacks.
+    ///
+    /// A command from the repository runs only with the workspace's `.drakkar/` exactly as approved:
+    /// it is made the main checkout's first, since the workspace's branch or its agent may have
+    /// changed the scripts the command calls.
     private func run(
         _ command: String,
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
-        in workspace: URL,
+        in place: (workspace: URL, project: URL),
         ports: PortBlock?
     ) async -> SetupOutcome {
-        if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
-            return approval
+        let workspace = place.workspace
+        if case .repository(let commands) = settings.commandSource {
+            if let problem = DrakkarFolder.problem(in: commands.files) {
+                return .couldNotStart(reason: problem)
+            }
+            if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
+                return approval
+            }
+            let failures = await DrakkarFolder.mirror(from: place.project, to: workspace)
+            guard DrakkarFolder.fingerprints(in: workspace) == commands.files else {
+                let reason =
+                    failures.first.map { "\($0.path): \($0.reason)" } ?? "the main checkout's changed meanwhile"
+                return .couldNotStart(reason: "\(DrakkarFolder.name)/ is not the approved version (\(reason)).")
+            }
         }
         let request = ProcessRequest(
             executable: shell,
@@ -398,7 +414,13 @@ package struct GitWorktreeManager: WorktreeManager {
                 if let command = settings.teardown {
                     let ports = await portsOf(worktree)
                     outcome = .teardown(
-                        await run(command, settings: settings, preferences: preferences, in: worktree, ports: ports)
+                        await run(
+                            command,
+                            settings: settings,
+                            preferences: preferences,
+                            in: (worktree, project),
+                            ports: ports
+                        )
                     )
                 } else {
                     outcome = .done

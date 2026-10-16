@@ -442,6 +442,39 @@ struct FilesStoreTests {
         #expect(document.conflict == nil)
     }
 
+    @Test("A clean tab whose file the agent deleted has nothing to save and closes without asking")
+    func cleanDeletedIsNotUnsaved() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        files.remove(url(project, "a.py"))
+        await store.checkDisk(document)
+        #expect(document.conflict?.kind == .deleted)
+        #expect(!document.isDirty && store.unsavedTabs.isEmpty)
+        store.closeTab(document)
+        #expect(store.tabs.isEmpty)
+        #expect(files.text(url(project, "a.py")) == nil)
+    }
+
+    @Test("A dirty tab whose file the agent deleted is still unsaved and stays open on close")
+    func dirtyDeletedIsUnsaved() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        store.edited(document, text: "mine\n")
+        files.remove(url(project, "a.py"))
+        await store.checkDisk(document)
+        #expect(document.conflict?.kind == .deleted)
+        #expect(store.unsavedTabs.contains { $0 === document })
+        store.closeTab(document)
+        #expect(store.tabs.contains { $0 === document })
+    }
+
+    @Test("A clean tab the agent changed reloads and has nothing to save")
+    func cleanChangedReloads() async {
+        let (store, project, document) = await openLoaded("a.py", "base\n")
+        files.put(url(project, "a.py"), "agent\n")
+        await store.checkDisk(document)
+        #expect(document.buffer == "agent\n" && document.conflict == nil)
+        #expect(store.unsavedTabs.isEmpty)
+    }
+
     @Test("A file that turned binary is not overwritten; a clean tab is not reloaded with garbage")
     func unreadableIsNotOverwritten() async throws {
         let (store, project, document) = await openLoaded("a.py", "base\n")

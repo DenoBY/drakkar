@@ -6,7 +6,7 @@ package enum FinishBlock: Equatable, Sendable {
     case noCommits
     /// The branch has no commits of its own, but the folder holds uncommitted changes.
     case commitFirst
-    /// Everything is merged into the main branch already.
+    /// Everything is merged into the branch it merges into already.
     case merged
 
     /// The short reason shown in a menu row and a tooltip.
@@ -31,9 +31,11 @@ package enum FinishBlock: Equatable, Sendable {
         return hasUncommitted ? .commitFirst : .noCommits
     }
 
-    /// The reason for Push and Create pull request; a merged branch can still be pushed.
-    package static func push(commitsAhead: Int?, hasUncommitted: Bool) -> FinishBlock? {
-        merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommitted, isMerged: false)
+    /// The reason for Push and Create pull request; a merged branch with commits the base lacks (a squash
+    /// merge) can still be pushed, one wholly in the base has nothing for a pull request.
+    package static func push(commitsAhead: Int?, hasUncommitted: Bool, isMerged: Bool) -> FinishBlock? {
+        if isMerged, commitsAhead == 0 { return .merged }
+        return merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommitted, isMerged: false)
     }
 }
 
@@ -45,12 +47,12 @@ extension WorkspaceModel {
 
     /// Why Push and Create pull request are not offered, `nil` when they are.
     package var pushBlock: FinishBlock? {
-        FinishBlock.push(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges)
+        FinishBlock.push(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
     }
 
-    /// True when the line counts show changes that no commit holds; it only matters while
-    /// ``commitsAhead`` is 0.
+    /// True when the folder or the line counts show changes that no commit holds, new files included;
+    /// it only matters while ``commitsAhead`` is 0.
     package var hasUncommittedChanges: Bool {
-        changedFiles > 0 || additions > 0 || deletions > 0
+        (uncommittedCount ?? 0) > 0 || changedFiles > 0 || additions > 0 || deletions > 0
     }
 }

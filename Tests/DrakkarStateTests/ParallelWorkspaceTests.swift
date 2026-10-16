@@ -178,7 +178,8 @@ struct TargetedRefreshTests {
         let (harness, project, one) = (fixture.harness, fixture.project, fixture.one)
         await project.refreshGit(.paths([path(one, "src/a.swift"), path(one, "src/b.swift")]))
         #expect(harness.git.numstatRuns.withLock { $0 } == [one])
-        #expect(harness.git.statusRuns.withLock { $0 }.isEmpty)
+        // The workspace's own status (its new files ask for a commit); not the main checkout's.
+        #expect(harness.git.statusRuns.withLock { $0 } == [one])
     }
 
     @Test("A change in a workspace's gitdir recounts that workspace")
@@ -220,7 +221,8 @@ struct TargetedRefreshTests {
         project.scheduleRefresh(.paths([path(two, "b")]))
         #expect(await eventually { harness.git.numstatRuns.withLock { $0.count } == 2 })
         #expect(Set(harness.git.numstatRuns.withLock { $0 }) == [one, two])
-        #expect(harness.git.statusRuns.withLock { $0 }.isEmpty)
+        #expect(Set(harness.git.statusRuns.withLock { $0 }) == [one, two])
+        #expect(harness.git.statusRuns.withLock { $0.count } == 2)
     }
 }
 
@@ -245,6 +247,26 @@ struct GitRefreshRouterTests {
         ])
         #expect(!targets.needsFullPass && !targets.main)
         #expect(targets.copies == ["/w/repo/ws-1/", "/w/repo/ws-2/"])
+    }
+
+    @Test("A parent's ref moving touches the parent and the children counted against it")
+    func childrenOfMovedBranch() {
+        let router = GitRefreshRouter(
+            mainRoot: "/r",
+            mainGitdir: nil,
+            commonDir: "/r/.git",
+            workspacesFolders: ["/w/repo"],
+            mainBranch: "main",
+            copies: [
+                .init(folder: "/w/repo/ws-1", gitdir: "/r/.git/worktrees/ws-1", branch: "feature/p", base: "main"),
+                .init(folder: "/w/repo/ws-2", gitdir: "/r/.git/worktrees/ws-2", branch: "feature/c", base: "feature/p"),
+                .init(folder: "/w/repo/ws-3", gitdir: "/r/.git/worktrees/ws-3", branch: "feature/o", base: "main"),
+            ]
+        )
+        let targets = router.targets(of: ["/r/.git/refs/heads/feature/p"])
+        #expect(!targets.needsFullPass && !targets.main)
+        #expect(targets.copies == ["/w/repo/ws-1/", "/w/repo/ws-2/"])
+        #expect(router.targets(of: ["/r/.git/logs/refs/heads/feature/c"]).copies == ["/w/repo/ws-2/"])
     }
 
     @Test("Worktree records, a new folder, packed-refs and main's ref need the whole pass")
