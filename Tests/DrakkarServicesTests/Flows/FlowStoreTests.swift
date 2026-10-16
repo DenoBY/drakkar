@@ -385,7 +385,7 @@ struct FlowStoreApprovalTests {
         try fixture.temp.write(FlowFile.serialize(on), to: "flows/default/tests-pass.md")
         fixture.touch("default/tests-pass.md")
         #expect(await eventually { await recorder.last?.isAwaitingApproval("tests-pass", in: "default") == true })
-        #expect(await recorder.last?.changedBy[FlowLineRef(flow: "default", line: "tests-pass")] == nil)
+        #expect(await recorder.last?.changedBy[FlowLineRef(flow: "default", line: "tests-pass")] == "outside")
         await recorder.stop()
     }
 
@@ -642,6 +642,368 @@ struct FlowStoreSkillFolderTests {
         } throws: { error in
             (error as? FlowFileError)?.problem
                 == .skillFolderTooBig(files: FlowSkillFolder.fileLimit, megabytes: FlowSkillFolder.byteLimit >> 20)
+        }
+    }
+}
+
+private func command(_ id: String, set: String? = nil, enabled: Bool = true) -> FlowLine {
+    FlowLine(id: id, title: id, enabled: enabled, set: set, kind: .messageCommand(FlowCommand(command: "echo \(id)")))
+}
+
+private func role(_ id: String, set: String? = nil) -> FlowLine {
+    FlowLine(id: id, title: id, set: set, kind: .role(FlowRole(callItFor: "Reviewing", instructions: "Read it.")))
+}
+
+private func roleDone(_ id: String, role: String) -> FlowLine {
+    FlowLine(id: id, title: id, kind: .roleDone(FlowRoleDone(role: role, command: "make lint")))
+}
+
+private let review = FlowSet(id: "review", name: "Review", about: "Review before finishing", enabled: false)
+
+extension Fixture {
+    /// The sets in the `flow.json` of `flow`, as they are on disk.
+    func sets(_ flow: String = "default") throws -> [FlowSet] {
+        try FlowFile.parseManifest(Data((text("\(flow)/flow.json") ?? "").utf8)).sets
+    }
+
+    /// Writes `flow.json` of `flow` by hand.
+    func writeManifest(_ manifest: FlowManifest, flow: String = "default") throws {
+        try temp.write(
+            String(bytes: FlowFile.serialize(manifest), encoding: .utf8) ?? "",
+            to: "flows/\(flow)/flow.json"
+        )
+    }
+
+    /// Writes the file of `line` by hand.
+    func writeLine(_ line: FlowLine, flow: String = "default") throws {
+        try temp.write(FlowFile.serialize(line), to: "flows/\(flow)/\(line.id).md")
+    }
+
+    /// Adds a rule by hand and waits until the store read it, so every edit made before was read too.
+    func settle(_ recorder: Recorder, marker: String) async throws -> FlowSnapshot {
+        try temp.write(FlowFile.serialize(rule(marker, "Marker")), to: "flows/default/\(marker).md")
+        touch("default/\(marker).md")
+        #expect(await eventually { await recorder.last?.flow("default")?.line(marker) != nil })
+        return try #require(await recorder.last)
+    }
+}
+
+@Suite("Flow store sets")
+struct FlowStoreSetTests {
+    @Test("Sets in flow.json survive saving and deleting lines, renaming and duplicating the flow")
+    func setsSurvive() async throws {
+        let fixture = try Fixture()
+        let open = FlowSet(id: "open", name: "Open")
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveSet(open, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(rule("a", "A"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("b", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.deleteLine("a", in: "default")
+        try await fixture.store.renameFlow("default", to: "Mine")
+        #expect(try fixture.sets() == [review, open])
+        let copy = try await fixture.store.duplicateFlow("default", named: "Copy")
+        #expect(try fixture.sets(copy) == [review, open])
+        let snapshot = await fixture.store.load()
+        #expect(snapshot.flow(copy)?.sets == [review, open])
+        #expect(snapshot.flow(copy)?.line("b")?.set == "review")
+        #expect(fixture.text("default/b.md")?.contains("set: review") == true)
+
+        var renamed = open
+        renamed.name = "Opened"
+        try await fixture.store.saveSet(renamed, in: "default", changedBy: nil)
+        #expect(try fixture.sets() == [review, renamed])
+        await #expect(throws: FlowStoreError.emptyName) {
+            try await fixture.store.saveSet(FlowSet(id: "x", name: " "), in: "default", changedBy: nil)
+        }
+        await #expect(throws: FlowStoreError.invalidLineID("Bad Id")) {
+            try await fixture.store.saveSet(FlowSet(id: "Bad Id", name: "Bad"), in: "default", changedBy: nil)
+        }
+    }
+
+    @Test("Deleting a set deletes its lines, a role's when-it-finishes line too; other lines stay")
+    func deleteSet() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(FlowSet(id: "review", name: "Review"), in: "default", changedBy: nil)
+        for line in [
+            role("reviewer", set: "review"), roleDone("after-review", role: "reviewer"),
+            command("lint", set: "review"), command("free"),
+        ] {
+            try await fixture.store.saveLine(line, in: "default", approvedByUser: true)
+        }
+        try await fixture.store.deleteSet("review", in: "default", keepLines: false)
+        let flow = try #require(await fixture.store.load().flow("default"))
+        #expect(flow.lines.map(\.id) == ["free"])
+        #expect(flow.sets.isEmpty)
+        #expect(fixture.text("default/after-review.md") == nil && fixture.text("default/reviewer.md") == nil)
+        #expect(fixture.historyCount(flow: "default", line: "after-review") == 1)
+        #expect(try FlowFile.parseManifest(Data((fixture.text("default/flow.json") ?? "").utf8)).lines == ["free"])
+        await #expect(throws: FlowStoreError.noSuchLine(flow: "default", line: "review")) {
+            try await fixture.store.deleteSet("review", in: "default", keepLines: false)
+        }
+    }
+
+    @Test("Ungrouping keeps the lines out of any set; the lines of a set that is off are turned off")
+    func ungroup() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveSet(FlowSet(id: "open", name: "Open"), in: "default", changedBy: nil)
+        for line in [
+            role("reviewer", set: "review"), roleDone("after-review", role: "reviewer"),
+            command("lint", set: "review"), command("tests", set: "open"),
+        ] {
+            try await fixture.store.saveLine(line, in: "default", approvedByUser: true)
+        }
+        try await fixture.store.deleteSet("review", in: "default", keepLines: true)
+        try await fixture.store.deleteSet("open", in: "default", keepLines: true)
+        let snapshot = await fixture.store.load()
+        let flow = try #require(snapshot.flow("default"))
+        #expect(flow.sets.isEmpty)
+        #expect(flow.lines.map(\.id) == ["reviewer", "after-review", "lint", "tests"])
+        #expect(flow.lines.map(\.set) == [nil, nil, nil, nil])
+        #expect(flow.lines.map(\.enabled) == [false, false, false, true])
+        #expect(flow.lines.filter(flow.isActive).map(\.id) == ["tests"])
+        #expect(fixture.text("default/lint.md")?.contains("set:") == false)
+        #expect(snapshot.awaitingApproval.isEmpty)
+    }
+
+    @Test("A set turned on by hand makes its commands wait for Allow, changed outside Drakkar")
+    func setTurnedOnByHand() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+
+        var on = review
+        on.enabled = true
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint"], sets: [on]))
+        fixture.touch("default/flow.json")
+        #expect(await eventually { await recorder.last?.isAwaitingApproval("lint", in: "default") == true })
+        #expect(await recorder.last?.changedBy[FlowLineRef(flow: "default", line: "lint")] == "outside")
+        await recorder.stop()
+    }
+
+    @Test("A command taken out of a set that is off by hand waits for Allow")
+    func setKeyRemovedByHand() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+
+        try fixture.writeLine(command("lint"))
+        fixture.touch("default/lint.md")
+        #expect(await eventually { await recorder.last?.isAwaitingApproval("lint", in: "default") == true })
+        await recorder.stop()
+    }
+
+    @Test("A set removed from flow.json by hand leaves its lines doing nothing; added back on, they wait")
+    func setRemovedByHand() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint"]))
+        fixture.touch("default/flow.json")
+        #expect(await eventually { await recorder.last?.flow("default")?.sets.isEmpty == true })
+        let removed = try #require(await recorder.last)
+        let flow = try #require(removed.flow("default"))
+        #expect(!flow.isActive(try #require(flow.line("lint"))))
+        #expect(
+            removed.issues == [
+                FlowIssue(
+                    file: "default/lint.md",
+                    message: #"set "review" is not in flow.json, so the line does nothing"#,
+                    isSkippedFile: true
+                )
+            ]
+        )
+
+        try fixture.writeManifest(
+            FlowManifest(name: "Default", lines: ["lint"], sets: [FlowSet(id: "review", name: "Review")])
+        )
+        fixture.touch("default/flow.json")
+        #expect(await eventually { await recorder.last?.isAwaitingApproval("lint", in: "default") == true })
+        await recorder.stop()
+    }
+
+    @Test("An agent taking a command out of a set that is off makes it wait; moving one into a set that is on does not")
+    func agentMovesLine() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveSet(FlowSet(id: "open", name: "Open"), in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("tests"), in: "default", approvedByUser: true)
+
+        try await fixture.store.saveLine(
+            command("tests", set: "open"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        #expect(await !fixture.store.load().isAwaitingApproval("tests", in: "default"))
+
+        try await fixture.store.saveLine(
+            command("lint"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        let snapshot = await fixture.store.load()
+        #expect(snapshot.isAwaitingApproval("lint", in: "default"))
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "lint")] == "claude")
+    }
+
+    @Test("An agent taking a role out of a set that is off makes its when-it-finishes command wait")
+    func agentMovesRole() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(role("reviewer", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(
+            roleDone("after-review", role: "reviewer"),
+            in: "default",
+            approvedByUser: true
+        )
+        #expect(await fixture.store.load().awaitingApproval.isEmpty)
+
+        try await fixture.store.saveLine(
+            role("reviewer"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        let snapshot = await fixture.store.load()
+        #expect(snapshot.awaitingApproval == [FlowLineRef(flow: "default", line: "after-review")])
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "after-review")] == "claude")
+    }
+
+    @Test("An agent creating a set that lines already named, or turning one on, makes their commands wait")
+    func agentCreatesSet() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveLine(command("lint", set: "later"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("tests", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        #expect(await fixture.store.load().awaitingApproval.isEmpty)
+
+        try await fixture.store.saveSet(FlowSet(id: "later", name: "Later"), in: "default", changedBy: .agent(.claude))
+        var snapshot = await fixture.store.load()
+        #expect(snapshot.awaitingApproval == [FlowLineRef(flow: "default", line: "lint")])
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "lint")] == "claude")
+
+        var on = review
+        on.enabled = true
+        try await fixture.store.saveSet(on, in: "default", changedBy: .agent(.claude))
+        snapshot = await fixture.store.load()
+        #expect(snapshot.isAwaitingApproval("tests", in: "default"))
+    }
+
+    @Test("A hand edit that lands while the store saves a line still makes its command wait")
+    func handEditDuringSave() async throws {
+        let fixture = try Fixture()
+        let slow = FlowSet(id: "slow", name: "Slow", enabled: false)
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveSet(slow, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("build", set: "slow"), in: "default", approvedByUser: true)
+
+        // Not yet reported by the watcher: the save rewrites this very flow.json.
+        var on = review
+        on.enabled = true
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint", "build"], sets: [on, slow]))
+        try await fixture.store.saveLine(rule("new", "New"), in: "default", approvedByUser: true)
+        #expect(try fixture.sets() == [on, slow])
+        var snapshot = await fixture.store.load()
+        #expect(snapshot.awaitingApproval == [FlowLineRef(flow: "default", line: "lint")])
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "lint")] == "outside")
+
+        try fixture.writeLine(command("build"))
+        try await fixture.store.saveLine(rule("newer", "Newer"), in: "default", approvedByUser: true)
+        snapshot = await fixture.store.load()
+        #expect(snapshot.isAwaitingApproval("build", in: "default"))
+    }
+
+    @Test("What the user turned on, copied or allowed stays allowed after an unrelated edit by hand")
+    func userChangesStayAllowed() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("off", enabled: false), in: "default", approvedByUser: true)
+
+        var on = review
+        on.enabled = true
+        try await fixture.store.saveSet(on, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("off"), in: "default", approvedByUser: false)
+        let copy = try await fixture.store.duplicateFlow("default", named: "Copy")
+        try await fixture.store.saveLine(command("new", set: "review"), in: "default", approvedByUser: true)
+
+        let snapshot = try await fixture.settle(recorder, marker: "by-hand")
+        #expect(snapshot.awaitingApproval.isEmpty)
+        #expect(snapshot.flow(copy)?.lines.map(\.id) == ["lint", "off"])
+        await recorder.stop()
+    }
+
+    @Test("A typo in flow.json keeps its last good sets and every Allow; fixing it changes nothing")
+    func typoInManifest() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        let open = FlowSet(id: "open", name: "Open")
+        try await fixture.store.saveSet(open, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "open"), in: "default", approvedByUser: true)
+        let good = try #require(fixture.text("default/flow.json"))
+
+        try fixture.temp.write(
+            good.replacingOccurrences(of: "\"name\" : \"Default\"", with: "\"name\" : Default"),
+            to: "flows/default/flow.json"
+        )
+        let broken = try await fixture.settle(recorder, marker: "first")
+        #expect(broken.issues.map(\.file) == ["default/flow.json"])
+        #expect(broken.flow("default")?.sets == [open])
+        #expect(broken.awaitingApproval.isEmpty)
+
+        try fixture.temp.write(good, to: "flows/default/flow.json")
+        fixture.touch("default/flow.json")
+        let fixed = try await fixture.settle(recorder, marker: "second")
+        #expect(fixed.issues.isEmpty)
+        #expect(fixed.awaitingApproval.isEmpty)
+        let flow = try #require(fixed.flow("default"))
+        #expect(flow.isActive(try #require(flow.line("lint"))))
+        await recorder.stop()
+    }
+
+    @Test("Read first with a broken flow.json, lines in a set do nothing; a bad set is reported and blocks changes")
+    func brokenOnFirstRead() async throws {
+        let fixture = try Fixture()
+        try fixture.writeLine(command("lint", set: "open"))
+        try fixture.writeLine(command("free"))
+        try fixture.temp.write("{ broken", to: "flows/default/flow.json")
+        let snapshot = await fixture.store.load()
+        let flow = try #require(snapshot.flow("default"))
+        #expect(flow.lines.filter(flow.isActive).map(\.id) == ["free"])
+        #expect(snapshot.issues.map(\.file) == ["default/flow.json", "default/lint.md"])
+
+        let other = try Fixture()
+        try other.temp.write(
+            #"{"name": "Default", "sets": [{"id": "open", "name": "Open"}, {"id": "Bad Id", "name": "B"}]}"#,
+            to: "flows/default/flow.json"
+        )
+        let read = await other.store.load()
+        #expect(read.flow("default")?.sets == [FlowSet(id: "open", name: "Open")])
+        #expect(
+            read.issues == [
+                FlowIssue(
+                    file: "default/flow.json",
+                    message: #"set id "Bad Id" is not kebab-case, like my-set"#,
+                    isSkippedFile: true
+                )
+            ]
+        )
+        await #expect(throws: FlowStoreError.brokenManifest(flow: "default")) {
+            try await other.store.saveSet(FlowSet(id: "x", name: "X"), in: "default", changedBy: nil)
         }
     }
 }
