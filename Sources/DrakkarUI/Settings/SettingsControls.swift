@@ -134,7 +134,7 @@ struct SettingsFieldBackground: ViewModifier {
     }
 }
 
-/// A search field: magnifier, placeholder, an optional `⌘F` on the right.
+/// A search field: magnifier, placeholder, an optional `⌘F` on the right; Esc clears it.
 struct SettingsSearchField: View {
     @Binding var text: String
     var placeholder: String
@@ -155,6 +155,7 @@ struct SettingsSearchField: View {
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .focused(focus)
+                .onExitCommand { text = "" }
             if let shortcut {
                 Text(shortcut).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
             }
@@ -169,6 +170,8 @@ struct SettingsSearchField: View {
 struct SettingsSwitch: View {
     var text: String
     var isOn: Bool
+    /// Marks the sentence as a search match.
+    var highlighted = false
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -183,7 +186,10 @@ struct SettingsSwitch: View {
                         .padding(DesignTokens.Space.s2)
                 }
                 .frame(width: SettingsMetrics.switchSize.width, height: SettingsMetrics.switchSize.height)
-                Text(text).font(fonts.body).foregroundStyle(Theme.Color.textBody.color)
+                Text(text)
+                    .font(fonts.body)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
             }
             .frame(minHeight: DesignTokens.Size.control)
             .contentShape(Rectangle())

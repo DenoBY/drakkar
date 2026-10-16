@@ -87,6 +87,54 @@ struct AppScreensTests {
         #expect(pages == [.appearance])
         #expect(SettingsCatalog.matches("").count == SettingsCatalog.entries.count)
         #expect(SettingsCatalog.matches("commit").contains { $0.id == "key.commit" })
+        #expect(SettingsCatalog.matches("no such setting zzz").isEmpty)
+    }
+
+    @Test("Every row of every Settings page is found by its name, its heading and its page")
+    func settingsSearchFindsEveryRow() {
+        let entries = SettingsCatalog.entries
+        #expect(Set(entries.map(\.id)).count == entries.count)
+        for key in SettingsKey.allCases {
+            #expect(entries.contains { $0.id == key.rawValue }, "\(key)")
+        }
+        #expect(entries.count { $0.page == .keymap } == Keymap.commands.count + 1)
+        for page in SettingsPage.allCases {
+            let rows = entries.filter { $0.page == page }
+            #expect(!rows.isEmpty, "\(page)")
+            let byTitle = SettingsCatalog.matches(page.title)
+            for row in rows {
+                #expect(!row.name.isEmpty, "\(row.id)")
+                #expect(SettingsCatalog.matches(row.name).contains(row), "\(row.id) by \(row.name)")
+                #expect(byTitle.contains(row), "\(row.id) by \(page.title)")
+                if let group = row.group {
+                    #expect(SettingsCatalog.matches(group.lowercased()).contains(row), "\(row.id) by \(group)")
+                }
+            }
+        }
+    }
+
+    @Test(
+        "Settings search finds the newer settings by the words on screen",
+        arguments: [
+            ("status line", "statusLine"), ("context", "statusLineShow"), ("agent workspaces", "agentWorkspaces"),
+            ("mcp", "agentWorkspaces"), ("branch types", "branchTypes"), ("location", "worktrees"),
+            ("worktrees", "worktrees"), ("teardown", "projects"), ("workspace settings", "projects"),
+            ("lsp", "languageServers"), ("keyboard layout", "layout"), ("keymap", "layout"), ("awake", "sleep"),
+        ]
+    )
+    func settingsSearchFindsNewerSettings(query: String, id: String) {
+        #expect(SettingsCatalog.matches(query).contains { $0.id == id })
+    }
+
+    @Test("Settings search needs every word, in any order, and keeps a page that still has a match")
+    func settingsSearchWords() {
+        #expect(SettingsCatalog.matches("size font").map(\.id) == ["uiSize", "termSize"])
+        #expect(SettingsCatalog.matches("FONT Terminal").contains { $0.id == "termSize" })
+        let fonts = SettingsCatalog.matches("font")
+        #expect(SettingsCatalog.page(for: fonts, current: .general) == .appearance)
+        let notify = SettingsCatalog.matches("notify")
+        #expect(SettingsCatalog.page(for: notify, current: .agents) == .agents)
+        #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 
     @Test("Ages read as now, minutes, hours, days and weeks")

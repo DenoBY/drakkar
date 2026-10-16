@@ -12,10 +12,20 @@ struct SettingsRootView: View {
         HStack(spacing: 0) {
             nav
             Theme.Color.borderDivider.color.frame(width: 1)
-            ScrollView {
-                SettingsPageView(model: model)
-                    .padding(SettingsMetrics.pageInsets)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    SettingsPageView(model: model)
+                        .padding(SettingsMetrics.pageInsets)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // The first match of the page comes into view as the query or the page changes.
+                .onChange(of: model.firstMatchOnPage) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .center) }
+                }
+                .onAppear {
+                    if let id = model.firstMatchOnPage { scroller.scrollTo(id, anchor: .center) }
+                }
             }
             .background(Theme.Color.surfaceChrome.color)
             .onTapGesture { model.openMenu = nil }
@@ -45,6 +55,9 @@ struct SettingsRootView: View {
                 NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
                     model.show(page)
                 }
+            }
+            if model.hasNoMatch {
+                NoMatchNote(query: model.query)
             }
             Spacer(minLength: 0)
         }
@@ -91,6 +104,22 @@ private struct NavItem: View {
     }
 }
 
+/// In place of the page list when the search finds nothing.
+private struct NoMatchNote: View {
+    var query: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            Text("No settings match “\(query.trimmingCharacters(in: .whitespaces))”.")
+                .foregroundStyle(Theme.Color.textBody.color)
+            Text("Esc clears the search.").foregroundStyle(Theme.Color.textMuted.color)
+        }
+        .font(fonts.small)
+        .padding(.horizontal, SettingsMetrics.navItemPadding)
+    }
+}
+
 /// A caps heading and its rows.
 private struct SettingsGroup<Content: View>: View {
     var title: String?
@@ -112,19 +141,35 @@ private struct SettingsGroup<Content: View>: View {
 
 /// A label on the left, the control and its hint on the right.
 private struct SettingsRow<Control: View>: View {
-    var label: String
+    var key: SettingsKey
     var mark: (String, RGBA)?
     var hint: String?
     var hintIndent: CGFloat = 0
-    var highlighted = false
-    @ViewBuilder var control: Control
+    var highlighted: Bool
+    var control: Control
     @Environment(\.settingsFonts) private var fonts
+
+    init(
+        _ key: SettingsKey,
+        mark: (String, RGBA)? = nil,
+        hint: String? = nil,
+        hintIndent: CGFloat = 0,
+        highlighted: Bool,
+        @ViewBuilder control: () -> Control
+    ) {
+        self.key = key
+        self.mark = mark
+        self.hint = hint
+        self.hintIndent = hintIndent
+        self.highlighted = highlighted
+        self.control = control()
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
             HStack(spacing: DesignTokens.Space.s6) {
                 if let mark { Text(mark.0).foregroundStyle(mark.1.color) }
-                Text(label)
+                Text(key.entry.label)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
             }
@@ -145,6 +190,7 @@ private struct SettingsRow<Control: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .id(key.rawValue)
     }
 }
 
@@ -194,18 +240,20 @@ struct SettingsPageView: View {
         }
     }
 
-    private func lit(_ id: String) -> Bool { model.isHighlighted(id) }
+    private func lit(_ key: SettingsKey) -> Bool { model.isHighlighted(key) }
 
     private func switchRow(
-        _ id: String,
-        label: String,
+        _ key: SettingsKey,
         text: String,
         hint: String? = nil,
         value: Bool,
         set: @escaping (inout DrakkarCore.Settings, Bool) -> Void
     ) -> some View {
-        SettingsRow(label: label, hint: hint, hintIndent: SettingsMetrics.switchHintIndent, highlighted: lit(id)) {
-            SettingsSwitch(text: text, isOn: value) { model.update { set(&$0, !value) } }
+        SettingsRow(key, hint: hint, hintIndent: SettingsMetrics.switchHintIndent, highlighted: lit(key)) {
+            // A row without a label shows the match on its sentence.
+            SettingsSwitch(text: text, isOn: value, highlighted: lit(key) && key.entry.label.isEmpty) {
+                model.update { set(&$0, !value) }
+            }
         }
     }
 
@@ -219,11 +267,11 @@ struct SettingsPageView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "STARTUP") {
                 SettingsRow(
-                    label: "On start",
+                    .start,
                     hint: settings.onStart == .reopen
                         ? "Tabs come back with their splits and folders; a claude tab resumes its own session (claude --resume)."
                         : "Each project still opens with the tabs it had when you closed it.",
-                    highlighted: lit("start")
+                    highlighted: lit(.start)
                 ) {
                     SettingsSegmented(
                         options: [
@@ -243,15 +291,13 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "CLOSING") {
                 switchRow(
-                    "quit",
-                    label: "Quit",
+                    .quit,
                     text: "Ask before quitting while agents are working",
                     hint: "Lists the live agents. They stop when Drakkar quits.",
                     value: settings.askBeforeQuitWhileWorking
                 ) { $0.askBeforeQuitWhileWorking = $1 }
                 switchRow(
-                    "pane",
-                    label: "Close pane",
+                    .pane,
                     text: "Ask before ⌘W closes a pane with a running program",
                     hint: "Names what runs in it. A pane at the shell prompt closes without asking.",
                     value: settings.askBeforeClosingRunningPane
@@ -259,8 +305,7 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "SLEEP") {
                 switchRow(
-                    "sleep",
-                    label: "Sleep",
+                    .sleep,
                     text: "Keep Mac awake while agents work",
                     hint:
                         "System sleep is paused while an agent is working; the display can still turn off. "
@@ -269,7 +314,7 @@ struct SettingsPageView: View {
                 ) { $0.keepAwakeWhileWorking = $1 }
             }
             SettingsGroup(title: "UPDATES") {
-                SettingsRow(label: "Updates", highlighted: lit("updates")) {
+                SettingsRow(.updates, highlighted: lit(.updates)) {
                     SettingsSwitch(text: "Check for updates automatically", isOn: settings.checkForUpdates) {
                         let enable = !settings.checkForUpdates
                         model.update { $0.checkForUpdates = enable }
@@ -287,9 +332,9 @@ struct SettingsPageView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "THEME") {
                 SettingsRow(
-                    label: "Theme",
+                    .theme,
                     hint: "Darcula is the only theme for now. It colours the interface and the terminal.",
-                    highlighted: lit("theme")
+                    highlighted: lit(.theme)
                 ) {
                     SettingsSelect(
                         options: [SettingsOption(id: "darcula", label: "Darcula", note: "dark")],
@@ -303,15 +348,15 @@ struct SettingsPageView: View {
             .zIndex(model.openMenu == "theme" ? 1 : 0)
             SettingsGroup(title: "FONTS") {
                 SettingsRow(
-                    label: "Interface font size",
+                    .uiSize,
                     hint: "Geist. This window for now.",
-                    highlighted: lit("uiSize")
+                    highlighted: lit(.uiSize)
                 ) {
                     SettingsStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
                         model.update { $0.interfaceFontSize = size }
                     }
                 }
-                SettingsRow(label: "Terminal font", hint: "Monospaced fonts on this Mac.", highlighted: lit("font")) {
+                SettingsRow(.font, hint: "Monospaced fonts on this Mac.", highlighted: lit(.font)) {
                     SettingsSelect(
                         options: model.monospacedFonts.map {
                             SettingsOption(id: $0, label: $0, note: $0 == DesignTokens.Font.mono ? "bundled" : nil)
@@ -322,15 +367,15 @@ struct SettingsPageView: View {
                 }
                 .zIndex(model.openMenu == "font" ? 1 : 0)
                 SettingsRow(
-                    label: "Terminal font size",
+                    .termSize,
                     hint: "⌘+ and ⌘− change one pane for now; ⌘0 brings it back to this size.",
-                    highlighted: lit("termSize")
+                    highlighted: lit(.termSize)
                 ) {
                     SettingsStepper(value: settings.terminalFontSize, range: SettingsMetrics.terminalSizes) { size in
                         model.update { $0.terminalFontSize = size }
                     }
                 }
-                SettingsRow(label: "Preview") {
+                SettingsRow(.preview, highlighted: lit(.preview)) {
                     TerminalPreview(family: settings.terminalFont, size: settings.terminalFontSize)
                 }
             }
@@ -343,9 +388,9 @@ struct SettingsPageView: View {
     private var terminal: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
             SettingsRow(
-                label: "Shell",
+                .shell,
                 hint: "For new tabs and panes. Agents start inside it.",
-                highlighted: lit("shell")
+                highlighted: lit(.shell)
             ) {
                 SettingsSelect(
                     options: [SettingsOption(id: "", label: "Login shell", note: model.loginShell)]
@@ -355,7 +400,7 @@ struct SettingsPageView: View {
                 ) { shell in model.update { $0.shell = shell.isEmpty ? nil : shell } }
             }
             .zIndex(model.openMenu == "shell" ? 1 : 0)
-            SettingsRow(label: "Scrollback", hint: "Older lines are dropped.", highlighted: lit("scrollback")) {
+            SettingsRow(.scrollback, hint: "Older lines are dropped.", highlighted: lit(.scrollback)) {
                 HStack(spacing: DesignTokens.Space.s8) {
                     SettingsTextField(
                         value: "\(settings.scrollbackLines)",
@@ -369,9 +414,9 @@ struct SettingsPageView: View {
                 }
             }
             SettingsRow(
-                label: "Cursor at prompt",
+                .cursor,
                 hint: "Programs such as claude or vim get a block. Block and Underline apply everywhere.",
-                highlighted: lit("cursor")
+                highlighted: lit(.cursor)
             ) {
                 SettingsSegmented(
                     options: [
@@ -381,7 +426,7 @@ struct SettingsPageView: View {
                     selected: settings.cursor.rawValue
                 ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
             }
-            SettingsRow(label: "Option key", hint: optionHint, highlighted: lit("option")) {
+            SettingsRow(.option, hint: optionHint, highlighted: lit(.option)) {
                 SettingsSegmented(
                     options: [
                         SettingsSegment(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
@@ -392,8 +437,7 @@ struct SettingsPageView: View {
                 ) { id in model.update { $0.optionKey = DrakkarCore.Settings.OptionKey(rawValue: id) ?? .symbols } }
             }
             switchRow(
-                "copy",
-                label: "Copy on select",
+                .copy,
                 text: "Copy selected text to the clipboard",
                 value: settings.copyOnSelect
             ) {
@@ -415,17 +459,17 @@ struct SettingsPageView: View {
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "PROGRAMS") {
-                SettingsRow(label: "claude", mark: ("✻", Theme.Color.accent), highlighted: lit("claude")) {
+                SettingsRow(.claude, mark: ("✻", Theme.Color.accent), highlighted: lit(.claude)) {
                     ClaudePathField(model: model)
                 }
             }
             SettingsGroup(title: "STATUS LINE") {
-                SettingsRow(label: "claude", mark: ("✻", Theme.Color.accent), highlighted: lit("statusLine")) {
+                SettingsRow(.statusLine, mark: ("✻", Theme.Color.accent), highlighted: lit(.statusLine)) {
                     StatusLineModeControl(model: model)
                 }
                 // The parts are only Drakkar's line; Mine and Off have nothing to tick.
                 if model.statusLineMode == .drakkar {
-                    SettingsRow(label: "Show", highlighted: lit("statusLineShow")) {
+                    SettingsRow(.statusLineShow, highlighted: lit(.statusLineShow)) {
                         StatusLineShowControl(model: model)
                     }
                     .padding(.top, -DesignTokens.Space.s4)
@@ -433,15 +477,13 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "NOTIFICATIONS") {
                 switchRow(
-                    "notifyWait",
-                    label: "Notify",
+                    .notifyWait,
                     text: "When an agent needs you",
                     hint: "A permission prompt or a question.",
                     value: settings.notifyWhenNeedsYou
                 ) { $0.notifyWhenNeedsYou = $1 }
                 switchRow(
-                    "notifyDone",
-                    label: "",
+                    .notifyDone,
                     text: "When an agent finishes",
                     hint:
                         "Both come only while Drakkar is in the background or the agent is in another window; in the window "
@@ -450,8 +492,7 @@ struct SettingsPageView: View {
                 ) { $0.notifyWhenFinished = $1 }
                 .padding(.top, -DesignTokens.Space.s4)
                 switchRow(
-                    "dock",
-                    label: "",
+                    .dock,
                     text: "Count agents that need you on the Dock icon",
                     value: settings.dockBadge
                 ) {
@@ -468,12 +509,12 @@ struct SettingsPageView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(title: "WORKSPACES") {
                 SettingsRow(
-                    label: "Location",
+                    .worktrees,
                     hint: "Each project gets its own folder there: backend → "
                         + "\(locationExample)/backend-1a2b3c4d/ws-4. Outside the project, so git status, Files "
                         + "and ⌘P stay clean; Spotlight and Time Machine skip it. Existing .worktrees stay where "
                         + "they are and keep working until deleted.",
-                    highlighted: lit("worktrees")
+                    highlighted: lit(.worktrees)
                 ) {
                     HStack(spacing: DesignTokens.Space.s8) {
                         SettingsTextField(
@@ -490,19 +531,18 @@ struct SettingsPageView: View {
                     .frame(maxWidth: SettingsMetrics.locationWidth)
                 }
                 SettingsRow(
-                    label: "Branch types",
+                    .branchTypes,
                     hint: "New workspace and the push of a ws-N branch offer type/name, such as "
                         + "\(settings.branchTypes.first ?? "feature")/login-redirect. The first is the default; "
                         + "drag to reorder. Agents get the same list, with what each type is for.",
-                    highlighted: lit("branchTypes")
+                    highlighted: lit(.branchTypes)
                 ) {
                     BranchTypesField(types: settings.branchTypes) { types in
                         model.update { $0.branchTypes = types }
                     }
                 }
                 switchRow(
-                    "deleteBranch",
-                    label: "Delete workspace",
+                    .deleteBranch,
                     text: "Delete its branch when it is merged",
                     hint: "An unmerged branch stays; the confirmation offers to delete it and names the commits "
                         + "that would be lost.",
@@ -511,8 +551,7 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "AGENT WORKSPACES") {
                 switchRow(
-                    "agentWorkspaces",
-                    label: "Agents",
+                    .agentWorkspaces,
                     text: "Agents can create workspaces",
                     hint: settings.agentsCanCreateWorkspaces
                         ? "claude gets Drakkar's tools: create workspaces for parts of a task, see how they are "
@@ -523,12 +562,12 @@ struct SettingsPageView: View {
                 ) { $0.agentsCanCreateWorkspaces = $1 }
             }
             SettingsGroup(title: "PROJECTS") {
-                ProjectWorkspaceList(model: model, highlighted: lit("projects"))
+                ProjectWorkspaceList(model: model, highlighted: lit(.projects))
+                    .id(SettingsKey.projects.rawValue)
             }
             SettingsGroup(title: "GIT") {
                 switchRow(
-                    "fetch",
-                    label: "Fetch",
+                    .fetch,
                     text: "Fetch from remotes every \(fetchMinutes) minutes",
                     hint: "Keeps ↑ ↓ in the branch widget current, also when a window comes to the front. "
                         + "Never pulls or merges.",
@@ -537,11 +576,11 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "REVIEW") {
                 SettingsRow(
-                    label: "Open files as",
+                    .review,
                     hint: settings.reviewOpenMode == .diff
                         ? "Lines with + and −, changed words highlighted."
                         : "The file as it will be after merge, changes marked in the gutter.",
-                    highlighted: lit("review")
+                    highlighted: lit(.review)
                 ) {
                     SettingsSegmented(
                         options: [
