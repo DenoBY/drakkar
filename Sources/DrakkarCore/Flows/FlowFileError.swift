@@ -27,6 +27,10 @@ package struct FlowFileError: Error, Sendable, Hashable, CustomStringConvertible
         case unexpectedBody(kind: String)
         case invalidHookJSON
         case invalidManifest(String)
+        /// A `SKILL.md` in a line's folder that is not a skill: only a skill is a folder.
+        case notSkillInFolder(kind: String)
+        /// A skill folder with more than `files` files or `megabytes` MB besides `SKILL.md`.
+        case skillFolderTooBig(files: Int, megabytes: Int)
     }
 
     /// The file name, such as `reviewer.md`.
@@ -58,6 +62,9 @@ package struct FlowFileError: Error, Sendable, Hashable, CustomStringConvertible
         case .unexpectedBody(let kind): "a \(kind) line takes no text below the header"
         case .invalidHookJSON: "the text below the header is not a JSON object"
         case .invalidManifest(let reason): reason
+        case .notSkillInFolder(let kind): "a folder holds a skill, so its SKILL.md must be kind skill, not \(kind)"
+        case .skillFolderTooBig(let files, let megabytes):
+            "the skill folder holds more than \(files) files or \(megabytes) MB; move some out"
         }
     }
 

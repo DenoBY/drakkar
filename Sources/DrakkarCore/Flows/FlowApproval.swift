@@ -4,7 +4,9 @@ extension FlowLine {
     /// Whether the line runs something on this Mac and so needs the user's Allow before Drakkar runs it.
     ///
     /// Commands (on each message, when a role finishes, around tools, before finishing) and raw hooks
-    /// run; rules, skills, roles, reminders and plugin references do not.
+    /// run. So does a skill (or a "when the task fits" rule, which claude loads as a skill) whose text
+    /// runs a command as it loads (`` !`cmd` ``, a ` ```! ` block), or whose folder holds an
+    /// executable file. Other rules and skills, roles, reminders and plugin references do not.
     package var needsApproval: Bool {
         approvalParts != nil
     }
@@ -28,8 +30,16 @@ extension FlowLine {
     /// The fields that decide what the line runs and when, `nil` when it runs nothing.
     private var approvalParts: [String]? {
         switch kind {
-        case .rule, .ruleWhenFits, .skill, .role, .plugin:
+        case .rule, .role, .plugin:
             return nil
+        case .ruleWhenFits(let when, let text):
+            guard FlowPluginContents.runs(body: text) != nil else { return nil }
+            return [when, text]
+        case .skill(let skill):
+            guard skill.runsSomething else { return nil }
+            // Every file of the folder by path, permission and content: any change asks again.
+            let files = skill.files.flatMap { [$0.path, $0.executable ? "executable" : "", $0.digest] }
+            return [skill.name, skill.when, skill.body] + files
         case .roleDone(let done):
             return [done.role, done.command]
         case .messageCommand(let command):

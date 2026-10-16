@@ -101,10 +101,24 @@ package struct FlowLineArguments: Sendable, Hashable {
         }
         if let text { body = text }
         do {
-            return try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id)
+            return Self.keepingFiles(
+                of: existing,
+                in: try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id)
+            )
         } catch {
             throw FlowToolArgumentError(error.description)
         }
+    }
+
+    /// `line` with the folder files of the skill `existing`: only SKILL.md changes, the files next to
+    /// it stay as they are on disk.
+    private static func keepingFiles(of existing: FlowLine?, in line: FlowLine) -> FlowLine {
+        guard case .skill(var skill) = line.kind, case .skill(let old) = existing?.kind else { return line }
+        skill.files = old.files
+        skill.isFolder = old.isFolder
+        var kept = line
+        kept.kind = .skill(skill)
+        return kept
     }
 
     /// Reads every argument that is a string: `flow`, `id`, `text` and the header values.

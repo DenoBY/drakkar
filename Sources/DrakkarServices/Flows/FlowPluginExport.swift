@@ -7,7 +7,7 @@ import Foundation
 /// `<slug>:<role>`. Layout:
 ///
 ///     .claude-plugin/plugin.json
-///     skills/<name>/SKILL.md, agents/<role>.md    as Drakkar builds them
+///     skills/<name>/SKILL.md, agents/<role>.md    as Drakkar builds them, skill folders whole
 ///     rules.md                                    Always rules, printed by a SessionStart hook
 ///     hooks/hooks.json                            plain `command` hooks
 ///     scripts/check.sh, scripts/changed.sh        the fixed scripts the hooks call
@@ -22,7 +22,20 @@ import Foundation
 /// user's message came. Lines waiting for Allow come disabled and are left out, like all disabled
 /// lines; imported plugins are listed in the README, not copied in.
 package enum FlowPluginExport {
-    /// The files of the exported plugin, by path inside its folder.
+    /// Every file of the exported plugin, by path inside its folder: ``files(of:imported:)`` and the
+    /// files of its skill folders, whole.
+    ///
+    /// - Parameters:
+    ///   - flow: The flow, lines waiting for Allow already disabled.
+    ///   - imported: Imported plugins, to name the ones the flow loads.
+    /// - Returns: Relative paths and their bytes.
+    package static func allFiles(of flow: Flow, imported: [ImportedFlowPlugin]) -> [String: FlowPluginWriter.PluginFile]
+    {
+        let text = files(of: flow, imported: imported).mapValues { FlowPluginWriter.PluginFile(data: Data($0.utf8)) }
+        return text.merging(FlowPluginWriter.skillFiles(of: flow)) { text, _ in text }
+    }
+
+    /// The text files of the exported plugin, by path inside its folder.
     ///
     /// - Parameters:
     ///   - flow: The flow, lines waiting for Allow already disabled.

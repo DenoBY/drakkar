@@ -175,6 +175,12 @@ struct FlowPluginImporterTests {
             to: "home/skills/notes/SKILL.md"
         )
         try temp.write("x", to: "home/skills/notes/template.txt")
+        let script = try temp.write("#!/bin/sh\necho notes\n", to: "home/skills/notes/scripts/run.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try FileManager.default.createSymbolicLink(
+            at: temp.url.appending(path: "home/skills/notes/link.md"),
+            withDestinationURL: temp.url.appending(path: "home/agents/reviewer.md")
+        )
         try temp.write(
             "---\ndescription: Deploying\nargument-hint: env\n---\nDeploy $ARGUMENTS.",
             to: "home/commands/deploy.md"
@@ -193,14 +199,50 @@ struct FlowPluginImporterTests {
         #expect(role.access == .readOnly)
         #expect(role.callItFor == "Reviewing diffs")
         #expect(items[0].dropped == ["tools: Read, Grep", "color"])
-        #expect(items[1].dropped == ["1 more file in its folder"])
-        guard case .skill(let command) = items[2].line.kind else {
+        #expect(items[1].dropped == ["link.md (a symlink)"])
+        guard case .skill(let notes) = items[1].line.kind, case .skill(let command) = items[2].line.kind else {
             Issue.record("Not a skill")
             return
         }
+        #expect(notes.files.map(\.path) == ["scripts/run.sh", "template.txt"])
+        #expect(notes.files.map(\.executable) == [true, false])
         #expect(command.name == "deploy")
         #expect(command.when == "Deploying")
         #expect(items[2].dropped == ["argument-hint"])
+        #expect(try Self.snapshot(home) == before)
+    }
+
+    @Test("Adding a skill of ~/.claude copies its whole folder; a command becomes a folder with SKILL.md only")
+    func claudeHomeCopiesFolders() async throws {
+        let temp = try TempFolder()
+        try temp.write(
+            "---\nname: notes\ndescription: Taking notes\n---\nWrite notes.",
+            to: "home/skills/notes/SKILL.md"
+        )
+        try temp.write("## Notes\n", to: "home/skills/notes/template.md")
+        let script = try temp.write("#!/bin/sh\necho notes\n", to: "home/skills/notes/scripts/run.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try temp.write("---\ndescription: Deploying\n---\nDeploy.", to: "home/commands/deploy.md")
+        let home = temp.url.appending(path: "home")
+        let before = try Self.snapshot(home)
+        let support = temp.url.appending(path: "support", directoryHint: .isDirectory)
+        let store = FileFlowStore(folder: AppSupportFolder(url: support), watcher: FakeFileWatcher())
+        _ = await store.load()
+
+        for item in await Self.importer(temp).claudeHomeItems() {
+            try await store.saveLine(item.line, in: "default", approvedByUser: !item.line.needsApproval)
+        }
+
+        let flow = support.appending(path: "flows/default")
+        let manager = FileManager.default
+        #expect(try manager.contentsOfDirectory(atPath: flow.appending(path: "deploy").path).sorted() == ["SKILL.md"])
+        #expect(try String(contentsOf: flow.appending(path: "notes/template.md"), encoding: .utf8) == "## Notes\n")
+        let copied = try manager.attributesOfItem(atPath: flow.appending(path: "notes/scripts/run.sh").path)
+        #expect((copied[.posixPermissions] as? Int).map { $0 & 0o111 != 0 } == true)
+        // The executable script was not shown in the sheet: the skill waits for Allow.
+        let snapshot = await store.load()
+        #expect(snapshot.isAwaitingApproval("notes", in: "default"))
+        #expect(!snapshot.isAwaitingApproval("deploy", in: "default"))
         #expect(try Self.snapshot(home) == before)
     }
 

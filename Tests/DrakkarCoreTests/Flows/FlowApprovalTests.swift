@@ -1,4 +1,5 @@
 import DrakkarCore
+import Foundation
 import Testing
 
 @Suite("Flow approvals")
@@ -56,6 +57,35 @@ struct FlowApprovalTests {
             #expect(changed.approvalText(inFlow: "default") != base)
         }
         #expect(Self.command.approvalText(inFlow: "work") != base)
+    }
+
+    @Test("A skill that runs !`cmd` or holds an executable file needs Allow; any change to its folder asks again")
+    func skillFolders() {
+        func skill(_ body: String, _ files: [FlowSkillFile]) -> FlowLine {
+            FlowLine(
+                id: "notes",
+                title: "Notes",
+                kind: .skill(FlowSkill(name: "notes", when: "w", body: body, files: files))
+            )
+        }
+        let template = FlowSkillFile(path: "template.md", data: Data("a".utf8), digest: "aa")
+        let script = FlowSkillFile(path: "scripts/collect.sh", data: Data("b".utf8), digest: "bb", executable: true)
+        #expect(!skill("Plain text.", [template]).needsApproval)
+        #expect(skill("Status: !`git status`", []).needsApproval)
+        #expect(skill("Run it.", [script, template]).needsApproval)
+        #expect(FlowLine(id: "r", title: "R", kind: .ruleWhenFits(when: "w", text: "!`ls`")).needsApproval)
+
+        let base = skill("Run it.", [script, template]).approvalText(inFlow: "default")
+        var changedTemplate = template
+        changedTemplate.digest = "ab"
+        var notExecutable = script
+        notExecutable.executable = false
+        let extra = FlowSkillFile(path: "more.md", data: Data(), digest: "cc")
+        for files in [[script, changedTemplate], [script, template, extra], [script]] {
+            #expect(skill("Run it.", files).approvalText(inFlow: "default") != base)
+        }
+        #expect(skill("Run it now.", [script, template]).approvalText(inFlow: "default") != base)
+        #expect(skill("Run it.", [notExecutable, template]).approvalText(inFlow: "default") == nil)
     }
 
     @Test("An approval written into a line file is an unknown key")

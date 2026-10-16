@@ -528,7 +528,13 @@ package actor FlowPluginImporter: FlowPluginImports {
         for folder in Self.entries(claudeHome, "skills") {
             let skill = claudeHome.appending(path: "skills/\(folder)", directoryHint: .isDirectory)
             guard let text = readText(skill.appending(path: "SKILL.md")) else { continue }
-            items.append(.skill(folder: folder, text: text, otherFiles: max(0, Self.files(in: skill).count - 1)))
+            // Read only, like everything in ~/.claude: the files are copied when the user adds the skill.
+            do throws(FlowFileError) {
+                let contents = try FlowSkillFolder.read(skill)
+                items.append(.skill(folder: folder, text: text, files: contents.files, left: contents.skipped))
+            } catch {
+                items.append(.skill(folder: folder, text: text, left: ["the other files: \(error.message)"]))
+            }
         }
         for file in Self.entries(claudeHome, "commands") where file.hasSuffix(".md") {
             guard let text = readText(claudeHome.appending(path: "commands/\(file)")) else { continue }
@@ -554,14 +560,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             directoryHint: .isDirectory
         )
         do {
-            for (relative, text) in FlowPluginExport.files(of: flow, imported: imported) {
-                let file = staging.appending(path: relative, directoryHint: .notDirectory)
-                try FileManager.default.createDirectory(
-                    at: file.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try Data(text.utf8).write(to: file)
-            }
+            try FlowPluginWriter.write(FlowPluginExport.allFiles(of: flow, imported: imported), into: staging)
             // rename(2) would replace an empty folder made meanwhile; the check above already asked.
             guard rename(staging.path(percentEncoded: false), path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

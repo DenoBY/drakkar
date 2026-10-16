@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Agents become roles, skills and commands become skills (Claude Code treats commands as skills).
 /// What a flow line has no field for is left out and listed in ``dropped``; the text below the
-/// header always comes along.
+/// header always comes along, and so do the other files of a skill's folder. A command stays one
+/// file and becomes a skill folder with only `SKILL.md`.
 package struct ClaudeHomeItem: Sendable, Hashable, Identifiable {
     package enum Kind: Sendable, Hashable {
         case agent, skill, command
@@ -58,23 +59,28 @@ package struct ClaudeHomeItem: Sendable, Hashable, Identifiable {
 
     /// A skill of `skills/<folder>/SKILL.md`, with its `name` and its `description` as when.
     ///
-    /// Other files of the folder stay behind: a flow skill is one file.
+    /// The other files of the folder come along as they are.
     ///
     /// - Parameters:
     ///   - folder: The skill's folder name.
     ///   - text: The text of its `SKILL.md`.
-    ///   - otherFiles: How many more files the folder has.
+    ///   - files: The other files of its folder.
+    ///   - left: Files of the folder that were not read, such as `notes.md (a symlink)`.
     /// - Returns: The skill and what it leaves out.
-    package static func skill(folder: String, text: String, otherFiles: Int) -> ClaudeHomeItem {
+    package static func skill(
+        folder: String,
+        text: String,
+        files: [FlowSkillFile] = [],
+        left: [String] = []
+    ) -> ClaudeHomeItem {
         let (header, body) = Frontmatter.split(text)
-        var dropped = header.keys.filter { !["name", "description"].contains($0) }
-        if otherFiles > 0 { dropped.append("\(otherFiles) more file\(otherFiles == 1 ? "" : "s") in its folder") }
-        return ClaudeHomeItem(
-            kind: .skill,
-            path: "skills/\(folder)/SKILL.md",
-            line: skillLine(name: header.value("name") ?? folder, when: header.value("description"), body: body),
-            dropped: dropped
-        )
+        let dropped = header.keys.filter { !["name", "description"].contains($0) } + left
+        var line = skillLine(name: header.value("name") ?? folder, when: header.value("description"), body: body)
+        if case .skill(var skill) = line.kind {
+            skill.files = files
+            line.kind = .skill(skill)
+        }
+        return ClaudeHomeItem(kind: .skill, path: "skills/\(folder)/SKILL.md", line: line, dropped: dropped)
     }
 
     /// A command, `commands/<file>.md`, as a skill named after the file, `description` as its when.

@@ -45,7 +45,9 @@ package protocol FlowStore: Sendable {
 
     /// Writes `line` to its file in `flow`, adding it at the end of the flow when it is new.
     ///
-    /// The text it replaces goes to the line's history first.
+    /// The text it replaces goes to the line's history first. A new skill becomes a folder with
+    /// `SKILL.md` and the skill's ``FlowSkill/files``; saving an existing skill writes only its
+    /// `SKILL.md`, the files next to it stay as they are on disk (and are not versioned).
     ///
     /// - Parameters:
     ///   - line: The line to save.
@@ -69,7 +71,8 @@ package protocol FlowStore: Sendable {
     ///   so an Allow never approves a command the user did not see.
     func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError)
 
-    /// Removes the line `id` from `flow`; its last text goes to the history.
+    /// Removes the line `id` from `flow`; its last text goes to the history. A skill folder is
+    /// removed whole, its `SKILL.md` kept in the history.
     ///
     /// - Throws: `FlowStoreError`.
     func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError)
@@ -85,13 +88,14 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError`.
     func renameFlow(_ flow: String, to name: String) async throws(FlowStoreError)
 
-    /// Copies `flow` with all its lines under a new name.
+    /// Copies `flow` with all its lines under a new name; skills are copied as folders, with their files.
     ///
     /// - Returns: The copy's slug.
     /// - Throws: `FlowStoreError`.
     func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String
 
-    /// Removes `flow`; every line file and `flow.json` go to the history first, broken ones included.
+    /// Removes `flow`; every line file, skill folder's `SKILL.md` and `flow.json` go to the history
+    /// first, broken ones included.
     ///
     /// - Throws: `FlowStoreError`.
     func deleteFlow(_ flow: String) async throws(FlowStoreError)
@@ -230,6 +234,25 @@ package actor FileFlowStore: FlowStore {
             issues.append(FlowIssue(file: "\(slug)/\(error.file)", message: error.message))
         }
         var lines: [FlowLine] = []
+        let skillFolders = visibleItems(in: folder).filter(isSkillFolder)
+        let folderIDs = Set(skillFolders.map(\.lastPathComponent))
+        for skill in skillFolders {
+            let id = skill.lastPathComponent
+            let path = "\(slug)/\(id)/\(FlowFile.skillFileName)"
+            guard FlowSlug.isValid(id) else {
+                let suggestion = FlowSlug.make(from: id)
+                issues.append(
+                    FlowIssue(
+                        file: "\(slug)/\(id)",
+                        message: "the folder name is not kebab-case; rename it to \(suggestion)"
+                    )
+                )
+                continue
+            }
+            read(path: path, lastGood: previous?.line(id), into: &lines, issues: &issues) { () throws(FlowFileError) in
+                try readSkillFolder(skill, id: id)
+            }
+        }
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
             let id = file.deletingPathExtension().lastPathComponent
             let path = "\(slug)/\(file.lastPathComponent)"
@@ -240,16 +263,61 @@ package actor FileFlowStore: FlowStore {
                 )
                 continue
             }
-            do throws(FlowFileError) {
-                lines.append(try FlowFile.parseLine(try readLine(file), id: id))
-            } catch {
-                issues.append(FlowIssue(file: path, message: error.message))
-                if let lastGood = previous?.line(id) {
-                    lines.append(lastGood)
+            guard !folderIDs.contains(id) else {
+                issues.append(FlowIssue(file: path, message: "the folder \(id)/ holds this line too; remove one"))
+                continue
+            }
+            read(path: path, lastGood: previous?.line(id), into: &lines, issues: &issues) { () throws(FlowFileError) in
+                var line = try FlowFile.parseLine(try readLine(file), id: id)
+                if case .skill(var skill) = line.kind {
+                    skill.isFolder = false
+                    line.kind = .skill(skill)
                 }
+                return line
             }
         }
         return Flow(slug: slug, manifest: manifest, lines: lines)
+    }
+
+    /// Adds the line `reading` returns to `lines`; when it fails, reports `path` and keeps `lastGood`.
+    private func read(
+        path: String,
+        lastGood: FlowLine?,
+        into lines: inout [FlowLine],
+        issues: inout [FlowIssue],
+        _ reading: () throws(FlowFileError) -> FlowLine
+    ) {
+        do throws(FlowFileError) {
+            lines.append(try reading())
+        } catch {
+            issues.append(FlowIssue(file: path, message: error.message))
+            if let lastGood {
+                lines.append(lastGood)
+            }
+        }
+    }
+
+    /// The skill in the folder `folder`: its `SKILL.md` and the files next to it.
+    private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> FlowLine {
+        var line = try FlowFile.parseLine(try readLine(skillFile(in: folder)), id: id)
+        guard case .skill(var skill) = line.kind else {
+            throw FlowFileError(
+                file: "\(id)/\(FlowFile.skillFileName)",
+                problem: .notSkillInFolder(kind: FlowFile.kindName(of: line.kind))
+            )
+        }
+        skill.files = try FlowSkillFolder.read(folder).files
+        skill.isFolder = true
+        line.kind = .skill(skill)
+        return line
+    }
+
+    /// Whether `url` is a folder with a `SKILL.md`, following symlinks.
+    private func isSkillFolder(_ url: URL) -> Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
+            && isFolder.boolValue
+            && FileManager.default.fileExists(atPath: skillFile(in: url).path(percentEncoded: false))
     }
 
     /// The flow's `flow.json` as it is on disk, `nil` when there is none.
@@ -297,9 +365,13 @@ package actor FileFlowStore: FlowStore {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
         let current = try existingFlow(flow)
         var manifest = try manifestForChange(current)
-        if approvedByUser, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+        let place = try storage(of: line, in: flow)
+        let stored = try asStored(line, at: place)
+        let approval = FlowApprovals.key(for: stored, inFlow: flow)
+        // The user allows what the page showed: a skill whose files changed on disk since keeps waiting.
+        if approvedByUser, let approval, approval == FlowApprovals.key(for: line, inFlow: flow) {
             try approve(approval)
-        } else if let agent, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+        } else if let agent, let approval {
             // An agent that turns on, or adds back, a line that runs something needs the user's
             // Allow again, even for a command allowed before.
             let previous = current.line(line.id)
@@ -308,17 +380,116 @@ package actor FileFlowStore: FlowStore {
             }
             try recordChange(approval, by: agent)
         }
-        let file = lineFile(flow: flow, line: line.id)
+        let file = place.file
         let text = Data(FlowFile.serialize(line).utf8)
         if let old = try? Data(contentsOf: file), old != text {
             try keepInHistory(old, flow: flow, entry: line.id)
         }
-        try write(text, to: file, key: key(flow, FlowFile.fileName(of: line.id)))
+        if case .newFolder(let folder) = place, case .skill(let skill) = stored.kind {
+            try writeSkillFiles(skill.files, into: folder, flow: flow, line: line.id)
+        }
+        try write(text, to: file, key: key(flow, place.relativePath(line.id)))
         if !manifest.lines.contains(line.id) {
             manifest.lines.append(line.id)
             try writeManifest(manifest, flow: flow)
         }
         refresh()
+    }
+
+    /// Where the text of a line lives.
+    private enum LinePlace {
+        /// `<id>.md`: every line but a skill, and a skill written before skills were folders.
+        case file(URL)
+        /// The folder of a skill that has its `SKILL.md`.
+        case folder(URL)
+        /// The folder of a new skill.
+        case newFolder(URL)
+
+        /// The file the line's text is written to.
+        var file: URL {
+            switch self {
+            case .file(let file): file
+            case .folder(let folder), .newFolder(let folder):
+                folder.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
+            }
+        }
+
+        /// That file's path inside the flow's folder.
+        func relativePath(_ id: String) -> String {
+            switch self {
+            case .file: FlowFile.fileName(of: id)
+            case .folder, .newFolder: "\(id)/\(FlowFile.skillFileName)"
+            }
+        }
+    }
+
+    /// Where `line` of `flow` is saved: where it is now, a new skill in a folder, another line in a file.
+    ///
+    /// - Throws: `FlowStoreError.writeFailed` for a line that is not a skill but has a skill folder.
+    private func storage(of line: FlowLine, in flow: String) throws(FlowStoreError) -> LinePlace {
+        let folder = flowFolder(flow).appending(path: line.id, directoryHint: .isDirectory)
+        let isSkill =
+            switch line.kind {
+            case .skill: true
+            default: false
+            }
+        if isSkillFolder(folder) {
+            guard isSkill else {
+                throw .writeFailed(
+                    path: folder.path(percentEncoded: false),
+                    reason: "\(line.id)/ is a skill folder, so only a skill can be saved there"
+                )
+            }
+            return .folder(folder)
+        }
+        let file = lineFile(flow: flow, line: line.id)
+        if !isSkill || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            return .file(file)
+        }
+        return .newFolder(folder)
+    }
+
+    /// `line` as it is once saved at `place`: a skill with the files its folder holds, which a save
+    /// never rewrites; a new skill with the files it brings.
+    ///
+    /// - Throws: `FlowStoreError.writeFailed` when the folder cannot be read.
+    private func asStored(_ line: FlowLine, at place: LinePlace) throws(FlowStoreError) -> FlowLine {
+        guard case .skill(var skill) = line.kind else { return line }
+        switch place {
+        case .file:
+            skill.files = []
+            skill.isFolder = false
+        case .folder(let folder):
+            do throws(FlowFileError) {
+                skill.files = try FlowSkillFolder.read(folder).files
+            } catch {
+                throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.message)
+            }
+            skill.isFolder = true
+        case .newFolder:
+            skill.files = skill.files.filter { FlowSkillFolder.isSafe($0.path) }
+            skill.isFolder = true
+        }
+        var stored = line
+        stored.kind = .skill(skill)
+        return stored
+    }
+
+    /// Writes the files of a new skill folder next to its `SKILL.md`.
+    private func writeSkillFiles(
+        _ files: [FlowSkillFile],
+        into folder: URL,
+        flow: String,
+        line id: String
+    ) throws(FlowStoreError) {
+        do {
+            try FlowSkillFolder.write(files, into: folder)
+        } catch {
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+        for file in files {
+            ownWrites[key(flow, "\(id)/\(file.path)")] = file.digest
+        }
     }
 
     package func approveLine(_ id: String, in flow: String, as shown: FlowLine) throws(FlowStoreError) {
@@ -370,10 +541,17 @@ package actor FileFlowStore: FlowStore {
 
     package func deleteLine(_ id: String, in flow: String) throws(FlowStoreError) {
         var manifest = try manifestForChange(try existingFlow(flow))
-        let file = lineFile(flow: flow, line: id)
+        let folder = flowFolder(flow).appending(path: id, directoryHint: .isDirectory)
+        // A skill folder goes whole; only its SKILL.md is kept in the history.
+        let isFolder = isSkillFolder(folder)
+        let file = isFolder ? skillFile(in: folder) : lineFile(flow: flow, line: id)
         guard let old = try? Data(contentsOf: file) else { throw .noSuchLine(flow: flow, line: id) }
         try keepInHistory(old, flow: flow, entry: id)
-        try remove(file, key: key(flow, FlowFile.fileName(of: id)))
+        if isFolder {
+            try remove(folder, key: key(flow, "\(id)/\(FlowFile.skillFileName)"))
+        } else {
+            try remove(file, key: key(flow, FlowFile.fileName(of: id)))
+        }
         manifest.lines.removeAll { $0 == id }
         try writeManifest(manifest, flow: flow)
         refresh()
@@ -405,8 +583,15 @@ package actor FileFlowStore: FlowStore {
             if approvals.isApproved(line, inFlow: flow), let approval = FlowApprovals.key(for: line, inFlow: slug) {
                 try approve(approval)
             }
-            let file = lineFile(flow: slug, line: line.id)
-            try write(Data(FlowFile.serialize(line).utf8), to: file, key: key(slug, FlowFile.fileName(of: line.id)))
+            let text = Data(FlowFile.serialize(line).utf8)
+            if case .skill(let skill) = line.kind {
+                // The copy is a new skill, so a folder, with the files the approval covers.
+                let folder = flowFolder(slug).appending(path: line.id, directoryHint: .isDirectory)
+                try writeSkillFiles(skill.files, into: folder, flow: slug, line: line.id)
+                try write(text, to: skillFile(in: folder), key: key(slug, "\(line.id)/\(FlowFile.skillFileName)"))
+            } else {
+                try write(text, to: lineFile(flow: slug, line: line.id), key: key(slug, FlowFile.fileName(of: line.id)))
+            }
         }
         var manifest = source.manifest
         manifest.name = name
@@ -425,6 +610,10 @@ package actor FileFlowStore: FlowStore {
             let isManifest = file.lastPathComponent == FlowFile.manifestName
             let entry = isManifest ? FlowFile.manifestName : file.deletingPathExtension().lastPathComponent
             try keepInHistory(old, flow: flow, entry: entry, fileExtension: file.pathExtension)
+        }
+        for skill in visibleItems(in: folder) where isSkillFolder(skill) {
+            guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
+            try keepInHistory(old, flow: flow, entry: skill.lastPathComponent)
         }
         do {
             try FileManager.default.removeItem(at: folder)
@@ -531,8 +720,9 @@ package actor FileFlowStore: FlowStore {
         if parts.contains(where: { $0.hasPrefix(".") }) || parts.last?.hasSuffix(".tmp") == true {
             return false
         }
-        guard parts.count == 2, !event.flags.contains(.isDirectory) else { return true }
-        let path = key(parts[0], parts[1])
+        // A file inside a skill folder is part of that line: `<flow>/<skill>/scripts/x.sh`.
+        guard parts.count >= 2, !event.flags.contains(.isDirectory) else { return true }
+        let path = parts.joined(separator: "/")
         guard let expected = ownWrites[path] else { return true }
         let data = try? Data(contentsOf: root.appending(path: path, directoryHint: .notDirectory))
         return data.map(Self.hash) != expected
@@ -564,6 +754,10 @@ package actor FileFlowStore: FlowStore {
 
     private func lineFile(flow: String, line: String) -> URL {
         flowFolder(flow).appending(path: FlowFile.fileName(of: line), directoryHint: .notDirectory)
+    }
+
+    private func skillFile(in folder: URL) -> URL {
+        folder.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
     }
 
     private func historyFolder(flow: String, line: String) -> URL {

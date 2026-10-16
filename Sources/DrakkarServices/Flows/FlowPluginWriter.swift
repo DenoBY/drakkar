@@ -63,6 +63,7 @@ package protocol FlowPlugins: Sendable {
 ///
 ///     built/<flow>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
 ///     built/<flow>/skills/<name>/SKILL.md          skills and "when the task fits" rules
+///     built/<flow>/skills/<name>/<path>            the other files of a skill's folder, as they are
 ///     built/<flow>/agents/<role>.md                roles
 ///     built/<flow>/hooks/hooks.json                checks and hooks, from `hooks`, when there are any
 ///     projects/<key>/drakkar → built/<flow>        one symlink per project
@@ -215,20 +216,13 @@ package actor FlowPluginWriter: FlowPlugins {
     @discardableResult
     package func build(_ flow: Flow) throws(PersistenceError) -> URL {
         let target = builtFolder(of: flow.slug)
-        let files = Self.files(of: flow, hooks: endpoint.flatMap { hooks(flow, $0) })
-        if Self.read(target) == files.mapValues({ Data($0.utf8) }) {
+        let files = Self.allFiles(of: flow, hooks: endpoint.flatMap { hooks(flow, $0) })
+        if Self.read(target) == files {
             return target
         }
         let staging = builtRoot.appending(path: ".\(flow.slug).\(UUID().uuidString).tmp", directoryHint: .isDirectory)
         do {
-            for (path, text) in files {
-                let file = staging.appending(path: path, directoryHint: .notDirectory)
-                try FileManager.default.createDirectory(
-                    at: file.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try Data(text.utf8).write(to: file)
-            }
+            try Self.write(files, into: staging)
             try Self.replace(target, with: staging)
         } catch {
             try? FileManager.default.removeItem(at: staging)
@@ -297,18 +291,45 @@ package actor FlowPluginWriter: FlowPlugins {
         }
     }
 
+    /// A file of a built or exported plugin.
+    package struct PluginFile: Sendable, Hashable {
+        package var data: Data
+        package var executable: Bool
+
+        package init(data: Data, executable: Bool = false) {
+            self.data = data
+            self.executable = executable
+        }
+    }
+
+    /// Writes `files` under `folder`, executable ones with `rwxr-xr-x`.
+    ///
+    /// - Throws: The file system's error.
+    package static func write(_ files: [String: PluginFile], into folder: URL) throws {
+        let manager = FileManager.default
+        for (path, file) in files {
+            let url = folder.appending(path: path, directoryHint: .notDirectory)
+            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.data.write(to: url)
+            if file.executable {
+                try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path(percentEncoded: false))
+            }
+        }
+    }
+
     /// Every file under `folder` by its relative path, `nil` when the folder cannot be read.
-    private static func read(_ folder: URL) -> [String: Data]? {
+    private static func read(_ folder: URL) -> [String: PluginFile]? {
         let base = folder.path(percentEncoded: false)
         guard let enumerator = FileManager.default.enumerator(atPath: base) else { return nil }
-        var files: [String: Data] = [:]
+        var files: [String: PluginFile] = [:]
         while let path = enumerator.nextObject() as? String {
             let full = folder.appending(path: path).path(percentEncoded: false)
             var isFolder: ObjCBool = false
             guard FileManager.default.fileExists(atPath: full, isDirectory: &isFolder) else { return nil }
             if isFolder.boolValue { continue }
             guard let data = FileManager.default.contents(atPath: full) else { return nil }
-            files[path] = data
+            let permissions = (enumerator.fileAttributes?[.posixPermissions] as? Int) ?? 0
+            files[path] = PluginFile(data: data, executable: permissions & 0o111 != 0)
         }
         return files
     }
@@ -344,6 +365,39 @@ package actor FlowPluginWriter: FlowPlugins {
         }
         if let hooks {
             files["hooks/hooks.json"] = hooks
+        }
+        return files
+    }
+
+    /// The files of the plugin of `flow` with the files of its skill folders, by path inside the plugin.
+    package static func allFiles(of flow: Flow, hooks: String?) -> [String: PluginFile] {
+        let text = files(of: flow, hooks: hooks).mapValues { PluginFile(data: Data($0.utf8)) }
+        return text.merging(skillFiles(of: flow)) { text, _ in text }
+    }
+
+    /// The files next to `SKILL.md` of the skills ``files(of:hooks:)`` writes, as they are:
+    /// `skills/<name>/<path>`.
+    ///
+    /// They are the files the line's approval covers, read with the snapshot, never the folder as it
+    /// is now; symlinks were skipped when the folder was read.
+    package static func skillFiles(of flow: Flow) -> [String: PluginFile] {
+        var files: [String: PluginFile] = [:]
+        var skills: Set<String> = []
+        for line in flow.lines where line.enabled {
+            switch line.kind {
+            case .skill(let skill):
+                guard skills.insert(skill.name).inserted else { continue }
+                for file in skill.files where FlowSkillFolder.isSafe(file.path) {
+                    files["skills/\(skill.name)/\(file.path)"] = PluginFile(
+                        data: file.data,
+                        executable: file.executable
+                    )
+                }
+            case .ruleWhenFits:
+                skills.insert(line.id)
+            default:
+                continue
+            }
         }
         return files
     }
