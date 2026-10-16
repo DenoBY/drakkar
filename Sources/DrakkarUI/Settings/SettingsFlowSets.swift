@@ -23,7 +23,6 @@ struct FlowSetBlockView: View {
     var setActions: FlowSetActions
     /// The set as last saved from here: a second field saved before the flow reloads builds on it.
     @State private var current: FlowSet
-    @State private var isHovered = false
     @Environment(\.settingsFonts) private var fonts
 
     init(model: SettingsModel, flow: Flow, block: FlowSetBlock, actions: FlowLineActions, setActions: FlowSetActions) {
@@ -130,7 +129,7 @@ struct FlowSetBlockView: View {
                     .font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .lineLimit(1)
-                if !isDraft, isHovered || isOpen || isMenuOpen {
+                if !isDraft {
                     FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
                         .help("Add to it, export it, ungroup or delete it")
                         .settingsMenu(
@@ -154,7 +153,6 @@ struct FlowSetBlockView: View {
         }
         .padding(.horizontal, FlowsSettingsMetrics.rowLeading)
         .padding(.vertical, DesignTokens.Space.s2)
-        .onHover { isHovered = $0 }
     }
 
     private var menuItems: [SettingsMenuItem] {
@@ -278,7 +276,6 @@ struct FlowPluginBlockView: View {
     var flow: Flow
     var block: FlowPluginBlock
     var actions: FlowLineActions
-    @State private var isHovered = false
     @Environment(\.settingsFonts) private var fonts
 
     private var state: FlowsPageState { model.flowsPage }
@@ -376,23 +373,20 @@ struct FlowPluginBlockView: View {
                         .help("Shows what it runs first; then claude loads it in every project with this flow")
                         .fixedSize()
                 }
-                if isHovered || isMenuOpen {
-                    FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
-                        .help(isGit ? "Update or remove it" : "Remove it")
-                        .settingsMenu(
-                            isOpen: isMenuOpen,
-                            alignment: .topTrailing,
-                            below: FlowsSettingsMetrics.moreSize.height
-                        ) {
-                            SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
-                        }
-                }
+                FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
+                    .help(isGit ? "Update or remove it" : "Remove it")
+                    .settingsMenu(
+                        isOpen: isMenuOpen,
+                        alignment: .topTrailing,
+                        below: FlowsSettingsMetrics.moreSize.height
+                    ) {
+                        SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
+                    }
             }
             .font(fonts.small)
         }
         .padding(.horizontal, FlowsSettingsMetrics.rowLeading)
         .padding(.vertical, DesignTokens.Space.s2)
-        .onHover { isHovered = $0 }
     }
 
     private var summaryColor: RGBA {
