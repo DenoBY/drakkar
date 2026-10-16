@@ -153,6 +153,22 @@ extension AppStore {
         scheduleSave()
     }
 
+    /// Takes the new name of a linked member's branch: the link's branch follows once every member is
+    /// on it, since the link names the one branch they share.
+    func noteBranchRenamed(in workspace: WorkspaceModel, to branch: String) {
+        guard let link = link(of: workspace), link.branch != branch,
+            let index = links.firstIndex(where: { $0.id == link.id })
+        else { return }
+        let allOnBranch = link.members.allSatisfy { member in
+            let key = PathKey.normalized(member.worktree)
+            let model = project(at: member.projectRoot)?.workspaces.first { PathKey.normalized($0.path) == key }
+            return model?.branch == branch
+        }
+        guard allOnBranch else { return }
+        links[index].branch = branch
+        scheduleSave()
+    }
+
     private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     /// Returns the context a session starting in the pane `agentID` gets: in a linked workspace,

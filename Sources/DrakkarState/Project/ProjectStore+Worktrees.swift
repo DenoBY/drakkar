@@ -181,13 +181,30 @@ extension ProjectStore {
         return model
     }
 
-    /// Takes the new name of a copy's branch, just renamed here.
+    /// Renames the branch checked out in `copy` (`git branch -m`) and everything that names it.
     ///
-    /// A git refresh that listed worktrees before the rename would put the old name back, so its list is
-    /// dropped and a fresh one is read.
-    func noteBranchRenamed(_ copy: WorkspaceModel, to branch: String) {
+    /// The marker and the link follow the new name, so the copy stays on its own branch: a merged
+    /// agent child is still removed by itself and a subagent's copy still cleaned up. A marker that
+    /// cannot be written costs only that, and is logged.
+    ///
+    /// - Parameters:
+    ///   - copy: The workspace whose branch is renamed.
+    ///   - current: The branch's name now.
+    ///   - branch: Its new name.
+    /// - Throws: `GitError` when git refuses the rename.
+    package func renameBranch(of copy: WorkspaceModel, from current: String, to branch: String) async throws {
+        try await services.git.renameBranch(current, to: branch, in: copy.path)
+        // A git refresh that listed worktrees before the rename would put the old name back.
         workspaceGeneration += 1
         copy.update(branch: branch)
+        do {
+            try await services.worktrees.renameMarkerBranch(current, to: branch, of: copy.path)
+        } catch {
+            Self.log.error("Renaming a marker's branch failed: \(String(describing: error), privacy: .private)")
+        }
+        // Re-check after await: a list read during the write holds the old marker.
+        workspaceGeneration += 1
+        app?.noteBranchRenamed(in: copy, to: branch)
         scheduleRefresh()
     }
 

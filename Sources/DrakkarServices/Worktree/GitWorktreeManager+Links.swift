@@ -140,6 +140,12 @@ extension GitWorktreeManager {
         try await markers.write(marker, in: worktree)
     }
 
+    package func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
+        guard old != branch, var marker = try await markers.read(in: worktree), marker.branch == old else { return }
+        marker.branch = branch
+        try await markers.write(marker, in: worktree)
+    }
+
     /// The typed name, checked in every member, or the next free one.
     private func chooseLinkName(
         _ chosen: String?,
