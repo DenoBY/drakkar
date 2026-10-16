@@ -48,7 +48,19 @@ struct FlowSetBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 head.zIndex(isMenuOpen ? 1 : 0)
-                if isOpen { fields }
+                if isOpen {
+                    fields
+                } else if isExpanded, !set.about.isEmpty {
+                    Text(set.about)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(set.about)
+                        .padding(.leading, FlowsSettingsMetrics.setAboutLeading)
+                        .padding(.trailing, FlowsSettingsMetrics.rowLeading)
+                        .padding(.bottom, DesignTokens.Space.s4)
+                }
             }
             .background(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
@@ -95,7 +107,7 @@ struct FlowSetBlockView: View {
                 FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(set.id, in: flow.slug) }
                 Button {
                     model.openMenu = nil
-                    state.clickSetName(set.id, in: flow.slug)
+                    state.toggleExpanded(set.id, in: flow.slug)
                 } label: {
                     Text(set.name.isEmpty ? "New set — give it a name" : set.name)
                         .font(fonts.body)
@@ -110,7 +122,7 @@ struct FlowSetBlockView: View {
                         .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help(isExpanded ? (isOpen ? "Close its name and about" : "Its name and about") : "Show its lines")
+                .help(isExpanded ? "Hide its lines" : "Show its lines")
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
             }
             HStack(spacing: DesignTokens.Space.s10) {
@@ -148,6 +160,12 @@ struct FlowSetBlockView: View {
     private var menuItems: [SettingsMenuItem] {
         [
             SettingsMenuItem(
+                id: "rename",
+                label: "Rename…",
+                note: "its name and about",
+                noteBelow: true
+            ),
+            SettingsMenuItem(
                 id: "add",
                 label: "+ Add to \(set.name)",
                 note: "a line of any kind, inside this set",
@@ -182,6 +200,7 @@ struct FlowSetBlockView: View {
         case "add":
             model.openMenu = addMenu
             return
+        case "rename": state.rename(set.id, in: flow.slug)
         case "export": setActions.export(set)
         case "ungroup": setActions.ungroup(set)
         case "delete": setActions.delete(set)
@@ -207,6 +226,25 @@ struct FlowSetBlockView: View {
                     .font(fonts.small)
                     .foregroundStyle(Theme.Color.statusError.color)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    state.openSet(nil, in: flow.slug)
+                } label: {
+                    Text("Done")
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textBody.color)
+                        .padding(.horizontal, DesignTokens.Space.s10)
+                        .frame(height: FlowsSettingsMetrics.actionHeight)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
+                                .strokeBorder(Theme.Color.borderControl.color)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .settingsButtonStyle()
+                .help("Closes it; changes are already saved")
             }
         }
         .padding(
