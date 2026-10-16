@@ -361,6 +361,7 @@ package final class AppStore {
     /// Starts `claude` in a pane, or marks the pane when `claude` cannot be found.
     func startClaude(in pane: PaneModel, start: ClaudeStart) async {
         guard let launcher = await launcher?.value else {
+            pane.unlaunchedStart = start
             pane.claudeMissing = nil
             pane.isStarting = false
             pane.status = .error
@@ -371,9 +372,11 @@ package final class AppStore {
         guard let (project, tab) = owner(of: pane) else { return }
         switch location {
         case .notFound(let configuredPath):
+            pane.unlaunchedStart = start
             pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
             pane.command = nil
         case .found(let executable):
+            pane.unlaunchedStart = nil
             let launch = launcher.launch(
                 start,
                 claude: executable,

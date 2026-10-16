@@ -1,0 +1,245 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Ask claude to set up on real repositories: the new tab, where it runs, what it starts with, and
+/// that the request reaches `claude` as one word whatever it or the project folder holds.
+@Suite("Ask claude to set up end to end", .serialized)
+@MainActor
+struct SetupAssistantEndToEndTests {
+    /// A request with everything a shell would act on: quotes, expansions, separators, a newline.
+    static let hostilePrompt =
+        "Set up Drakkar workspaces. Name databases <app>_$DRAKKAR_WORKSPACE_KEY, ports from "
+        + "${DRAKKAR_PORT_BASE}; it's \"quoted\" `touch pwned-backtick` $(touch pwned-dollar) "
+        + "; touch pwned-semicolon && touch pwned-and | cat\nsecond line \\ end '\\'' done"
+
+    // MARK: From Workspace settings
+
+    @Test("A new named tab in the main checkout, focused, next to the open tabs it leaves running")
+    func fromWorkspaceSettings() async throws {
+        let disk = try await Self.started()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let mainClaude = project.newTab(.claude)
+        let mainPane = try #require(mainClaude.orderedPanes.first)
+        #expect(await eventually { mainPane.command != nil })
+        let workspaceTab = try #require(project.tab(for: workspace))
+        project.activate(workspaceTab)
+        project.mode = .review
+        let before = project.tabs.map(\.id)
+        let mainCommand = mainPane.command
+        let mainGeneration = mainPane.generation
+        let mainSession = mainPane.sessionID
+
+        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+
+        let tab = try #require(project.tab(of: pane))
+        #expect(project.tabs.map(\.id) == before + [tab.id])
+        #expect(project.activeTab === tab)
+        #expect(project.mode == .workspaces)
+        #expect(tab.workspacePath == project.main.path)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(project.title(of: tab) == "workspace setup")
+        #expect(pane.kind == .claude)
+        #expect(pane.directory == project.main.path)
+        #expect(await eventually { pane.command != nil })
+        #expect(pane.command?.directory == project.main.path)
+        // The tabs that were open keep their own agents; nothing is typed into them.
+        #expect(mainPane.command == mainCommand)
+        #expect(mainPane.generation == mainGeneration)
+        #expect(mainPane.sessionID == mainSession)
+        #expect(project.tab(for: workspace) === workspaceTab)
+        #expect(workspaceTab.isOpen)
+
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(words.first == "/bin/claude")
+        #expect(words.last == Self.hostilePrompt)
+        #expect(words.dropLast().last == "--")
+        let session = try #require(words.firstIndex(of: "--session-id"))
+        #expect(words[session + 1] == pane.sessionID)
+        #expect(!words.contains("--resume"))
+        #expect(Self.injected(in: disk.base).isEmpty)
+    }
+
+    @Test("A second ask opens a second setup tab with its own session; the first one keeps running")
+    func askTwice() async throws {
+        let disk = try await Self.started()
+        let project = await disk.open(disk.repo())
+        let first = project.startSetupAssistant(prompt: "first")
+        #expect(await eventually { first.command != nil })
+        let firstCommand = first.command
+        let second = project.startSetupAssistant(prompt: "second")
+        #expect(await eventually { second.command != nil })
+        #expect(first.command == firstCommand)
+        #expect(first.sessionID != second.sessionID)
+        #expect(project.activeTab === project.tab(of: second))
+        #expect(project.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
+        #expect(try Self.shellWords(of: try #require(second.command?.command)).last == "second")
+    }
+
+    // MARK: From Welcome
+
+    @Test("From Welcome a closed project opens with its tabs back and the setup tab in front")
+    func fromWelcome() async throws {
+        let disk = try await Self.started()
+        let repo = disk.repo()
+        let earlier = await disk.open(repo)
+        earlier.newTab(.shell)
+        disk.app.closeProject(earlier)
+        #expect(disk.app.project(at: repo) == nil)
+        #expect(disk.app.knownProject(at: repo) != nil)
+
+        // Welcome's Workspace settings opens the project first, then the card asks.
+        let project = await disk.app.open(repo)
+        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+
+        let tab = try #require(project.tab(of: pane))
+        #expect(project.tabs.count == 2)
+        #expect(project.tabs.first?.orderedPanes.map(\.kind) == [.shell])
+        #expect(project.activeTab === tab)
+        #expect(tab.workspacePath == project.main.path)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(await eventually { pane.command != nil })
+        #expect(try Self.shellWords(of: try #require(pane.command?.command)).last == Self.hostilePrompt)
+    }
+
+    @Test("A project in a folder whose name is shell code starts the request without running it")
+    func hostileFolder() async throws {
+        let name = "it's $(touch pwned-folder) `touch pwned-tick`; touch pwned-semi & x"
+        let disk = try await Self.started([name])
+        let repo = disk.repo(name)
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        project.activate(try #require(project.tab(for: workspace)))
+
+        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+
+        #expect(await eventually { pane.command != nil })
+        #expect(pane.command?.directory == project.main.path)
+        #expect(project.tab(of: pane)?.workspacePath == project.main.path)
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(words.last == Self.hostilePrompt)
+        #expect(words.dropLast().last == "--")
+        #expect(Self.injected(in: disk.base).isEmpty)
+        #expect(Self.injected(in: repo).isEmpty)
+    }
+
+    // MARK: Failure paths
+
+    @Test("When claude is missing, choosing it starts the setup tab with the request, not a blank session")
+    func claudeMissingThenChosen() async throws {
+        let disk = try await Self.started()
+        let project = await disk.open(disk.repo())
+        disk.locator.missing.withLock { $0 = true }
+
+        let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
+        #expect(await eventually { pane.claudeMissing != nil })
+        #expect(pane.command == nil)
+
+        disk.locator.missing.withLock { $0 = false }
+        await disk.app.useClaude(at: "/bin/claude")
+
+        #expect(await eventually { pane.command != nil })
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(words.last == Self.hostilePrompt)
+        #expect(words.dropLast().last == "--")
+        #expect(words[try #require(words.firstIndex(of: "--session-id")) + 1] == pane.sessionID)
+        #expect(project.tab(of: pane)?.customTitle == "workspace setup")
+    }
+
+    @Test("A setup tab whose claude was missing still starts with the request after Restart")
+    func claudeMissingThenRestart() async throws {
+        let disk = try await Self.started()
+        let project = await disk.open(disk.repo())
+        disk.locator.missing.withLock { $0 = true }
+        let pane = project.startSetupAssistant(prompt: "set up")
+        #expect(await eventually { pane.claudeMissing != nil })
+
+        disk.locator.missing.withLock { $0 = false }
+        project.restart(pane)
+
+        #expect(await eventually { pane.command != nil })
+        #expect(try Self.shellWords(of: try #require(pane.command?.command)).last == "set up")
+    }
+
+    @Test("Once the request started, Restart of an exited setup tab does not send it again")
+    func restartAfterStart() async throws {
+        let disk = try await Self.started()
+        let project = await disk.open(disk.repo())
+        let pane = project.startSetupAssistant(prompt: "set up")
+        #expect(await eventually { pane.command != nil })
+        let generation = pane.generation
+
+        project.restart(pane)
+
+        #expect(await eventually { pane.generation > generation })
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(!words.contains("set up"))
+        #expect(!words.contains("--"))
+    }
+
+    @Test("The setup tab keeps its name over a relaunch")
+    func relaunchKeepsName() async throws {
+        let disk = try await Self.started()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let pane = project.startSetupAssistant(prompt: "set up")
+        #expect(await eventually { pane.command != nil })
+
+        await disk.relaunch()
+
+        let reopened = try #require(disk.app.project(at: repo))
+        let tab = try #require(reopened.tabs.first)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(tab.workspacePath == reopened.main.path)
+    }
+
+    // MARK: - Helpers
+
+    /// Repositories in a started app store, so panes get their launcher.
+    static func started(_ repositories: [String] = ["repo"]) async throws -> DiskWorkspaces {
+        let disk = try await DiskWorkspaces(repositories: repositories)
+        await disk.app.start(launchDirectory: nil)
+        return disk
+    }
+
+    /// The words `/bin/sh` makes of a pane's command line, by running it with `printf` in place of
+    /// `claude`.
+    static func shellWords(of commandLine: String) throws -> [String] {
+        let words = try split(commandLine, shell: "/bin/sh")
+        // Ghostty may run the command through the login shell; bash must read it the same way.
+        #expect(try split(commandLine, shell: "/bin/bash") == words)
+        return words
+    }
+
+    private static func split(_ commandLine: String, shell: String) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(filePath: shell)
+        let script = "set -- " + commandLine + "\nprintf '%s\\0' \"$@\"\n"
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-words-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        process.currentDirectoryURL = folder
+        process.arguments = ["-c", script]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).isEmpty)
+        var words = try #require(String(bytes: data, encoding: .utf8)).components(separatedBy: "\0")
+        if words.last == "" { words.removeLast() }
+        return words
+    }
+
+    /// Files a broken quoting would have created.
+    private static func injected(in folder: URL) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        return names.filter { $0.hasPrefix("pwned") }
+    }
+}
