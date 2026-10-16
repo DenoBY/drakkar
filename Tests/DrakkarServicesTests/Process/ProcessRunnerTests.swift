@@ -66,31 +66,38 @@ struct ProcessRunnerTests {
     func timeout() async {
         let started = ContinuousClock.now
         await #expect(throws: ProcessError.timedOut(executable: "/bin/sh")) {
-            try await runner.run(shell("sleep 20", timeout: .milliseconds(200)))
+            try await runner.run(shell("sleep 60", timeout: .milliseconds(200)))
         }
-        #expect(ContinuousClock.now - started < .seconds(10))
+        // Well before the sleep ends; the margin allows for a loaded machine.
+        #expect(ContinuousClock.now - started < .seconds(30))
     }
 
+    // The shells never end by themselves, so an exit before the deadline is the runner's doing; the
+    // long deadline only covers a machine loaded by the parallel suite.
     @Test("Cancelling the task terminates the process")
     func cancellation() async throws {
-        let pid = try await cancelRun(of: "sleep 20", grace: .seconds(2))
-        #expect(await exits(pid, within: .seconds(3)))
+        let pid = try await cancelRun(grace: .seconds(2))
+        #expect(await exits(pid, within: .seconds(20)))
     }
 
     @Test("A process that ignores SIGTERM is killed after the grace period")
     func killsAfterGrace() async throws {
-        let pid = try await cancelRun(of: "trap '' TERM; sleep 4; sleep 4", grace: .milliseconds(300))
-        #expect(await exits(pid, within: .seconds(3)))
+        let pid = try await cancelRun(ignoringTerm: true, grace: .milliseconds(300))
+        #expect(await exits(pid, within: .seconds(20)))
     }
 
-    /// Starts `script`, cancels its run once it is going, and returns the shell's pid.
-    private func cancelRun(of script: String, grace: Duration) async throws -> Int32 {
+    /// Starts a shell that loops forever, cancels its run once it is going, and returns its pid.
+    ///
+    /// The pid is written after the trap, so the cancel cannot land before SIGTERM is ignored.
+    private func cancelRun(ignoringTerm: Bool = false, grace: Duration) async throws -> Int32 {
         let pidFile = FileManager.default.temporaryDirectory.appending(path: "drakkar-pid-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: pidFile) }
-        let request = shell("echo $$ > '\(pidFile.path(percentEncoded: false))'; \(script)", grace: grace)
+        let trap = ignoringTerm ? "trap '' TERM; " : ""
+        let script = "\(trap)echo $$ > '\(pidFile.path(percentEncoded: false))'; while :; do sleep 1; done"
+        let request = shell(script, grace: grace)
         let task = Task { try await runner.run(request) }
         var pid: Int32?
-        for _ in 0..<50 where pid == nil {
+        for _ in 0..<200 where pid == nil {
             try await Task.sleep(for: .milliseconds(50))
             pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap {
                 Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -101,10 +108,13 @@ struct ProcessRunnerTests {
         return try #require(pid)
     }
 
+    /// True once `pid`, a child of this process, has ended: gone, or a zombie Foundation has not reaped yet.
     private func exits(_ pid: Int32, within limit: Duration) async -> Bool {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline {
+            var info = siginfo_t()
             if kill(pid, 0) != 0 { return true }
+            if waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == pid { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false

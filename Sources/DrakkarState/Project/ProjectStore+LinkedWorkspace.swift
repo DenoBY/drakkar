@@ -49,7 +49,7 @@ extension ProjectStore {
         defer {
             creatingWorkspaces.removeAll { $0.id == pending.id }
             if let branch { reservedBranches.remove(branch) }
-            if let reservedName { reservedWorkspaceNames.remove(reservedName) }
+            if let reservedName { releaseWorkspaceName(reservedName) }
         }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName, alsoIn: others) {
             return .failure(.branchName(problem))
@@ -87,9 +87,11 @@ extension ProjectStore {
     /// Picks the next `ws-N` free in every member that no creation running alongside holds, and holds it.
     private func reserveLinkName(members: [LinkedMemberOptions]) async throws -> String? {
         for _ in 0..<100 {
+            let releases = releasedWorkspaceNames
             let name = try await services.worktrees.nextFreeLinkName(in: members, excluding: reservedWorkspaceNames)
-            // Re-check after await: a creation alongside may have reserved the same name meanwhile.
-            if reservedWorkspaceNames.insert(name).inserted { return name }
+            // Re-check after await: a creation alongside may have reserved the same name, or made it and
+            // given it back, meanwhile.
+            if reserveWorkspaceName(name, readAt: releases) { return name }
         }
         return nil
     }

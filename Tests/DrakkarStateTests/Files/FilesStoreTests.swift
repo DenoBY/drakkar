@@ -36,15 +36,14 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     let folders = Mutex<[String: [FolderEntry]]>([:])
     /// Folders that cannot be read, by absolute path without the trailing `/`.
     let unreadable = Mutex<Set<String>>([])
-    /// Time each folder read takes.
-    let entriesDelay = Mutex<Duration>(.zero)
+    /// While true, folder reads wait: a slow read that ends when the test says so.
+    let entriesHeld = Mutex<Bool>(false)
     let folderReads = Mutex<Int>(0)
     /// What Include ignored finds, whatever the entries.
     let ignoredList = Mutex<[String]>([])
 
     func entries(of folder: URL) async throws -> [FolderEntry] {
-        let delay = entriesDelay.withLock { $0 }
-        if delay > .zero { try await Task.sleep(for: delay) }
+        while entriesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         folderReads.withLock { $0 += 1 }
         var path = folder.path(percentEncoded: false)
         if path.hasSuffix("/") { path.removeLast() }
@@ -73,6 +72,8 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
 
     /// Time each write waits before it compares, so overlapping saves would interleave.
     let writeDelay = Mutex<Duration>(.zero)
+    /// While true, writes wait: a slow disk that answers when the test says so.
+    let writesHeld = Mutex<Bool>(false)
     let writes = Mutex<Int>(0)
     let failWrites = Mutex(false)
 
@@ -91,6 +92,7 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
         let delay = writeDelay.withLock { $0 }
         if delay > .zero { try await Task.sleep(for: delay) }
+        while writesHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         if failWrites.withLock({ $0 }) { throw ProjectFilesError.failed("disk full") }
         let path = file.path(percentEncoded: false)
         return contents.withLock { files in
@@ -499,7 +501,6 @@ struct FilesStoreTests {
     @Test("Saving… shows only when a write runs longer than half a second")
     func savingAfterDelay() async {
         let (store, _, document) = await openLoaded("a.py", "base\n")
-        files.writeDelay.withLock { $0 = .milliseconds(150) }
         store.edited(document, text: "quick\n")
         let quick = Task { await store.save(document) }
         var states: Set<EditorDocument.SaveState> = []
@@ -510,12 +511,14 @@ struct FilesStoreTests {
         await quick.value
         #expect(!states.contains(.saving))
 
-        files.writeDelay.withLock { $0 = .milliseconds(900) }
+        // The disk answers only when told: Saving… must come, and not before half a second.
+        files.writesHeld.withLock { $0 = true }
         store.edited(document, text: "slow\n")
+        let started = ContinuousClock.now
         let slow = Task { await store.save(document) }
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(document.saveState == .unsaved)
         #expect(await eventually { document.saveState == .saving })
+        #expect(ContinuousClock.now - started >= FilesStore.savingIndicatorDelay)
+        files.writesHeld.withLock { $0 = false }
         await slow.value
         #expect(document.saveState == .saved)
     }

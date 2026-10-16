@@ -109,6 +109,8 @@ package final class AppStore {
     /// One set for all projects: linked workspaces share `<root>/links`, which every project counts
     /// among its used names, so two projects creating at once could otherwise pick the same name.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
+    /// How many names of ``reservedWorkspaceNames`` were given back.
+    @ObservationIgnored var releasedWorkspaceNames = 0
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)

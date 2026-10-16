@@ -56,6 +56,12 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        // Not while a worktree is being added: git fails to list one whose files it has not written yet.
+        try await addGate.run { try await freeName(in: project, layout: layout, excluding: excluding) }
+    }
+
+    /// The first `ws-N` neither used nor in `excluding`, read without the add gate: for callers inside it.
+    func freeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
         let used = try await usedNames(in: project, layout: layout).union(excluding)
         var number = 1
         while used.contains("\(Self.namePrefix)\(number)") {
@@ -243,7 +249,7 @@ package struct GitWorktreeManager: WorktreeManager {
 
     private func chooseName(_ chosen: String?, in project: URL, layout: WorktreeLayout) async throws -> String {
         guard let chosen else {
-            return try await nextFreeName(in: project, layout: layout)
+            return try await freeName(in: project, layout: layout, excluding: [])
         }
         guard !chosen.isEmpty, chosen != ".", chosen != "..", !chosen.contains("/") else {
             throw WorktreeError.fileOperationFailed(path: chosen, reason: "A workspace name is one folder name.")

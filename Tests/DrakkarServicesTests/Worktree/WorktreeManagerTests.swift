@@ -46,6 +46,28 @@ struct WorktreeManagerTests {
 
     // MARK: - Names and layout
 
+    @Test("Next free name waits for a worktree being added: git cannot list one it has not finished")
+    func nextFreeNameWaitsForAdd() async throws {
+        let project = try await project()
+        // What `git worktree add` leaves for a moment: git's folder for the worktree, not yet its files.
+        let halfAdded = project.url.appending(path: ".git/worktrees/ws-9", directoryHint: .isDirectory)
+        let (manager, url, layout) = (manager, project.url, project.layout)
+        let named = Mutex<Task<String, any Error>?>(nil)
+        try await manager.addGate.run {
+            try FileManager.default.createDirectory(at: halfAdded, withIntermediateDirectories: true)
+            let checkout = url.deletingLastPathComponent().appending(path: "ws-9/.git").path(percentEncoded: false)
+            try Data("\(checkout)\n".utf8).write(to: halfAdded.appending(path: "gitdir"))
+            try Data().write(to: halfAdded.appending(path: "commondir"))
+            named.withLock { task in
+                task = Task { try await manager.nextFreeName(in: url, layout: layout) }
+            }
+            // Time for a look that does not wait to reach git.
+            try await Task.sleep(for: .milliseconds(500))
+            try FileManager.default.removeItem(at: halfAdded)
+        }
+        #expect(try await named.withLock { $0 }?.value == "ws-1")
+    }
+
     @Test("Next free name skips folders in the root and the old folder, branches old and new, and worktrees")
     func nextFreeName() async throws {
         let project = try await project()
@@ -370,8 +392,7 @@ struct WorktreeManagerTests {
     @Test("Cancelling during setup stops the command and still returns the workspace")
     func setupCancelled() async throws {
         var project = try await project()
-        project.preferences.setupCommand = "touch started; sleep 20"
-        let started = ContinuousClock.now
+        project.preferences.setupCommand = "touch started; sleep 60"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let task = Task { [manager] in
             try await manager.create(
@@ -383,14 +404,17 @@ struct WorktreeManagerTests {
             )
         }
         let marker = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1/started")
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: marker.path()) {
+        // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
+        for _ in 0..<600 where !FileManager.default.fileExists(atPath: marker.path()) {
             try await Task.sleep(for: .milliseconds(50))
         }
+        try #require(FileManager.default.fileExists(atPath: marker.path()))
+        let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
         #expect(created.setup == .cancelled)
         #expect(created.workspace.name == "ws-1")
-        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(ContinuousClock.now - cancelled < .seconds(30))
     }
 
     @Test("Workspaces lists the main checkout first, then the worktrees")

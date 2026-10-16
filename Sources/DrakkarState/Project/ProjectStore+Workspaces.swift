@@ -102,7 +102,7 @@ extension ProjectStore {
         defer {
             creatingWorkspaces.removeAll { $0.id == pending.id }
             if let branch { reservedBranches.remove(branch) }
-            if let reservedName { reservedWorkspaceNames.remove(reservedName) }
+            if let reservedName { releaseWorkspaceName(reservedName) }
         }
         if let problem = await branchNameProblem(type: request.branchType, name: request.branchName) {
             return .failure(.branchName(problem))
@@ -199,17 +199,36 @@ extension ProjectStore {
         }
     }
 
+    /// How many reserved names were given back, in any open project.
+    var releasedWorkspaceNames: Int {
+        app?.releasedWorkspaceNames ?? ownReleasedNames
+    }
+
+    /// Gives back a name a creation held, once its worktree is made or it failed.
+    func releaseWorkspaceName(_ name: String) {
+        reservedWorkspaceNames.remove(name)
+        if let app { app.releasedWorkspaceNames += 1 } else { ownReleasedNames += 1 }
+    }
+
+    /// Holds `name`, read as free when ``releasedWorkspaceNames`` was `releases`; false when it is held, or
+    /// when a creation gave a name back since: that one may have made this very worktree after the read.
+    func reserveWorkspaceName(_ name: String, readAt releases: Int) -> Bool {
+        guard releasedWorkspaceNames == releases else { return false }
+        return reservedWorkspaceNames.insert(name).inserted
+    }
+
     /// Picks the next free `ws-N` that no creation running alongside, in any project, holds, and holds it.
     private func reserveWorkspaceName(layout: WorktreeLayout) async throws -> String? {
-        // Each miss adds the name to the reserved set, so the loop ends; the bound guards a broken service.
+        // A miss means another creation reserved a name or finished meanwhile; the bound guards a broken
+        // service.
         for _ in 0..<Self.nameReservationAttempts {
+            let releases = releasedWorkspaceNames
             let name = try await services.worktrees.nextFreeName(
                 in: project.root,
                 layout: layout,
                 excluding: reservedWorkspaceNames
             )
-            // Re-check after await: a creation alongside may have reserved the same name meanwhile.
-            if reservedWorkspaceNames.insert(name).inserted { return name }
+            if reserveWorkspaceName(name, readAt: releases) { return name }
         }
         return nil
     }

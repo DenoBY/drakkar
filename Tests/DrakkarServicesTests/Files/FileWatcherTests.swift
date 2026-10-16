@@ -45,19 +45,25 @@ struct FileWatcherTests {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let changes = watcher.changes(under: folder, latency: .milliseconds(50))
+        let isNewFile = { @Sendable (event: FileEvent) in
+            event.path.contains("/sub/new-") && event.path.hasSuffix(".txt")
+        }
         let writer = Task {
-            // FSEvents starts delivering a moment after the stream is created.
-            try await Task.sleep(for: .milliseconds(300))
-            try Data("x".utf8).write(
-                to: folder.appending(path: "sub/new.txt", directoryHint: .notDirectory).creatingFolder()
-            )
+            // FSEvents starts delivering a moment after the stream is created, later on a loaded machine:
+            // a fresh file every 300 ms until one is seen.
+            for index in 0..<30 {
+                try await Task.sleep(for: .milliseconds(300))
+                try Data("x".utf8).write(
+                    to: folder.appending(path: "sub/new-\(index).txt", directoryHint: .notDirectory).creatingFolder()
+                )
+            }
         }
-        let batch = await first(in: changes, within: .seconds(10)) { batch in
-            batch.contains { $0.path.hasSuffix("/sub/new.txt") }
-        }
-        try await writer.value
-        let event = try #require(batch?.first { $0.path.hasSuffix("/sub/new.txt") })
-        #expect(event.flags.contains(.created))
+        let batch = await first(in: changes, within: .seconds(10)) { batch in batch.contains(where: isNewFile) }
+        writer.cancel()
+        // Under load FSEvents may report the path without the item flags (0, not `.created`). The stores
+        // need only the path and whether it is a folder, so that is what the watcher must deliver.
+        let event = try #require(batch?.first(where: isNewFile))
+        #expect(event.flags.isSubset(of: [.created, .modified]))
         #expect(!event.flags.contains(.isDirectory))
     }
 

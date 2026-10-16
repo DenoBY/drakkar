@@ -73,7 +73,7 @@ package struct SystemProcessRunner: ProcessRunner {
             }
             if let timeout = request.timeout {
                 // Weak: a finished run must not stay in memory until a long timeout fires.
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
+                DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
                     run?.timeOut(grace: request.terminationGrace)
                 }
             }
@@ -159,7 +159,7 @@ private final class RunningProcess: Sendable {
             finish()
             return
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + drain.timeInterval) { [self] in
+        DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + drain.timeInterval) { [self] in
             for pipe in pipes {
                 pipe.readabilityHandler = nil
             }
@@ -191,7 +191,7 @@ private final class RunningProcess: Sendable {
         process.terminate()
         let pid = process.processIdentifier
         // A process still running keeps `self` alive through its termination handler.
-        DispatchQueue.global().asyncAfter(deadline: .now() + grace.timeInterval) { [weak self] in
+        DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + grace.timeInterval) { [weak self] in
             if self?.isRunning == true {
                 kill(pid, SIGKILL)
             }
@@ -226,4 +226,12 @@ extension Duration {
         let (seconds, attoseconds) = components
         return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
+}
+
+extension DispatchQueue {
+    /// Where the timeout, the SIGKILL after the grace period and the end of the drain fire.
+    ///
+    /// Above the default QoS: with the CPU busy at a higher one, the default global queue ran a 300 ms
+    /// grace timer 7–11 s late.
+    fileprivate static let processDeadlines = DispatchQueue.global(qos: .userInitiated)
 }

@@ -16,6 +16,13 @@ extension GitWorktreeManager {
     private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     package func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
+        // Not while a worktree is being added: git fails to list one whose files it has not written yet.
+        try await addGate.run { try await freeLinkName(in: members, excluding: excluding) }
+    }
+
+    /// The first `ws-N` free in every member and not in `excluding`, read without the add gate: for callers
+    /// inside it.
+    private func freeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         var used = excluding
         for member in members {
             used.formUnion(try await usedNames(in: member.project, layout: member.layout))
@@ -152,7 +159,7 @@ extension GitWorktreeManager {
         members: [LinkedMemberOptions]
     ) async throws(LinkedCreationError) -> String {
         guard let chosen else {
-            return try await refusal(by: members[0].project) { try await nextFreeLinkName(in: members) }
+            return try await refusal(by: members[0].project) { try await freeLinkName(in: members, excluding: []) }
         }
         guard !chosen.isEmpty, chosen != ".", chosen != "..", !chosen.contains("/") else {
             throw LinkedCreationError(

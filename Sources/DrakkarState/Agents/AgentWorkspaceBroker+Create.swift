@@ -46,7 +46,11 @@ extension AgentWorkspaceBroker {
         let entries = states.map { entry(of: $0, caller: project) }
         var text = Self.text(of: .array(entries))
         let made = states.contains(where: \.isMade)
-        if states.contains(where: \.isInProgress) { text += "\n" + Self.inProgressNote }
+        // By what the entries say: a creation the call still follows may have ended since, and shows `created`.
+        let inProgress: Set<LSPAny> = ["setting_up", "waiting_for_setup_approval"]
+        if entries.contains(where: { $0["status"].map(inProgress.contains) == true }) {
+            text += "\n" + Self.inProgressNote
+        }
         if made, let leftBehind = call.leftBehind { text += "\n" + leftBehind }
         return MCPToolResult(text: text, isError: !made)
     }

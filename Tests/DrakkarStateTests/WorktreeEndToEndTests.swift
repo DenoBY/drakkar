@@ -5,10 +5,10 @@ import Testing
 
 @testable import DrakkarState
 
-/// Waits up to five seconds for `condition`; real git is slower than the fakes `eventually` waits for.
+/// Waits about ten seconds for `condition`; real git is slower than the fakes `eventually` waits for.
 @MainActor
 func eventuallyOnDisk(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<500 {
+    for _ in 0..<1000 {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

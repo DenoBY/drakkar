@@ -29,17 +29,23 @@ extension ProjectStore {
         await refreshGit()
     }
 
-    /// Reads the branch, worktrees and line counts again; overlapping calls run once more at the end.
+    /// Reads the branch, worktrees and line counts again; of overlapping calls, the worktree list of the
+    /// one started last is shown.
     package func refreshGit() async {
         guard repository.isGit else { return }
         let generation = workspaceGeneration
+        refreshesStarted += 1
+        let number = refreshesStarted
         let inventory = await readInventory()
         do {
             try await refreshMainStatus(inventory: inventory)
             guard case .git(true) = repository, let inventory else { return }
             // A list read before a workspace was created would drop it again, and its tab with it.
             // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
-            if generation == workspaceGeneration {
+            // Overlapping refreshes may end in any order: one started earlier must not put its older
+            // list over a newer one.
+            if generation == workspaceGeneration, number > shownRefresh {
+                shownRefresh = number
                 adopt(inventory)
             }
             updateFolderWatches()

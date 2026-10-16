@@ -161,8 +161,13 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     }
 
     func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
-        freeName(excluding: excluding)
+        let name = freeName(excluding: excluding)
+        await slowName.pass()
+        return name
     }
+
+    /// A slow look for a free name: holds an answer already read.
+    let slowName = FakeHold()
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
         setupRuns.withLock { $0.append(workspace) }
@@ -298,6 +303,8 @@ final class FakeInventory: WorktreeInventory, Sendable {
     let goneWorkspaces = Mutex<Set<String>>([])
     let nested = Mutex<[URL: [String]]>([:])
     let gitdirs = Mutex<[URL: URL]>([:])
+    /// A slow `git worktree list`: holds a listing already read.
+    let slowRead = FakeHold()
 
     init(worktrees: FakeWorktrees) {
         self.worktrees = worktrees
@@ -321,11 +328,49 @@ final class FakeInventory: WorktreeInventory, Sendable {
             home: URL(filePath: "/home/", directoryHint: .isDirectory)
         )
         let entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
-        return Inventory(
+        let inventory = Inventory(
             entries: entries + extraEntries.withLock { $0 },
             nestedByCopy: nested.withLock { $0 },
             gitdirs: gitdirs.withLock { $0 }
         )
+        await slowRead.pass()
+        return inventory
+    }
+}
+
+/// Holds the next call of a fake, after it has read its answer, until the test releases it.
+final class FakeHold: Sendable {
+    private enum State {
+        case idle, armed, holding
+    }
+
+    private let state = Mutex(State.idle)
+
+    /// Makes the next call wait in ``pass()``.
+    func holdNext() {
+        state.withLock { $0 = .armed }
+    }
+
+    /// True while a call waits.
+    var isHolding: Bool {
+        state.withLock { $0 == .holding }
+    }
+
+    /// Lets the waiting call go on.
+    func release() {
+        state.withLock { $0 = .idle }
+    }
+
+    /// Waits until ``release()`` when this is the call ``holdNext()`` armed; returns at once otherwise.
+    func pass() async {
+        let holds = state.withLock { state in
+            guard state == .armed else { return false }
+            state = .holding
+            return true
+        }
+        while holds, isHolding {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
     }
 }
 
@@ -512,7 +557,7 @@ struct Harness {
 /// Waits until `condition` holds, for work the stores start in tasks.
 @MainActor
 func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
+    for _ in 0..<500 {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }
