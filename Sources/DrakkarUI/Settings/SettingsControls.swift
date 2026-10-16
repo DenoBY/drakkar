@@ -29,6 +29,9 @@ enum SettingsMetrics {
     /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
     static let segmentHeight: CGFloat = 24
     static let segmentRadius: CGFloat = 5
+    /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
+    static let compactSegmentHeight: CGFloat = 22
+    static let compactTrackRadius: CGFloat = 7
     static let selectWidth: CGFloat = 260
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
@@ -50,6 +53,10 @@ enum SettingsMetrics {
     /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`.
     static let previewWidth: CGFloat = 520
     static let previewLineHeight: CGFloat = 1.55
+    /// A multi-line field: at least 58 tall, `padding: 6px 10px`, 19-point lines.
+    static let editorMinHeight: CGFloat = 58
+    static let editorInsets = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+    static let editorLine: CGFloat = 19
     /// Keymap rows 28 tall, group rows 26.
     static let keyGroupHeight: CGFloat = 26
 }
@@ -178,14 +185,7 @@ struct SettingsSwitch: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: DesignTokens.Space.s10) {
-                ZStack(alignment: isOn ? .trailing : .leading) {
-                    Capsule().fill((isOn ? Theme.Color.accent : Theme.Color.surfacePressed).color)
-                    Circle()
-                        .fill((isOn ? Theme.Color.textPrimary : Theme.Color.textMuted).color)
-                        .frame(width: SettingsMetrics.knob, height: SettingsMetrics.knob)
-                        .padding(DesignTokens.Space.s2)
-                }
-                .frame(width: SettingsMetrics.switchSize.width, height: SettingsMetrics.switchSize.height)
+                SettingsSwitchTrack(isOn: isOn)
                 Text(text)
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textBody.color)
@@ -197,6 +197,22 @@ struct SettingsSwitch: View {
         .settingsButtonStyle()
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")
+    }
+}
+
+/// The track and knob of a switch, without its sentence.
+struct SettingsSwitchTrack: View {
+    var isOn: Bool
+
+    var body: some View {
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule().fill((isOn ? Theme.Color.accent : Theme.Color.surfacePressed).color)
+            Circle()
+                .fill((isOn ? Theme.Color.textPrimary : Theme.Color.textMuted).color)
+                .frame(width: SettingsMetrics.knob, height: SettingsMetrics.knob)
+                .padding(DesignTokens.Space.s2)
+        }
+        .frame(width: SettingsMetrics.switchSize.width, height: SettingsMetrics.switchSize.height)
     }
 }
 
@@ -214,6 +230,8 @@ struct SettingsSegment: Identifiable {
 struct SettingsSegmented: View {
     var options: [SettingsSegment]
     var selected: String
+    /// The smaller control of a flow line: 22-point segments, 12-point text, a 2-point inset track.
+    var compact = false
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -233,9 +251,9 @@ struct SettingsSegmented: View {
                                 ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textFaint).color
                         )
                     }
-                    .font(fonts.field)
+                    .font(compact ? fonts.small : fonts.field)
                     .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: SettingsMetrics.segmentHeight)
+                    .frame(height: compact ? SettingsMetrics.compactSegmentHeight : SettingsMetrics.segmentHeight)
                     .background(
                         RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
                             .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
@@ -247,9 +265,16 @@ struct SettingsSegmented: View {
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .padding(1)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color))
+        .padding(compact ? DesignTokens.Space.s2 : 1)
+        .background(RoundedRectangle(cornerRadius: trackRadius).fill(Theme.Color.surfaceTerminal.color))
+        .overlay(
+            RoundedRectangle(cornerRadius: trackRadius)
+                .strokeBorder((compact ? Theme.Color.borderControl : Theme.Color.borderDivider).color)
+        )
+    }
+
+    private var trackRadius: CGFloat {
+        compact ? SettingsMetrics.compactTrackRadius : DesignTokens.Radius.sm
     }
 }
 
@@ -267,6 +292,8 @@ struct SettingsSelect: View {
     var footnote: String?
     var width: CGFloat = SettingsMetrics.selectWidth
     var height: CGFloat = DesignTokens.Size.control
+    /// 12.5-point text, as in the fields of a flow line.
+    var compact = false
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -281,7 +308,7 @@ struct SettingsSelect: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(current?.label ?? "")
-                    .font(fonts.body)
+                    .font(compact ? fonts.field : fonts.body)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -325,7 +352,8 @@ struct SettingsSelect: View {
                                         color: isOn ? Theme.Color.accentText.color : .clear,
                                         lineWidth: Icon.chevronDown.strokeWidth
                                     )
-                                Text(option.label).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
+                                Text(option.label).font(compact ? fonts.field : fonts.body)
+                                    .foregroundStyle(Theme.Color.textPrimary.color)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                                 if let note = option.note {
@@ -410,6 +438,8 @@ struct SettingsTextField: View {
     var value: String
     var placeholder: String
     var width: CGFloat?
+    /// False for words, such as a name, in the field font.
+    var mono = true
     var commit: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -418,7 +448,7 @@ struct SettingsTextField: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.Color.textMuted.color))
             .textFieldStyle(.plain)
-            .font(fonts.mono)
+            .font(mono ? fonts.mono : fonts.field)
             .foregroundStyle(Theme.Color.textPrimary.color)
             .focused($focused)
             .padding(.horizontal, DesignTokens.Space.s10)
@@ -430,6 +460,8 @@ struct SettingsTextField: View {
             .onChange(of: value) { _, new in if !focused { text = new } }
             .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }
             .onSubmit { commit(text) }
+            // A field closed while typing in it, such as an open flow line on Done, keeps what was typed.
+            .onDisappear { if text != value { commit(text) } }
     }
 }
 
@@ -469,6 +501,37 @@ struct SettingsStepper: View {
         }
         .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
+    }
+}
+
+/// A multi-line text field that grows with its text and saves when it loses focus.
+struct SettingsTextEditor: View {
+    var value: String
+    /// Monospaced, for commands and JSON.
+    var mono = false
+    var commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        TextEditor(text: $text)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .font(mono ? fonts.mono : fonts.field)
+            .lineSpacing(SettingsMetrics.editorLine - DesignTokens.Text.small.lineHeight)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .focused($focused)
+            // The text view keeps its own 4-point line padding on each side.
+            .padding(.horizontal, SettingsMetrics.editorInsets.leading - DesignTokens.Space.s4)
+            .padding(.vertical, SettingsMetrics.editorInsets.top)
+            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.editorMinHeight, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(SettingsFieldBackground())
+            .onAppear { text = value }
+            .onChange(of: value) { _, new in if !focused { text = new } }
+            .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
+            .onDisappear { if text != value { commit(text) } }
     }
 }
 

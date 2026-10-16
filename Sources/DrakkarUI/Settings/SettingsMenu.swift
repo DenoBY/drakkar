@@ -1,0 +1,133 @@
+import DrakkarCore
+import SwiftUI
+
+/// An item of a ``SettingsMenu``.
+struct SettingsMenuItem: Identifiable {
+    var id: String
+    var label: String
+    /// Words on the right, such as the group a new line goes to.
+    var note: String?
+    var monoNote = false
+    var help: String?
+    /// `nil` leaves out the tick column; otherwise whether the tick shows.
+    var isTicked: Bool?
+    /// The current item, on a grey background.
+    var isSelected = false
+    var isEnabled = true
+    var isDanger = false
+    /// A divider goes before it.
+    var startsSection = false
+}
+
+/// A menu of actions or choices that opens under its button, like the list of ``SettingsSelect``.
+struct SettingsMenu: View {
+    var items: [SettingsMenuItem]
+    var width: CGFloat
+    /// Words under the items, lined up with their labels.
+    var footnote: String?
+    var pick: (String) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(items) { item in
+                if item.startsSection {
+                    Theme.Color.borderDivider.color
+                        .frame(height: 1)
+                        .padding(.vertical, SettingsMenuMetrics.dividerGap)
+                        .padding(.horizontal, DesignTokens.Space.s4)
+                }
+                row(item)
+            }
+            if let footnote {
+                Text(footnote)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(
+                        EdgeInsets(
+                            top: DesignTokens.Space.s6,
+                            leading: SettingsMetrics.menuNoteIndent,
+                            bottom: DesignTokens.Space.s2,
+                            trailing: DesignTokens.Space.s8
+                        )
+                    )
+            }
+        }
+        .padding(DesignTokens.Space.s6)
+        .frame(width: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+    }
+
+    private func row(_ item: SettingsMenuItem) -> some View {
+        Button {
+            pick(item.id)
+        } label: {
+            HStack(spacing: DesignTokens.Space.s8) {
+                if let ticked = item.isTicked {
+                    SettingsIcon(data: SettingsMenuMetrics.tick)
+                        .icon(
+                            size: SettingsMetrics.selectTick,
+                            color: ticked ? Theme.Color.accentText.color : .clear,
+                            lineWidth: Icon.chevronDown.strokeWidth
+                        )
+                }
+                Text(item.label)
+                    .font(fonts.field)
+                    .foregroundStyle(labelColor(item).color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: DesignTokens.Space.s10)
+                if let note = item.note {
+                    Text(note)
+                        .font(item.monoNote ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(.horizontal, DesignTokens.Space.s8)
+            .frame(height: Metrics.menuRowHeight)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill(item.isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle(enabled: item.isEnabled)
+        .disabled(!item.isEnabled)
+        .help(item.help ?? "")
+    }
+
+    private func labelColor(_ item: SettingsMenuItem) -> RGBA {
+        if !item.isEnabled { return Theme.Color.textFaint }
+        return item.isDanger ? Theme.Color.statusError : Theme.Color.textPrimary
+    }
+}
+
+/// Sizes of menus, from the menus of Settings › Flows in `Settings.dc.html`: dividers `margin: 5px 4px`.
+private enum SettingsMenuMetrics {
+    static let dividerGap: CGFloat = 5
+    /// The tick of the chosen item, as in ``SettingsSelect``.
+    static let tick = "m5 12 5 5 9-10"
+}
+
+extension View {
+    /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge.
+    func settingsMenu(
+        isOpen: Bool,
+        alignment: Alignment = .topLeading,
+        below height: CGFloat,
+        @ViewBuilder menu: () -> some View
+    ) -> some View {
+        overlay(alignment: alignment) {
+            if isOpen {
+                menu()
+                    .fixedSize()
+                    .offset(y: height + DesignTokens.Space.s4)
+            }
+        }
+    }
+}

@@ -1,0 +1,219 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Settings › Flows page")
+@MainActor
+struct FlowsPageTests {
+    private static func role(_ id: String, _ title: String, model: FlowRole.Model = .sameAsMain) -> FlowLine {
+        FlowLine(id: id, title: title, kind: .role(FlowRole(callItFor: "x", instructions: "", model: model)))
+    }
+
+    private static func done(_ id: String, role: String) -> FlowLine {
+        FlowLine(id: id, title: "", kind: .roleDone(FlowRoleDone(role: role, command: "swift build\nmore")))
+    }
+
+    @Test("Groups come in page order without empty ones; a role's finish lines follow it, an orphan comes last")
+    func sections() {
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: [
+                Self.done("orphan", role: "gone"),
+                FlowLine(id: "hook", title: "Hook", kind: .rawHook(FlowRawHook(event: "PreCompact", handler: "{}"))),
+                Self.done("worker-done", role: "worker"),
+                Self.role("reviewer", "Reviewer"),
+                FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x")),
+                Self.role("worker", "Worker"),
+            ]
+        )
+        let sections = FlowsPage.sections(of: flow)
+        #expect(sections.map(\.group) == [.always, .handsWorkTo, .otherHooks])
+        let roles = sections[1].rows
+        #expect(roles.map(\.id) == ["reviewer", "worker", "worker-done", "orphan"])
+        #expect(roles.map(\.isNested) == [false, false, true, false])
+        #expect(FlowsPage.title(of: roles[2]) == "↳ When it finishes: swift build")
+        #expect(FlowsPage.detail(of: roles[2].line, in: flow) == "if it fails, the Worker fixes it")
+    }
+
+    @Test("Details say what a line does in a few words")
+    func details() {
+        let flow = Flow(slug: "f", name: "F")
+        func detail(_ kind: FlowLine.Kind) -> String {
+            FlowsPage.detail(of: FlowLine(id: "a", title: "A", kind: kind), in: flow)
+        }
+        #expect(detail(.ruleWhenFits(when: "Writing Swift code", text: "")) == "when writing Swift code")
+        #expect(detail(.ruleWhenFits(when: "API changes", text: "")) == "when API changes")
+        #expect(detail(.role(FlowRole(callItFor: "", instructions: "", model: .opus))) == "Opus · reads only")
+        #expect(
+            detail(.role(FlowRole(callItFor: "", instructions: "", access: .canEdit))) == "same model · edits"
+        )
+        #expect(
+            detail(.finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("t"))))
+                == "when files changed"
+        )
+        #expect(detail(.toolCheck(FlowToolCheck(timing: .after, tools: "", action: .command("x")))) == "every tool")
+        #expect(detail(.messageCommand(FlowCommand(command: "git status --short"))) == "git status --short")
+    }
+
+    @Test("+ Add opens an empty line in its group; saving names its file after the title, unique in the flow")
+    func newLines() {
+        #expect(
+            FlowAddition.allCases.map(\.group) == [
+                .always, .whenFits, .whenFits, .eachMessage, .handsWorkTo, .beforeFinishing, .aroundTools, .otherHooks,
+            ]
+        )
+        let role = FlowsPage.blank(.role, id: FlowsPage.draftID)
+        #expect(role.title.isEmpty)
+        #expect(role.kind == .role(FlowRole(callItFor: "", instructions: "", model: .sameAsMain, access: .readOnly)))
+        guard case .finishCheck(let check) = FlowsPage.blank(.finishCheck, id: "x").kind else {
+            Issue.record("not a finish check")
+            return
+        }
+        #expect(check.condition == .filesChanged)
+        #expect(check.action == .command(""))
+
+        let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "release-notes", title: "", kind: .rule(text: ""))])
+        var skill = FlowsPage.blank(.skill, id: FlowsPage.draftID)
+        skill.title = "Release notes"
+        let named = FlowsPage.named(skill, addition: .skill, in: flow)
+        #expect(named.id == "release-notes-2")
+        #expect(named.kind == .skill(FlowSkill(name: "release-notes-2", when: "", body: "")))
+        #expect(
+            FlowsPage.named(FlowsPage.blank(.rawHook, id: FlowsPage.draftID), addition: .rawHook, in: flow).id == "hook"
+        )
+        let hook = FlowsPage.blank(.rawHook, id: "hook")
+        #expect((try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook")) == hook)
+    }
+
+    @Test("Time limits offer the line's own; names of new flows do not repeat")
+    func choices() {
+        let message = FlowsPage.blank(.messageCommand, id: "m")
+        #expect(
+            FlowsPage.timeLimits(for: message, current: .seconds(10)).map(FlowsPage.timeLimitText) == [
+                "10 s", "1 min", "5 min",
+            ]
+        )
+        let check = FlowsPage.blank(.finishCheck, id: "c")
+        #expect(
+            FlowsPage.timeLimits(for: check, current: .seconds(120)).map(FlowsPage.timeLimitText)
+                == ["1 min", "2 min", "5 min", "10 min", "30 min"]
+        )
+        let flows = [Flow(slug: "a", name: "New flow"), Flow(slug: "b", name: "new flow 2")]
+        #expect(FlowsPage.unusedName("New flow", among: flows) == "New flow 3")
+        #expect(FlowsPage.unusedName("Work", among: flows) == "Work")
+        #expect(FlowsPage.hookEvents(with: "Custom").first == "Custom")
+    }
+
+    @Test("Notes and the used line name the default and the projects")
+    func notes() {
+        let empty = Flow(slug: "a", name: "A")
+        let full = Flow(slug: "b", name: "B", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: ""))])
+        #expect(FlowsPage.listNote(of: empty, isDefault: true, projects: ["x"]) == "default · x")
+        #expect(FlowsPage.listNote(of: empty, isDefault: false, projects: []) == "empty")
+        #expect(FlowsPage.listNote(of: full, isDefault: false, projects: []) == "not used")
+        #expect(FlowsPage.listNote(of: full, isDefault: false, projects: ["x", "y"]) == "x, y")
+        #expect(FlowsPage.usedText(isDefault: true, projects: []) == "★ Default: every project without its own flow.")
+        #expect(FlowsPage.usedText(isDefault: false, projects: ["drakkar"]) == "Used by drakkar.")
+        #expect(FlowsPage.usedText(isDefault: false, projects: []) == "No project uses it yet.")
+        #expect(FlowsPage.ordered([empty, full], default: "b").map(\.slug) == ["b", "a"])
+        let issues = [
+            FlowIssue(file: "a/x.md", message: "m"), FlowIssue(file: "b/y.md", message: "m"),
+            FlowIssue(file: "Bad", message: "m"),
+        ]
+        #expect(FlowsPage.issues(issues, of: "a", flows: [empty, full]).map(\.file) == ["a/x.md", "Bad"])
+    }
+
+    @Test("Projects…: a ticked project follows the flow, unticking returns it to the default")
+    func projects() async {
+        let flows = [Flow(slug: "default", name: "Default"), Flow(slug: "work", name: "Work")]
+        let harness = Harness(flowStore: FakeFlowStore(flows))
+        _ = await harness.open()
+        let store = harness.store.flows
+        let root = harness.root
+
+        var choice = store.projectChoices(for: "work").first { $0.root == root }
+        #expect(choice?.isTicked == false)
+        #expect(choice?.note == "Default · default")
+
+        store.toggleProject(root, in: "work")
+        #expect(store.assignedFlow(forProject: root) == "work")
+        #expect(store.projectNames(following: "work") == [root.lastPathComponent])
+        choice = store.projectChoices(for: "work").first { $0.root == root }
+        #expect(choice?.isTicked == true)
+        #expect(store.projectChoices(for: "default").first { $0.root == root }?.note == "Work")
+
+        store.toggleProject(root, in: "work")
+        #expect(store.assignedFlow(forProject: root) == nil)
+        #expect(store.projectNames(following: "work").isEmpty)
+    }
+
+    @Test("A new line whose title is typed and closed with Done is saved under that title")
+    func titleThenDone() async throws {
+        let flowStore = FakeFlowStore([Flow(slug: "work", name: "Work")])
+        let harness = Harness(flowStore: flowStore)
+        _ = await harness.open()
+        let flows = harness.store.flows
+        let page = FlowsPageState()
+        page.add(.rule, to: "work")
+        #expect(page.openLine == FlowsPage.draftID)
+
+        // Done closes the line first; the Name field commits as it goes away.
+        page.open(nil)
+        var typed = FlowsPage.blank(.rule, id: FlowsPage.draftID)
+        typed.title = "Tests first"
+        let flow = try #require(flows.flow("work"))
+        let line = try #require(page.lineToSave(typed, in: flow))
+        #expect(line.id == "tests-first")
+        try await flows.saveLine(line, in: "work", approvedByUser: true)
+        #expect(flows.flow("work")?.line("tests-first")?.title == "Tests first")
+
+        // A second field closing with it keeps the name.
+        typed.kind = .rule(text: "Write the test first.")
+        #expect(page.lineToSave(typed, in: try #require(flows.flow("work")))?.id == "tests-first")
+    }
+
+    @Test("A new line closed before a save is named on the late save; a deleted line's late save is dropped")
+    func lateSaves() throws {
+        let flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "rule", title: "", kind: .rule(text: ""))])
+        let page = FlowsPageState()
+        page.add(.role, to: "work")
+        var role = FlowsPage.blank(.role, id: FlowsPage.draftID)
+        role.title = "Reviewer"
+        let saved = try #require(page.lineToSave(role, in: flow))
+        #expect(saved.id == "reviewer")
+        #expect(page.openLine == "reviewer")
+        #expect(page.draft?.line.id == "reviewer")
+
+        page.add(.rule, to: "work")
+        page.remove(FlowsPage.draftID, in: "work")
+        #expect(page.lineToSave(FlowsPage.blank(.rule, id: FlowsPage.draftID), in: flow) == nil)
+        page.remove("rule", in: "work")
+        #expect(page.lineToSave(FlowLine(id: "rule", title: "x", kind: .rule(text: "")), in: flow) == nil)
+        #expect(page.lineToSave(FlowLine(id: "other", title: "x", kind: .rule(text: "")), in: flow)?.id == "other")
+    }
+
+    @Test("Only a change of what a line runs allows it; its name, switch or time limit do not")
+    func approval() {
+        let old = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
+        var renamed = old
+        renamed.title = "Run tests"
+        renamed.enabled = false
+        renamed.kind = .messageCommand(FlowCommand(command: "swift test", timeLimit: .seconds(600)))
+        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f"))
+        var edited = old
+        edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f"))
+        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f"))
+        let reminder = FlowLine(
+            id: "c",
+            title: "C",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("a")))
+        )
+        var reworded = reminder
+        reworded.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("b")))
+        #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f"))
+    }
+}

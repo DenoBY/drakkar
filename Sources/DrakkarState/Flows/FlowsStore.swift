@@ -170,6 +170,11 @@ package final class FlowsStore {
         await reload()
     }
 
+    /// Earlier versions of line `id` in `flow`, newest first; none without a flow store.
+    package func history(of id: String, in flow: String) async -> [FlowHistoryEntry] {
+        (await store?.history(of: id, in: flow) ?? []).map { FlowsPage.entry($0, id: id) }
+    }
+
     /// The flow store, or `noSuchFlow` without one: then there are no flows to change.
     private func files(_ flow: String) throws(FlowStoreError) -> any FlowStore {
         guard let store else { throw .noSuchFlow(flow) }
