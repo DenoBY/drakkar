@@ -674,6 +674,8 @@ package actor FileFlowStore: FlowStore {
         let current = try existingFlow(flow)
         var manifest = try manifestForChange(current)
         if let index = manifest.sets.firstIndex(where: { $0.id == set.id }) {
+            // Only the user turns a set on; an agent's save built on a stale read keeps it off.
+            if let author, case .agent = author, !manifest.sets[index].enabled { stored.enabled = false }
             manifest.sets[index] = stored
         } else {
             manifest.sets.append(stored)

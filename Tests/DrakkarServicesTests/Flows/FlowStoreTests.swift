@@ -726,6 +726,18 @@ struct FlowStoreSetTests {
         }
     }
 
+    @Test("An agent's save of a set that is off on disk keeps it off, even when the agent read it as on")
+    func agentKeepsSetOff() async throws {
+        let fixture = try Fixture()
+        let off = FlowSet(id: "open", name: "Open", enabled: false)
+        try await fixture.store.saveSet(off, in: "default", changedBy: nil)
+        let stale = FlowSet(id: "open", name: "Open", about: "New words", enabled: true)
+        try await fixture.store.saveSet(stale, in: "default", changedBy: .agent(.claude))
+        #expect(try fixture.sets() == [FlowSet(id: "open", name: "Open", about: "New words", enabled: false)])
+        try await fixture.store.saveSet(stale, in: "default", changedBy: nil)
+        #expect(try fixture.sets().first?.enabled == true)
+    }
+
     @Test("Deleting a set deletes its lines, a role's when-it-finishes line too; other lines stay")
     func deleteSet() async throws {
         let fixture = try Fixture()
@@ -885,7 +897,7 @@ struct FlowStoreSetTests {
         #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "after-review")] == "claude")
     }
 
-    @Test("An agent creating a set that lines already named, or turning one on, makes their commands wait")
+    @Test("An agent creating a set that lines already named makes their commands wait; it cannot turn one on")
     func agentCreatesSet() async throws {
         let fixture = try Fixture()
         try await fixture.store.saveLine(command("lint", set: "later"), in: "default", approvedByUser: true)
@@ -902,7 +914,9 @@ struct FlowStoreSetTests {
         on.enabled = true
         try await fixture.store.saveSet(on, in: "default", changedBy: .agent(.claude))
         snapshot = await fixture.store.load()
-        #expect(snapshot.isAwaitingApproval("tests", in: "default"))
+        let flow = try #require(snapshot.flow("default"))
+        #expect(flow.set("review")?.enabled == false)
+        #expect(try !flow.isActive(#require(flow.line("tests"))))
     }
 
     @Test("A hand edit that lands while the store saves a line still makes its command wait")

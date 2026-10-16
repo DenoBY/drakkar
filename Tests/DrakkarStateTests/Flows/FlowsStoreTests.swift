@@ -119,7 +119,9 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 
     func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) async throws(FlowStoreError) {
+        var set = set
         if let author, case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
+            if before.set(set.id)?.enabled == false { set.enabled = false }
             var after = before
             Self.put(set, in: &after)
             withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
