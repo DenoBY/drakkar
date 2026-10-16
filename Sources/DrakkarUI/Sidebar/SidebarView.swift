@@ -58,6 +58,9 @@ package final class SidebarView: Surface {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        // A legacy scroller ("Show scroll bars: Always") takes its width from the rows, so their right
+        // ends (counts, a copy's state) keep the sidebar's padding instead of running under it.
+        scroll.tracksContentWidth = true
         scroll.documentView = workspaces
         addSubview(divider)
         addSubview(scroll)
@@ -127,7 +130,11 @@ package final class SidebarView: Surface {
         scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - padding))
         if let document = scroll.documentView {
             let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
-            document.frame = NSRect(x: 0, y: 0, width: width, height: max(height, scroll.frame.height))
+            let size = NSSize(width: scroll.contentSize.width, height: max(height, scroll.frame.height))
+            if let document = document as? ClipWidthDocument {
+                document.resize(width: size.width)
+            }
+            document.frame = NSRect(origin: .zero, size: size)
         }
     }
 }

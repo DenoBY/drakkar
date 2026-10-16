@@ -138,12 +138,32 @@ extension ProjectStore {
         )
     }
 
+    /// Keeps a Location inside the repository out of the main checkout's status, Files and Open file:
+    /// the `worktree-create` hook may put subagents' copies there before any workspace is made.
+    private func excludeFromStatus(_ folder: String) async {
+        do {
+            let exclude = try await services.git.gitPath("info/exclude", in: project.root)
+            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+            excludedLocationFolder = folder
+        } catch WorkspaceFilesError.readFailed(let path, _) {
+            // A file that is not text stays so: asking again on every refresh would only repeat this.
+            Self.log.error("info/exclude is not readable: \(path, privacy: .private)")
+            excludedLocationFolder = folder
+        } catch {
+            // Most likely written meanwhile by another refresh; the next one tries again.
+            Self.log.error("Excluding the workspaces folder failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
     /// Reads where the workspaces live and what worktrees the repository has; `nil` when git fails.
     private func readInventory() async -> Inventory? {
         let root = project.root
         do {
             let layout = try await services.worktrees.layout(for: root, settings: app?.settings ?? Settings())
             worktreeLayout = layout
+            if let folder = layout.rootFolder(inside: root), folder != excludedLocationFolder {
+                await excludeFromStatus(folder)
+            }
             if commonDir == nil {
                 commonDir = try await services.git.commonDir(in: root)
             }

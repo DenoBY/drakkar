@@ -66,6 +66,14 @@ extension GitWorktreeManager {
         report?(added.folders.map { Workspace(name: name, path: $0, branch: branch, isMain: false) })
         var created: [CreatedWorkspace] = []
         var copied = CopyProgress()
+        // Resolved as the link's members are, so setup names the same paths as the panes.
+        let linkMembers = zip(members, added.folders).map { member, folder in
+            WorkspaceLink.Member(
+                projectRoot: member.project,
+                worktree: folder.resolvingSymlinksInPath(),
+                base: member.base
+            )
+        }
         for (index, (member, folder)) in zip(members, added.folders).enumerated() {
             let before = copied
             let report = progress.map { report in
@@ -76,6 +84,7 @@ extension GitWorktreeManager {
             let result = await prepare(
                 Workspace(name: name, path: folder, branch: branch, isMain: false),
                 ports: added.ports[index],
+                linked: linkMembers.enumerated().filter { $0.offset != index }.map(\.element),
                 in: member.project,
                 preferences: member.preferences,
                 progress: report

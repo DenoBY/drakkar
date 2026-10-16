@@ -43,11 +43,14 @@ final class DiskWorkspaces {
     let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
-    /// The services' hook server, process runner and file watcher; a silent fake, the harness's runner
-    /// and a watcher that never reports unless a test passes its own.
-    private let hookServer: any HookServer
+    /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
+    /// harness's runner and a watcher that never reports unless a test passes its own.
+    private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
+    private let portProbe: any PortProbe
+    private let portAllocator: PortBlockAllocator
     /// Renames folders into the trash and back for the app's worktree manager.
     private let mover: WorktreeTrash.Mover
     private nonisolated(unsafe) var processes: [Int32] = []
@@ -60,15 +63,22 @@ final class DiskWorkspaces {
     ///   - serviceRunner: The runner of the app's services; the harness's own by default.
     ///   - fileWatcher: The app's file watcher; one that never reports by default, so tests refresh
     ///     themselves.
+    ///   - sessions: Makes the app's session store from Claude Code's folder of the harness; one that
+    ///     lists nothing by default.
     ///   - mover: Renames folders into the trash and back; `rename(2)` by default, a failing one stands
     ///     in for a trash on another volume.
+    ///   - portProbe: Tells which ports are in use; the real sockets by default.
+    ///   - portAllocator: The range and size of the workspaces' blocks of ports.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
         hookServer: any HookServer = FakeHookServer(),
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
-        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename
+        sessions: (ClaudeHome) -> any SessionStore = { _ in FakeSessions() },
+        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename,
+        portProbe: any PortProbe = SocketPortProbe(),
+        portAllocator: PortBlockAllocator = .standard
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -76,20 +86,27 @@ final class DiskWorkspaces {
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
-        self.hookServer = hookServer
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
+        claude = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
         self.mover = mover
+        self.portProbe = portProbe
+        self.portAllocator = portAllocator
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: self.serviceRunner,
-                hookServer: hookServer,
+                claude: claude,
                 settings: settings,
                 appState: appState
             )
             .watching(with: fileWatcher)
-            .trashing(with: mover, runner: self.serviceRunner, home: base)
+            .worktrees(
+                trash: mover,
+                ports: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: self.serviceRunner,
+                home: base
+            )
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -110,7 +127,7 @@ final class DiskWorkspaces {
     private static func services(
         base: URL,
         runner: any ProcessRunner,
-        hookServer: any HookServer,
+        claude: ClaudeDoubles,
         settings: FakeSettings,
         appState: FakeAppState
     ) -> StoreServices {
@@ -120,8 +137,8 @@ final class DiskWorkspaces {
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
             claudeLocator: FakeLocator(),
-            hookServer: hookServer,
-            sessions: FakeSessions(),
+            hookServer: claude.hookServer,
+            sessions: claude.sessions,
             settings: settings,
             appState: appState,
             notifier: FakeNotifier(),
@@ -152,12 +169,18 @@ final class DiskWorkspaces {
             services: Self.services(
                 base: base,
                 runner: serviceRunner,
-                hookServer: hookServer,
+                claude: claude,
                 settings: settings,
                 appState: appState
             )
             .watching(with: fileWatcher)
-            .trashing(with: mover, runner: serviceRunner, home: base)
+            // A new run's ledger remembers nothing: only the markers say which blocks are held.
+            .worktrees(
+                trash: mover,
+                ports: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: serviceRunner,
+                home: base
+            )
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -347,6 +370,12 @@ final class DiskWorkspaces {
     }
 }
 
+/// What the app hears from Claude Code: hook events and session files.
+private struct ClaudeDoubles {
+    let hookServer: any HookServer
+    let sessions: any SessionStore
+}
+
 extension StoreServices {
     /// The services with `watcher` in place of theirs.
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
@@ -355,9 +384,11 @@ extension StoreServices {
         return services
     }
 
-    /// The services with a worktree manager whose trash renames folders with `mover`.
-    fileprivate func trashing(
-        with mover: @escaping WorktreeTrash.Mover,
+    /// The services with a worktree manager whose trash renames folders with `trash` and whose blocks
+    /// of ports come from `ports`.
+    fileprivate func worktrees(
+        trash mover: @escaping WorktreeTrash.Mover,
+        ports: PortLedger,
         runner: any ProcessRunner,
         home: URL
     ) -> StoreServices {
@@ -367,7 +398,8 @@ extension StoreServices {
             runner: runner,
             shell: "/bin/sh",
             home: home,
-            trash: WorktreeTrash(move: mover)
+            trash: WorktreeTrash(move: mover),
+            ports: ports
         )
         return services
     }

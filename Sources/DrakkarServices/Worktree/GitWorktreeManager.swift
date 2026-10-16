@@ -47,6 +47,8 @@ package struct GitWorktreeManager: WorktreeManager {
 
     package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
         let commonDir = try await gitCall { try await git.commonDir(in: project) }
+        // Every project read once counts: its workspaces may lie where no other project looks for blocks.
+        await ports.remember([commonDir])
         return WorktreeLayout(
             settings: settings,
             repoName: project.standardizedFileURL.lastPathComponent,
@@ -124,6 +126,10 @@ package struct GitWorktreeManager: WorktreeManager {
         let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
         if let root = layout.root {
             try Self.prepareRoot(root)
+            // A Location inside the repository: its workspaces and copies are not the main checkout's work.
+            if let folder = layout.rootFolder(inside: project) {
+                try await excludeFromStatus(folder, in: project)
+            }
         } else {
             try await excludeFromStatus(layout.legacyFolder, in: project)
         }
@@ -207,10 +213,12 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Copies the chosen files into a worktree that was just added and runs the setup command.
     ///
-    /// The workspace exists by then: failures go into the result, never into a throw.
+    /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
+    /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`.
     func prepare(
         _ workspace: Workspace,
         ports: PortBlock?,
+        linked: [WorkspaceLink.Member] = [],
         in project: URL,
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
@@ -227,7 +235,7 @@ package struct GitWorktreeManager: WorktreeManager {
                 settings: settings,
                 preferences: preferences,
                 in: (workspace.path, project),
-                ports: ports
+                environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
             )
         }
         return created
@@ -243,7 +251,7 @@ package struct GitWorktreeManager: WorktreeManager {
             settings: settings,
             preferences: preferences,
             in: (workspace, project),
-            ports: await portsOf(workspace)
+            environment: await scriptEnvironment(of: workspace)
         )
     }
 
@@ -322,7 +330,7 @@ package struct GitWorktreeManager: WorktreeManager {
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
         in place: (workspace: URL, project: URL),
-        ports: PortBlock?
+        environment: [String: String]
     ) async -> SetupOutcome {
         let workspace = place.workspace
         if case .repository(let commands) = settings.commandSource {
@@ -343,8 +351,7 @@ package struct GitWorktreeManager: WorktreeManager {
             executable: shell,
             arguments: ["-l", "-c", command],
             currentDirectory: workspace,
-            environment: WorkspaceEnvironment.variables(for: workspace)
-                .merging(WorkspaceEnvironment.variables(ports: ports)) { _, port in port }
+            environment: environment
         )
         do {
             return .finished(try await runner.run(request))
@@ -408,14 +415,14 @@ package struct GitWorktreeManager: WorktreeManager {
             case .teardown(let worktree):
                 let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
                 if let command = settings.teardown {
-                    let ports = await portsOf(worktree)
+                    let environment = await scriptEnvironment(of: worktree)
                     outcome = .teardown(
                         await run(
                             command,
                             settings: settings,
                             preferences: preferences,
                             in: (worktree, project),
-                            ports: ports
+                            environment: environment
                         )
                     )
                 } else {
@@ -498,35 +505,16 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as
     /// untracked files of the main checkout.
+    ///
+    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be read or written.
     private func excludeFromStatus(_ folder: String, in project: URL) async throws {
         let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
-        let pattern = "/\(folder.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/"
-        let fileManager = FileManager.default
-        var current = ""
-        if fileManager.fileExists(atPath: exclude.path(percentEncoded: false)) {
-            do {
-                current = try String(contentsOf: exclude, encoding: .utf8)
-            } catch {
-                throw WorktreeError.fileOperationFailed(
-                    path: exclude.path(percentEncoded: false),
-                    reason: error.localizedDescription
-                )
-            }
-        }
-        let lines = current.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        let equivalents = [
-            pattern, String(pattern.dropFirst()), String(pattern.dropLast()), String(pattern.dropFirst().dropLast()),
-        ]
-        guard !lines.contains(where: equivalents.contains) else { return }
-        let separator = current.isEmpty || current.hasSuffix("\n") ? "" : "\n"
         do {
-            try fileManager.createDirectory(at: exclude.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data((current + separator + pattern + "\n").utf8).write(to: exclude, options: .atomic)
-        } catch {
-            throw WorktreeError.fileOperationFailed(
-                path: exclude.path(percentEncoded: false),
-                reason: error.localizedDescription
-            )
+            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+        } catch WorkspaceFilesError.readFailed(let path, let reason) {
+            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
+        } catch WorkspaceFilesError.writeFailed(let path, let reason) {
+            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
         }
     }
 
