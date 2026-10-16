@@ -46,6 +46,9 @@ final class DiskWorkspaces {
     private let hookServer: any HookServer
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
+    private let portProbe: any PortProbe
+    private let portAllocator: PortBlockAllocator
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Creates the repositories, each with one commit on `main`.
@@ -56,12 +59,16 @@ final class DiskWorkspaces {
     ///   - serviceRunner: The runner of the app's services; the harness's own by default.
     ///   - fileWatcher: The app's file watcher; one that never reports by default, so tests refresh
     ///     themselves.
+    ///   - portProbe: Tells which ports are in use; the real sockets by default.
+    ///   - portAllocator: The range and size of the workspaces' blocks of ports.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
         hookServer: any HookServer = FakeHookServer(),
         serviceRunner: (any ProcessRunner)? = nil,
-        fileWatcher: any FileWatcher = FakeWatcher()
+        fileWatcher: any FileWatcher = FakeWatcher(),
+        portProbe: any PortProbe = SocketPortProbe(),
+        portAllocator: PortBlockAllocator = .standard
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -72,6 +79,8 @@ final class DiskWorkspaces {
         self.hookServer = hookServer
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
+        self.portProbe = portProbe
+        self.portAllocator = portAllocator
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -79,7 +88,13 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            )
+            .watching(with: fileWatcher)
+            .allocatingPorts(
+                with: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: self.serviceRunner,
+                home: base
+            )
         )
         center = Self.reviewCenter()
         for name in repositories {
@@ -144,7 +159,14 @@ final class DiskWorkspaces {
                 hookServer: hookServer,
                 settings: settings,
                 appState: appState
-            ).watching(with: fileWatcher)
+            )
+            .watching(with: fileWatcher)
+            // A new run's ledger remembers nothing: only the markers say which blocks are held.
+            .allocatingPorts(
+                with: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: serviceRunner,
+                home: base
+            )
         )
         center = Self.reviewCenter()
         await app.start(launchDirectory: nil)
@@ -338,6 +360,19 @@ extension StoreServices {
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        return services
+    }
+
+    /// The services with a worktree manager that takes its blocks of ports from `ports`.
+    fileprivate func allocatingPorts(with ports: PortLedger, runner: any ProcessRunner, home: URL) -> StoreServices {
+        var services = self
+        services.worktrees = GitWorktreeManager(
+            git: CLIGitClient(runner: runner),
+            runner: runner,
+            shell: "/bin/sh",
+            home: home,
+            ports: ports
+        )
         return services
     }
 }

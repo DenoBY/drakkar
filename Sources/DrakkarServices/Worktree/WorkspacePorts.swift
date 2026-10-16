@@ -35,14 +35,16 @@ package struct SocketPortProbe: PortProbe {
     }
 }
 
-/// Hands out blocks of ports one at a time, never the same block twice in a run.
+/// Hands out blocks of ports, never one a workspace's marker holds.
 ///
-/// The blocks it gave are kept in memory, so creations running at once, in this project or another,
-/// never get the same block even before their markers are written.
+/// The markers are the only record: a deleted workspace's block is free again once its worktree is
+/// purged. The ledger remembers every repository Drakkar worked in this run, so a project whose
+/// workspaces lie outside the workspace root still sees the blocks of the others; creations at once
+/// are kept apart by the add gate, which writes each marker before the next block is chosen.
 package actor PortLedger {
     private let probe: any PortProbe
     private let allocator: PortBlockAllocator
-    private var given: [PortBlock] = []
+    private var repositories: Set<URL> = []
 
     /// Creates a ledger.
     ///
@@ -54,15 +56,22 @@ package actor PortLedger {
         self.allocator = allocator
     }
 
-    /// Returns a block that overlaps none of `taken` nor any given before, and records it.
+    /// Adds repositories whose markers hold blocks, by their common dirs.
+    ///
+    /// - Returns: Every repository remembered so far, these included.
+    @discardableResult
+    package func remember(_ commonDirs: Set<URL>) -> Set<URL> {
+        repositories.formUnion(commonDirs.map(\.standardizedFileURL))
+        return repositories
+    }
+
+    /// Returns the first block that overlaps none of `taken` and whose ports are all free.
     ///
     /// - Parameter taken: Blocks the workspaces' markers hold.
-    /// - Returns: The block, now given.
+    /// - Returns: The block.
     /// - Throws: `PortAllocationError.exhausted` when no block is left.
     package func allocate(taken: [PortBlock]) throws(PortAllocationError) -> PortBlock {
-        let block = try allocator.allocate(taken: taken + given, isFree: probe.isFree)
-        given.append(block)
-        return block
+        try allocator.allocate(taken: taken, isFree: probe.isFree)
     }
 }
 

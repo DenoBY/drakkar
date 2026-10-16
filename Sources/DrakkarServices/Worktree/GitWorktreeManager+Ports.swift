@@ -34,8 +34,9 @@ extension GitWorktreeManager {
 
     /// Returns a block of ports no workspace holds and none of whose ports is in use.
     ///
-    /// Taken blocks come from the markers of every worktree of `projects` and of the repositories with
-    /// workspaces under the workspace root. Call it inside the add gate.
+    /// Taken blocks come from the markers of every worktree of `projects`, of the repositories with
+    /// workspaces under the workspace root and of every repository the ledger remembers from this run.
+    /// Call it inside the add gate.
     ///
     /// - Returns: The block, `nil` when none is left: the workspace is then made without ports.
     func allocatePorts(for projects: [URL], layout: WorktreeLayout) async -> PortBlock? {
@@ -50,8 +51,9 @@ extension GitWorktreeManager {
         if let root = layout.root {
             commonDirs.formUnion(PortMarkers.commonDirs(under: root))
         }
+        let known = await ports.remember(commonDirs)
         do {
-            return try await ports.allocate(taken: PortMarkers.blocks(commonDirs: commonDirs))
+            return try await ports.allocate(taken: PortMarkers.blocks(commonDirs: known))
         } catch {
             Self.portsLog.error("No free block of ports is left")
             return nil
@@ -60,15 +62,5 @@ extension GitWorktreeManager {
 
     private static func logPortsFailure(_ step: String, _ error: any Error) {
         portsLog.error("\(step, privacy: .public) failed: \(String(describing: error), privacy: .private)")
-    }
-
-    /// Returns the block of ports in a worktree's marker, `nil` when it has none or cannot be read.
-    func portsOf(_ worktree: URL) async -> PortBlock? {
-        do {
-            return try await markers.read(in: worktree)?.ports
-        } catch {
-            Self.logPortsFailure("Reading a marker for ports", error)
-            return nil
-        }
     }
 }
