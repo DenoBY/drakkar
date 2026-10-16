@@ -348,7 +348,7 @@ private struct FlowDetail: View {
     }
 
     private var head: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(flow.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color).lineLimit(1)
                 Spacer(minLength: DesignTokens.Space.s8)
