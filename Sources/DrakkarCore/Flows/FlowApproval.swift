@@ -56,6 +56,56 @@ extension FlowLine {
     }
 }
 
+extension FlowLine {
+    /// What a skill or a "when the task fits" rule runs by itself, for the line waiting for Allow.
+    ///
+    /// Every executable file of the folder, then the command its text runs as it loads. Empty for
+    /// other kinds, whose command is their own field.
+    package var runsByItself: [String] {
+        switch kind {
+        case .skill(let skill):
+            let files = skill.files.filter(\.executable).map { "\($0.path) (executable)" }
+            return files + (FlowPluginContents.loadCommand(in: skill.body).map { [$0] } ?? [])
+        case .ruleWhenFits(_, let text):
+            return FlowPluginContents.loadCommand(in: text).map { [$0] } ?? []
+        default:
+            return []
+        }
+    }
+}
+
+/// Who wrote the text of a line waiting for Allow, as `flow-approvals.json` remembers it; it only
+/// names the change on the page, it never approves anything.
+package enum FlowChange: Sendable, Hashable {
+    /// An agent's tool call.
+    case agent(AgentKind)
+    /// The user added it from `~/.claude`; the sheet did not show what it runs.
+    case imported
+    /// An edit outside Drakkar: by hand, by an agent's own file tools, or files changed after the
+    /// page showed them.
+    case outside
+
+    /// Reads a stored mark: an agent's raw value, `imported` or `outside`; `nil` for anything else.
+    package init?(mark: String) {
+        switch mark {
+        case "imported": self = .imported
+        case "outside": self = .outside
+        default:
+            guard let agent = AgentKind(rawValue: mark) else { return nil }
+            self = .agent(agent)
+        }
+    }
+
+    /// The value kept in the file.
+    package var mark: String {
+        switch self {
+        case .agent(let agent): agent.rawValue
+        case .imported: "imported"
+        case .outside: "outside"
+        }
+    }
+}
+
 /// A line of a flow, by the flow's slug and the line's id.
 package struct FlowLineRef: Sendable, Hashable {
     package var flow: String

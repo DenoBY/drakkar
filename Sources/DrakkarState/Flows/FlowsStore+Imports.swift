@@ -125,7 +125,12 @@ extension FlowsStore {
         for line in FlowsPage.lines(from: items, in: target) {
             // The pick allows what claude only reads. The sheet does not show what a skill runs (an
             // executable file, a `!`command``), so such a skill waits for Allow on its line.
-            try await saveLine(line, in: flow, approvedByUser: !line.needsApproval)
+            try await saveLine(
+                line,
+                in: flow,
+                approvedByUser: !line.needsApproval,
+                changedBy: line.needsApproval ? .imported : nil
+            )
         }
     }
 

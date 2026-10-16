@@ -52,12 +52,17 @@ package struct FlowPluginContents: Sendable, Hashable {
 
     /// The first `` !`command` `` (or ` ```! ` block) in the text below a header, `nil` for none.
     package static func runs(body: String) -> String? {
+        loadCommand(in: body).map { "runs \($0)" }
+    }
+
+    /// The first command a text runs as Claude Code loads it: `` !`git status` `` or `a ```! block`.
+    package static func loadCommand(in body: String) -> String? {
         if let start = body.range(of: "!`") {
             let rest = body[start.upperBound...]
             let command = rest.prefix { $0 != "`" && $0 != "\n" }
-            return "runs !`\(command)`"
+            return "!`\(command)`"
         }
-        if body.contains("```!") { return "runs a ```! block" }
+        if body.contains("```!") { return "a ```! block" }
         return nil
     }
 

@@ -32,8 +32,8 @@ struct FlowLineRow: View {
         return false
     }
     private var isLit: Bool { line.enabled && !isWaiting }
-    /// The agent whose tool call wrote the waiting text, `nil` for a change outside Drakkar.
-    private var author: String? { model.app.flows.waitingAuthor(of: line.id, in: flow.slug) }
+    /// Why the line waits for Allow, for its detail and its switch.
+    private var waitReason: FlowWaitReason { model.app.flows.waitReason(of: line.id, in: flow.slug) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -50,7 +50,7 @@ struct FlowLineRow: View {
                 .frame(width: FlowsSettingsMetrics.switchColumn)
                 .help(
                     isWaiting
-                        ? FlowsPage.waitingSwitchHelp(author: author)
+                        ? FlowsPage.waitingSwitchHelp(waitReason)
                         : isLit ? "Turn off; it stays in the flow" : "Turn on"
                 )
                 .accessibilityLabel(title.isEmpty ? "New line" : title)
@@ -110,7 +110,7 @@ struct FlowLineRow: View {
 
     private var detail: String {
         if let pluginStatus { return FlowsPage.pluginDetail(pluginStatus) }
-        return isWaiting ? FlowsPage.waitingText(author: author) : FlowsPage.detail(of: line, in: flow)
+        return isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
     }
 
     private var detailColor: RGBA {
@@ -179,6 +179,14 @@ private struct FlowLineEditor: View {
                 }
             }
             kindFields
+            // What Allow would let run: never hidden behind the Files field's "+N more".
+            if model.app.flows.isAwaitingApproval(line.id, in: flow.slug), let runs = FlowsPage.runsText(of: line) {
+                Text(runs)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.statusWaiting.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
             if let problem = state.problem, problem.line == line.id {
                 HStack(spacing: DesignTokens.Space.s10) {
                     Text(problem.text)
