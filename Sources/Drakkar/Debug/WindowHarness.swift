@@ -15,7 +15,8 @@ import Foundation
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
 /// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
-/// worktrees-open (the same, every group open), wssettings, wssettings-repo, runsetup, setupskipped,
+/// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update; main
+/// holds one tab of claude and a shell, docs-update two tabs), wssettings, wssettings-repo, runsetup, setupskipped,
 /// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions).
@@ -37,6 +38,7 @@ final class WindowHarness {
             root: root,
             claude: claude,
             withCopies: state.hasPrefix("worktrees"),
+            manyCopies: state == "worktrees-many",
             withSessions: state.hasPrefix("rowmenu")
         )
         store = AppStore(services: demo.services)
@@ -142,12 +144,23 @@ final class WindowHarness {
 
     private func fillDrakkar(_ project: ProjectStore) async {
         let shell = project.tabs.first
-        if let shell { project.split(.sideBySide, kind: .shell, in: shell) }
-        project.newTab(.claude)
+        if state == "worktrees-many" {
+            let tab = shell ?? project.newTab(.claude)
+            project.split(.sideBySide, kind: tab.agentPane == nil ? .claude : .shell, in: tab)
+        } else {
+            if let shell { project.split(.sideBySide, kind: .shell, in: shell) }
+            project.newTab(.claude)
+        }
         for name in ["fix-reattach", "ring-buffer", "docs-update"] {
             guard let workspace = project.workspaces.first(where: { $0.folderName == name }) else { continue }
             project.open(workspace)
             await settle(0.4)
+        }
+        // A workspace gets a second tab only by moving a pane out of its first.
+        if state == "worktrees-many", let docs = project.workspaces.first(where: { $0.folderName == "docs-update" }),
+            let tab = project.tab(for: docs), let pane = project.split(.sideBySide, kind: .shell, in: tab)
+        {
+            project.move(pane, to: .newTabAfter(tab.id))
         }
         if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
             let tab = project.tab(for: fix)
@@ -178,7 +191,7 @@ final class WindowHarness {
             switch name {
             case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
             case "docs-update": send(.stop)
-            default: break
+            default: if state == "worktrees-many", project.workspace(of: tab).isMain { send(.stop) }
             }
         }
     }
@@ -191,7 +204,7 @@ final class WindowHarness {
             return
         }
         if state.hasPrefix("worktrees") {
-            await showWorktrees(project, open: state == "worktrees-open")
+            await showWorktrees(project, open: state != "worktrees")
             return
         }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
@@ -220,7 +233,7 @@ final class WindowHarness {
                 sidebar.openWorktreeGroups()
                 await settle(0.5)
                 // EXTERNAL is at the bottom, under the fold.
-                if let scroll = sidebar.enclosingScrollView {
+                if state == "worktrees-open", let scroll = sidebar.enclosingScrollView {
                     let bottom = max(0, sidebar.frame.height - scroll.contentView.bounds.height)
                     scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
                     scroll.reflectScrolledClipView(scroll.contentView)
@@ -553,10 +566,10 @@ private final class DemoServices: Sendable {
     private let locator: DemoLocator
     private let worktrees: DemoWorktrees
 
-    init(root: URL, claude: URL, withCopies: Bool, withSessions: Bool) {
+    init(root: URL, claude: URL, withCopies: Bool, manyCopies: Bool = false, withSessions: Bool) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
-        worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies)
+        worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         services = StoreServices(
             git: git,
             worktrees: worktrees,
@@ -636,7 +649,7 @@ private actor DemoGit: GitClient {
             return StatusSnapshot(branch: "main", head: nil, changes: [FileChange(path: "todo.md", kind: .untracked)])
         }
         let changes = (0..<4).map { FileChange(path: "file\($0).py", kind: .modified) }
-        if DemoWorktreeCopies.clean.contains(name(repository)) { return StatusSnapshot(branch: nil, head: "a41c9e2") }
+        if DemoWorktreeCopies.isClean(name(repository)) { return StatusSnapshot(branch: nil, head: "a41c9e2") }
         return StatusSnapshot(
             branch: "main",
             head: "a41c9e2",
@@ -759,12 +772,14 @@ private actor DemoWorktrees: WorktreeManager {
     private var created: [String] = []
     private var failing = false
     private let withCopies: Bool
+    private let manyCopies: Bool
     private var missing: Set<String> = []
 
-    init(root: URL, git: DemoGit, withCopies: Bool) {
+    init(root: URL, git: DemoGit, withCopies: Bool, manyCopies: Bool) {
         self.root = root
         self.git = git
         self.withCopies = withCopies
+        self.manyCopies = manyCopies
     }
 
     func failNext() { failing = true }
@@ -878,7 +893,7 @@ extension DemoWorktrees: WorktreeInventory {
             )
         }
         if withCopies, repository.lastPathComponent == "drakkar" {
-            entries += DemoWorktreeCopies.entries(project: repository, root: root)
+            entries += DemoWorktreeCopies.entries(project: repository, root: root, many: manyCopies)
         }
         return Inventory(entries: entries)
     }

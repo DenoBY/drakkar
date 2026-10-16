@@ -12,8 +12,9 @@ nonisolated enum DemoWorktreeCopies {
     )
     private static let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
 
-    /// The copies of the demo `drakkar` project, after its main checkout and workspaces.
-    static func entries(project: URL, root: URL) -> [ClassifiedWorktree] {
+    /// The copies of the demo `drakkar` project, after its main checkout and workspaces; `many` adds
+    /// thirty clean copies under docs-update, so the open group scrolls.
+    static func entries(project: URL, root: URL, many: Bool = false) -> [ClassifiedWorktree] {
         func copy(_ name: String, in parent: URL, owner: AgentWorktreeOwner, lock: String? = nil) -> ClassifiedWorktree
         {
             let path = parent.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
@@ -32,7 +33,9 @@ nonisolated enum DemoWorktreeCopies {
             )
         }
         let fix = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
-        return [
+        let docs = project.appending(path: ".worktrees/docs-update", directoryHint: .isDirectory)
+        let extra = many ? (1...30).map { copy(String(format: "agent-c%03d", $0), in: docs, owner: claude) } : []
+        return extra + [
             copy("agent-31c0", in: project, owner: claude, lock: "claude agent agent-31c0 (pid 4242)"),
             copy("agent-88d2", in: project, owner: claude),
             copy("agent-7c02", in: fix, owner: claude),
@@ -54,7 +57,9 @@ nonisolated enum DemoWorktreeCopies {
     ]
 
     /// Copies with nothing to lose.
-    static let clean: Set<String> = ["agent-88d2", "spike-old"]
+    static func isClean(_ name: String) -> Bool {
+        ["agent-88d2", "spike-old"].contains(name) || name.hasPrefix("agent-c")
+    }
 }
 
 /// Who works in the demo copies: claude in agent-31c0, a dead claude lock on agent-e9b1.
