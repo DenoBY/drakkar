@@ -9,16 +9,14 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 
-# Prebuilt libghostty (fetched by SwiftPM or built in CI)
-Vendor/GhosttyKit.xcframework/
+# Prebuilt libghostty, its resources and build stamp from
+# Scripts/build_ghosttykit.sh; in a git worktree, usually a link to the main
+# checkout's Vendor
+/Vendor
 
 # Local instructions and skills for Claude, not part of the repo
 CLAUDE.md
 .claude/
-
-# Ghostty resources (terminfo, shell integration) and build stamp
-Vendor/ghostty-resources/
-Vendor/GhosttyKit.commit
 
 # Packaged app
 build/
