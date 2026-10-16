@@ -86,7 +86,10 @@ package final class SessionsStore {
     }
 
     /// Lists what All N sessions… of a sidebar row asked for: that branch alone, every other filter
-    /// that narrows cleared so the list holds the N sessions, and the list rather than a session.
+    /// cleared so the list holds the N sessions, and the list rather than a session.
+    ///
+    /// N counts interactive sessions only, so the sdk toggle goes off too: left on, the list held
+    /// the branch's sdk sessions besides the N.
     private func takeBranchRequest() {
         guard let branch = project.sessionsBranchRequest else { return }
         project.sessionsBranchRequest = nil
@@ -94,6 +97,7 @@ package final class SessionsStore {
         request.text = ""
         request.liveOnly = false
         request.favouritesOnly = false
+        request.showsSDK = false
         request.branch = branch
         filter = request
         if viewer != nil { closeViewer() }
