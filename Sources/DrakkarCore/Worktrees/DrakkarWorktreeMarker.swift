@@ -25,6 +25,11 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var base: String
     /// Absolute path of the worktree this one was made from, when it is not the main checkout.
     package var parent: String?
+    /// The marker id of ``parent``.
+    ///
+    /// A workspace made later at the same path is not the parent. Markers written before the field,
+    /// and children of the main checkout, have none.
+    package var parentID: UUID?
     /// The branch of ``parent`` when this one was made; Merge goes back into it.
     package var parentBranch: String?
     /// Shared by the worktrees of one linked workspace across repositories.
@@ -55,6 +60,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         branch: String,
         base: String,
         parent: String? = nil,
+        parentID: UUID? = nil,
         parentBranch: String? = nil,
         linkID: UUID? = nil,
         task: String? = nil,
@@ -70,6 +76,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.branch = branch
         self.base = base
         self.parent = parent
+        self.parentID = parentID
         self.parentBranch = parentBranch
         self.linkID = linkID
         self.task = task
@@ -89,6 +96,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         branch = try container.decode(String.self, forKey: .branch)
         base = try container.decode(String.self, forKey: .base)
         parent = try container.decodeIfPresent(String.self, forKey: .parent)
+        parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
         parentBranch = try container.decodeIfPresent(String.self, forKey: .parentBranch)
         linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
         task = try container.decodeIfPresent(String.self, forKey: .task)

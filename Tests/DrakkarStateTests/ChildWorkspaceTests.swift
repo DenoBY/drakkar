@@ -215,6 +215,38 @@ struct ChildWorkspaceTests {
         #expect(project.defaultBase(of: child) == "main")
     }
 
+    @Test("A workspace made later where a deleted parent was is not the child's parent: its marker id differs")
+    func parentPathReused() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let child = try #require(
+            try created(
+                await project.newChildWorkspaces(
+                    parent: parent,
+                    requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
+                )
+            ).first
+        ).workspace
+        await project.refreshGit()
+        let parentID = try #require(parent.markerID)
+        #expect(child.markerParentID == parentID)
+        #expect(project.parentWorkspace(of: child) === parent)
+
+        let path = parent.path
+        try await disk.git("worktree", "remove", "--force", path.path(percentEncoded: false), in: disk.repo())
+        await project.refreshGit()
+        project.forgetMissing(parent)
+        await project.refreshGit()
+        let newcomer = try await disk.newWorkspace(in: project, type: "feature", name: "other-task")
+        try #require(PathKey.normalized(newcomer.path) == PathKey.normalized(path))
+        #expect(newcomer.markerID != parentID)
+        #expect(project.children(of: newcomer).isEmpty)
+        #expect(child.parentPath == nil)
+        #expect(project.parentWorkspace(of: child) == nil)
+        #expect(!project.mergeTarget(of: child).isParent)
+        #expect(project.defaultBase(of: child) == "main")
+    }
+
     @Test("A linked parent's children are pairs, each half from its parent half")
     func linkedParent() async throws {
         let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
@@ -411,11 +443,13 @@ struct ChildWorkspaceTests {
 
         try FileManager.default.removeItem(at: otherHalf.appending(path: "wip.txt"))
         disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
-        #expect(await eventuallyOnDisk { backend.notice != nil })
-        guard case .removedMerged(let title, _) = backend.notice else {
-            Issue.record("expected the removal notice, got \(String(describing: backend.notice))")
+        // Either half's check may get there first; the other then finds the child claimed and leaves it.
+        #expect(await eventuallyOnDisk { (backend.notice ?? frontend.notice) != nil })
+        guard case .removedMerged(let title, _) = backend.notice ?? frontend.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: backend.notice ?? frontend.notice))")
             return
         }
+        #expect(backend.notice == nil || frontend.notice == nil)
         #expect(title == "form merged into login · removed")
         #expect(!disk.exists(child.workspace.path))
         #expect(!disk.exists(otherHalf))

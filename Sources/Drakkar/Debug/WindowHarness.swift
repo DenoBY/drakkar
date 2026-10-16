@@ -750,7 +750,7 @@ private actor DemoGit: GitClient {
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
     func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
-    func branchMoved(_ name: String, in repository: URL) async throws -> Bool { false }
+    func reflogTips(of name: String, in repository: URL) async throws -> [String] { [] }
 }
 
 private actor DemoWorktrees: WorktreeManager {

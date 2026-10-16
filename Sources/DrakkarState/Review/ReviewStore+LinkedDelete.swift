@@ -66,8 +66,16 @@ extension ReviewStore {
     private func deleteBoth(_ facts: DeleteFacts, link: WorkspaceLink, choice: RemovalChoice, app: AppStore) async {
         let generation = dialogGeneration
         let workspace = facts.workspace
+        let key = PathKey.normalized(workspace.path)
+        guard let project, project.finishingByUser.insert(key).inserted else {
+            notice = Self.busyNotice(workspace, "not deleted")
+            return
+        }
         isRunning = true
-        defer { isRunning = false }
+        defer {
+            isRunning = false
+            project.finishingByUser.remove(key)
+        }
         let fresh: DeleteFacts
         do {
             fresh = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
@@ -153,7 +161,9 @@ extension ReviewStore {
             // The workspace root is one setting for every project.
             trash: TrashRequest(root: project?.worktreeLayout?.root, batch: batch)
         )
-        await app.project(at: root)?.refreshGit()
+        let store = app.project(at: root)
+        store?.noteWorkspaceRemoved()
+        await store?.refreshGit()
         return result
     }
 

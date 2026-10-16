@@ -203,8 +203,13 @@ package enum WorktreeHooks {
 
         """#
 
-    /// `WorktreeRemove`: removes the copy at `worktree_path` when `worktree-create` made it and it is
-    /// clean, and its branch when it is merged; otherwise leaves both and says why on stderr.
+    /// `WorktreeRemove`: removes the copy at `worktree_path` when `worktree-create` made it, it is
+    /// clean, it is on its own branch (the marker's) and its parent holds every commit it has, then
+    /// that branch with `-d`; otherwise leaves both and says why on stderr.
+    ///
+    /// A detached HEAD keeps the copy unless it is still at the copy's base: `worktree remove` takes
+    /// the reflog, the only thing that holds its commits. A branch the agent checked out in the copy
+    /// keeps it too, so a branch the hook did not make is never deleted (SEC-5).
     static let removeScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeRemove hook, written on every launch. It never fails: a copy that holds
@@ -227,17 +232,45 @@ package enum WorktreeHooks {
         common=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir) || keep "not a git worktree"
         [ "$gitdir" != "$common" ] || keep "not a linked worktree"
         marker=$gitdir/drakkar.json
-        made_by=$(/usr/bin/plutil -extract createdBy raw -o - "$marker" 2>/dev/null)
-        [ "$made_by" = subagent ] || keep "not a copy Drakkar made"
-        parent=$(/usr/bin/plutil -extract parent raw -o - "$marker" 2>/dev/null)
+
+        # One field of the copy's marker; empty when it has none.
+        field() {
+          /usr/bin/plutil -extract "$1" raw -o - "$marker" 2>/dev/null
+        }
+
+        [ "$(field createdBy)" = subagent ] || keep "not a copy Drakkar made"
+        own=$(field branch)
+        base=$(field base)
+        parent=$(field parent)
         main=$(dirname "$common")
         [ -d "$parent" ] || parent=$main
+        head=$(git -C "$path" rev-parse --verify --quiet 'HEAD^{commit}') || keep "kept $path: no commit checked out"
         branch=$(git -C "$path" symbolic-ref --short --quiet HEAD) || branch=
+        own_tip=
+        if [ -n "$own" ]; then
+          own_tip=$(git -C "$path" rev-parse --verify --quiet "refs/heads/$own^{commit}") || own_tip=
+        fi
+
+        # True when the commit $1 adds nothing to the parent: it is the base or in the parent's HEAD.
+        held() {
+          [ "$1" = "$base" ] || git -C "$parent" merge-base --is-ancestor "$1" HEAD 2>/dev/null
+        }
+
+        # Commits on a detached HEAD live only in the copy's reflog, which goes with it.
+        if [ -z "$branch" ]; then
+          [ "$head" = "$base" ] || keep "kept $path: its detached HEAD moved from where it started"
+        elif [ "$branch" != "$own" ]; then
+          keep "kept $path: it is on $branch, not on its own branch $own"
+        fi
+        held "$head" || keep "kept $path: it has commits $parent lacks"
+        if [ -n "$own_tip" ]; then
+          held "$own_tip" || keep "kept $path: $own has commits $parent lacks"
+        fi
 
         git -C "$main" worktree remove "$path" >&2 || keep "kept $path: it has changes"
-        if [ -n "$branch" ]; then
-          # From the parent, so -d asks whether the parent's branch holds it.
-          git -C "$parent" branch -d "$branch" >&2 || keep "kept branch $branch: not merged"
+        if [ -n "$own_tip" ]; then
+          # Only the branch the hook made; from the parent, so -d asks whether the parent's branch holds it.
+          git -C "$parent" branch -d "$own" >&2 || keep "kept branch $own: not merged"
         fi
         exit 0
 

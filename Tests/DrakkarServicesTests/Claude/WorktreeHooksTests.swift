@@ -300,7 +300,7 @@ struct WorktreeHooksTests {
         #expect(try await setup.git("branch", "--list", "drakkar/entered") == "")
     }
 
-    @Test("Remove keeps a dirty copy, and the branch of one with unmerged commits, still exiting 0")
+    @Test("Remove keeps a dirty copy and one with commits the parent lacks, branch and all, still exiting 0")
     func keepsWork() async throws {
         let setup = try await Setup()
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
@@ -315,8 +315,62 @@ struct WorktreeHooksTests {
         try await setup.git("commit", "--quiet", "-am", "work", in: URL(filePath: committed))
         let committedResult = try await setup.remove(committed)
         #expect(committedResult.succeeded)
-        #expect(!setup.exists(committed))
+        #expect(committedResult.stderrText.contains("lacks"))
+        #expect(setup.exists(committed))
         #expect(try await setup.git("branch", "--list", "drakkar/committed") != "")
+    }
+
+    @Test("Remove takes a copy whose commits the parent merged, with its branch")
+    func removesMergedCopy() async throws {
+        let setup = try await Setup()
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let path = Self.lastLine(try await setup.create(name: "merged", agentWorktrees: folder))
+        try Data("two\n".utf8).write(to: URL(filePath: path).appending(path: "file.txt"))
+        try await setup.git("commit", "--quiet", "-am", "work", in: URL(filePath: path))
+        try await setup.git("merge", "--quiet", "--no-ff", "-m", "merge", "drakkar/merged")
+        let result = try await setup.remove(path)
+        #expect(result.succeeded)
+        #expect(!setup.exists(path))
+        #expect(try await setup.git("branch", "--list", "drakkar/merged") == "")
+    }
+
+    @Test("Remove keeps a copy whose detached HEAD got commits; one detached at its base goes")
+    func keepsDetachedCommits() async throws {
+        let setup = try await Setup()
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let detached = Self.lastLine(try await setup.create(name: "detached", agentWorktrees: folder))
+        let copy = URL(filePath: detached)
+        try await setup.git("checkout", "--quiet", "--detach", in: copy)
+        try Data("two\n".utf8).write(to: copy.appending(path: "file.txt"))
+        try await setup.git("commit", "--quiet", "-am", "detached work", in: copy)
+        let tip = try await setup.git("rev-parse", "HEAD", in: copy)
+        let result = try await setup.remove(detached)
+        #expect(result.succeeded)
+        #expect(result.stderrText.contains("detached"))
+        #expect(setup.exists(detached))
+        #expect(try await setup.git("rev-parse", "HEAD", in: copy) == tip)
+
+        let atBase = Self.lastLine(try await setup.create(name: "at-base", agentWorktrees: folder))
+        try await setup.git("checkout", "--quiet", "--detach", in: URL(filePath: atBase))
+        #expect(try await setup.remove(atBase).succeeded)
+        #expect(!setup.exists(atBase))
+        #expect(try await setup.git("branch", "--list", "drakkar/at-base") == "")
+    }
+
+    @Test("Remove keeps a copy on a branch the hook did not make, and never deletes that branch")
+    func keepsOtherBranch() async throws {
+        let setup = try await Setup()
+        // An ancestor of main checked out nowhere else: `branch -d` from main would take it.
+        try await setup.git("branch", "develop")
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let path = Self.lastLine(try await setup.create(name: "switched", agentWorktrees: folder))
+        try await setup.git("checkout", "--quiet", "develop", in: URL(filePath: path))
+        let result = try await setup.remove(path)
+        #expect(result.succeeded)
+        #expect(result.stderrText.contains("not on its own branch"))
+        #expect(setup.exists(path))
+        #expect(try await setup.git("branch", "--list", "develop") != "")
+        #expect(try await setup.git("branch", "--list", "drakkar/switched") != "")
     }
 
     @Test("Remove leaves alone a worktree the hook did not make")

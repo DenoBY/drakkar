@@ -75,6 +75,7 @@ extension GitWorktreeManager {
             branch: branch,
             branchTip: listed?.head,
             deleteBranch: branch.flatMap { session.branchChoices[$0] },
+            mergedInto: session.request.mergedInto,
             deletedAt: Date(),
             batch: session.request.batch,
             sequence: session.trashed.count
@@ -174,7 +175,8 @@ extension GitWorktreeManager {
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
     }
 
-    /// Deletes the branch of a purged worktree when the user chose so and it has not moved since.
+    /// Deletes the branch of a purged worktree when the user chose so and it has not moved since; for a
+    /// merged child Drakkar removed, also only while the branch it was merged into still holds it.
     private func deleteBranch(of record: TrashedWorktree) async -> String? {
         guard let branch = record.branch, let deletion = record.deleteBranch else { return nil }
         let project = URL(filePath: record.projectRoot, directoryHint: .isDirectory)
@@ -184,6 +186,10 @@ extension GitWorktreeManager {
             // New commits since Delete are work the user did not agree to lose.
             guard tip == record.branchTip else {
                 return "\(branch) stays: it got new commits"
+            }
+            // The parent may have undone the merge since: then `-D` would lose the commits.
+            if let target = record.mergedInto, try await git.commitCount("\(target)..\(tip)", in: project) != 0 {
+                return "\(branch) stays: \(target) no longer holds it"
             }
             try await git.deleteBranch(branch, force: deletion == .force, in: project)
             return nil
