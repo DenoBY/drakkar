@@ -492,7 +492,6 @@ struct FlowSetLines<Content: View>: View {
         }
         // An open line's background keeps off the dashed line.
         .padding(.leading, FlowsSettingsMetrics.setRuleGap)
-        .padding(.bottom, DesignTokens.Space.s6)
         .overlay(alignment: .leading) {
             FlowVerticalLine()
                 .stroke(
@@ -501,6 +500,8 @@ struct FlowSetLines<Content: View>: View {
                 )
                 .frame(width: 1)
         }
+        // The line ends with the last line, not at the card's edge (board: `margin-bottom: 6px`).
+        .padding(.bottom, DesignTokens.Space.s6)
         .padding(.leading, FlowsSettingsMetrics.setIndent)
     }
 }
