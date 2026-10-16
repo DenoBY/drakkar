@@ -90,7 +90,7 @@ extension ProjectStore {
         // committed yet, or one only synced with its parent or renamed.
         guard anyOwnWork, !halves.isEmpty else { return }
         for half in halves where half.workspace.mergedTip != half.head {
-            half.workspace.markMerged(tip: half.head)
+            half.workspace.markMerged(tip: half.head, commit: half.head)
         }
         guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch && $0.store.onlyIdleAgents(in: $0.workspace) }) else {
             return
