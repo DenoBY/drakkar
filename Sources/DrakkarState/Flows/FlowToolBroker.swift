@@ -148,7 +148,7 @@ final class FlowToolBroker {
         }
         guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
         do {
-            try await flows.saveLine(line, in: flow.slug, approvedByUser: false, changedBy: caller.agent)
+            try await flows.saveLine(line, in: flow.slug, approvedByUser: false, changedBy: .agent(caller.agent))
         } catch {
             throw FlowToolArgumentError(Self.text(of: error))
         }

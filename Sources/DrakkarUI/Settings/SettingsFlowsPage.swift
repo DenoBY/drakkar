@@ -817,7 +817,7 @@ private struct FlowDetail: View {
 
     private func issueLine(_ issue: FlowIssue) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
-            Text("\(issue.file): \(issue.message) · the last good version is in use")
+            Text("\(issue.file): \(issue.message)" + (issue.isSkippedFile ? "" : " · the last good version is in use"))
                 .foregroundStyle(Theme.Color.statusWaiting.color)
                 .fixedSize(horizontal: false, vertical: true)
             if let folder = model.flowsFolder {

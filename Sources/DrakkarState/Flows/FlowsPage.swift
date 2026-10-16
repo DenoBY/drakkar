@@ -95,6 +95,22 @@ package enum FlowAddition: CaseIterable, Sendable, Hashable {
     }
 }
 
+/// Why a line waits for the user's Allow, as the page names it.
+package enum FlowWaitReason: Sendable, Hashable {
+    /// An agent's tool call wrote it.
+    case added(AgentKind)
+    /// The user added it from `~/.claude`, and it runs something the sheet did not show.
+    case imported
+    /// A skill or "when the task fits" rule whose text runs a command as it loads, with no change
+    /// Drakkar saw.
+    case runsCommand
+    /// A skill whose only runnable part is an executable file next to SKILL.md, with no change
+    /// Drakkar saw.
+    case runsScript
+    /// It was changed outside Drakkar.
+    case outside
+}
+
 /// An earlier version of a line, as the History menu lists it.
 package struct FlowHistoryEntry: Sendable, Hashable {
     /// The line as it was; `nil` when that text no longer reads.
@@ -416,13 +432,33 @@ package enum FlowsPage {
         return flow.lines.contains(where: \.enabled) ? "not used" : "empty"
     }
 
-    /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`, or
-    /// `changed outside Drakkar · waiting for Allow` when no agent's tool call wrote it.
+    /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`,
+    /// `imported · …`, `runs a command · …` or `changed outside Drakkar · …`.
     ///
-    /// - Parameter author: The agent from ``FlowsStore/waitingAuthor(of:in:)``.
+    /// - Parameter reason: Why it waits, from ``FlowsStore/waitReason(of:in:)``.
     /// - Returns: The detail shown right of the line.
-    package static func waitingText(author: String?) -> String {
-        "\(author.map { "added by \($0)" } ?? "changed outside Drakkar") · waiting for Allow"
+    package static func waitingText(_ reason: FlowWaitReason) -> String {
+        let why =
+            switch reason {
+            case .added(let agent): "added by \(agent.name)"
+            case .imported: "imported"
+            case .runsCommand: "runs a command"
+            case .runsScript: "runs a script"
+            case .outside: "changed outside Drakkar"
+            }
+        return why + " · waiting for Allow"
+    }
+
+    /// The files left out of the skill folder of line `id` in `flow`: `skipped: notes.md (a symlink)`.
+    package static func skipped(_ id: String, in flow: String, issues: [FlowIssue]) -> [String] {
+        issues.filter { $0.isSkippedFile && $0.file == "\(flow)/\(id)" }.map(\.message)
+    }
+
+    /// What a waiting skill or "when the task fits" rule runs, shown in the open line:
+    /// `Runs: scripts/collect.sh (executable) · !`git log``; `nil` for other lines.
+    package static func runsText(of line: FlowLine) -> String? {
+        let runs = line.runsByItself
+        return runs.isEmpty ? nil : "Runs: " + runs.joined(separator: " · ")
     }
 
     /// The files of a skill folder for its Files field: `SKILL.md, scripts/collect.sh, template.md`,
@@ -434,8 +470,16 @@ package enum FlowsPage {
     }
 
     /// The tooltip of a waiting line's switch.
-    package static func waitingSwitchHelp(author: String?) -> String {
-        "Allow it first: " + (author.map { "\($0) added it" } ?? "it was changed outside Drakkar")
+    package static func waitingSwitchHelp(_ reason: FlowWaitReason) -> String {
+        let why =
+            switch reason {
+            case .added(let agent): "\(agent.name) added it"
+            case .imported: "it was imported and runs something"
+            case .runsCommand: "it runs a command"
+            case .runsScript: "it runs a script"
+            case .outside: "it was changed outside Drakkar"
+            }
+        return "Allow it first: " + why
     }
 
     /// Where the flow is used, under its name.

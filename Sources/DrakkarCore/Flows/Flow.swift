@@ -67,10 +67,19 @@ package struct FlowIssue: Sendable, Hashable {
     package var file: String
     /// What is wrong, such as `unknown model "opuss"`.
     package var message: String
+    /// The line `file` belongs to was read and is in use, only without part of its folder, such as
+    /// a symlink in a skill folder; `false` when the flow keeps the last good version instead.
+    package var isSkippedFile: Bool
 
-    package init(file: String, message: String) {
+    package init(file: String, message: String, isSkippedFile: Bool = false) {
         self.file = file
         self.message = message
+        self.isSkippedFile = isSkippedFile
+    }
+
+    /// A file left out of the skill folder `folder` (`<flow>/<id>`), such as `notes.md (a symlink)`.
+    package static func skipped(_ entry: String, inSkill folder: String) -> FlowIssue {
+        FlowIssue(file: folder, message: "skipped: \(entry)", isSkippedFile: true)
     }
 }
 
@@ -82,8 +91,8 @@ package struct FlowSnapshot: Sendable, Hashable {
     /// Lines that run something and whose current text the user has not allowed; Drakkar does not
     /// run them.
     package var awaitingApproval: Set<FlowLineRef>
-    /// The agent (an `AgentKind` raw value, such as `claude`) whose tool call wrote the current text
-    /// of a line waiting for Allow; a waiting line without one was changed outside Drakkar.
+    /// Who wrote the current text of a line waiting for Allow, a ``FlowChange/mark``: an agent such as
+    /// `claude`, `imported` or `outside`; a waiting line without one has no change Drakkar saw.
     package var changedBy: [FlowLineRef: String]
 
     package init(

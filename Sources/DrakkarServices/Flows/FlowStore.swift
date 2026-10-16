@@ -55,10 +55,10 @@ package protocol FlowStore: Sendable {
     ///   - approvedByUser: True only for a save the user made in Drakkar's own interface: a line
     ///     that runs something is then allowed to run as saved. Any other save leaves a changed
     ///     command waiting for Allow.
-    ///   - agent: The agent whose tool call made the save, remembered for a text left waiting for
-    ///     Allow so the page can name it; `nil` for the user.
+    ///   - author: Who made the save, an agent's tool call or an import, remembered for a text left
+    ///     waiting for Allow so the page can name it; `nil` for the user.
     /// - Throws: `FlowStoreError`.
-    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy agent: AgentKind?)
+    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy author: FlowChange?)
         async throws(FlowStoreError)
 
     /// Allows line `id` of `flow` to run, the user's Allow, only if it still runs what `shown` runs.
@@ -249,9 +249,14 @@ package actor FileFlowStore: FlowStore {
                 )
                 continue
             }
+            var skipped: [String] = []
             read(path: path, lastGood: previous?.line(id), into: &lines, issues: &issues) { () throws(FlowFileError) in
-                try readSkillFolder(skill, id: id)
+                let (line, left) = try readSkillFolder(skill, id: id)
+                skipped = left
+                return line
             }
+            // A symlink is not part of the skill; the user sees what was left out of it.
+            issues += skipped.map { FlowIssue.skipped($0, inSkill: "\(slug)/\(id)") }
         }
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
             let id = file.deletingPathExtension().lastPathComponent
@@ -297,8 +302,9 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// The skill in the folder `folder`: its `SKILL.md` and the files next to it.
-    private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> FlowLine {
+    /// The skill in the folder `folder`: its `SKILL.md` and the files next to it, with the paths left
+    /// out of it, such as `notes.md (a symlink)`.
+    private func readSkillFolder(_ folder: URL, id: String) throws(FlowFileError) -> (FlowLine, [String]) {
         var line = try FlowFile.parseLine(try readLine(skillFile(in: folder)), id: id)
         guard case .skill(var skill) = line.kind else {
             throw FlowFileError(
@@ -306,10 +312,11 @@ package actor FileFlowStore: FlowStore {
                 problem: .notSkillInFolder(kind: FlowFile.kindName(of: line.kind))
             )
         }
-        skill.files = try FlowSkillFolder.read(folder).files
+        let contents = try FlowSkillFolder.read(folder)
+        skill.files = contents.files
         skill.isFolder = true
         line.kind = .skill(skill)
-        return line
+        return (line, contents.skipped)
     }
 
     /// Whether `url` is a folder with a `SKILL.md`, following symlinks.
@@ -360,7 +367,7 @@ package actor FileFlowStore: FlowStore {
         _ line: FlowLine,
         in flow: String,
         approvedByUser: Bool,
-        changedBy agent: AgentKind?
+        changedBy author: FlowChange?
     ) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
         let current = try existingFlow(flow)
@@ -368,17 +375,22 @@ package actor FileFlowStore: FlowStore {
         let place = try storage(of: line, in: flow)
         let stored = try asStored(line, at: place)
         let approval = FlowApprovals.key(for: stored, inFlow: flow)
-        // The user allows what the page showed: a skill whose files changed on disk since keeps waiting.
-        if approvedByUser, let approval, approval == FlowApprovals.key(for: line, inFlow: flow) {
-            try approve(approval)
-        } else if let agent, let approval {
+        if approvedByUser, let approval {
+            // The user allows what the page showed: a skill whose files changed on disk since keeps
+            // waiting, as changed outside Drakkar.
+            if approval == FlowApprovals.key(for: line, inFlow: flow) {
+                try approve(approval)
+            } else {
+                try recordChange(approval, by: .outside)
+            }
+        } else if let author, let approval {
             // An agent that turns on, or adds back, a line that runs something needs the user's
             // Allow again, even for a command allowed before.
             let previous = current.line(line.id)
-            if line.enabled, previous?.enabled != true {
+            if case .agent = author, line.enabled, previous?.enabled != true {
                 try revoke(approval)
             }
-            try recordChange(approval, by: agent)
+            try recordChange(approval, by: author)
         }
         let file = place.file
         let text = Data(FlowFile.serialize(line).utf8)
@@ -526,10 +538,10 @@ package actor FileFlowStore: FlowStore {
         approvals = updated
     }
 
-    private func recordChange(_ key: String, by agent: AgentKind) throws(FlowStoreError) {
+    private func recordChange(_ key: String, by author: FlowChange) throws(FlowStoreError) {
         var updated = loadedApprovals()
         do {
-            try updated.recordChange(key, by: agent.rawValue)
+            try updated.recordChange(key, by: author.mark)
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
@@ -687,8 +699,33 @@ package actor FileFlowStore: FlowStore {
 
     private func handle(_ batch: [FileEvent]) {
         guard batch.contains(where: isOutsideChange) else { return }
-        revokeTurnedOn(from: snapshot, to: readAll())
+        let fresh = readAll()
+        revokeTurnedOn(from: snapshot, to: fresh)
+        markOutsideEdits(from: snapshot, to: fresh)
         refresh()
+    }
+
+    /// Marks each waiting skill or "when the task fits" rule an edit outside Drakkar changed.
+    ///
+    /// Without the mark the page says it waits because it runs something, as for a line written
+    /// before Drakkar asked Allow for such lines; a waiting command is always "changed outside
+    /// Drakkar" unless an agent wrote it, so it needs no mark.
+    private func markOutsideEdits(from before: FlowSnapshot?, to fresh: FlowSnapshot) {
+        guard let before else { return }
+        for flow in fresh.flows {
+            for line in flow.lines where !line.runsByItself.isEmpty {
+                let approvals = loadedApprovals()
+                guard before.flow(flow.slug)?.line(line.id) != line,
+                    let approval = FlowApprovals.key(for: line, inFlow: flow.slug),
+                    !approvals.keys.contains(approval), approvals.changedBy[approval] == nil
+                else { continue }
+                do {
+                    try recordChange(approval, by: .outside)
+                } catch {
+                    Self.log.error("Noting an outside edit failed: \(String(describing: error), privacy: .private)")
+                }
+            }
+        }
     }
 
     /// Withdraws the Allow of every line that runs something and an edit outside Drakkar turned

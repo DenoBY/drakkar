@@ -19,7 +19,7 @@ package final class FlowsStore {
     package private(set) var issues: [FlowIssue] = []
     /// Lines that run something and wait for the user's Allow; Drakkar does not run them.
     package private(set) var awaitingApproval: Set<FlowLineRef> = []
-    /// The agent (`AgentKind` raw value) whose tool call wrote a waiting line's current text.
+    /// Who wrote a waiting line's current text, a ``FlowChange/mark``; see ``waitReason(of:in:)``.
     package private(set) var changedBy: [FlowLineRef: String] = [:]
     /// True once the flows are read.
     package private(set) var isLoaded = false
@@ -91,10 +91,20 @@ package final class FlowsStore {
         awaitingApproval.contains(FlowLineRef(flow: flow, line: id))
     }
 
-    /// The agent that wrote the text line `id` of `flow` waits with, `nil` when it was changed
-    /// outside Drakkar (by hand, by an agent's own file tools) or does not wait.
-    package func waitingAuthor(of id: String, in flow: String) -> String? {
-        changedBy[FlowLineRef(flow: flow, line: id)]
+    /// Why line `id` of `flow` waits for Allow, as the page words it.
+    ///
+    /// Without a remembered change, a skill or "when the task fits" rule waits because it runs a
+    /// command, or only a script (a line written before Drakkar asked Allow for those, or Drakkar not
+    /// running when it was edited); any other line was changed outside Drakkar.
+    package func waitReason(of id: String, in flow: String) -> FlowWaitReason {
+        switch changedBy[FlowLineRef(flow: flow, line: id)].flatMap(FlowChange.init(mark:)) {
+        case .agent(let agent): return .added(agent)
+        case .imported: return .imported
+        case .outside: return .outside
+        case nil:
+            guard let line = self.flow(flow)?.line(id), !line.runsByItself.isEmpty else { return .outside }
+            return line.runsLoadCommand ? .runsCommand : .runsScript
+        }
     }
 
     // MARK: - Changing
@@ -126,15 +136,15 @@ package final class FlowsStore {
     ///   - flow: The flow's slug.
     ///   - approvedByUser: True only for a save made in Drakkar's own interface: a line that runs
     ///     something may then run as saved; any other save leaves a changed command waiting for Allow.
-    ///   - agent: The agent whose tool call made the save, named while the line waits for Allow.
+    ///   - author: An agent's tool call or an import, named while the line waits for Allow.
     /// - Throws: `FlowStoreError`.
     package func saveLine(
         _ line: FlowLine,
         in flow: String,
         approvedByUser: Bool,
-        changedBy agent: AgentKind? = nil
+        changedBy author: FlowChange? = nil
     ) async throws(FlowStoreError) {
-        try await files(flow).saveLine(line, in: flow, approvedByUser: approvedByUser, changedBy: agent)
+        try await files(flow).saveLine(line, in: flow, approvedByUser: approvedByUser, changedBy: author)
         await reload()
     }
 

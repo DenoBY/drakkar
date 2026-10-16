@@ -47,14 +47,17 @@ package enum FlowSkillFolder {
                 skipped.append(type == .typeSymbolicLink ? "\(path) (a symlink)" : "\(path) (not a file)")
                 continue
             }
+            let tooBig = error(.skillFolderTooBig(files: fileLimit, megabytes: byteLimit >> 20))
+            // The size on disk is checked before reading, so a huge file is never loaded.
+            let size = (enumerator.fileAttributes?[.size] as? Int) ?? 0
+            guard files.count < fileLimit, bytes + size <= byteLimit else { throw tooBig }
             let url = base.appending(path: path, directoryHint: .notDirectory)
             guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
                 throw error(.unreadable("\(path) cannot be read"))
             }
+            // A file that grew since it was listed counts as it was read.
             bytes += data.count
-            guard files.count < fileLimit, bytes <= byteLimit else {
-                throw error(.skillFolderTooBig(files: fileLimit, megabytes: byteLimit >> 20))
-            }
+            guard bytes <= byteLimit else { throw tooBig }
             let permissions = (enumerator.fileAttributes?[.posixPermissions] as? Int) ?? 0
             files.append(file(path: path, data: data, executable: permissions & 0o111 != 0))
         }
@@ -68,12 +71,14 @@ package enum FlowSkillFolder {
 
     /// Writes `files` into `folder`, executable ones with `rwxr-xr-x`, the rest with `rw-r--r--`.
     ///
-    /// A path that is absolute, climbs out with `..` or is hidden is skipped.
+    /// A path that is absolute, climbs out with `..` or is hidden is skipped, and so is one where a
+    /// symlink already sits at the file or at a folder on its way: as on reading, a symlink is not
+    /// part of the skill, and writing or changing permissions through it would reach outside.
     ///
     /// - Throws: The file system's error.
     package static func write(_ files: [FlowSkillFile], into folder: URL) throws {
         let manager = FileManager.default
-        for file in files where isSafe(file.path) {
+        for file in files where isSafe(file.path) && !passesSymlink(file.path, in: folder) {
             let url = folder.appending(path: file.path, directoryHint: .notDirectory)
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try file.data.write(to: url)
@@ -82,6 +87,18 @@ package enum FlowSkillFolder {
                 ofItemAtPath: url.path(percentEncoded: false)
             )
         }
+    }
+
+    /// Whether the file `path` inside `folder`, or a folder on its way, is a symlink.
+    private static func passesSymlink(_ path: String, in folder: URL) -> Bool {
+        var url = folder
+        for part in path.split(separator: "/") {
+            url = url.appending(path: String(part))
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path(percentEncoded: false))) != nil {
+                return true
+            }
+        }
+        return false
     }
 
     /// Whether `path` stays inside the folder and is not hidden.
