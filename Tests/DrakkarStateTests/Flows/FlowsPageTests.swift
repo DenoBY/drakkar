@@ -234,4 +234,13 @@ struct FlowsPageTests {
         reworded.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("b")))
         #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f"))
     }
+
+    @Test("Revert allows the opened line as a save would, unless it was waiting for Allow when opened")
+    func revertApproval() {
+        let opened = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
+        var edited = opened
+        edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
+        #expect(FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: false))
+        #expect(!FlowsPage.revertApproves(opened, replacing: edited, inFlow: "f", wasWaiting: true))
+    }
 }

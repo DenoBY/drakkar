@@ -239,7 +239,7 @@ private struct FlowDetail: View {
                                 model: model,
                                 flow: flow,
                                 row: keyed.row,
-                                actions: FlowLineActions(save: save, allow: allow, remove: remove)
+                                actions: FlowLineActions(save: save, allow: allow, remove: remove, revert: revert)
                             )
                             .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
                         }
@@ -770,6 +770,21 @@ private struct FlowDetail: View {
         let flow = flow
         guard let line = state.lineToSave(line, in: flow) else { return }
         let approves = FlowsPage.approves(line, replacing: flow.line(line.id), inFlow: flow.slug)
+        change("save", line: line.id) { [flows] in
+            try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
+        }
+    }
+
+    /// Saves `line` as its editor opened it; one that was waiting for Allow then waits again.
+    private func revert(_ line: FlowLine, wasWaiting: Bool) {
+        let flow = flow
+        guard let line = state.lineToSave(line, in: flow) else { return }
+        let approves = FlowsPage.revertApproves(
+            line,
+            replacing: flow.line(line.id),
+            inFlow: flow.slug,
+            wasWaiting: wasWaiting
+        )
         change("save", line: line.id) { [flows] in
             try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
         }
