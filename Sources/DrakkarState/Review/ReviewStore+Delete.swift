@@ -13,7 +13,7 @@ struct RemovalSnapshot {
     /// The project's teardown command when the target is a workspace.
     var teardown: String?
     /// True when the target sits at the tip a squash merge, or a merge into its parent workspace, took,
-    /// with nothing outside it.
+    /// with nothing outside it, while main lacks its commits (`branch -d` would refuse it).
     ///
     /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
     /// verified so; a linked member in another repository never is.
@@ -405,8 +405,10 @@ extension ReviewStore {
         var snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
         guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
         let choice = RemovalChoice(deleteBranch: project.app?.settings.defaultBranchChoice ?? .ifMerged)
-        // At the squashed tip every change is in main; the members of a link keep `choice` as it is.
-        snapshot.squashedAtTip = mergedTip != nil && removed.head == mergedTip && removed.uniqueCommits == 0
+        // At the squashed tip every change is in main; the members of a link keep `choice` as it is. A
+        // branch whose commits main already has (a merge from a terminal) keeps `-d`: git checks it then.
+        snapshot.squashedAtTip =
+            mergedTip != nil && removed.head == mergedTip && removed.uniqueCommits == 0 && !facts.commits.isEmpty
         let link = project.app?.link(of: workspace)
         var linked: [LinkedRemoval] = []
         if let link {

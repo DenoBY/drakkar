@@ -425,7 +425,13 @@ struct LinkedWorkspaceCreationTests {
         await backend.refreshGit()
         await frontend.refreshGit()
         let primary = try #require(linkedModel(in: backend))
-        primary.markMerged(tip: try await repos.git("rev-parse", "HEAD", in: backendFolder))
+        // As Drakkar's squash marks it: with the squash commit main holds. Without it a refresh finds main
+        // lacking the tip and forgets the merge.
+        primary.markMerged(
+            tip: try await repos.git("rev-parse", "HEAD", in: backendFolder),
+            commit: try await repos.git("rev-parse", "HEAD", in: repos.backend)
+        )
+        await backend.refreshGit()
 
         let review = repos.center.store(for: backend)
         await review.beginDelete(primary)

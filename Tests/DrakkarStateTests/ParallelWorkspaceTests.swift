@@ -219,7 +219,12 @@ struct TargetedRefreshTests {
         let (one, two) = (fixture.one, fixture.two)
         project.scheduleRefresh(.paths([path(one, "a")]))
         project.scheduleRefresh(.paths([path(two, "b")]))
-        #expect(await eventually { harness.git.numstatRuns.withLock { $0.count } == 2 })
+        // A workspace's status runs after its line counts: wait for both.
+        #expect(
+            await eventually {
+                harness.git.numstatRuns.withLock { $0.count } == 2 && harness.git.statusRuns.withLock { $0.count } == 2
+            }
+        )
         #expect(Set(harness.git.numstatRuns.withLock { $0 }) == [one, two])
         #expect(Set(harness.git.statusRuns.withLock { $0 }) == [one, two])
         #expect(harness.git.statusRuns.withLock { $0.count } == 2)
