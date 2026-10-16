@@ -47,6 +47,8 @@ package struct GitWorktreeManager: WorktreeManager {
 
     package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
         let commonDir = try await gitCall { try await git.commonDir(in: project) }
+        // Every project read once counts: its workspaces may lie where no other project looks for blocks.
+        await ports.remember([commonDir])
         return WorktreeLayout(
             settings: settings,
             repoName: project.standardizedFileURL.lastPathComponent,
@@ -211,10 +213,12 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Copies the chosen files into a worktree that was just added and runs the setup command.
     ///
-    /// The workspace exists by then: failures go into the result, never into a throw.
+    /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
+    /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`.
     func prepare(
         _ workspace: Workspace,
         ports: PortBlock?,
+        linked: [WorkspaceLink.Member] = [],
         in project: URL,
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
@@ -231,7 +235,7 @@ package struct GitWorktreeManager: WorktreeManager {
                 settings: settings,
                 preferences: preferences,
                 in: (workspace.path, project),
-                ports: ports
+                environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
             )
         }
         return created
@@ -247,7 +251,7 @@ package struct GitWorktreeManager: WorktreeManager {
             settings: settings,
             preferences: preferences,
             in: (workspace, project),
-            ports: await portsOf(workspace)
+            environment: await scriptEnvironment(of: workspace)
         )
     }
 
@@ -326,7 +330,7 @@ package struct GitWorktreeManager: WorktreeManager {
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
         in place: (workspace: URL, project: URL),
-        ports: PortBlock?
+        environment: [String: String]
     ) async -> SetupOutcome {
         let workspace = place.workspace
         if case .repository(let commands) = settings.commandSource {
@@ -347,8 +351,7 @@ package struct GitWorktreeManager: WorktreeManager {
             executable: shell,
             arguments: ["-l", "-c", command],
             currentDirectory: workspace,
-            environment: WorkspaceEnvironment.variables(for: workspace)
-                .merging(WorkspaceEnvironment.variables(ports: ports)) { _, port in port }
+            environment: environment
         )
         do {
             return .finished(try await runner.run(request))
@@ -412,14 +415,14 @@ package struct GitWorktreeManager: WorktreeManager {
             case .teardown(let worktree):
                 let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
                 if let command = settings.teardown {
-                    let ports = await portsOf(worktree)
+                    let environment = await scriptEnvironment(of: worktree)
                     outcome = .teardown(
                         await run(
                             command,
                             settings: settings,
                             preferences: preferences,
                             in: (worktree, project),
-                            ports: ports
+                            environment: environment
                         )
                     )
                 } else {

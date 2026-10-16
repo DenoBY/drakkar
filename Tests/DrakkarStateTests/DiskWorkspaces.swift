@@ -48,6 +48,9 @@ final class DiskWorkspaces {
     private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
+    private let portProbe: any PortProbe
+    private let portAllocator: PortBlockAllocator
     /// Renames folders into the trash and back for the app's worktree manager.
     private let mover: WorktreeTrash.Mover
     private nonisolated(unsafe) var processes: [Int32] = []
@@ -64,6 +67,8 @@ final class DiskWorkspaces {
     ///     lists nothing by default.
     ///   - mover: Renames folders into the trash and back; `rename(2)` by default, a failing one stands
     ///     in for a trash on another volume.
+    ///   - portProbe: Tells which ports are in use; the real sockets by default.
+    ///   - portAllocator: The range and size of the workspaces' blocks of ports.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -71,7 +76,9 @@ final class DiskWorkspaces {
         serviceRunner: (any ProcessRunner)? = nil,
         fileWatcher: any FileWatcher = FakeWatcher(),
         sessions: (ClaudeHome) -> any SessionStore = { _ in FakeSessions() },
-        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename
+        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename,
+        portProbe: any PortProbe = SocketPortProbe(),
+        portAllocator: PortBlockAllocator = .standard
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -83,6 +90,8 @@ final class DiskWorkspaces {
         self.fileWatcher = fileWatcher
         claude = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
         self.mover = mover
+        self.portProbe = portProbe
+        self.portAllocator = portAllocator
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -92,7 +101,12 @@ final class DiskWorkspaces {
                 appState: appState
             )
             .watching(with: fileWatcher)
-            .trashing(with: mover, runner: self.serviceRunner, home: base)
+            .worktrees(
+                trash: mover,
+                ports: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: self.serviceRunner,
+                home: base
+            )
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -160,7 +174,13 @@ final class DiskWorkspaces {
                 appState: appState
             )
             .watching(with: fileWatcher)
-            .trashing(with: mover, runner: serviceRunner, home: base)
+            // A new run's ledger remembers nothing: only the markers say which blocks are held.
+            .worktrees(
+                trash: mover,
+                ports: PortLedger(probe: portProbe, allocator: portAllocator),
+                runner: serviceRunner,
+                home: base
+            )
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -364,9 +384,11 @@ extension StoreServices {
         return services
     }
 
-    /// The services with a worktree manager whose trash renames folders with `mover`.
-    fileprivate func trashing(
-        with mover: @escaping WorktreeTrash.Mover,
+    /// The services with a worktree manager whose trash renames folders with `trash` and whose blocks
+    /// of ports come from `ports`.
+    fileprivate func worktrees(
+        trash mover: @escaping WorktreeTrash.Mover,
+        ports: PortLedger,
         runner: any ProcessRunner,
         home: URL
     ) -> StoreServices {
@@ -376,7 +398,8 @@ extension StoreServices {
             runner: runner,
             shell: "/bin/sh",
             home: home,
-            trash: WorktreeTrash(move: mover)
+            trash: WorktreeTrash(move: mover),
+            ports: ports
         )
         return services
     }
