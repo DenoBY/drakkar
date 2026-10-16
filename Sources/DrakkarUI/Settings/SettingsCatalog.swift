@@ -146,7 +146,7 @@ enum SettingsKey: String, CaseIterable {
                 "New flow",
                 words: [
                     "default flow", "Set as default", "Rename", "Duplicate", "Delete flow", "workflow",
-                    "how claude works",
+                    "how claude works", "Export as Claude plugin", "Import", "git", "~/.claude", "marketplace",
                 ]
             )
         case .flowProjects:

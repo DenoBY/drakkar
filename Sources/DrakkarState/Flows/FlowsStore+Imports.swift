@@ -1,0 +1,147 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// Import (a plugin from a folder or git, agents and skills of `~/.claude`) and Export.
+extension FlowsStore {
+    /// The status of every plugin line of `flow`, by line id.
+    package func pluginStatuses(of flow: Flow) -> [String: FlowPluginStatus] {
+        FlowsPage.pluginStatuses(of: flow, imported: importedPlugins)
+    }
+
+    /// The imported plugins `flow` links into its projects next to its own.
+    func pluginLinks(of flow: Flow) -> [FlowPluginLink] {
+        guard let imports else { return [] }
+        return FlowsPage.pluginLinks(of: flow, imported: importedPlugins, folder: imports.folder(of:))
+    }
+
+    // MARK: - Plugins
+
+    /// Copies the plugin in `folder` aside for the user to look at.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func stagePlugin(folder: URL) async throws(FlowPluginError) -> FlowPluginStage {
+        try await importer().stage(folder: folder)
+    }
+
+    /// Clones the plugin at `source` (a URL or `owner/repo`) aside for the user to look at.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func stagePlugin(git source: String) async throws(FlowPluginError) -> FlowPluginStage {
+        try await importer().stage(git: source)
+    }
+
+    /// Drops a staged plugin the user did not add.
+    package func discardPlugin(_ stage: FlowPluginStage) async {
+        await imports?.discard(stage)
+    }
+
+    /// Puts a staged plugin in place and adds it to `flow` under Also loads.
+    ///
+    /// - Parameters:
+    ///   - stage: The plugin as shown.
+    ///   - flow: The flow's slug.
+    ///   - allowing: The user allowed what it runs, as shown.
+    /// - Throws: `FlowPluginError` (`nameClash` when another plugin of the flow has its name),
+    ///   `FlowStoreError`.
+    package func addPlugin(_ stage: FlowPluginStage, to flow: String, allowing: Bool) async throws {
+        guard let target = self.flow(flow) else { throw FlowStoreError.noSuchFlow(flow) }
+        let line = try FlowsPage.pluginLine(for: stage, in: target, imported: importedPlugins)
+        _ = try await importer().commit(stage, allowing: allowing)
+        await reloadImports()
+        if let line {
+            try await saveLine(line, in: flow, approvedByUser: true)
+        }
+    }
+
+    /// Clones the plugin `slug` again from its repository and puts the new version in place.
+    ///
+    /// A version that runs something other than what the user allowed waits for Allow.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func updatePlugin(_ slug: String) async throws(FlowPluginError) {
+        let imports = try importer()
+        let stage = try await imports.stageUpdate(of: slug)
+        do {
+            _ = try await imports.commit(stage, allowing: false)
+        } catch {
+            await imports.discard(stage)
+            throw error
+        }
+        await reloadImports()
+    }
+
+    /// Allows what the imported plugin runs, if it still runs what `shown` showed.
+    ///
+    /// - Throws: `FlowPluginError.changedSince` when it changed since.
+    package func allowPlugin(_ shown: ImportedFlowPlugin) async throws(FlowPluginError) {
+        guard let key = shown.allowKey else { return }
+        try await importer().allow(shown.slug, as: key)
+        await reloadImports()
+    }
+
+    /// Removes plugin line `id` from `flow`, and the plugin's copy when no flow loads it any more.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func removePlugin(line id: String, in flow: String) async throws {
+        guard case .plugin(let slug) = self.flow(flow)?.line(id)?.kind else {
+            try await deleteLine(id, in: flow)
+            return
+        }
+        try await deleteLine(id, in: flow)
+        let used = flows.contains { flow in
+            flow.lines.contains { line in
+                if case .plugin(let name) = line.kind { return name == slug }
+                return false
+            }
+        }
+        guard !used, let imports else { return }
+        await imports.remove(slug)
+        await reloadImports()
+    }
+
+    /// Reads the imported plugins again and relinks the projects.
+    func reloadImports() async {
+        guard let imports else { return }
+        let read = await imports.imported()
+        if read != importedPlugins {
+            importedPlugins = read
+            scheduleSync()
+        }
+    }
+
+    // MARK: - ~/.claude
+
+    /// The agents, skills and commands of `~/.claude`; nothing there is written.
+    package func claudeHomeItems() async -> [ClaudeHomeItem] {
+        await imports?.claudeHomeItems() ?? []
+    }
+
+    /// Copies `items` into `flow` as roles and skills, with file names not yet taken there.
+    ///
+    /// - Throws: `FlowStoreError`; lines before the failing one stay added.
+    package func add(_ items: [ClaudeHomeItem], to flow: String) async throws(FlowStoreError) {
+        guard let target = self.flow(flow) else { throw .noSuchFlow(flow) }
+        for line in FlowsPage.lines(from: items, in: target) {
+            // Roles and skills run nothing, so the user's pick is the whole approval.
+            try await saveLine(line, in: flow, approvedByUser: true)
+        }
+    }
+
+    // MARK: - Export
+
+    /// Writes `flow` as a standalone Claude Code plugin into the new folder `folder`.
+    ///
+    /// Lines waiting for Allow are left out, as Drakkar does not run them either.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func export(_ flow: String, to folder: URL) async throws(FlowPluginError) {
+        guard let runnable = runnableFlows.first(where: { $0.slug == flow }) else { throw .writeFailed(flow) }
+        try await importer().export(runnable, imported: importedPlugins, to: folder)
+    }
+
+    private func importer() throws(FlowPluginError) -> any FlowPluginImports {
+        guard let imports else { throw .writeFailed("imports are off") }
+        return imports
+    }
+}

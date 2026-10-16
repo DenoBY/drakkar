@@ -8,6 +8,8 @@ struct SettingsMenuItem: Identifiable {
     /// Words on the right, such as the group a new line goes to.
     var note: String?
     var monoNote = false
+    /// The note goes under the label instead of on the right, as in the Import menu.
+    var noteBelow = false
     var help: String?
     /// `nil` leaves out the tick column; otherwise whether the tick shows.
     var isTicked: Bool?
@@ -61,7 +63,39 @@ struct SettingsMenu: View {
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
     }
 
-    private func row(_ item: SettingsMenuItem) -> some View {
+    @ViewBuilder private func row(_ item: SettingsMenuItem) -> some View {
+        if item.noteBelow {
+            twoLineRow(item)
+        } else {
+            oneLineRow(item)
+        }
+    }
+
+    /// A label with its note under it: `padding: 5px 8px`, `gap: 1px`, the note 11.5 on 16.
+    private func twoLineRow(_ item: SettingsMenuItem) -> some View {
+        Button {
+            pick(item.id)
+        } label: {
+            VStack(alignment: .leading, spacing: SettingsMenuMetrics.noteGap) {
+                Text(item.label).font(fonts.field).foregroundStyle(labelColor(item).color)
+                if let note = item.note {
+                    Text(note)
+                        .font(fonts.font(DesignTokens.Text.caption, size: SettingsMenuMetrics.noteSize))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, SettingsMenuMetrics.twoLineInset)
+            .padding(.horizontal, DesignTokens.Space.s8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle(enabled: item.isEnabled)
+        .disabled(!item.isEnabled)
+        .help(item.help ?? "")
+    }
+
+    private func oneLineRow(_ item: SettingsMenuItem) -> some View {
         Button {
             pick(item.id)
         } label: {
@@ -107,9 +141,13 @@ struct SettingsMenu: View {
     }
 }
 
-/// Sizes of menus, from the menus of Settings › Flows in `Settings.dc.html`: dividers `margin: 5px 4px`.
+/// Sizes of menus, from the menus of Settings › Flows in `Settings.dc.html`: dividers `margin: 5px 4px`;
+/// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points.
 private enum SettingsMenuMetrics {
     static let dividerGap: CGFloat = 5
+    static let twoLineInset: CGFloat = 5
+    static let noteGap: CGFloat = 1
+    static let noteSize: Double = 11.5
     /// The tick of the chosen item, as in ``SettingsSelect``.
     static let tick = "m5 12 5 5 9-10"
 }

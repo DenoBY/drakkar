@@ -152,11 +152,12 @@ extension FlowDecision {
     /// Holds the finish and asks claude to hand the reply's changes to the role `role`.
     ///
     /// - Parameters:
-    ///   - role: The role line's id; its subagent is `drakkar:<role>`.
+    ///   - role: The role line's id; its subagent is `<plugin>:<role>`.
     ///   - message: What to ask the role, empty for nothing more.
+    ///   - plugin: The plugin the role is in: `drakkar`, or the flow's slug in an exported plugin.
     /// - Returns: A block with the request to run the role.
-    package static func handTo(role: String, message: String) -> FlowDecision {
-        let base = "Run the drakkar:\(role) subagent on the changes in this reply, fix what it finds, then finish."
+    package static func handTo(role: String, message: String, plugin: String = "drakkar") -> FlowDecision {
+        let base = "Run the \(plugin):\(role) subagent on the changes in this reply, fix what it finds, then finish."
         let ask = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return .block(reason: ask.isEmpty ? base : "\(base) Ask it: \(ask)")
     }

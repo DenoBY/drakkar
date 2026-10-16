@@ -118,6 +118,14 @@ package protocol GitClient: Sendable {
     /// Fetches all remotes and prunes deleted remote branches.
     func fetch(in repository: URL) async throws
 
+    /// Clones the latest commit of `url` into `folder`, which must not exist yet; no submodules.
+    ///
+    /// - Parameters:
+    ///   - url: The repository; it is passed after `--`, so it is never read as an option.
+    ///   - folder: The new working copy.
+    /// - Throws: `GitError`.
+    func clone(_ url: String, into folder: URL) async throws
+
     /// Brings the upstream into the current branch; uncommitted changes are stashed and put back.
     func pull(_ mode: PullMode, in repository: URL) async throws
 

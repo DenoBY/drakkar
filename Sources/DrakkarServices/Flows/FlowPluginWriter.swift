@@ -9,10 +9,26 @@ package struct FlowPluginProject: Sendable, Hashable {
     package var root: URL
     /// Slug of the flow claude follows there; `nil` when there is none, which empties its folder.
     package var flow: String?
+    /// Imported plugins the flow loads besides its own, allowed and without a clash of names.
+    package var plugins: [FlowPluginLink]
 
-    package init(root: URL, flow: String?) {
+    package init(root: URL, flow: String?, plugins: [FlowPluginLink] = []) {
         self.root = root
         self.flow = flow
+        self.plugins = plugins
+    }
+}
+
+/// An imported plugin linked into a project's plugin folder next to `drakkar`.
+package struct FlowPluginLink: Sendable, Hashable {
+    /// The link's name in the project's folder.
+    package var name: String
+    /// The plugin's folder.
+    package var folder: URL
+
+    package init(name: String, folder: URL) {
+        self.name = name
+        self.folder = folder
     }
 }
 
@@ -50,6 +66,7 @@ package protocol FlowPlugins: Sendable {
 ///     built/<flow>/agents/<role>.md                roles
 ///     built/<flow>/hooks/hooks.json                checks and hooks, from `hooks`, when there are any
 ///     projects/<key>/drakkar → built/<flow>        one symlink per project
+///     projects/<key>/<plugin> → imported/<plugin>  the imported plugins its flow loads
 ///
 /// A session loads exactly one `drakkar` plugin, so skills are `/drakkar:<skill>` and roles
 /// `drakkar:<role>` whatever the flow is called. A project's folder never moves: `claude` gets the same
@@ -134,6 +151,7 @@ package actor FlowPluginWriter: FlowPlugins {
             }
             do {
                 try link(project.root, to: flow)
+                linkPlugins(project.plugins, into: project.root)
                 linked.insert(project.root)
             } catch {
                 Self.log.error("Linking a project's flow failed: \(String(describing: error), privacy: .private)")
@@ -146,16 +164,48 @@ package actor FlowPluginWriter: FlowPlugins {
 
     /// Removes the folder of the project at `root`, so a shell's `claude` gets no `--plugin-dir` for it.
     ///
-    /// The folder holds only the `drakkar` symlink; anything else in it stays, and so does the folder.
+    /// The folder holds only symlinks: `drakkar` and the imported plugins. Anything else in it stays,
+    /// and so does the folder.
     package func unlink(_ root: URL) {
         let folder = projectFolder(forProject: root)
-        let link = folder.appending(path: Self.pluginName, directoryHint: .notDirectory).path(percentEncoded: false)
-        let fileManager = FileManager.default
-        if (try? fileManager.destinationOfSymbolicLink(atPath: link)) != nil {
-            try? fileManager.removeItem(atPath: link)
-        }
+        removeLinks(in: folder, except: [])
         // rmdir(2) removes only an empty folder.
         rmdir(folder.path(percentEncoded: false))
+    }
+
+    /// Links each of `plugins` into the folder of the project at `root` next to `drakkar` and removes
+    /// links to plugins the flow no longer loads.
+    ///
+    /// A plugin named `drakkar`, or like one before it, is refused: claude would load only one of
+    /// them. The page tells the user why such a plugin does not load.
+    private func linkPlugins(_ plugins: [FlowPluginLink], into root: URL) {
+        let folder = projectFolder(forProject: root)
+        var kept: Set<String> = [Self.pluginName]
+        for plugin in plugins {
+            guard FlowSlug.isValid(plugin.name), kept.insert(plugin.name).inserted else {
+                Self.log.error("An imported plugin's name clashes; it is not linked")
+                continue
+            }
+            do {
+                try replaceLink(folder.appending(path: plugin.name), with: plugin.folder.path(percentEncoded: false))
+            } catch {
+                kept.remove(plugin.name)
+                Self.log.error("Linking an imported plugin failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+        removeLinks(in: folder, except: kept)
+    }
+
+    /// Removes the symlinks in `folder` but those named in `kept`; other files stay.
+    private func removeLinks(in folder: URL, except kept: Set<String>) {
+        let fileManager = FileManager.default
+        let items = (try? fileManager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for item in items where !kept.contains(item) {
+            let path = folder.appending(path: item).path(percentEncoded: false)
+            if (try? fileManager.destinationOfSymbolicLink(atPath: path)) != nil {
+                try? fileManager.removeItem(atPath: path)
+            }
+        }
     }
 
     /// Writes the plugin of `flow` into ``builtFolder(of:)``, unless it is there already as it would be.
@@ -194,13 +244,21 @@ package actor FlowPluginWriter: FlowPlugins {
     @discardableResult
     package func link(_ root: URL, to flow: String) throws(PersistenceError) -> URL {
         let folder = projectFolder(forProject: root)
-        let link = folder.appending(path: Self.pluginName, directoryHint: .notDirectory)
-        let destination = builtFolder(of: flow).path(percentEncoded: false)
+        try replaceLink(
+            folder.appending(path: Self.pluginName, directoryHint: .notDirectory),
+            with: builtFolder(of: flow).path(percentEncoded: false)
+        )
+        return folder
+    }
+
+    /// Points the symlink `link` at `destination` in one `rename`, creating its folder when needed.
+    private func replaceLink(_ link: URL, with destination: String) throws(PersistenceError) {
         let fileManager = FileManager.default
         if (try? fileManager.destinationOfSymbolicLink(atPath: link.path(percentEncoded: false))) == destination {
-            return folder
+            return
         }
-        let temporary = folder.appending(path: ".\(Self.pluginName).\(UUID().uuidString).tmp")
+        let folder = link.deletingLastPathComponent()
+        let temporary = folder.appending(path: ".\(link.lastPathComponent).\(UUID().uuidString).tmp")
         do {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
             try fileManager.createSymbolicLink(
@@ -215,7 +273,6 @@ package actor FlowPluginWriter: FlowPlugins {
             try? fileManager.removeItem(at: temporary)
             throw .writeFailed(path: link.path(percentEncoded: false), reason: error.localizedDescription)
         }
-        return folder
     }
 
     /// Removes built plugins whose flow is gone, and folders a crash left half written.

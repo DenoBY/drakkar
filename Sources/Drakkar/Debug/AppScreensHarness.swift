@@ -16,7 +16,7 @@ import Foundation
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
 /// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
 /// (its PreCompact hook open), settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
-/// settings-flows-claude (after ✻ Edit with claude),
+/// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
@@ -53,7 +53,12 @@ final class AppScreensHarness {
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
-                flowStore: FileFlowStore(folder: folder, watcher: watcher)
+                flowStore: FileFlowStore(folder: folder, watcher: watcher),
+                flowImports: FlowPluginImporter(
+                    folder: folder,
+                    git: git,
+                    claudeHome: folder.url.appending(path: "claude", directoryHint: .isDirectory)
+                )
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
@@ -283,9 +288,9 @@ final class AppScreensHarness {
             if state != "settings-flows-strict" {
                 model.flowsPage.open(state == "settings-flows-open" ? "reviewer" : "precompact")
             }
-        case "settings-flows-add":
+        case "settings-flows-add", "settings-flows-import":
             screens.openSettings(page: "flows")
-            model.openMenu = "flows.add"
+            model.openMenu = state == "settings-flows-add" ? "flows.add" : "flows.import"
         case "settings-flows-projects":
             screens.openSettings(page: "flows")
             model.openMenu = "flows.projects"

@@ -155,6 +155,7 @@ final class ReviewGit: GitClient, Sendable {
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
     func fetch(in repository: URL) async throws {}
+    func clone(_ url: String, into folder: URL) async throws {}
     func pull(_ mode: PullMode, in repository: URL) async throws {}
     func push(_ request: PushRequest, in repository: URL) async throws { state.withLock { $0.pushes.append(request) } }
 

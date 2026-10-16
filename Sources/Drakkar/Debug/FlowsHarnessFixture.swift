@@ -98,6 +98,7 @@ enum FlowsHarnessFixture {
                         #"{ "type": "command", "command": "./scripts/save-notes.sh", "timeout": 60 }"#
                     )
                 ),
+                ("team", line("plugin", "team-conventions", ["plugin: team-conventions"], "")),
             ]
         ),
         Fixture("fast", "Fast", [("plan", rule("Plan before big changes", planText))]),
@@ -127,6 +128,34 @@ enum FlowsHarnessFixture {
                 )
             }
         }
+        writePlugin(
+            into: folder.deletingLastPathComponent().appending(path: "flow-plugins", directoryHint: .isDirectory)
+        )
+    }
+
+    /// The imported plugin of the board, team-conventions from git: 4 skills, 1 agent, hooks.
+    private static func writePlugin(into plugins: URL) {
+        let root = plugins.appending(path: "imported/team-conventions", directoryHint: .isDirectory)
+        let files = [
+            ".claude-plugin/plugin.json": #"{"name": "team-conventions", "version": "1.0.0"}"#,
+            "skills/commits/SKILL.md": "---\nname: commits\ndescription: Writing commits\n---\nConventional commits.",
+            "skills/reviews/SKILL.md": "---\nname: reviews\ndescription: Reviewing\n---\nBe kind.",
+            "skills/naming/SKILL.md": "---\nname: naming\ndescription: Naming\n---\nSay what it is.",
+            "skills/docs/SKILL.md": "---\nname: docs\ndescription: Writing docs\n---\nShort.",
+            "agents/linter.md": "---\nname: linter\ndescription: Linting\n---\nLint.",
+            "hooks/hooks.json":
+                #"{"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "./lint.sh"}]}]}}"#,
+            "../../imported.json":
+                #"{"plugins": {"team-conventions": {"git": "https://github.com/acme/claude-conventions.git"}}}"#,
+        ]
+        for (path, text) in files {
+            let file = root.appending(path: path, directoryHint: .notDirectory).standardizedFileURL
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: Data(text.utf8))
+        }
     }
 
     /// Allows the lines the board shows as allowed, and puts drakkar on Strict review.
@@ -135,6 +164,9 @@ enum FlowsHarnessFixture {
         for (flow, line) in allowed {
             guard let shown = store.flows.flow(flow)?.line(line) else { continue }
             try? await store.flows.approveLine(line, in: flow, as: shown)
+        }
+        for plugin in store.flows.importedPlugins {
+            try? await store.flows.allowPlugin(plugin)
         }
         // claude added Mine's swift test through the flow tools: the page names it.
         if let waiting = store.flows.flow("mine")?.lines.first(where: { $0.title == "Run swift test" }) {

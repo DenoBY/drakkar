@@ -28,6 +28,8 @@ package final class FlowsStore {
     private var mappingRevision = 0
     /// Changes agents made through the flow tools, each shown in the window of the agent's tab.
     package internal(set) var notices: [FlowNotice] = []
+    /// Plugins imported into flows, by folder name.
+    package internal(set) var importedPlugins: [ImportedFlowPlugin] = []
     /// The changes agents made through the flow tools that Undo can revert, oldest first; at most
     /// ``undoLimit``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
@@ -35,6 +37,7 @@ package final class FlowsStore {
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
+    @ObservationIgnored let imports: (any FlowPluginImports)?
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Never>?
     @ObservationIgnored private var needsSync = false
@@ -50,9 +53,11 @@ package final class FlowsStore {
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
-    init(store: (any FlowStore)?, plugins: (any FlowPlugins)?) {
+    ///   - imports: Imported plugins, `~/.claude` and Export; `nil` offers none.
+    init(store: (any FlowStore)?, plugins: (any FlowPlugins)?, imports: (any FlowPluginImports)? = nil) {
         self.store = store
         self.plugins = plugins
+        self.imports = imports
     }
 
     // MARK: - Reading
@@ -274,7 +279,7 @@ package final class FlowsStore {
 
     /// The flows as the plugins are built from them: lines waiting for Allow are off, so their hooks
     /// are left out.
-    private var runnableFlows: [Flow] {
+    var runnableFlows: [Flow] {
         flows.map { flow in
             var runnable = flow
             for index in runnable.lines.indices where isAwaitingApproval(runnable.lines[index].id, in: flow.slug) {
@@ -297,6 +302,9 @@ package final class FlowsStore {
     func start() async {
         guard let store, listening == nil else { return }
         apply(await store.load())
+        if let imports {
+            importedPlugins = await imports.imported()
+        }
         isLoaded = true
         scheduleSync()
         let snapshots = await store.snapshots()
@@ -329,7 +337,12 @@ package final class FlowsStore {
             var targets: [String: FlowPluginProject] = [:]
             for (key, root) in rootsToLink() {
                 // Without a flow the project's folder goes, so no claude gets an empty --plugin-dir.
-                targets[key] = FlowPluginProject(root: Self.folderURL(key), flow: flow(forProject: root)?.slug)
+                let flow = flow(forProject: root)
+                targets[key] = FlowPluginProject(
+                    root: Self.folderURL(key),
+                    flow: flow?.slug,
+                    plugins: flow.map(pluginLinks(of:)) ?? []
+                )
             }
             let done = await plugins.sync(flows: runnableFlows, projects: Array(targets.values))
             // Re-check after await: a later change sets `needsSync` and the loop goes again.
