@@ -52,6 +52,13 @@ package nonisolated enum ReviewNaming {
         text.components(separatedBy: "\n").count(where: { $0.hasPrefix("<<<<<<<") })
     }
 
+    /// The tooltip of a deleted file in a changed-files list: `Deleted · 12 lines`; a binary file has
+    /// no lines to count.
+    package static func deletedHint(lines: Int?) -> String {
+        guard let lines else { return "Deleted" }
+        return "Deleted · " + plural(lines, "line", "lines")
+    }
+
     /// `1 commit`, `2 commits`.
     package static func plural(_ count: Int, _ one: String, _ many: String) -> String {
         "\(count) \(count == 1 ? one : many)"

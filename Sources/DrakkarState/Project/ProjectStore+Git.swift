@@ -131,7 +131,8 @@ extension ProjectStore {
                 return GitRefreshRouter.Copy(
                     folder: key,
                     gitdir: gitdirs[key].map(PathKey.normalized),
-                    branch: copy.branch
+                    branch: copy.branch,
+                    base: workspaces.contains { $0 === copy } ? defaultBase(of: copy) : nil
                 )
             }
         )

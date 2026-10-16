@@ -127,7 +127,14 @@ extension ReviewStore {
         }
         notice = nil
         if let own = plans.last {
-            await executeRemoval(own, of: workspace, snapshot: fresh.snapshot, batch: batch, link: link)
+            await executeRemoval(
+                own,
+                of: workspace,
+                snapshot: fresh.snapshot,
+                choice: choice,
+                batch: batch,
+                link: link
+            )
         }
         if notice == nil { notice = memberNotice }
     }

@@ -363,14 +363,15 @@ package final class FilesStore {
 
     /// Closes a tab (⌘W) once its edits are on disk.
     ///
-    /// Unsaved edits are saved first; the tab closes only when that worked. A tab at the banner,
-    /// in the comparison or whose save failed stays open and shows why.
+    /// Unsaved edits are saved first; the tab closes only when that worked. A tab at the banner
+    /// with edits, in the comparison or whose save failed stays open and shows why; one at the
+    /// banner without edits closes, as there is nothing to lose.
     package func closeTab(_ document: EditorDocument) {
-        guard document.conflict == nil, document.merge == nil else {
+        guard document.merge == nil, document.conflict == nil || !document.isDirty else {
             activate(document)
             return
         }
-        guard document.isDirty || document.saveState != .saved else {
+        guard document.conflict == nil, document.isDirty || document.saveState != .saved else {
             removeTab(document)
             return
         }

@@ -76,6 +76,11 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// The tooltip of the file's row: `Deleted · 12 lines` for a deleted file, `nil` for other changes.
+    package var deletedHint: String? {
+        kind == .deleted ? ReviewNaming.deletedHint(lines: isBinary ? nil : deletions) : nil
+    }
+
     /// Creates the entry of a parsed diff, counting its lines.
     package init(_ diff: FileDiff) {
         let lines = diff.hunks.flatMap(\.lines)

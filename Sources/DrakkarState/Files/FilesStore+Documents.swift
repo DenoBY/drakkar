@@ -176,9 +176,12 @@ extension FilesStore {
         }
     }
 
-    /// Tabs whose edits are not on disk: unsaved, failed to save, or waiting at the banner.
+    /// Tabs whose edits are not on disk: unsaved, failed to save, or in the comparison.
+    ///
+    /// A tab at the banner without edits is not one: its text is what was last read or
+    /// written, so closing it loses nothing, also when the agent deleted the file.
     package var unsavedTabs: [EditorDocument] {
-        tabs.filter { $0.isDirty || $0.conflict != nil || $0.merge != nil }
+        tabs.filter { $0.isDirty || $0.merge != nil }
     }
 
     // MARK: - Changes on disk

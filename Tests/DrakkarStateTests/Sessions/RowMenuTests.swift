@@ -149,6 +149,30 @@ struct RowMenuTests {
         #expect(store.filter.text == "x")
         store.pause()
     }
+
+    @Test("All N sessions… with the sdk toggle on lists the N interactive sessions, not the branch's sdk ones too")
+    func allSessionsHidesSDK() async throws {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        let folder = harness.folder(".worktrees/ws-1")
+        harness.sessions.summaries.withLock {
+            $0 = [
+                session("a", in: folder, hoursAgo: 1),
+                session("b", in: folder, hoursAgo: 2),
+                session("sdk", in: folder, hoursAgo: 0.5, entrypoint: "sdk-cli"),
+            ]
+        }
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        let store = SessionsStore(project: project)
+        store.filter.showsSDK = true
+        let menu = try #require(await project.clickRow(workspace, now: now))
+        #expect(menu.total == 2)
+        project.showSessions(of: menu)
+        store.resume()
+        defer { store.pause() }
+        #expect(!store.filter.showsSDK)
+        #expect(await eventually { store.listed?.rows.count == menu.total })
+    }
 }
 
 extension ProjectStore {
