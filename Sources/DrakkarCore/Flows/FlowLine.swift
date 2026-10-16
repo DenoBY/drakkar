@@ -76,7 +76,7 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     }
 }
 
-/// A skill of a flow.
+/// A skill of a flow: a folder `<id>/` with `SKILL.md` and the files next to it, as in Claude Code.
 package struct FlowSkill: Sendable, Hashable {
     /// The skill's kebab-case name, as claude calls it.
     package var name: String
@@ -84,11 +84,45 @@ package struct FlowSkill: Sendable, Hashable {
     package var when: String
     /// The `SKILL.md` text below its header.
     package var body: String
+    /// The other files of the skill's folder, sorted by path; empty for a skill kept as one file.
+    ///
+    /// Read from disk; a save writes only `SKILL.md`. Creating the skill (from the page, an import, an
+    /// Undo), duplicating its flow and deleting it are what write or remove them.
+    package var files: [FlowSkillFile]
+    /// Whether the skill is a folder; `false` for a skill written as one `<id>.md` file before skills
+    /// were folders, which is still read and saved where it is.
+    package var isFolder: Bool
 
-    package init(name: String, when: String, body: String) {
+    package init(name: String, when: String, body: String, files: [FlowSkillFile] = [], isFolder: Bool = true) {
         self.name = name
         self.when = when
         self.body = body
+        self.files = files
+        self.isFolder = isFolder
+    }
+
+    /// Whether the skill runs something by itself: its text runs a command as claude loads it
+    /// (`` !`cmd` ``, a ` ```! ` block), or a file next to it is executable.
+    package var runsSomething: Bool {
+        FlowPluginContents.runs(body: body) != nil || files.contains(where: \.executable)
+    }
+}
+
+/// A file of a skill's folder besides `SKILL.md`: a script, a template, a reference.
+package struct FlowSkillFile: Sendable, Hashable {
+    /// The path inside the skill's folder, such as `scripts/collect.sh`.
+    package var path: String
+    package var data: Data
+    /// The SHA-256 of `data` in hex; the line's approval covers it.
+    package var digest: String
+    /// Whether the file has an execute permission, so it can be run as it is.
+    package var executable: Bool
+
+    package init(path: String, data: Data, digest: String, executable: Bool = false) {
+        self.path = path
+        self.data = data
+        self.digest = digest
+        self.executable = executable
     }
 }
 

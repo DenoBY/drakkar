@@ -232,7 +232,7 @@ private struct FlowLineEditor: View {
                 edited.when = value
                 line.kind = .skill(edited)
             }
-            skillFiles
+            skillFiles(skill)
         case .role(let role):
             roleFields(role)
         case .roleDone(let done):
@@ -302,7 +302,38 @@ private struct FlowLineEditor: View {
         }
     }
 
-    private var skillFiles: some View {
+    @ViewBuilder private func skillFiles(_ skill: FlowSkill) -> some View {
+        if skill.isFolder {
+            skillFolder(skill)
+        } else {
+            skillFile
+        }
+    }
+
+    /// The files of a skill folder, with Reveal in Finder on the folder.
+    private func skillFolder(_ skill: FlowSkill) -> some View {
+        field(
+            "Files",
+            hint: "A skill folder: claude reads SKILL.md when the task fits and may use the files next to it."
+        ) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s12) {
+                Text(FlowsPage.skillFilesText(skill))
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                if isSaved, let folder = model.flowsFolder {
+                    SettingsLink(title: "Reveal in Finder") {
+                        model.reveal(folder.appending(path: flow.slug).appending(path: current.id))
+                    }
+                    .help("The skill’s folder: SKILL.md and the files next to it")
+                }
+            }
+            .padding(.top, SettingsMetrics.labelTop)
+        }
+    }
+
+    /// A skill kept as one file, as written before skills were folders.
+    private var skillFile: some View {
         field("File", hint: "The skill’s text is in this file; claude reads it when the task fits.") {
             HStack(spacing: DesignTokens.Space.s12) {
                 Text("\(flow.slug)/\(FlowFile.fileName(of: current.id))")

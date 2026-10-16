@@ -2,7 +2,10 @@ import Foundation
 
 /// Reads and writes the files of a flow folder.
 ///
-/// A flow is a folder `flows/<flow-slug>/` with a `flow.json` and one `<line-id>.md` per line.
+/// A flow is a folder `flows/<flow-slug>/` with a `flow.json` and one `<line-id>.md` per line. A
+/// skill is a folder instead, as in Claude Code: `<line-id>/SKILL.md` is its line file, and any other
+/// files and folders in it (scripts, templates, references) go into the plugin next to it as they
+/// are. A skill written as one `<line-id>.md` file before skills were folders is still read.
 /// People edit these files by hand, so the format is small and strict.
 ///
 /// `flow.json` holds the flow's name and the order of its lines:
@@ -34,7 +37,9 @@ import Foundation
 ///
 /// - `rule` — the rule text.
 /// - `rule-when-fits` — `when` (required); the rule text.
-/// - `skill` — `name` (kebab-case, default: the file name), `when` (required); the `SKILL.md` body.
+/// - `skill` — `name` (kebab-case, default: the folder name), `when` (required); the body claude
+///   reads. A skill whose body runs a command as it loads (`` !`cmd` ``) or whose folder holds an
+///   executable file waits for Allow, keyed by every file of the folder.
 /// - `role` — `call-it-for` (required), `model` (`same-as-main`, `opus`, `sonnet`, `haiku`; default
 ///   `same-as-main`), `access` (`read-only`, `can-edit`; default `read-only`); the instructions.
 /// - `role-done` — `role` (the role's file name, required), `time-limit`; the command.
@@ -52,6 +57,8 @@ package enum FlowFile {
     package static let manifestName = "flow.json"
     /// The extension of line files.
     package static let lineExtension = "md"
+    /// The line file inside a skill's folder.
+    package static let skillFileName = "SKILL.md"
 
     // MARK: - Line files
 
@@ -179,7 +186,7 @@ package enum FlowFile {
     }
 
     /// The `kind` value of a line file.
-    static func kindName(of kind: FlowLine.Kind) -> String {
+    package static func kindName(of kind: FlowLine.Kind) -> String {
         switch kind {
         case .rule: KindName.rule
         case .ruleWhenFits: KindName.ruleWhenFits

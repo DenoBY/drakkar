@@ -88,6 +88,20 @@ struct FlowsPageTests {
         #expect((try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook")) == hook)
     }
 
+    @Test("A skill folder's Files field lists SKILL.md and the first files, then how many more")
+    func skillFiles() {
+        let file = { (path: String) in FlowSkillFile(path: path, data: Data(), digest: "") }
+        var skill = FlowSkill(
+            name: "notes",
+            when: "",
+            body: "",
+            files: [file("scripts/collect.sh"), file("template.md")]
+        )
+        #expect(FlowsPage.skillFilesText(skill) == "SKILL.md, scripts/collect.sh, template.md")
+        skill.files += ["a.md", "b.md", "c.md", "d.md"].map(file)
+        #expect(FlowsPage.skillFilesText(skill) == "SKILL.md, scripts/collect.sh, template.md, a.md, b.md +2 more")
+    }
+
     @Test("Time limits offer the line's own; names of new flows do not repeat")
     func choices() {
         let message = FlowsPage.blank(.messageCommand, id: "m")

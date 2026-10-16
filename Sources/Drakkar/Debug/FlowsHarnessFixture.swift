@@ -108,9 +108,18 @@ enum FlowsHarnessFixture {
     private static let allowed = [
         ("mine", "worker-done"), ("strict-review", "status"), ("strict-review", "worker-done"),
         ("strict-review", "tests"), ("strict-review", "format"), ("strict-review", "precompact"),
+        ("strict-review", "release-notes"),
     ]
 
-    /// Writes the flows into `folder`, the support folder's `flows/`.
+    /// The files next to `SKILL.md` of each skill folder, by line id: path and text.
+    private static let skillFiles: [String: [(String, String)]] = [
+        "release-notes": [
+            ("scripts/collect.sh", "#!/bin/sh\ngit log --oneline \"$1..HEAD\"\n"),
+            ("template.md", "## Features\n\n## Fixes\n"),
+        ]
+    ]
+
+    /// Writes the flows into `folder`, the support folder's `flows/`; skills as folders.
     static func write(into folder: URL) {
         let manager = FileManager.default
         for flow in flows {
@@ -122,10 +131,26 @@ enum FlowsHarnessFixture {
                 contents: FlowFile.serialize(manifest)
             )
             for (id, text) in flow.lines {
-                manager.createFile(
-                    atPath: directory.appending(path: FlowFile.fileName(of: id)).path(percentEncoded: false),
-                    contents: Data(text.utf8)
-                )
+                var file = directory.appending(path: FlowFile.fileName(of: id))
+                if text.contains("\nkind: skill\n") {
+                    let skill = directory.appending(path: id, directoryHint: .isDirectory)
+                    for (path, contents) in skillFiles[id] ?? [] {
+                        let executable = path.hasSuffix(".sh")
+                        let url = skill.appending(path: path)
+                        try? manager.createDirectory(
+                            at: url.deletingLastPathComponent(),
+                            withIntermediateDirectories: true
+                        )
+                        manager.createFile(
+                            atPath: url.path(percentEncoded: false),
+                            contents: Data(contents.utf8),
+                            attributes: [.posixPermissions: executable ? 0o755 : 0o644]
+                        )
+                    }
+                    try? manager.createDirectory(at: skill, withIntermediateDirectories: true)
+                    file = skill.appending(path: FlowFile.skillFileName)
+                }
+                manager.createFile(atPath: file.path(percentEncoded: false), contents: Data(text.utf8))
             }
         }
         writePlugin(

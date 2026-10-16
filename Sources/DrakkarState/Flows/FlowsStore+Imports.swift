@@ -116,14 +116,16 @@ extension FlowsStore {
         await imports?.claudeHomeItems() ?? []
     }
 
-    /// Copies `items` into `flow` as roles and skills, with file names not yet taken there.
+    /// Copies `items` into `flow` as roles and skills, a skill with its whole folder, with file names
+    /// not yet taken there.
     ///
     /// - Throws: `FlowStoreError`; lines before the failing one stay added.
     package func add(_ items: [ClaudeHomeItem], to flow: String) async throws(FlowStoreError) {
         guard let target = self.flow(flow) else { throw .noSuchFlow(flow) }
         for line in FlowsPage.lines(from: items, in: target) {
-            // Roles and skills run nothing, so the user's pick is the whole approval.
-            try await saveLine(line, in: flow, approvedByUser: true)
+            // The pick allows what claude only reads. The sheet does not show what a skill runs (an
+            // executable file, a `!`command``), so such a skill waits for Allow on its line.
+            try await saveLine(line, in: flow, approvedByUser: !line.needsApproval)
         }
     }
 

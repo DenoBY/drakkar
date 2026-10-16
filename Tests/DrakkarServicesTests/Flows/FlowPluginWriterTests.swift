@@ -133,6 +133,32 @@ struct FlowPluginWriterTests {
         )
     }
 
+    @Test("A skill folder is copied whole: its files as they are, executable ones still executable")
+    func skillFolder() async throws {
+        let temp = try TempFolder()
+        let writer = FlowPluginWriter(folder: AppSupportFolder(url: temp.url))
+        let files = [
+            FlowSkillFolder.file(path: "scripts/collect.sh", data: Data("#!/bin/sh\n".utf8), executable: true),
+            FlowSkillFolder.file(path: "template.md", data: Data("## Notes\n".utf8)),
+        ]
+        let skill = FlowSkill(name: "notes", when: "Notes", body: "Fill template.md.", files: files)
+        var flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "notes", title: "Notes", kind: .skill(skill))])
+        let folder = try await writer.build(flow).appending(path: "skills/notes")
+        #expect(
+            try String(contentsOf: folder.appending(path: "SKILL.md"), encoding: .utf8).contains("Fill template.md.")
+        )
+        #expect(try String(contentsOf: folder.appending(path: "template.md"), encoding: .utf8) == "## Notes\n")
+        let script = folder.appending(path: "scripts/collect.sh").path(percentEncoded: false)
+        #expect(try FileManager.default.attributesOfItem(atPath: script)[.posixPermissions] as? Int == 0o755)
+
+        // A file that loses its execute permission rebuilds the plugin.
+        var plain = skill
+        plain.files[0].executable = false
+        flow.lines[0].kind = .skill(plain)
+        _ = try await writer.build(flow)
+        #expect(try FileManager.default.attributesOfItem(atPath: script)[.posixPermissions] as? Int != 0o755)
+    }
+
     @Test("Descriptions are one quoted YAML line; a second skill with a taken name is left out")
     func quoting() {
         #expect(FlowPluginWriter.yamlString("a \"b\": c\nd/e") == #""a \"b\": c d/e""#)

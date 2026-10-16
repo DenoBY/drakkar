@@ -425,6 +425,14 @@ package enum FlowsPage {
         "\(author.map { "added by \($0)" } ?? "changed outside Drakkar") · waiting for Allow"
     }
 
+    /// The files of a skill folder for its Files field: `SKILL.md, scripts/collect.sh, template.md`,
+    /// the first `limit` of them, then `+N more`.
+    package static func skillFilesText(_ skill: FlowSkill, limit: Int = 5) -> String {
+        let paths = [FlowFile.skillFileName] + skill.files.map(\.path)
+        let shown = paths.prefix(limit).joined(separator: ", ")
+        return paths.count > limit ? "\(shown) +\(paths.count - limit) more" : shown
+    }
+
     /// The tooltip of a waiting line's switch.
     package static func waitingSwitchHelp(author: String?) -> String {
         "Allow it first: " + (author.map { "\($0) added it" } ?? "it was changed outside Drakkar")

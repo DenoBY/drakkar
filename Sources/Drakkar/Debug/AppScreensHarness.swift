@@ -15,7 +15,8 @@ import Foundation
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
 /// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
-/// (its PreCompact hook open), settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
+/// (its PreCompact hook open), settings-flows-skill (its release-notes skill folder open),
+/// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
@@ -288,11 +289,12 @@ final class AppScreensHarness {
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "font"
-        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook":
+        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook", "settings-flows-skill":
             screens.openSettings(page: "flows")
             model.flowsPage.flow = "strict-review"
-            if state != "settings-flows-strict" {
-                model.flowsPage.open(state == "settings-flows-open" ? "reviewer" : "precompact")
+            let opened = ["settings-flows-open": "reviewer", "settings-flows-hook": "precompact"]
+            if let line = opened[state] ?? (state == "settings-flows-skill" ? "release-notes" : nil) {
+                model.flowsPage.open(line)
             }
         case "settings-flows-add", "settings-flows-import":
             screens.openSettings(page: "flows")

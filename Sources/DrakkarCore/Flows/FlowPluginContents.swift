@@ -47,6 +47,11 @@ package struct FlowPluginContents: Sendable, Hashable {
     package static func runs(markdown text: String) -> String? {
         let (header, body) = Frontmatter.split(text)
         if let tools = header.value("allowed-tools") { return "allowed-tools: \(tools)" }
+        return runs(body: body)
+    }
+
+    /// The first `` !`command` `` (or ` ```! ` block) in the text below a header, `nil` for none.
+    package static func runs(body: String) -> String? {
         if let start = body.range(of: "!`") {
             let rest = body[start.upperBound...]
             let command = rest.prefix { $0 != "`" && $0 != "\n" }

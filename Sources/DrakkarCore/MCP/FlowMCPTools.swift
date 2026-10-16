@@ -33,8 +33,8 @@ package enum FlowMCPTools {
         + "Drakkar flow."
     private static let allowNote =
         " A line that runs a command or a hook (role-done, message-command, a tool-check or finish-check "
-        + "with action command, raw-hook) is saved but waits for the user's Allow in Drakkar before it runs; "
-        + "so does such a line you turn on."
+        + "with action command, raw-hook, a skill whose text runs !`command`) is saved but waits for the "
+        + "user's Allow in Drakkar before it runs; so does such a line you turn on."
 
     /// Returns the tool definitions for `tools/list`.
     package static func definitions() -> [MCPTool] {
@@ -60,7 +60,8 @@ package enum FlowMCPTools {
                 name: flowLineSave,
                 description: "Create or update one line of a Drakkar flow. The fields mirror the line's file. "
                     + "Kinds: rule (always followed; text), rule-when-fits (when; text), skill (when, name; "
-                    + "text = SKILL.md body), role (subagent: call-it-for, model, access; text = instructions), "
+                    + "text = SKILL.md body; a skill is a folder and this edits only its SKILL.md, it can't add "
+                    + "or change the files next to it), role (subagent: call-it-for, model, access; text = instructions), "
                     + "role-done (role; text = command run when that role finishes), message-command (text = "
                     + "command run on each user message), tool-check (timing before|after|after-failure, tools "
                     + "such as `Edit, Write` or `Bash: git commit*`, action command|reminder; text), finish-check "

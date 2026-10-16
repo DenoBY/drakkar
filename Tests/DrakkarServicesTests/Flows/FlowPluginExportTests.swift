@@ -14,7 +14,14 @@ struct FlowPluginExportTests {
             FlowLine(
                 id: "notes",
                 title: "notes",
-                kind: .skill(FlowSkill(name: "notes", when: "Notes", body: "Write."))
+                kind: .skill(
+                    FlowSkill(
+                        name: "notes",
+                        when: "Notes",
+                        body: "Write.",
+                        files: [FlowSkillFolder.file(path: "bin/x.sh", data: Data("echo\n".utf8), executable: true)]
+                    )
+                )
             ),
             FlowLine(
                 id: "reviewer",
@@ -179,6 +186,9 @@ struct FlowPluginExportTests {
         )
         try await importer.export(Self.flow, imported: [], to: target)
         #expect(FileManager.default.fileExists(atPath: target.appending(path: "hooks/hooks.json").path))
+        // Skill folders go whole, executable files staying executable.
+        let script = target.appending(path: "skills/notes/bin/x.sh").path(percentEncoded: false)
+        #expect(try FileManager.default.attributesOfItem(atPath: script)[.posixPermissions] as? Int == 0o755)
         await #expect(throws: FlowPluginError.self) { try await importer.export(Self.flow, imported: [], to: target) }
     }
 }
