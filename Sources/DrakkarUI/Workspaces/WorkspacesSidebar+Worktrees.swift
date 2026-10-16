@@ -47,7 +47,15 @@ extension WorkspacesSidebar {
         guard !copies.isEmpty else { return }
         let isOpen = openGroups.contains(parent.path)
         let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
-        group.show(count: copies.count, isOpen: isOpen, rollup: isOpen ? nil : Self.rollup(of: copies))
+        let rollup = isOpen ? nil : Self.rollup(of: copies)
+        // A closed row keeps telling first who works or what is left; Clean up waits for it to open.
+        let showsClean = isOpen || rollup == .state(.clean)
+        group.show(
+            count: copies.count,
+            isOpen: isOpen,
+            rollup: rollup,
+            clean: showsClean ? project.cleanCopyCount(under: parent.path) : nil
+        )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
         for copy in copies {
@@ -80,6 +88,8 @@ extension WorkspacesSidebar {
     private func makeGroupRow(for parentPath: URL) -> WorktreeGroupRow {
         let row = WorktreeGroupRow()
         row.onToggle = { [weak self] in self?.toggleGroup(parentPath) }
+        row.onCleanUp = { [weak self] in self?.confirmCleanup(under: parentPath) }
+        row.onMenu = { [weak self] point in self?.showGroupMenu(for: parentPath, at: point) }
         worktreeRows.groups[parentPath] = row
         return row
     }
@@ -125,6 +135,61 @@ extension WorkspacesSidebar {
 
     private func refreshBusy() {
         Task { @MainActor [weak project] in await project?.refreshBusy() }
+    }
+
+    // MARK: - Clean up
+
+    /// The menu of `⑂ N agent worktrees`: Delete clean copies (N)…, Show folder in Finder.
+    private func showGroupMenu(for parentPath: URL, at point: NSPoint) {
+        guard let window, let project else { return }
+        let copies = project.agentWorktrees[parentPath] ?? []
+        let clean = project.cleanCopyCount(under: parentPath)
+        var delete = MenuItem(
+            clean.map { "Delete clean copies (\($0))…" } ?? "Delete clean copies…",
+            hint: "The copies with no uncommitted changes whose commits are all in their parent; asks first"
+        ) { [weak self] in
+            self?.confirmCleanup(under: parentPath)
+        }
+        delete.isEnabled = clean != 0
+        let folder = Self.copiesFolder(copies.map(\.path)).map(project.nearestFolder(to:))
+        var reveal = MenuItem(
+            "Show folder in Finder",
+            hint: folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath }
+        ) {
+            guard let folder else { return }
+            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path(percentEncoded: false))
+        }
+        reveal.isEnabled = folder != nil
+        let menu = PopupMenu([.item(delete), .item(reveal)], width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// The folder that holds the copies, such as `.claude/worktrees`: an agent puts its copies side by
+    /// side, so the first one's.
+    private static func copiesFolder(_ paths: [URL]) -> URL? {
+        paths.first?.deletingLastPathComponent()
+    }
+
+    /// Reads the copies under `parentPath` afresh and asks before Clean up removes the clean ones.
+    package func confirmCleanup(under parentPath: URL) {
+        guard let project else { return }
+        Task { @MainActor [weak self, weak project] in
+            guard let project, let plan = await project.planCleanup(under: parentPath), !plan.going.isEmpty,
+                let self, let window = self.window
+            else { return }
+            let parts = CleanCopiesDialog(plan: plan)
+            let dialog = parts.dialog
+            let run: () -> Void = { [weak dialog, weak project] in
+                dialog?.close()
+                guard let project else { return }
+                Task { await project.runCleanup(plan) }
+            }
+            parts.cancel.onPress = { [weak dialog] in dialog?.close() }
+            parts.confirm.onPress = run
+            dialog.onCancel = { [weak dialog] in dialog?.close() }
+            dialog.onDefault = run
+            dialog.show(in: window)
+        }
     }
 
     // MARK: - Abandoned copies

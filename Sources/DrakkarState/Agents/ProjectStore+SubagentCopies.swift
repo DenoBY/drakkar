@@ -121,6 +121,13 @@ struct SubagentActivity {
         if agent != nil || SubagentCopy.isWorkflowName(marker.agentName) { return false }
         return !earlierCopies.contains(PathKey.normalized(path))
     }
+
+    /// Returns whether a workflow agent started in the copy at `path` and has not stopped.
+    ///
+    /// Such a copy may have no marker: Claude Code made it before Drakkar's hook was set up.
+    func runsWorkflowAgent(at path: URL) -> Bool {
+        workflowAgents[PathKey.normalized(path)].map(running.contains) ?? false
+    }
 }
 
 extension AppStore {
@@ -182,7 +189,7 @@ extension ProjectStore {
     }
 
     /// The marker of a subagent's copy as last read; `nil` for any other copy.
-    private func subagentMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
+    func subagentMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
         guard case .agent = copy.kind, let entry = inventoryEntry(of: copy),
             let marker = entry.marker, marker.createdBy == .subagent
         else { return nil }

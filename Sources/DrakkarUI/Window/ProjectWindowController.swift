@@ -185,16 +185,30 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         case .done(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
         case .removedMerged(let title, let undo):
-            let undoLink = NoticeLink("Undo") { [weak project] in
-                Task { await project?.undoMergedRemoval(undo) }
-            }
-            view = NoticeView(dot: .done, title: title, detail: nil, links: [undoLink])
-            view.pausesOnHover = true
-            // It lasts as long as Undo does, as a Delete's notice.
-            view.show(in: window, width: ReviewMetrics.wideNotice, lifetime: ReviewMetrics.undoNoticeLifetime)
+            Self.showUndoNotice(title: title, detail: nil, undo: undo, project: project, in: window)
+            return
+        case .removedCopies(let title, let detail, let undo):
+            Self.showUndoNotice(title: title, detail: detail, undo: undo, project: project, in: window)
             return
         }
         view.show(in: window)
+    }
+
+    /// Shows a notice of worktrees Drakkar moved to the trash, with Undo; it lasts as long as Undo
+    /// does, as a Delete's notice.
+    private static func showUndoNotice(
+        title: String,
+        detail: String?,
+        undo: DeleteUndo,
+        project: ProjectStore,
+        in window: NSWindow
+    ) {
+        let undoLink = NoticeLink("Undo") { [weak project] in
+            Task { await project?.undoMergedRemoval(undo) }
+        }
+        let view = NoticeView(dot: .done, title: title, detail: detail, links: [undoLink])
+        view.pausesOnHover = true
+        view.show(in: window, width: ReviewMetrics.wideNotice, lifetime: ReviewMetrics.undoNoticeLifetime)
     }
 
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.

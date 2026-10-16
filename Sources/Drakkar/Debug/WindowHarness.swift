@@ -15,8 +15,9 @@ import Foundation
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, ctxpane, movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft,
 /// dropswap, drophover, dropopened, worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
-/// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update; main
-/// holds one tab of claude and a shell, docs-update two tabs), wssettings, wssettings-repo, runsetup, setupskipped,
+/// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
+/// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
+/// (the same with Clean up's confirmation open), wssettings, wssettings-repo, runsetup, setupskipped,
 /// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions).
@@ -27,18 +28,21 @@ final class WindowHarness {
     private let coordinator: WindowCoordinator
     private let demo: DemoServices
     private let state: String
+    /// True for the states with thirty copies under docs-update.
+    private let manyCopies: Bool
     private let root: URL
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
+        manyCopies = state == "worktrees-many" || state == "worktrees-cleanup"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
         demo = DemoServices(
             root: root,
             claude: claude,
             withCopies: state.hasPrefix("worktrees"),
-            manyCopies: state == "worktrees-many",
+            manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu")
         )
         store = AppStore(services: demo.services)
@@ -144,7 +148,7 @@ final class WindowHarness {
 
     private func fillDrakkar(_ project: ProjectStore) async {
         let shell = project.tabs.first
-        if state == "worktrees-many" {
+        if manyCopies {
             let tab = shell ?? project.newTab(.claude)
             project.split(.sideBySide, kind: tab.agentPane == nil ? .claude : .shell, in: tab)
         } else {
@@ -157,7 +161,7 @@ final class WindowHarness {
             await settle(0.4)
         }
         // A workspace gets a second tab only by moving a pane out of its first.
-        if state == "worktrees-many", let docs = project.workspaces.first(where: { $0.folderName == "docs-update" }),
+        if manyCopies, let docs = project.workspaces.first(where: { $0.folderName == "docs-update" }),
             let tab = project.tab(for: docs), let pane = project.split(.sideBySide, kind: .shell, in: tab)
         {
             project.move(pane, to: .newTabAfter(tab.id))
@@ -191,7 +195,7 @@ final class WindowHarness {
             switch name {
             case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
             case "docs-update": send(.stop)
-            default: if state == "worktrees-many", project.workspace(of: tab).isMain { send(.stop) }
+            default: if manyCopies, project.workspace(of: tab).isMain { send(.stop) }
             }
         }
     }
@@ -232,6 +236,12 @@ final class WindowHarness {
             for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) {
                 sidebar.openWorktreeGroups()
                 await settle(0.5)
+                if state == "worktrees-cleanup",
+                    let docs = project.workspaces.first(where: { $0.folderName == "docs-update" })
+                {
+                    sidebar.confirmCleanup(under: docs.path)
+                    await settle(0.5)
+                }
                 // EXTERNAL is at the bottom, under the fold.
                 if state == "worktrees-open", let scroll = sidebar.enclosingScrollView {
                     let bottom = max(0, sidebar.frame.height - scroll.contentView.bounds.height)
