@@ -12,7 +12,9 @@ import Foundation
 /// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
 /// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
-/// settings-statusline (Agents with the Drakkar status line chosen),
+/// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
+/// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
+/// (its PreCompact hook open), settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
@@ -48,7 +50,8 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                flowStore: FileFlowStore(folder: folder, watcher: watcher)
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
@@ -74,7 +77,10 @@ final class AppScreensHarness {
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
             version: "0.1.0"
         )
+        screens.settingsModel.flowsFolder = folder.file(FileFlowStore.folderName)
     }
+
+    private var flowsFolder: URL { folder.file(FileFlowStore.folderName) }
 
     func shown() -> Self {
         writeFixture()
@@ -87,8 +93,11 @@ final class AppScreensHarness {
         try? manager.createDirectory(at: folder.url, withIntermediateDirectories: true)
         let settings = Data(
             (state == "settings-statusline"
-                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar"}"# : #"{"onStart":"welcome"}"#).utf8
+                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar"}"#
+                : state.hasPrefix("settings-flows")
+                    ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
         )
+        if state.hasPrefix("settings-flows") { FlowsHarnessFixture.write(into: flowsFolder) }
         manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
         guard !state.hasPrefix("firstrun") else { return }
         let home = FileManager.default.homeDirectoryForCurrentUser.appending(
@@ -130,13 +139,7 @@ final class AppScreensHarness {
         await store.start(launchDirectory: nil)
         screens.start()
         if state.hasPrefix("settings") {
-            if state == "settings-git" {
-                // The PROJECTS list shows open projects; nothing is written into them.
-                let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
-                for name in ["drakkar", "kitty"] {
-                    await store.open(projects.appending(path: name, directoryHint: .isDirectory))
-                }
-            }
+            await prepareSettings()
             showSettings()
             return
         }
@@ -169,6 +172,19 @@ final class AppScreensHarness {
             showNotices(in: controller.window)
         default:
             break
+        }
+    }
+
+    /// Opens the projects the PROJECTS list shows, or settles the flows; nothing is written into projects.
+    private func prepareSettings() async {
+        let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
+        if state == "settings-git" {
+            for name in ["drakkar", "kitty"] {
+                await store.open(projects.appending(path: name, directoryHint: .isDirectory))
+            }
+        }
+        if state.hasPrefix("settings-flows") {
+            await FlowsHarnessFixture.settle(store, projects: projects)
         }
     }
 
@@ -220,6 +236,18 @@ final class AppScreensHarness {
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "font"
+        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook":
+            screens.openSettings(page: "flows")
+            model.flowsPage.flow = "strict-review"
+            if state != "settings-flows-strict" {
+                model.flowsPage.open(state == "settings-flows-open" ? "reviewer" : "precompact")
+            }
+        case "settings-flows-add":
+            screens.openSettings(page: "flows")
+            model.openMenu = "flows.add"
+        case "settings-flows-projects":
+            screens.openSettings(page: "flows")
+            model.openMenu = "flows.projects"
         case "settings-installing":
             let config = #"{"servers": {"ruby": {"command": ["bundle", "exec", "ruby-lsp"]}}}"#
             FileManager.default.createFile(

@@ -39,6 +39,7 @@ enum SettingsKey: String, CaseIterable {
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
     case claude, statusLine, statusLineShow, notifyWait, notifyDone, dock
+    case flowList, flowProjects, flowLines
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, projects, fetch, review
     case languageServers
     case layout
@@ -138,6 +139,34 @@ enum SettingsKey: String, CaseIterable {
             row(.agents, "NOTIFICATIONS", "", "When an agent finishes", words: ["Notify", "alert", "done"])
         case .dock:
             row(.agents, "NOTIFICATIONS", "", "Count agents that need you on the Dock icon", words: ["badge"])
+        case .flowList:
+            row(
+                .flows,
+                nil,
+                "New flow",
+                words: [
+                    "default flow", "Set as default", "Rename", "Duplicate", "Delete flow", "workflow",
+                    "how claude works",
+                ]
+            )
+        case .flowProjects:
+            row(
+                .flows,
+                nil,
+                "Projects…",
+                "Which projects start claude with this flow",
+                words: ["Used by", "default", "project"]
+            )
+        case .flowLines:
+            row(
+                .flows,
+                nil,
+                "Add",
+                words: FlowGroup.allCases.map(\.name) + [
+                    "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
+                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes",
+                ]
+            )
         case .worktrees:
             row(
                 .git,

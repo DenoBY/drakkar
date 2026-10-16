@@ -98,6 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
+        screens.settingsModel.flowsFolder = folder.url.appending(
+            path: FileFlowStore.folderName,
+            directoryHint: .isDirectory
+        )
         screens.settingsModel.openWorkspaceSettings = { [weak coordinator] project in
             coordinator?.openWorkspaceSettings(for: project)
         }

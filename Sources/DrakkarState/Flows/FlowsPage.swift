@@ -1,0 +1,394 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// A group of lines on Settings › Flows, in page order: when the line matters to claude.
+package enum FlowGroup: CaseIterable, Sendable, Hashable {
+    case always, eachMessage, whenFits, handsWorkTo, aroundTools, beforeFinishing, otherHooks, alsoLoads
+
+    /// The group's name in a sentence, such as `When the task fits`.
+    package var name: String {
+        switch self {
+        case .always: "Always"
+        case .eachMessage: "On each message"
+        case .whenFits: "When the task fits"
+        case .handsWorkTo: "Hands work to"
+        case .aroundTools: "Around tools"
+        case .beforeFinishing: "Before finishing"
+        case .otherHooks: "Other hooks"
+        case .alsoLoads: "Also loads"
+        }
+    }
+
+    /// The caps heading over the group.
+    package var title: String { name.uppercased() }
+}
+
+extension FlowLine {
+    /// The group the page lists the line in.
+    package var group: FlowGroup {
+        switch kind {
+        case .rule: .always
+        case .messageCommand: .eachMessage
+        case .ruleWhenFits, .skill: .whenFits
+        case .role, .roleDone: .handsWorkTo
+        case .toolCheck: .aroundTools
+        case .finishCheck: .beforeFinishing
+        case .rawHook: .otherHooks
+        case .plugin: .alsoLoads
+        }
+    }
+}
+
+/// A line as Settings › Flows lists it.
+package struct FlowRow: Sendable, Hashable, Identifiable {
+    package var line: FlowLine
+    /// A "when it finishes" line shown under its role.
+    package var isNested: Bool
+
+    package var id: String { line.id }
+}
+
+/// A group of the page with its lines.
+package struct FlowSection: Sendable, Hashable, Identifiable {
+    package var group: FlowGroup
+    package var rows: [FlowRow]
+
+    package var id: FlowGroup { group }
+}
+
+/// A kind of line the page's + Add menu creates, empty and open.
+package enum FlowAddition: CaseIterable, Sendable, Hashable {
+    case rule, ruleWhenFits, skill, messageCommand, role, finishCheck, toolCheck, rawHook
+
+    /// The menu item's words.
+    package var label: String {
+        switch self {
+        case .rule: "A rule"
+        case .ruleWhenFits: "A rule for some tasks"
+        case .skill: "A skill"
+        case .messageCommand, .toolCheck: "A command"
+        case .role: "A role"
+        case .finishCheck: "A command or check"
+        case .rawHook: "Another hook…"
+        }
+    }
+
+    /// The group the new line goes to.
+    package var group: FlowGroup {
+        FlowsPage.blank(self, id: fallbackID).group
+    }
+
+    /// True for the item the menu sets apart with a divider.
+    package var startsSection: Bool { self == .rawHook }
+
+    /// The line id when the user saves it before naming it.
+    var fallbackID: String {
+        switch self {
+        case .rule, .ruleWhenFits: "rule"
+        case .skill: "skill"
+        case .messageCommand, .toolCheck: "command"
+        case .role: "role"
+        case .finishCheck: "check"
+        case .rawHook: "hook"
+        }
+    }
+}
+
+/// An earlier version of a line, as the History menu lists it.
+package struct FlowHistoryEntry: Sendable, Hashable {
+    /// The line as it was; `nil` when that text no longer reads.
+    package var line: FlowLine?
+    /// When it was replaced.
+    package var date: Date?
+}
+
+/// A project in the Projects… list of a flow.
+package struct FlowProjectChoice: Sendable, Hashable, Identifiable {
+    package var root: URL
+    package var name: String
+    /// True when the project names this flow.
+    package var isTicked: Bool
+    /// The project's folder when ticked, otherwise the flow it follows.
+    package var note: String
+
+    package var id: String { PathKey.normalized(root) }
+}
+
+/// What Settings › Flows shows of a flow, worked out from the flow alone.
+package enum FlowsPage {
+    /// The id the page gives a new line until it is saved.
+    package static let draftID = "+new"
+
+    /// The flow's lines grouped for the page.
+    ///
+    /// Groups come in page order and empty ones are left out. Each role's "when it finishes" lines
+    /// follow the role, nested; one whose role is not in the flow comes last in its group, not nested.
+    package static func sections(of flow: Flow) -> [FlowSection] {
+        FlowGroup.allCases.compactMap { group in
+            let lines = flow.lines.filter { $0.group == group }
+            guard !lines.isEmpty else { return nil }
+            return FlowSection(group: group, rows: group == .handsWorkTo ? roleRows(lines) : lines.map(row))
+        }
+    }
+
+    private static func row(_ line: FlowLine) -> FlowRow {
+        FlowRow(line: line, isNested: false)
+    }
+
+    private static func roleRows(_ lines: [FlowLine]) -> [FlowRow] {
+        let roles = Set(
+            lines.compactMap { line -> String? in
+                if case .role = line.kind { return line.id }
+                return nil
+            }
+        )
+        func finishing(_ role: String) -> [FlowRow] {
+            lines.filter { roleOfDone($0) == role }.map { FlowRow(line: $0, isNested: true) }
+        }
+        var rows: [FlowRow] = []
+        for line in lines {
+            if case .role = line.kind {
+                rows.append(row(line))
+                rows += finishing(line.id)
+            }
+        }
+        rows += lines.filter { roleOfDone($0).map { !roles.contains($0) } ?? false }.map(row)
+        return rows
+    }
+
+    private static func roleOfDone(_ line: FlowLine) -> String? {
+        if case .roleDone(let done) = line.kind { return done.role }
+        return nil
+    }
+
+    // MARK: - Rows
+
+    /// The row's words: the line's title, a "when it finishes" line led by `↳`; empty for a new line.
+    package static func title(of row: FlowRow) -> String {
+        guard case .roleDone(let done) = row.line.kind else { return row.line.title }
+        let title = row.line.title.isEmpty ? "When it finishes: \(firstLine(done.command))" : row.line.title
+        return "↳ " + title
+    }
+
+    /// The short note on the right of a line, such as `Opus · reads only` or `when files changed`.
+    package static func detail(of line: FlowLine, in flow: Flow) -> String {
+        switch line.kind {
+        case .rule, .plugin:
+            return ""
+        case .ruleWhenFits(let when, _):
+            return whenPhrase(when)
+        case .skill(let skill):
+            return whenPhrase(skill.when)
+        case .role(let role):
+            return modelName(role.model, inSentence: true) + " · " + (role.access == .readOnly ? "reads only" : "edits")
+        case .roleDone(let done):
+            return "if it fails, the \(roleTitle(done.role, in: flow)) fixes it"
+        case .messageCommand(let command):
+            return firstLine(command.command)
+        case .toolCheck(let check):
+            return check.tools.isEmpty ? "every tool" : check.tools
+        case .finishCheck(let check):
+            return check.condition == .filesChanged ? "when files changed" : "every reply"
+        case .rawHook:
+            return "hook"
+        }
+    }
+
+    /// The name of a role line's model in the Model menu; mid-sentence `same model`.
+    package static func modelName(_ model: FlowRole.Model, inSentence: Bool = false) -> String {
+        switch model {
+        case .sameAsMain: inSentence ? "same model" : "Same as main"
+        case .opus: "Opus"
+        case .sonnet: "Sonnet"
+        case .haiku: "Haiku"
+        }
+    }
+
+    /// The title of the role line `id`, or the id when the flow has no such role.
+    package static func roleTitle(_ id: String, in flow: Flow) -> String {
+        guard let line = flow.line(id), !line.title.isEmpty else { return id }
+        return line.title
+    }
+
+    /// `when writing Swift` from `Writing Swift`.
+    private static func whenPhrase(_ when: String) -> String {
+        let text = firstLine(when)
+        guard let first = text.first else { return "" }
+        let second = text.dropFirst().first
+        // An acronym such as "API changes" keeps its capitals.
+        let lowered = second?.isUppercase == true ? String(first) : first.lowercased()
+        return "when " + lowered + text.dropFirst()
+    }
+
+    private static func firstLine(_ text: String) -> String {
+        String(text.split(separator: "\n", omittingEmptySubsequences: true).first ?? "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The line's main text in one line, for the History menu: the rule, the command, the hook….
+    package static func summary(of line: FlowLine) -> String {
+        let text: String =
+            switch line.kind {
+            case .rule(let text), .ruleWhenFits(_, let text): text
+            case .skill(let skill): skill.body.isEmpty ? skill.when : skill.body
+            case .role(let role): role.instructions.isEmpty ? role.callItFor : role.instructions
+            case .roleDone(let done): done.command
+            case .messageCommand(let command): command.command
+            case .toolCheck(let check): text(of: check.action)
+            case .finishCheck(let check): text(of: check.action)
+            case .rawHook(let hook): hook.handler
+            case .plugin(let name): name
+            }
+        let summary = firstLine(text)
+        return summary.isEmpty ? line.title : summary
+    }
+
+    private static func text(of action: FlowCheckAction) -> String {
+        switch action {
+        case .command(let text), .reminder(let text): text
+        }
+    }
+
+    private static func text(of action: FlowFinishCheck.Action) -> String {
+        switch action {
+        case .command(let text), .reminder(let text), .handTo(_, let text): text
+        }
+    }
+
+    // MARK: - New lines
+
+    /// An empty line of `addition` with `id`, as + Add opens it.
+    package static func blank(_ addition: FlowAddition, id: String) -> FlowLine {
+        let kind: FlowLine.Kind =
+            switch addition {
+            case .rule: .rule(text: "")
+            case .ruleWhenFits: .ruleWhenFits(when: "", text: "")
+            case .skill: .skill(FlowSkill(name: id, when: "", body: ""))
+            case .messageCommand: .messageCommand(FlowCommand(command: "", timeLimit: .seconds(10)))
+            case .role: .role(FlowRole(callItFor: "", instructions: ""))
+            case .finishCheck:
+                .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command(""), timeLimit: .seconds(300)))
+            case .toolCheck:
+                .toolCheck(
+                    FlowToolCheck(timing: .after, tools: "Edit, Write", action: .command(""), timeLimit: .seconds(60))
+                )
+            case .rawHook:
+                .rawHook(FlowRawHook(event: "SessionStart", handler: #"{ "type": "command", "command": "" }"#))
+            }
+        return FlowLine(id: id, title: "", kind: kind)
+    }
+
+    /// The new line `draft` with its file name: made from its title, unique in `flow`.
+    ///
+    /// A skill's name follows the file name, so its folder in the plugin is unique too.
+    package static func named(_ draft: FlowLine, addition: FlowAddition, in flow: Flow) -> FlowLine {
+        var line = draft
+        line.id = FlowSlug.make(
+            from: draft.title,
+            taken: Set(flow.lines.map(\.id)),
+            fallback: addition.fallbackID
+        )
+        if case .skill(var skill) = line.kind {
+            skill.name = line.id
+            line.kind = .skill(skill)
+        }
+        return line
+    }
+
+    // MARK: - Fields
+
+    /// `10 s`, `1 min`, `90 s`.
+    package static func timeLimitText(_ limit: Duration) -> String {
+        let seconds = limit.components.seconds
+        return seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds) s"
+    }
+
+    /// The time limits the line's menu offers, its own among them.
+    package static func timeLimits(for line: FlowLine, current: Duration) -> [Duration] {
+        let offered: [Duration] =
+            if case .messageCommand = line.kind {
+                [.seconds(10), .seconds(60), .seconds(300)]
+            } else {
+                [.seconds(60), .seconds(300), .seconds(600), .seconds(1800)]
+            }
+        return offered.contains(current) ? offered : (offered + [current]).sorted()
+    }
+
+    /// Every Claude Code hook event, for Other hooks; `event` comes first when it is not among them.
+    package static func hookEvents(with event: String) -> [String] {
+        hookEvents.contains(event) || event.isEmpty ? hookEvents : [event] + hookEvents
+    }
+
+    /// Events Drakkar hooks itself to run workspaces; another hook there would fight it.
+    package static let drakkarEvents: Set<String> = ["WorktreeCreate", "WorktreeRemove"]
+
+    private static let hookEvents = [
+        "SessionStart", "UserPromptSubmit", "UserPromptExpansion", "PreToolUse", "PermissionRequest",
+        "PermissionDenied", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Notification", "SubagentStart",
+        "SubagentStop", "Stop", "StopFailure", "PreCompact", "PostCompact", "InstructionsLoaded", "ConfigChange",
+        "CwdChanged", "FileChanged", "PreModelSwitch", "PostModelSwitch", "TaskCreated", "TaskCompleted",
+        "TeammateIdle", "Elicitation", "ElicitationResult", "WorktreeCreate", "WorktreeRemove", "SessionEnd",
+    ]
+
+    /// The History entry of an earlier text of line `id`.
+    static func entry(_ version: FlowLineVersion, id: String) -> FlowHistoryEntry {
+        FlowHistoryEntry(
+            line: try? FlowFile.parseLine(version.text, id: id),
+            date: stampFormat.date(from: version.stamp)
+        )
+    }
+
+    private static let stampFormat: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return format
+    }()
+
+    // MARK: - Flows
+
+    /// The flows in list order: the default first, then the rest by name.
+    package static func ordered(_ flows: [Flow], default slug: String?) -> [Flow] {
+        flows.filter { $0.slug == slug } + flows.filter { $0.slug != slug }
+    }
+
+    /// `name`, or `name 2`, `name 3`… when a flow already has it.
+    package static func unusedName(_ name: String, among flows: [Flow]) -> String {
+        let taken = Set(flows.map { $0.name.lowercased() })
+        guard taken.contains(name.lowercased()) else { return name }
+        var number = 2
+        while taken.contains("\(name) \(number)".lowercased()) {
+            number += 1
+        }
+        return "\(name) \(number)"
+    }
+
+    /// The note under a flow's name in the list: `default`, its projects, `not used` or `empty`.
+    package static func listNote(of flow: Flow, isDefault: Bool, projects: [String]) -> String {
+        if isDefault {
+            return (["default"] + (projects.isEmpty ? [] : [projects.joined(separator: ", ")])).joined(separator: " · ")
+        }
+        if !projects.isEmpty { return projects.joined(separator: ", ") }
+        return flow.lines.contains(where: \.enabled) ? "not used" : "empty"
+    }
+
+    /// Where the flow is used, under its name.
+    package static func usedText(isDefault: Bool, projects: [String]) -> String {
+        if isDefault {
+            let own = projects.isEmpty ? "" : ", and " + projects.joined(separator: ", ")
+            return "★ Default: every project without its own flow\(own)."
+        }
+        return projects.isEmpty ? "No project uses it yet." : "Used by \(projects.joined(separator: ", "))."
+    }
+
+    /// The broken files shown under the head of `flow`: its own and those of no flow at all.
+    package static func issues(_ issues: [FlowIssue], of flow: String, flows: [Flow]) -> [FlowIssue] {
+        let slugs = Set(flows.map(\.slug))
+        return issues.filter { issue in
+            let folder = issue.file.split(separator: "/").first.map(String.init) ?? issue.file
+            return folder == flow || !slugs.contains(folder)
+        }
+    }
+}

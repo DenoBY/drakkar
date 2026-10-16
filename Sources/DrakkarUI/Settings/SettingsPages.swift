@@ -121,13 +121,15 @@ private struct NoMatchNote: View {
 }
 
 /// A caps heading and its rows.
-private struct SettingsGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     var title: String?
+    /// Between the heading and the rows: 12 on most pages, 6 over the lines of a flow.
+    var spacing: CGFloat = DesignTokens.Space.s12
     @ViewBuilder var content: Content
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+        VStack(alignment: .leading, spacing: spacing) {
             if let title {
                 Text(title)
                     .font(fonts.caps)
@@ -215,6 +217,7 @@ struct SettingsPageView: View {
             case .appearance: appearance
             case .terminal: terminal
             case .agents: agents
+            case .flows: SettingsFlowsPage(model: model)
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
@@ -232,6 +235,9 @@ struct SettingsPageView: View {
         switch model.page {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
+        case .flows:
+            "How claude works in a project: what it always keeps in mind, who it hands work to, what must pass "
+                + "before it finishes. Each project starts claude with one flow."
         case .languages:
             "Completion, go to definition and errors in Files come from language servers. Drakkar looks for each on "
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."

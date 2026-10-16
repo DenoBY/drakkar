@@ -1,0 +1,186 @@
+import DrakkarCore
+import DrakkarState
+import Foundation
+
+/// The flows of the Settings › Flows board, written as files: Mine (the default, its swift test
+/// waiting for Allow), Strict review with every group, and Fast.
+enum FlowsHarnessFixture {
+    /// The flows by folder: the name, then each line's file name and text, in order.
+    private struct Fixture {
+        var slug: String
+        var name: String
+        var lines: [(String, String)]
+
+        init(_ slug: String, _ name: String, _ lines: [(String, String)]) {
+            self.slug = slug
+            self.name = name
+            self.lines = lines
+        }
+    }
+
+    private static let flows: [Fixture] = [
+        Fixture(
+            "mine",
+            "Mine",
+            [
+                ("ctx", rule("Keep the main context clean", ctxText)),
+                ("plan", rule("Plan before big changes", planText)),
+                ("worker", worker), ("worker-done", workerDone), ("reviewer", reviewer), ("review", review),
+                ("tests", tests),
+            ]
+        ),
+        Fixture(
+            "strict-review",
+            "Strict review",
+            [
+                ("ctx", rule("Keep the main context clean", ctxText)),
+                ("plan", rule("Plan before big changes", planText)),
+                (
+                    "status",
+                    line(
+                        "message-command",
+                        "Add git status to each message",
+                        ["time-limit: 60"],
+                        "git status --short"
+                    )
+                ),
+                (
+                    "swift",
+                    line(
+                        "rule-when-fits",
+                        "Swift style",
+                        ["when: Writing or reviewing Swift code"],
+                        "Structured concurrency only, no DispatchQueue. Comments say why, not what."
+                    )
+                ),
+                (
+                    "release-notes",
+                    line("skill", "release-notes", ["when: Writing release notes from the git log"], "Group by type.")
+                ),
+                ("worker", worker), ("worker-done", workerDone), ("reviewer", reviewer),
+                (
+                    "explorer",
+                    line(
+                        "role",
+                        "Explorer",
+                        [
+                            "call-it-for: Finding where something lives in the code", "model: haiku",
+                            "access: read-only",
+                        ],
+                        "Find the files and symbols asked for. Paths and one line each."
+                    )
+                ),
+                ("review", review), ("tests", tests),
+                (
+                    "format",
+                    line(
+                        "tool-check",
+                        "After each edit: swift format",
+                        ["timing: after", "tools: Edit, Write", "action: command", "time-limit: 60"],
+                        #"swift format -i "$FILE""#
+                    )
+                ),
+                (
+                    "commit",
+                    line(
+                        "tool-check",
+                        "Before git commit: remind the commit style",
+                        ["timing: before", "tools: Bash: git commit", "action: reminder"],
+                        "Conventional commits: type(scope): subject, in English, no trailing period."
+                    )
+                ),
+                (
+                    "precompact",
+                    line(
+                        "raw-hook",
+                        "PreCompact · ./scripts/save-notes.sh",
+                        ["event: PreCompact", "matcher: auto"],
+                        #"{ "type": "command", "command": "./scripts/save-notes.sh", "timeout": 60 }"#
+                    )
+                ),
+            ]
+        ),
+        Fixture("fast", "Fast", [("plan", rule("Plan before big changes", planText))]),
+    ]
+
+    /// Lines the user allowed; Mine's swift test is left waiting.
+    private static let allowed = [
+        ("mine", "worker-done"), ("strict-review", "status"), ("strict-review", "worker-done"),
+        ("strict-review", "tests"), ("strict-review", "format"), ("strict-review", "precompact"),
+    ]
+
+    /// Writes the flows into `folder`, the support folder's `flows/`.
+    static func write(into folder: URL) {
+        let manager = FileManager.default
+        for flow in flows {
+            let directory = folder.appending(path: flow.slug, directoryHint: .isDirectory)
+            try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let manifest = FlowManifest(name: flow.name, lines: flow.lines.map(\.0))
+            manager.createFile(
+                atPath: directory.appending(path: FlowFile.manifestName).path(percentEncoded: false),
+                contents: FlowFile.serialize(manifest)
+            )
+            for (id, text) in flow.lines {
+                manager.createFile(
+                    atPath: directory.appending(path: FlowFile.fileName(of: id)).path(percentEncoded: false),
+                    contents: Data(text.utf8)
+                )
+            }
+        }
+    }
+
+    /// Allows the lines the board shows as allowed, and puts drakkar on Strict review.
+    @MainActor
+    static func settle(_ store: AppStore, projects: URL) async {
+        for (flow, line) in allowed {
+            try? await store.flows.approveLine(line, in: flow)
+        }
+        store.flows.setFlow(
+            "strict-review",
+            forProject: projects.appending(path: "drakkar", directoryHint: .isDirectory)
+        )
+    }
+
+    private static let ctxText =
+        "Hand searching, reading and edits to the Worker and keep only its short report here. One-line fixes you may do yourself."
+    private static let planText =
+        "If a change touches more than three files, write a short plan first and wait for my OK."
+    private static let worker = line(
+        "role",
+        "Worker",
+        ["call-it-for: A task that needs searching, reading many files, edits or tests", "access: can-edit"],
+        "Do the task you are given. Reply with a short report: what changed, where, what is left."
+    )
+    private static let workerDone = line(
+        "role-done",
+        "When it finishes: swift build",
+        ["role: worker", "time-limit: 300"],
+        "swift build"
+    )
+    private static let reviewer = line(
+        "role",
+        "Reviewer",
+        ["call-it-for: Checking changes before claude finishes", "model: opus", "access: read-only"],
+        "Read the diff with fresh eyes. List real problems by file and line, most severe first. Change nothing."
+    )
+    private static let review = line(
+        "finish-check",
+        "The Reviewer checks the changes",
+        ["condition: files-changed", "action: hand-to", "role: reviewer"],
+        "Review the changes of this reply."
+    )
+    private static let tests = line(
+        "finish-check",
+        "Run swift test",
+        ["condition: files-changed", "action: command", "time-limit: 600"],
+        "swift test"
+    )
+
+    private static func rule(_ title: String, _ text: String) -> String {
+        line("rule", title, [], text)
+    }
+
+    private static func line(_ kind: String, _ title: String, _ fields: [String], _ text: String) -> String {
+        (["---", "kind: \(kind)", "title: \(title)"] + fields + ["---", "", text, ""]).joined(separator: "\n")
+    }
+}
