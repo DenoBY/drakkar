@@ -131,7 +131,12 @@ struct SettingsFlowsPage: View {
                     FlowsPage.listNote(
                         of: flow,
                         isDefault: isDefault,
-                        projects: flows.projectNames(following: flow.slug)
+                        projects: flows.projectNames(following: flow.slug),
+                        elsewhere: isDefault
+                            ? flows.flows.filter { $0.slug != flow.slug }.flatMap {
+                                flows.projectNames(following: $0.slug)
+                            }
+                            : []
                     )
                 )
                 .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.listNoteSize))

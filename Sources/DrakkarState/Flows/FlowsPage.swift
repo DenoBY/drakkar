@@ -402,10 +402,15 @@ package enum FlowsPage {
         return "\(name) \(number)"
     }
 
-    /// The note under a flow's name in the list: `default`, its projects, `not used` or `empty`.
-    package static func listNote(of flow: Flow, isDefault: Bool, projects: [String]) -> String {
+    /// The note under a flow's name in the list.
+    ///
+    /// The default flow covers every project but the ones with a flow of their own (`elsewhere`);
+    /// the ★ already marks it, so the note says who it reaches. Other flows: their projects,
+    /// `not used` or `empty`.
+    package static func listNote(of flow: Flow, isDefault: Bool, projects: [String], elsewhere: [String] = []) -> String
+    {
         if isDefault {
-            return (["default"] + (projects.isEmpty ? [] : [projects.joined(separator: ", ")])).joined(separator: " · ")
+            return elsewhere.isEmpty ? "all projects" : "all projects except " + elsewhere.joined(separator: ", ")
         }
         if !projects.isEmpty { return projects.joined(separator: ", ") }
         return flow.lines.contains(where: \.enabled) ? "not used" : "empty"
