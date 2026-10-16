@@ -39,6 +39,7 @@ struct LanguagesPage: View {
                         "Looks for every server again: after an install in a terminal, or a change to PATH or lsp.json"
                     )
             }
+            .id(SettingsKey.languageServers.rawValue)
             HStack(spacing: DesignTokens.Space.s12) {
                 Text(store.summary).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 Spacer(minLength: 0)
@@ -131,6 +132,7 @@ struct LanguagesPage: View {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                 .fill(isInstalling ? Theme.Color.surfaceChrome.color : Color.clear)
         )
+        .id("lang." + listing.language)
     }
 
     private var userFileBadge: some View {

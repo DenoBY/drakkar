@@ -1,0 +1,236 @@
+import DrakkarCore
+import DrakkarState
+import Foundation
+
+/// A row of a settings page, as the search sees it.
+struct SettingsEntry: Hashable {
+    var page: SettingsPage
+    /// Stable key the page uses to highlight the row and scroll to it.
+    var id: String
+    /// The caps heading the row sits under.
+    var group: String?
+    /// The label on the left; empty for a row that goes on from the one above.
+    var label: String
+    /// The switch's sentence, or the control's own words.
+    var sentence: String?
+    /// More words the search looks through: options, hints, synonyms.
+    var words: [String] = []
+
+    /// What the row is called: its label, or its sentence when it has no label.
+    var name: String {
+        label.isEmpty ? sentence ?? "" : label
+    }
+
+    /// True when every word of the query is somewhere in the page, heading, row or its words.
+    func matches(_ tokens: [String]) -> Bool {
+        let haystack = [page.title, group, label, sentence].compactMap(\.self) + words
+        return tokens.allSatisfy { token in
+            haystack.contains { $0.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+}
+
+/// The fixed rows of the settings pages.
+///
+/// A page draws such a row by its key, with the label from
+/// ``SettingsCatalog``, so a new row cannot miss the search.
+enum SettingsKey: String, CaseIterable {
+    case start, quit, pane, sleep, updates
+    case theme, uiSize, font, termSize, preview
+    case shell, scrollback, cursor, option, copy
+    case claude, statusLine, statusLineShow, notifyWait, notifyDone, dock
+    case worktrees, branchTypes, deleteBranch, agentWorkspaces, projects, fetch, review
+    case languageServers
+    case layout
+
+    /// The row as the search sees it.
+    var entry: SettingsEntry {
+        func row(_ page: SettingsPage, _ group: String?, _ label: String, _ sentence: String? = nil, words: [String])
+            -> SettingsEntry
+        {
+            SettingsEntry(page: page, id: rawValue, group: group, label: label, sentence: sentence, words: words)
+        }
+        return switch self {
+        case .start:
+            row(
+                .general,
+                "STARTUP",
+                "On start",
+                words: ["Reopen projects and tabs", "Show Welcome", "startup", "launch", "restore", "resume"]
+            )
+        case .quit:
+            row(
+                .general,
+                "CLOSING",
+                "Quit",
+                "Ask before quitting while agents are working",
+                words: ["confirm", "exit"]
+            )
+        case .pane:
+            row(
+                .general,
+                "CLOSING",
+                "Close pane",
+                "Ask before ⌘W closes a pane with a running program",
+                words: ["confirm", "split"]
+            )
+        case .sleep:
+            row(
+                .general,
+                "SLEEP",
+                "Sleep",
+                "Keep Mac awake while agents work",
+                words: ["awake", "caffeinate", "power", "battery", "lid"]
+            )
+        case .updates:
+            row(
+                .general,
+                "UPDATES",
+                "Updates",
+                "Check for updates automatically",
+                words: ["version", "release", "upgrade"]
+            )
+        case .theme:
+            row(.appearance, "THEME", "Theme", words: ["Darcula", "colours", "colors", "dark", "light"])
+        case .uiSize:
+            row(.appearance, "FONTS", "Interface font size", words: ["Geist", "text size", "zoom"])
+        case .font:
+            row(.appearance, "FONTS", "Terminal font", words: ["Monospaced fonts", "JetBrains Mono", "typeface"])
+        case .termSize:
+            row(.appearance, "FONTS", "Terminal font size", words: ["text size", "zoom", "⌘+", "⌘−", "⌘0"])
+        case .preview:
+            row(.appearance, "FONTS", "Preview", words: ["sample"])
+        case .shell:
+            row(.terminal, nil, "Shell", words: ["Login shell", "zsh", "bash", "fish", "nu"])
+        case .scrollback:
+            row(.terminal, nil, "Scrollback", words: ["lines per pane", "history", "buffer"])
+        case .cursor:
+            row(.terminal, nil, "Cursor at prompt", words: ["Bar", "Block", "Underline", "caret"])
+        case .option:
+            row(
+                .terminal,
+                nil,
+                "Option key",
+                words: ["Types symbols", "Left ⌥ is Meta", "Both are Meta", "Alt", "⌥", "Emacs", "word jumps"]
+            )
+        case .copy:
+            row(.terminal, nil, "Copy on select", "Copy selected text to the clipboard", words: ["selection", "paste"])
+        case .claude:
+            row(.agents, "PROGRAMS", "claude", words: ["Claude Code", "PATH", "Choose…", "binary", "executable"])
+        case .statusLine:
+            row(
+                .agents,
+                "STATUS LINE",
+                "claude",
+                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", "Claude Code"]
+            )
+        case .statusLineShow:
+            row(.agents, "STATUS LINE", "Show", words: StatusLineSegment.allCases.map(\.label) + ["usage", "tokens"])
+        case .notifyWait:
+            row(
+                .agents,
+                "NOTIFICATIONS",
+                "Notify",
+                "When an agent needs you",
+                words: ["alert", "permission prompt", "question"]
+            )
+        case .notifyDone:
+            row(.agents, "NOTIFICATIONS", "", "When an agent finishes", words: ["Notify", "alert", "done"])
+        case .dock:
+            row(.agents, "NOTIFICATIONS", "", "Count agents that need you on the Dock icon", words: ["badge"])
+        case .worktrees:
+            row(
+                .git,
+                "WORKSPACES",
+                "Location",
+                words: ["Worktrees folder", "worktrees", "folder", WorktreeLocation.defaultRoot, "Choose…", "Reset"]
+            )
+        case .branchTypes:
+            row(.git, "WORKSPACES", "Branch types", words: ["feature", "fix", "chore", "branch name", "prefix"])
+        case .deleteBranch:
+            row(
+                .git,
+                "WORKSPACES",
+                "Delete workspace",
+                "Delete its branch when it is merged",
+                words: ["merged", "clean up"]
+            )
+        case .agentWorkspaces:
+            row(
+                .git,
+                "AGENT WORKSPACES",
+                "Agents",
+                "Agents can create workspaces",
+                words: ["Drakkar tools", "MCP", "subagents", "parallel"]
+            )
+        case .projects:
+            row(
+                .git,
+                "PROJECTS",
+                "Workspace settings",
+                words: [
+                    "Setup", "Teardown", "Copy into new workspaces", WorkspaceConfig.relativePath, "ports", "$PORT",
+                    "environment", "script",
+                ]
+            )
+        case .fetch:
+            row(.git, "GIT", "Fetch", "Fetch from remotes", words: ["remote", "origin", "pull", "sync"])
+        case .review:
+            row(.git, "REVIEW", "Open files as", words: ["Diff", "Final code", "changes"])
+        case .languageServers:
+            row(
+                .languages,
+                nil,
+                "Language servers",
+                words: [
+                    "LSP", "lsp.json", "Check again", "Install in terminal", "completion", "go to definition",
+                    "errors",
+                ]
+            )
+        case .layout:
+            row(
+                .keymap,
+                nil,
+                "Keyboard layout",
+                "Shortcuts follow the key, not the letter",
+                words: ["Russian", "non-Latin", "shortcuts"]
+            )
+        }
+    }
+}
+
+/// Every searchable row, page by page, in the words the pages show.
+enum SettingsCatalog {
+    static let entries: [SettingsEntry] =
+        SettingsKey.allCases.map(\.entry)
+        + Keymap.commands.map {
+            SettingsEntry(
+                page: .keymap,
+                id: "key." + $0.id,
+                group: $0.group,
+                label: $0.name,
+                words: [$0.defaultKeys, "shortcut"]
+            )
+        }
+        + LanguageServerCatalog.entries(builtIn: BuiltInLanguageServers.file, user: nil).map { entry in
+            SettingsEntry(
+                page: .languages,
+                id: "lang." + entry.language,
+                label: LanguageServerCatalog.name(of: entry.language),
+                words: (entry.config.extensions ?? []) + (entry.config.command?.prefix(1) ?? [])
+            )
+        }
+
+    /// Entries with every word of `query` in them, ignoring case; every entry for an empty query.
+    static func matches(_ query: String) -> [SettingsEntry] {
+        let tokens = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return entries }
+        return entries.filter { $0.matches(tokens) }
+    }
+
+    /// The page to show for `results`: `current` while it has a match, else the first page with one.
+    static func page(for results: [SettingsEntry], current: SettingsPage) -> SettingsPage {
+        if results.contains(where: { $0.page == current }) { return current }
+        return SettingsPage.allCases.first { page in results.contains { $0.page == page } } ?? current
+    }
+}

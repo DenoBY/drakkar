@@ -14,10 +14,10 @@ struct KeymapPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
-                Text("Keyboard layout")
+                Text(SettingsKey.layout.entry.label)
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textBody.color)
-                    .background(model.isHighlighted("layout") ? Theme.Color.searchMatch.color : Color.clear)
+                    .background(model.isHighlighted(.layout) ? Theme.Color.searchMatch.color : Color.clear)
                     .padding(.top, SettingsMetrics.labelTop)
                     .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
@@ -34,6 +34,7 @@ struct KeymapPage: View {
                         .padding(.leading, SettingsMetrics.switchHintIndent)
                 }
             }
+            .id(SettingsKey.layout.rawValue)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                 SettingsSearchField(
                     text: $model.keymapQuery,
@@ -118,6 +119,7 @@ struct KeymapPage: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
+        .id("key." + command.id)
     }
 }
 

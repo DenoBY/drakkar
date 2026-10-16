@@ -37,143 +37,6 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-/// A row of a settings page, as the search sees it.
-struct SettingsEntry: Hashable {
-    var page: SettingsPage
-    /// Stable key the page uses to highlight the row.
-    var id: String
-    /// Words the search looks through: label, sentence, hint, options.
-    var words: [String]
-}
-
-/// Every searchable row, page by page, in the words the pages show.
-enum SettingsCatalog {
-    static let entries: [SettingsEntry] =
-        [
-            SettingsEntry(
-                page: .general,
-                id: "start",
-                words: ["On start", "Reopen projects and tabs", "Show Welcome", "startup"]
-            ),
-            SettingsEntry(page: .general, id: "quit", words: ["Quit", "Ask before quitting while agents are working"]),
-            SettingsEntry(
-                page: .general,
-                id: "pane",
-                words: ["Close pane", "Ask before ⌘W closes a pane with a running program"]
-            ),
-            SettingsEntry(
-                page: .general,
-                id: "sleep",
-                words: ["Sleep", "Keep Mac awake while agents work", "awake", "caffeinate", "power"]
-            ),
-            SettingsEntry(
-                page: .general,
-                id: "updates",
-                words: ["Updates", "Check for updates automatically", "version"]
-            ),
-            SettingsEntry(page: .appearance, id: "theme", words: ["Theme", "Darcula", "colours", "dark"]),
-            SettingsEntry(page: .appearance, id: "uiSize", words: ["Interface font size", "Geist", "fonts"]),
-            SettingsEntry(
-                page: .appearance,
-                id: "font",
-                words: ["Terminal font", "Monospaced fonts", "JetBrains Mono"]
-            ),
-            SettingsEntry(page: .appearance, id: "termSize", words: ["Terminal font size", "fonts"]),
-            SettingsEntry(page: .terminal, id: "shell", words: ["Shell", "Login shell", "zsh", "bash", "fish"]),
-            SettingsEntry(page: .terminal, id: "scrollback", words: ["Scrollback", "lines per pane"]),
-            SettingsEntry(page: .terminal, id: "cursor", words: ["Cursor", "Block", "Bar", "Underline"]),
-            SettingsEntry(page: .terminal, id: "option", words: ["Option key", "Meta", "Alt", "⌥"]),
-            SettingsEntry(page: .terminal, id: "copy", words: ["Copy on select", "clipboard"]),
-            SettingsEntry(page: .agents, id: "claude", words: ["claude", "Programs", "PATH", "Choose"]),
-            SettingsEntry(
-                page: .agents,
-                id: "statusLine",
-                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", "claude"]
-            ),
-            SettingsEntry(
-                page: .agents,
-                id: "statusLineShow",
-                words: ["Show", "Model", "Effort", "Context", "5h / week limits", "Cost", "status line"]
-            ),
-            SettingsEntry(
-                page: .agents,
-                id: "notifyWait",
-                words: ["Notify", "notifications", "When an agent needs you"]
-            ),
-            SettingsEntry(
-                page: .agents,
-                id: "notifyDone",
-                words: ["Notify", "notifications", "When an agent finishes"]
-            ),
-            SettingsEntry(
-                page: .agents,
-                id: "dock",
-                words: ["Dock", "badge", "Count agents that need you on the Dock icon"]
-            ),
-            SettingsEntry(
-                page: .git,
-                id: "worktrees",
-                words: ["Location", "Worktrees folder", "workspaces", "~/.drakkar/worktrees"]
-            ),
-            SettingsEntry(
-                page: .git,
-                id: "branchTypes",
-                words: ["Branch types", "feature", "fix", "chore", "branch"]
-            ),
-            SettingsEntry(
-                page: .git,
-                id: "agentWorkspaces",
-                words: ["Agent workspaces", "Agents can create workspaces", "MCP", "tools"]
-            ),
-            SettingsEntry(
-                page: .git,
-                id: "deleteBranch",
-                words: ["Delete workspace", "Delete its branch when it is merged"]
-            ),
-            SettingsEntry(
-                page: .git,
-                id: "projects",
-                words: ["Projects", "Workspace settings", "setup", "teardown", "copy", "workspace.json"]
-            ),
-            SettingsEntry(page: .git, id: "fetch", words: ["Fetch", "Fetch from remotes", "git"]),
-            SettingsEntry(page: .git, id: "review", words: ["Open files as", "Diff", "Final code", "review"]),
-            SettingsEntry(
-                page: .keymap,
-                id: "layout",
-                words: ["Keyboard layout", "Shortcuts follow the key, not the letter"]
-            ),
-        ]
-        + Keymap.commands.map {
-            SettingsEntry(page: .keymap, id: "key." + $0.id, words: [$0.name, $0.defaultKeys, "shortcut"])
-        }
-        + languageEntries
-
-    /// The built-in language servers by name, extensions and binary, plus the page itself.
-    private static var languageEntries: [SettingsEntry] {
-        let page = SettingsEntry(
-            page: .languages,
-            id: "lsp",
-            words: ["Languages", "Language servers", "LSP", "lsp.json", "Check again", "Install in terminal"]
-        )
-        let servers = LanguageServerCatalog.entries(builtIn: BuiltInLanguageServers.file, user: nil).map { entry in
-            SettingsEntry(
-                page: .languages,
-                id: "lang." + entry.language,
-                words: [LanguageServerCatalog.name(of: entry.language)] + (entry.config.extensions ?? [])
-                    + (entry.config.command?.prefix(1) ?? [])
-            )
-        }
-        return [page] + servers
-    }
-
-    /// Entries whose words contain `query`, ignoring case; every entry for an empty query.
-    static func matches(_ query: String) -> [SettingsEntry] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return entries }
-        return entries.filter { entry in entry.words.contains { $0.localizedCaseInsensitiveContains(needle) } }
-    }
-}
-
 /// State of the Settings window: page, search, open dropdown, the shortcut being recorded.
 @Observable
 package final class SettingsModel {
@@ -182,6 +45,8 @@ package final class SettingsModel {
     package var query = "" {
         didSet { followSearch() }
     }
+    /// The rows that match `query`; every row without a search.
+    private(set) var results = SettingsCatalog.entries
     /// Text in the search field over the shortcuts.
     var keymapQuery = ""
     /// The dropdown that is open, by row id.
@@ -305,29 +170,44 @@ package final class SettingsModel {
 
     /// Pages in the list: all of them, or the ones with a match while searching.
     var visiblePages: [SettingsPage] {
-        let pages = Set(SettingsCatalog.matches(query).map(\.page))
-        return SettingsPage.allCases.filter { pages.contains($0) }
+        SettingsPage.allCases.filter { page in results.contains { $0.page == page } }
     }
 
     /// Matches on `page` while searching, `nil` without a search.
     func matchCount(on page: SettingsPage) -> Int? {
         guard isSearching else { return nil }
-        return SettingsCatalog.matches(query).count { $0.page == page }
+        return results.count { $0.page == page }
     }
 
     var isSearching: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// True when the row matches the search, to highlight it.
-    func isHighlighted(_ id: String) -> Bool {
-        isSearching && SettingsCatalog.matches(query).contains { $0.id == id }
+    /// True while searching finds nothing on any page.
+    var hasNoMatch: Bool {
+        isSearching && results.isEmpty
     }
 
-    /// Shows a page with matches when the one shown has none.
+    /// True when the row matches the search, to highlight it.
+    func isHighlighted(_ id: String) -> Bool {
+        isSearching && results.contains { $0.id == id }
+    }
+
+    func isHighlighted(_ key: SettingsKey) -> Bool {
+        isHighlighted(key.rawValue)
+    }
+
+    /// The first matching row of the page shown, to scroll to; `nil` without a search.
+    var firstMatchOnPage: String? {
+        guard isSearching else { return nil }
+        return results.first { $0.page == page }?.id
+    }
+
+    /// Finds the rows for the new query and shows a page with matches when the one shown has none.
     private func followSearch() {
-        let pages = visiblePages
-        if let first = pages.first, !pages.contains(page) { page = first }
+        results = SettingsCatalog.matches(query)
+        let shown = SettingsCatalog.page(for: results, current: page)
+        if shown != page { show(shown) }
     }
 
     /// Switches the page and closes what was open on the old one.

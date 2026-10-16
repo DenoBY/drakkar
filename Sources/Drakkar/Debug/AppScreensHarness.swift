@@ -10,7 +10,8 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
-/// agents, git, languages, keymap), settings-select, settings-recording, settings-search,
+/// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
+/// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-statusline (Agents with the Drakkar status line chosen),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
@@ -218,7 +219,7 @@ final class AppScreensHarness {
             screens.openSettings(page: "agents")
         case "settings-search":
             screens.openSettings(page: "general")
-            model.query = "font"
+            model.query = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "font"
         case "settings-installing":
             let config = #"{"servers": {"ruby": {"command": ["bundle", "exec", "ruby-lsp"]}}}"#
             FileManager.default.createFile(
