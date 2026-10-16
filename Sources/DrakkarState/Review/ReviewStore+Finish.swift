@@ -396,7 +396,7 @@ extension ReviewStore {
             )
             return false
         }
-        return await executeRemoval(steps, of: workspace, snapshot: removal.snapshot)
+        return await executeRemoval(steps, of: workspace, snapshot: removal.snapshot, choice: choice)
     }
 
     /// What changed in a workspace since a dialog read it, `nil` when nothing did.

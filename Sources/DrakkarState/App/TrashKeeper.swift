@@ -130,7 +130,12 @@ extension AppStore {
         guard let kept = trash.takeForUndo(batch) else { return nil }
         let failures = await services.worktrees.restore(kept.records)
         // A link missing a member would only show as broken; its members stay ordinary workspaces then.
-        if let link = kept.link, failures.isEmpty {
+        // A member erased instead of trashed, such as one on another volume, is as missing as one that
+        // failed to come back.
+        let restored = Set(kept.records.map { PathKey.normalized($0.original) })
+        if let link = kept.link, failures.isEmpty,
+            link.members.allSatisfy({ restored.contains(PathKey.normalized($0.worktree)) })
+        {
             addLink(link)
             for member in link.members {
                 do {
