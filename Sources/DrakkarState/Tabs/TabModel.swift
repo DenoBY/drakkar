@@ -225,6 +225,8 @@ package final class WorkspaceModel: Identifiable {
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
     /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
+    ///
+    /// An agent's copy gets it against its parent's branch from ``ProjectStore/refreshBusy()``.
     package internal(set) var commitsAhead: Int?
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
@@ -311,6 +313,7 @@ package final class WorkspaceModel: Identifiable {
             work: CopyWork(
                 uncommitted: uncommittedCount,
                 uniqueCommits: uniqueCommits,
+                commitsAhead: commitsAhead,
                 additions: additions,
                 deletions: deletions
             )

@@ -218,7 +218,8 @@ struct BusyCopyTests {
         harness.occupancy.reasons.withLock { $0[working] = [.claudeLock(alive: true)] }
         let project = await harness.open()
         let copies = project.agentWorktrees(of: project.main)
-        #expect(copies.allSatisfy { $0.busyReasons == nil })
+        // The refresh that listed the copies checked them.
+        #expect(copies.map(\.busyReasons) == [[.claudeLock(alive: true)], []])
         project.addTab(in: tabbed, kind: .shell, start: nil)
 
         await project.refreshBusy()

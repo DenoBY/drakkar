@@ -123,13 +123,35 @@ package struct CLIGitClient: GitClient {
         in repository: URL
     ) async throws -> [FileDiff] {
         let format = GitOutput.unifiedDiffArguments(contextLines: contextLines)
-        let arguments = try await diffArguments(target, format: format, in: repository)
-        return GitParser.unifiedDiff(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
+        return GitParser.unifiedDiff(try await diffOutput(target, format: format, paths: paths, in: repository))
     }
 
     package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
-        let arguments = try await diffArguments(target, format: GitOutput.numstatArguments, in: repository)
-        return GitParser.numstat(try await git(arguments + Self.pathspec(paths), in: repository).stdoutText)
+        GitParser.numstat(
+            try await diffOutput(target, format: GitOutput.numstatArguments, paths: paths, in: repository)
+        )
+    }
+
+    /// Runs the diff of `target`.
+    ///
+    /// `--merge-base` refuses a base that shares several merge bases with `HEAD` (criss-cross merges);
+    /// the diff then starts at the one `git merge-base` picks, as `git diff base...HEAD` does.
+    private func diffOutput(
+        _ target: DiffTarget,
+        format: [String],
+        paths: [String],
+        in repository: URL
+    ) async throws -> String {
+        let arguments = try await diffArguments(target, format: format, in: repository)
+        do {
+            return try await git(arguments + Self.pathspec(paths), in: repository).stdoutText
+        } catch GitError.commandFailed(let command, let status, let message)
+            where message.contains("multiple merge bases")
+        {
+            guard case .sinceMergeBase(let base) = target, let fork = try await mergeBase(base, "HEAD", in: repository)
+            else { throw GitError.commandFailed(command: command, status: status, message: message) }
+            return try await git(["diff"] + format + [fork] + Self.pathspec(paths), in: repository).stdoutText
+        }
     }
 
     /// The diff command for `target` with `format` options, without paths.

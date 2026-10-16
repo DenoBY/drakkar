@@ -291,9 +291,8 @@ struct QuitCopiesTests {
         let project = await harness.open()
         project.addTab(in: tabbed, kind: .shell, start: nil)
         #expect(harness.store.hasAgentCopies)
-        // Nothing is known before the check.
-        #expect(harness.store.workingCopies.isEmpty)
-        #expect(!harness.store.shouldConfirmQuit)
+        // The refresh that listed the copies checked them.
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a"])
 
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a"])

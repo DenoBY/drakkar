@@ -8,6 +8,9 @@ package struct StayingCopy: Hashable {
     package enum Reason: Hashable {
         /// An agent, a process or a Drakkar tab works there.
         case inUse
+        /// A live Claude process or another tool keeps it locked: `locked by claude (pid 412)`,
+        /// `locked: <its reason>`. A lock whose Claude process is gone does not keep it.
+        case locked(String)
         /// It holds what its parent lacks: lines, uncommitted files or commits.
         case work(additions: Int, deletions: Int, uncommitted: Int, commits: Int)
     }
@@ -38,14 +41,25 @@ package struct CopyCleanupPlan {
 private enum CleanupVerdict {
     case clean(head: String)
     case inUse
+    case locked(String)
     case work(commits: Int)
+}
+
+/// What became of one copy Clean up was to remove.
+private enum CleanupOutcome {
+    case removed
+    /// It changed, got busy or left the row since the confirmation.
+    case changed
+    /// Git or the trash refused; the reason as it said.
+    case failed(String)
 }
 
 extension ProjectStore {
     // MARK: - Clean up
 
     /// The copies under `parentPath` that hold nothing their parent lacks and that nothing uses, as the
-    /// last check of the group saw them; `nil` before any was checked (``refreshBusy()``).
+    /// last check of the group saw them; `nil` before any was checked (``refreshBusy()``, which a refresh
+    /// runs for copies it lists first).
     ///
     /// Clean up reads them again before it asks and before each goes.
     package func cleanCopyCount(under parentPath: URL) -> Int? {
@@ -55,10 +69,13 @@ extension ProjectStore {
     }
 
     /// True when the last check found `copy` clean and unused: no uncommitted files, no commits or
-    /// lines its parent lacks, no process, lock or tab there.
+    /// lines its parent lacks, no process, live lock or tab there.
+    ///
+    /// A copy whose commits only another branch holds, such as a pushed one, is not clean: Clean up
+    /// would keep it.
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
-        copy.busyReasons != nil && copy.uncommittedCount == 0 && !copy.isBusy && copy.copyState == .clean
-            && tabs(for: copy).isEmpty
+        copy.busyReasons != nil && copy.uncommittedCount == 0 && copy.commitsAhead == 0 && !copy.isBusy
+            && copy.copyState == .clean && tabs(for: copy).isEmpty
     }
 
     /// Reads every copy under `parentPath` afresh and splits them into those Clean up removes and those
@@ -81,24 +98,72 @@ extension ProjectStore {
                 going.append(CopyCleanupPlan.Going(copy: copy, head: head))
             case .inUse:
                 staying.append(StayingCopy(name: copy.folderName, reason: .inUse))
+            case .locked(let note):
+                staying.append(StayingCopy(name: copy.folderName, reason: .locked(note)))
             case .work(let commits):
                 let reason = StayingCopy.Reason.work(
                     additions: copy.additions,
                     deletions: copy.deletions,
                     uncommitted: copy.uncommittedCount ?? 0,
-                    commits: max(commits, copy.uniqueCommits ?? 0)
+                    commits: max(commits, copy.uniqueCommits ?? 0, copy.commitsAhead ?? 0)
                 )
                 staying.append(StayingCopy(name: copy.folderName, reason: reason))
             }
         }
         if going.isEmpty {
-            notice = .done(title: "No clean agent worktrees", detail: "Each one holds work or is in use.")
+            let detail = Self.whyStaying(staying, parentBranch: parentBranch)
+            notice = .done(title: "No clean agent worktrees", detail: detail)
         }
         return CopyCleanupPlan(parentPath: parentPath, parentBranch: parentBranch, going: going, staying: staying)
     }
 
+    /// `editor-fixes-test: 21 commits not in main; agent-a1: locked by claude (pid 412).` for the copies
+    /// that stay, the first three named.
+    private static func whyStaying(_ staying: [StayingCopy], parentBranch: String) -> String {
+        guard !staying.isEmpty else { return "Each one holds work or is in use." }
+        let shown = 3
+        var parts = staying.prefix(shown).map { "\($0.name): \(why($0.reason, parentBranch: parentBranch))" }
+        if staying.count > shown { parts.append("\(staying.count - shown) more") }
+        return parts.joined(separator: "; ") + "."
+    }
+
+    private static func why(_ reason: StayingCopy.Reason, parentBranch: String) -> String {
+        func plural(_ count: Int, _ one: String, _ many: String) -> String {
+            count == 1 ? "1 \(one)" : "\(count) \(many)"
+        }
+        switch reason {
+        case .inUse:
+            return "in use"
+        case .locked(let note):
+            return note
+        case .work(let additions, let deletions, let uncommitted, let commits):
+            if uncommitted > 0 { return plural(uncommitted, "uncommitted file", "uncommitted files") }
+            if commits > 0 { return plural(commits, "commit", "commits") + " not in \(parentBranch)" }
+            return "+\(additions) −\(deletions) not in \(parentBranch)"
+        }
+    }
+
+    /// What a live lock on `copy` says, from the last check; `nil` when no live lock holds it.
+    ///
+    /// A Claude lock whose process is gone is left out: removal clears it.
+    private func lockNote(of copy: WorkspaceModel) -> String? {
+        for reason in copy.busyReasons ?? [] {
+            switch reason {
+            case .claudeLock(alive: true):
+                if case .claude(_, _, let pid, _) = copy.lock { return "locked by claude (pid \(pid))" }
+                return "locked by claude"
+            case .foreignLock(let text):
+                return text.isEmpty ? "locked" : "locked: \(text)"
+            case .process, .drakkarTab, .claudeLock(alive: false):
+                continue
+            }
+        }
+        return nil
+    }
+
     /// Reads whether `copy` is clean against `parentBranch` and free.
     private func verdict(on copy: WorkspaceModel, parentBranch: String) async -> CleanupVerdict {
+        if let note = lockNote(of: copy) { return .locked(note) }
         if isInUse(copy) { return .inUse }
         guard looksClean(copy) else { return .work(commits: 0) }
         let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
@@ -133,7 +198,8 @@ extension ProjectStore {
     /// for 2 minutes; a copy that changed since the confirmation stays.
     ///
     /// Each copy is read again right before it goes (GIT-4). Its branch is deleted at the purge with
-    /// `-d` only, which keeps any commit no other branch holds.
+    /// `-d` only, which keeps any commit no other branch holds. A copy git or the trash refused is
+    /// named in the notice with the reason.
     package func runCleanup(_ plan: CopyCleanupPlan) async {
         guard let app, !plan.going.isEmpty, !isCleaningCopies else { return }
         isCleaningCopies = true
@@ -141,16 +207,22 @@ extension ProjectStore {
         let batch = UUID()
         var removed = 0
         var changed: [String] = []
+        var failed: [String] = []
         for going in plan.going {
-            if await trashIfStillClean(going, plan: plan, batch: batch, app: app) {
+            switch await trashIfStillClean(going, plan: plan, batch: batch, app: app) {
+            case .removed:
                 removed += 1
-            } else {
+            case .changed:
                 changed.append(going.copy.folderName)
+            case .failed(let reason):
+                failed.append("\(going.copy.folderName) not deleted: \(reason)")
             }
         }
         if removed > 0 { noteWorkspaceRemoved() }
         await refreshGit()
-        let detail = changed.isEmpty ? nil : "Changed since, so they stay: " + changed.joined(separator: ", ") + "."
+        var details = failed
+        if !changed.isEmpty { details.append("Changed since, so they stay: " + changed.joined(separator: ", ") + ".") }
+        let detail = details.isEmpty ? nil : details.joined(separator: " ")
         guard removed > 0 else {
             notice = .failure(title: "No agent worktrees deleted", detail: detail ?? "")
             return
@@ -164,17 +236,17 @@ extension ProjectStore {
     }
 
     /// Reads `going` again as Delete would and moves it to the trash when it is still as the
-    /// confirmation saw it; false when it changed, got busy or could not be removed.
+    /// confirmation saw it; a Claude lock whose process is gone is cleared first.
     private func trashIfStillClean(
         _ going: CopyCleanupPlan.Going,
         plan: CopyCleanupPlan,
         batch: UUID,
         app: AppStore
-    ) async -> Bool {
+    ) async -> CleanupOutcome {
         let copy = going.copy
         let key = PathKey.normalized(copy.path)
         // A Delete of the user's on the same copy has it already.
-        guard finishingByUser.insert(key).inserted else { return false }
+        guard finishingByUser.insert(key).inserted else { return .changed }
         defer { finishingByUser.remove(key) }
         let snapshot: RemovalSnapshot
         do {
@@ -182,7 +254,7 @@ extension ProjectStore {
                 .snapshot(of: copy.path, mergedTip: nil)
         } catch {
             Self.log.error("Reading a copy for Clean up failed: \(String(describing: error), privacy: .private)")
-            return false
+            return .failed(String(describing: error))
         }
         // Re-check after await: an agent may have committed, changed files or started working there
         // since the confirmation, or the copy may have left the row.
@@ -191,7 +263,7 @@ extension ProjectStore {
             member.branch == nil ? member.uniqueCommits == 0 : member.mergedIntoBase,
             agentWorktrees[plan.parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy),
             case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged))
-        else { return false }
+        else { return .changed }
         let result = await services.worktrees.remove(
             plan: steps,
             in: project.root,
@@ -199,6 +271,11 @@ extension ProjectStore {
             trash: TrashRequest(root: worktreeLayout?.root, batch: batch)
         )
         app.trash.keep(result.trashed, batch: batch)
-        return !result.stopped
+        guard result.stopped else { return .removed }
+        let reason = result.steps.lazy.compactMap { done -> String? in
+            guard !done.step.continuesOnFailure, case .failed(let reason) = done.outcome else { return nil }
+            return reason
+        }.first
+        return .failed(reason ?? "git stopped the removal")
     }
 }
