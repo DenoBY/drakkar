@@ -61,8 +61,8 @@ final class FlowNoticeStack {
                 }
             )
         }
-        let mark: NoticeView.Mark = notice.isProblem ? .dot(.error) : .agent(notice.agent.mark)
-        let view = NoticeView(mark: mark, title: notice.title, detail: notice.detail, links: links)
+        // A follow-up about a failed Allow or Undo keeps the agent's mark (board v182, picture 2).
+        let view = NoticeView(mark: .agent(notice.agent.mark), title: notice.title, detail: notice.detail, links: links)
         view.pausesOnHover = true
         view.onClose = { [weak flows] in flows?.dismissNotice(id: notice.id) }
         return view

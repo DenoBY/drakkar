@@ -369,6 +369,26 @@ struct FlowStoreApprovalTests {
         await recorder.stop()
     }
 
+    @Test("A command turned on by hand waits for Allow again, changed outside Drakkar")
+    func turnedOnByHand() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        var off = tests
+        off.enabled = false
+        try await fixture.store.saveLine(off, in: "default", approvedByUser: true)
+        #expect(await eventually { await recorder.last?.flow("default")?.line("tests-pass")?.enabled == false })
+        #expect(await recorder.last?.awaitingApproval.isEmpty == true)
+
+        var on = off
+        on.enabled = true
+        try fixture.temp.write(FlowFile.serialize(on), to: "flows/default/tests-pass.md")
+        fixture.touch("default/tests-pass.md")
+        #expect(await eventually { await recorder.last?.isAwaitingApproval("tests-pass", in: "default") == true })
+        #expect(await recorder.last?.changedBy[FlowLineRef(flow: "default", line: "tests-pass")] == nil)
+        await recorder.stop()
+    }
+
     @Test("A flow whose flow.json is broken is not changed until it is fixed")
     func brokenManifest() async throws {
         let fixture = try Fixture()

@@ -60,11 +60,7 @@ final class FlowCheckRunner {
 
     private func target(of request: FlowCheckRequest) -> Target? {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
-            let line = app.flows.runnableLine(
-                request.line,
-                inFlow: request.flow,
-                forProject: place.project.project.root
-            )
+            let line = app.flows.runnableLine(request.line, inFlow: request.flow)
         else { return nil }
         let folder = place.tab.workspacePath
         return Target(line: line, folder: folder, folders: [folder] + place.project.linkedDirectories(of: place.tab))

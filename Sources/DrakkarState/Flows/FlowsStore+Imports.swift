@@ -11,8 +11,7 @@ extension FlowsStore {
 
     /// The imported plugins `flow` links into its projects next to its own.
     func pluginLinks(of flow: Flow) -> [FlowPluginLink] {
-        guard let imports else { return [] }
-        return FlowsPage.pluginLinks(of: flow, imported: importedPlugins, folder: imports.folder(of:))
+        FlowsPage.pluginLinks(of: flow, imported: importedPlugins)
     }
 
     // MARK: - Plugins

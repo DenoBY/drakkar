@@ -13,7 +13,7 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
     /// The agent that made the change; the notice shows its mark.
     package let agent: AgentKind
     package let title: String
-    /// `claude in drakkar · main`, with the flow and `waits for you` first for a line waiting for Allow.
+    /// `claude in drakkar · main`; `look at it again` on a follow-up.
     package let detail: String
     /// The flow Show opens, by slug.
     package let flow: String
@@ -178,13 +178,18 @@ extension FlowsStore {
         Self.noticeLog.error(
             "Flow notice \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
         )
-        let problem = FlowsPage.problem(error, action: action, line: notice.line ?? "", flowsFolder: nil)
+        let title: String
+        if case FlowStoreError.changedSince = error {
+            title = "Couldn’t \(action): it changed since" + (action == "allow" ? " it was shown" : "")
+        } else {
+            title = FlowsPage.problem(error, action: action, line: notice.line ?? "", flowsFolder: nil).text
+        }
         show(
             FlowNotice(
                 windowID: notice.windowID,
                 agent: notice.agent,
-                title: problem.text,
-                detail: notice.title,
+                title: title,
+                detail: "look at it again",
                 flow: notice.flow,
                 line: notice.line,
                 isProblem: true

@@ -102,9 +102,9 @@ struct FlowToolBrokerTests {
         let notice = try #require(fixture.flows.notices.first)
         #expect(notice.title == "claude added a check · echo hi")
         // The workspace's name, not the tab's title.
-        #expect(notice.detail == "Default · waits for you · claude in project · \(fixture.project.mainName)")
+        #expect(notice.detail == "claude in project · \(fixture.project.mainName)")
         #expect(notice.awaitsAllow && notice.line == "say-hi" && notice.flow == "default")
-        #expect(notice.agent == .claude && notice.detail.contains("· claude in "))
+        #expect(notice.agent == .claude && notice.detail.hasPrefix("claude in "))
         let author = fixture.flows.waitingAuthor(of: "say-hi", in: "default")
         #expect(author == "claude")
         #expect(FlowsPage.waitingText(author: author) == "added by claude · waiting for Allow")
@@ -136,7 +136,7 @@ struct FlowToolBrokerTests {
         )
         #expect(!model.isError, "\(model.text)")
         let changed = try #require(fixture.flows.notices.last)
-        #expect(changed.title == "Strict review · Reviewer now on Opus")
+        #expect(changed.title == "claude changed a role · Reviewer")
         guard case .role(let role) = fixture.flows.flow("strict")?.line("reviewer")?.kind else {
             Issue.record("not a role")
             return
@@ -147,6 +147,7 @@ struct FlowToolBrokerTests {
 
         _ = await fixture.call(FlowMCPTools.flowLineDelete, ["flow": "strict", "id": "reviewer"])
         #expect(fixture.flows.flow("strict")?.lines.isEmpty == true)
+        #expect(fixture.flows.notices.last?.title == "claude removed a role · Reviewer")
         await fixture.flows.undo(try #require(fixture.flows.notices.last))
         #expect(fixture.flows.flow("strict")?.line("reviewer") == Self.reviewer)
     }
@@ -156,15 +157,17 @@ struct FlowToolBrokerTests {
         let fixture = try await fixture()
         let created = await fixture.call(FlowMCPTools.flowSave, ["action": "create", "name": "Docs only"])
         #expect(!created.isError, "\(created.text)")
-        #expect(fixture.flows.notices.last?.title == "New flow · Docs only")
+        #expect(fixture.flows.notices.last?.title == "claude created a flow · Docs only")
         #expect(fixture.flows.flow("docs-only") != nil)
 
         _ = await fixture.call(FlowMCPTools.flowSave, ["action": "rename", "flow": "strict", "name": "Careful"])
-        #expect(fixture.flows.notices.last?.title == "Careful · renamed from Strict review")
+        #expect(fixture.flows.notices.last?.title == "claude renamed a flow · Careful")
         await fixture.flows.undo(try #require(fixture.flows.notices.last))
         #expect(fixture.flows.flow("strict")?.name == "Strict review")
 
-        await fixture.flows.undo(try #require(fixture.flows.notices.first { $0.title == "New flow · Docs only" }))
+        await fixture.flows.undo(
+            try #require(fixture.flows.notices.first { $0.title == "claude created a flow · Docs only" })
+        )
         #expect(fixture.flows.flow("docs-only") == nil)
 
         let names = Set(await fixture.tools.tools().map(\.name))
@@ -186,7 +189,8 @@ struct FlowToolBrokerTests {
         await fixture.flows.allow(first)
         #expect(fixture.flows.isAwaitingApproval("say-hi", in: "default"))
         let problem = try #require(fixture.flows.notices.last)
-        #expect(problem.isProblem && problem.title.hasPrefix("Couldn’t allow: it changed since"))
+        #expect(problem.isProblem && problem.title == "Couldn’t allow: it changed since it was shown")
+        #expect(problem.detail == "look at it again" && problem.agent == .claude)
         #expect(!problem.awaitsAllow && problem.change == nil)
     }
 
@@ -201,7 +205,17 @@ struct FlowToolBrokerTests {
 
         await fixture.flows.undo(changed)
         #expect(fixture.flows.flow("strict")?.line("reviewer") == edited)
-        #expect(fixture.flows.notices.last?.title.hasPrefix("Couldn’t undo: it changed since") == true)
+        #expect(fixture.flows.notices.last?.title == "Couldn’t undo: it changed since")
+    }
+
+    @Test("An agent cannot turn on or change a plugin line: that waits for the user")
+    func pluginLines() async throws {
+        let fixture = try await fixture()
+        let plugin = FlowLine(id: "team", title: "team", enabled: false, kind: .plugin(name: "team"))
+        try await fixture.flows.saveLine(plugin, in: "default", approvedByUser: true)
+        let result = await fixture.call(FlowMCPTools.flowLineSave, ["id": "team", "enabled": .bool(true)])
+        #expect(result.isError && result.text.contains("Plugin lines are changed only by the user"))
+        #expect(fixture.flows.flow("default")?.line("team") == plugin)
     }
 
     @Test("An agent turning on an allowed command makes it wait for Allow again")

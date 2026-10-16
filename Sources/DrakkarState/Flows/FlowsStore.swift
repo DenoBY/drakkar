@@ -265,15 +265,15 @@ package final class FlowsStore {
 
     // MARK: - Checks
 
-    /// Line `id` of `flow` when it may run now in the project at `root`: the project follows that
-    /// flow, and the line is enabled and not waiting for the user's Allow.
+    /// Line `id` of `flow` when it may run now: it is enabled and not waiting for the user's Allow.
     ///
-    /// Asked on every check, so turning a line off or changing its command stops it at once, before
-    /// the plugins are rebuilt.
-    func runnableLine(_ id: String, inFlow flow: String, forProject root: URL) -> FlowLine? {
-        guard let current = self.flow(forProject: root), current.slug == flow, let line = current.line(id),
-            line.enabled, !isAwaitingApproval(id, in: flow)
-        else { return nil }
+    /// `flow` comes from the hook's URL: a running session keeps the flow it started with until
+    /// claude restarts, even after its project moves to another flow. Asked on every check, so
+    /// turning a line off or changing its command stops it at once, before the plugins are rebuilt.
+    func runnableLine(_ id: String, inFlow flow: String) -> FlowLine? {
+        guard let line = self.flow(flow)?.line(id), line.enabled, !isAwaitingApproval(id, in: flow) else {
+            return nil
+        }
         return line
     }
 

@@ -120,6 +120,12 @@ final class FlowToolBroker {
         }
         let flow = try resolve(parsed.flow, for: caller)
         let existing = parsed.id.flatMap(flow.line(_:))
+        if case .plugin = existing?.kind {
+            // Turning a plugin line on links code into projects; that waits for the user's Allow.
+            throw FlowToolArgumentError(
+                "Plugin lines are changed only by the user, in Settings › Flows: ask the user to do it there."
+            )
+        }
         let id: String
         if let given = parsed.id {
             guard FlowSlug.isValid(given) else {
@@ -148,13 +154,7 @@ final class FlowToolBroker {
         }
         let waiting = flows.isAwaitingApproval(id, in: flow.slug)
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing, written: line), by: caller.agent)
-        let title = FlowChangeText.lineTitle(
-            line,
-            previous: existing,
-            flow: flow,
-            waiting: waiting,
-            agent: caller.agent
-        )
+        let title = FlowChangeText.lineTitle(line, previous: existing, agent: caller.agent)
         notify(title, flow: flow, line: id, allowing: waiting ? line : nil, undo: undo, for: caller)
         let note =
             waiting
@@ -187,7 +187,7 @@ final class FlowToolBroker {
         }
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: line, written: nil), by: caller.agent)
         notify(
-            "\(flow.name) · \(FlowChangeText.name(of: line)) removed",
+            FlowChangeText.title(caller.agent, "removed", line: line),
             flow: flow,
             line: id,
             undo: undo,
@@ -228,10 +228,11 @@ final class FlowToolBroker {
         let title: String
         if let source, parsed.action == .rename {
             undo = flows.remember(.renamedFlow(slug, previous: source.name, written: flow.name), by: caller.agent)
-            title = "\(flow.name) · renamed from \(source.name)"
+            title = "\(caller.agent.name) renamed a flow · \(flow.name)"
         } else {
             undo = flows.remember(.createdFlow(slug, lines: flow.lines), by: caller.agent)
-            title = "New flow · \(flow.name)"
+            let verb = parsed.action == .duplicate ? "duplicated" : "created"
+            title = "\(caller.agent.name) \(verb) a flow · \(flow.name)"
         }
         notify(title, flow: flow, undo: undo, for: caller)
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["flow": .string(slug), "name": .string(flow.name)]))
@@ -273,7 +274,7 @@ final class FlowToolBroker {
                 windowID: window.id,
                 agent: caller.agent,
                 title: title,
-                detail: allowing == nil ? place : "\(flow.name) · waits for you · \(place)",
+                detail: place,
                 flow: flow.slug,
                 line: line,
                 allowing: allowing,
@@ -305,34 +306,24 @@ final class FlowToolBroker {
 
 /// The words of a flow notice.
 enum FlowChangeText {
-    /// `claude added a check · swift test`, `Strict review · Reviewer now on Opus`.
-    static func lineTitle(_ line: FlowLine, previous: FlowLine?, flow: Flow, waiting: Bool, agent: AgentKind)
-        -> String
-    {
-        guard let previous else { return "\(agent.name) added a \(noun(of: line)) · \(subject(of: line))" }
-        if waiting { return "\(agent.name) changed a \(noun(of: line)) · \(subject(of: line))" }
-        return "\(flow.name) · \(change(from: previous, to: line))"
+    /// `<agent> <verb> a <kind> · <name>`: `claude added a check · swift test`,
+    /// `claude changed a role · Reviewer`, `claude turned off a rule · Plan first`.
+    static func lineTitle(_ line: FlowLine, previous: FlowLine?, agent: AgentKind) -> String {
+        guard let previous else { return title(agent, "added", line: line) }
+        var switched = previous
+        switched.enabled = line.enabled
+        if switched == line { return title(agent, line.enabled ? "turned on" : "turned off", line: line) }
+        return title(agent, "changed", line: line)
+    }
+
+    /// `<agent> <verb> a <kind> · <name>` for `line`.
+    static func title(_ agent: AgentKind, _ verb: String, line: FlowLine) -> String {
+        "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line))"
     }
 
     /// The line's title, or its id without one.
     static func name(of line: FlowLine) -> String {
         line.title.isEmpty ? line.id : line.title
-    }
-
-    private static func change(from previous: FlowLine, to line: FlowLine) -> String {
-        var switched = previous
-        switched.enabled = line.enabled
-        if switched == line { return "\(name(of: line)) turned \(line.enabled ? "on" : "off")" }
-        if case .role(var role) = previous.kind, case .role(let new) = line.kind, role.model != new.model {
-            role.model = new.model
-            var remodelled = previous
-            remodelled.kind = .role(role)
-            if remodelled == line {
-                let model = new.model == .sameAsMain ? "the main model" : FlowsPage.modelName(new.model)
-                return "\(name(of: line)) now on \(model)"
-            }
-        }
-        return "\(name(of: line)) changed"
     }
 
     private static func noun(of line: FlowLine) -> String {

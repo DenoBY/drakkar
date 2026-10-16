@@ -248,20 +248,26 @@ final class AppScreensHarness {
             NoticeView(
                 mark: .agent(AgentKind.claude.mark),
                 title: "claude added a check · swift test",
-                detail: "Mine · waits for you · claude in drakkar · fix-reattach",
+                detail: "claude in drakkar · fix-reattach",
                 links: links(true)
             ),
             NoticeView(
                 mark: .agent(AgentKind.claude.mark),
-                title: "Strict review · Reviewer now on Opus",
+                title: "claude changed a role · Reviewer",
                 detail: "claude in drakkar · main",
                 links: links(false)
             ),
             NoticeView(
                 mark: .agent(AgentKind.claude.mark),
-                title: "New flow · Docs only",
+                title: "claude created a flow · Docs only",
                 detail: "claude in drakkar · main",
                 links: links(false)
+            ),
+            NoticeView(
+                mark: .agent(AgentKind.claude.mark),
+                title: "Couldn’t allow: it changed since it was shown",
+                detail: "look at it again",
+                links: [NoticeLink("Show") {}]
             ),
         ]
         for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }

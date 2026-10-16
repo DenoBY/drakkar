@@ -400,7 +400,8 @@ package actor FileFlowStore: FlowStore {
         let slug = FlowSlug.make(from: name, taken: takenSlugs(), fallback: "flow")
         let approvals = loadedApprovals()
         for line in source.lines {
-            // Copying is the user's action: what was allowed in the source stays allowed in the copy.
+            // Copying keeps the exact approved texts, so the copy runs only what the user allowed;
+            // only the user can assign a flow to a project.
             if approvals.isApproved(line, inFlow: flow), let approval = FlowApprovals.key(for: line, inFlow: slug) {
                 try approve(approval)
             }
@@ -497,7 +498,28 @@ package actor FileFlowStore: FlowStore {
 
     private func handle(_ batch: [FileEvent]) {
         guard batch.contains(where: isOutsideChange) else { return }
+        revokeTurnedOn(from: snapshot, to: readAll())
         refresh()
+    }
+
+    /// Withdraws the Allow of every line that runs something and an edit outside Drakkar turned
+    /// from off to on, as for an agent that turns one on through the flow tools: it then waits for
+    /// Allow, `changed outside Drakkar`.
+    private func revokeTurnedOn(from before: FlowSnapshot?, to fresh: FlowSnapshot) {
+        guard let before else { return }
+        for flow in fresh.flows {
+            for line in flow.lines where line.enabled {
+                guard before.flow(flow.slug)?.line(line.id)?.enabled == false,
+                    let approval = FlowApprovals.key(for: line, inFlow: flow.slug),
+                    loadedApprovals().keys.contains(approval)
+                else { continue }
+                do {
+                    try revoke(approval)
+                } catch {
+                    Self.log.error("Withdrawing an Allow failed: \(String(describing: error), privacy: .private)")
+                }
+            }
+        }
     }
 
     /// Whether `event` may change a flow: not a hidden or temporary file, not this store's own write.

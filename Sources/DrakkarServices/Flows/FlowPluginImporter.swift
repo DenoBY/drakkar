@@ -5,9 +5,6 @@ import os
 
 /// The plugins imported into flows, the agents and skills of `~/.claude`, and Export.
 package protocol FlowPluginImports: Sendable {
-    /// The folder of the imported plugin `slug`.
-    nonisolated func folder(of slug: String) -> URL
-
     /// Every imported plugin, read from disk.
     func imported() async -> [ImportedFlowPlugin]
 
@@ -26,13 +23,13 @@ package protocol FlowPluginImports: Sendable {
     /// - Throws: `FlowPluginError.notFromGit` for a plugin from a folder.
     func stageUpdate(of slug: String) async throws(FlowPluginError) -> FlowPluginStage
 
-    /// Puts a staged plugin in its place, replacing an earlier copy.
+    /// Keeps a staged plugin as the plugin's newest copy, next to the copy projects load.
     ///
     /// - Parameters:
     ///   - stage: The staged plugin as it was shown.
     ///   - allowing: The user's Allow of what it runs, as shown.
-    /// - Returns: The plugin; without Allow, one that runs something waits for it, unless the user
-    ///   allowed exactly this before.
+    /// - Returns: The plugin; without Allow, a copy that runs something waits for it (projects keep
+    ///   loading the copy allowed before), unless the user allowed exactly this before.
     /// - Throws: `FlowPluginError`; `changedSince` when the staged files no longer match.
     func commit(_ stage: FlowPluginStage, allowing: Bool) async throws(FlowPluginError) -> ImportedFlowPlugin
 
@@ -60,12 +57,15 @@ package protocol FlowPluginImports: Sendable {
     func export(_ flow: Flow, imported: [ImportedFlowPlugin], to folder: URL) async throws(FlowPluginError)
 }
 
-/// Imported plugins under `<AppSupport>/flow-plugins/imported/<slug>/`, their sources in
-/// `flow-plugins/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
+/// Imported plugins under `<AppSupport>/flow-plugins/imported/<slug>@<version>/`, their sources and
+/// copies in `flow-plugins/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
 ///
-/// A copy never has `.git`. The Allow key is the SHA-256 of every file of the copy but Markdown
-/// (paths and bytes): hooks, `bin/`, server configs, scripts and `plugin.json`, so a changed command
-/// or script asks again while new skill text does not. Nothing in `~/.claude` is written.
+/// Every copy is a new folder, never written over: `<version>` is the start of the SHA-256 of all its
+/// files (paths and bytes, Markdown too, `.git` dropped). A plugin keeps two copies at most: the
+/// newest (`current`) and the one projects load (`loaded`, the newest the user allowed or that runs
+/// nothing), so an Update waiting for Allow never reaches a running project. The Allow key is that
+/// same hash: any changed file, a script a hook runs or a skill's `` !`command` `` included, asks
+/// again. Nothing in `~/.claude` is written.
 package actor FlowPluginImporter: FlowPluginImports {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
@@ -83,7 +83,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     private let git: any GitClient
     private let claudeHome: URL
     private var approvals: FlowApprovals?
-    private var sources: [String: FlowPluginSource]?
+    private var records: [String: Record]?
     private var cleaned = false
 
     /// Creates the importer; nothing is read or written until asked.
@@ -101,33 +101,40 @@ package actor FlowPluginImporter: FlowPluginImports {
         self.claudeHome = claudeHome
     }
 
-    nonisolated package func folder(of slug: String) -> URL {
-        root.appending(path: slug, directoryHint: .isDirectory)
+    /// The copy `name` (`<slug>@<version>`) in the imported folder.
+    private func folder(_ name: String) -> URL {
+        root.appending(path: name, directoryHint: .isDirectory)
+    }
+
+    private func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
     }
 
     // MARK: - Imported
 
     package func imported() -> [ImportedFlowPlugin] {
-        removeStaleStages()
-        return loadedSources().keys.sorted().compactMap { slug in
-            guard let source = loadedSources()[slug] else { return nil }
-            return try? plugin(slug, source: source)
+        removeUnusedCopies()
+        let records = loadedRecords()
+        return records.keys.sorted().compactMap { slug in
+            records[slug].flatMap { try? plugin(slug, record: $0) }
         }
     }
 
-    private func plugin(_ slug: String, source: FlowPluginSource) throws(FlowPluginError) -> ImportedFlowPlugin {
-        let folder = folder(of: slug)
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else {
-            throw .notImported(slug)
-        }
-        let contents = try Self.contents(of: folder)
-        let key = contents.needsAllow ? Self.allowKey(of: folder) : nil
+    private func plugin(_ slug: String, record: Record) throws(FlowPluginError) -> ImportedFlowPlugin {
+        let current = folder(record.currentName(slug))
+        guard exists(current) else { throw .notImported(slug) }
+        let contents = try Self.contents(of: current)
+        let key = contents.needsAllow ? Self.allowKey(of: current) : nil
+        let allowed = key.map { loadedApprovals().keys.contains($0) } ?? true
+        // A record from before copies had versions has one folder, loaded only once allowed.
+        let loaded = record.loaded ?? (record.current == nil && allowed ? slug : nil)
         return ImportedFlowPlugin(
             slug: slug,
-            source: source,
+            source: record.source,
             contents: contents,
             allowKey: key,
-            isAllowed: key.map { loadedApprovals().keys.contains($0) } ?? true
+            isAllowed: allowed,
+            loadedFolder: loaded.map(folder).flatMap { exists($0) ? $0 : nil }
         )
     }
 
@@ -154,7 +161,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     package func stageUpdate(of slug: String) async throws(FlowPluginError) -> FlowPluginStage {
-        guard let source = loadedSources()[slug] else { throw .notImported(slug) }
+        guard let source = loadedRecords()[slug]?.source else { throw .notImported(slug) }
         guard case .git(let url) = source else { throw .notFromGit }
         return try await clone(url, slug: slug)
     }
@@ -195,7 +202,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
                 throw FlowPluginError.reservedName(contents.name)
             }
-            if fixed == nil, let existing = loadedSources()[slug], existing != source {
+            if fixed == nil, let existing = loadedRecords()[slug]?.source, existing != source {
                 throw FlowPluginError.nameTaken(name: contents.name, source: existing.text(home: Self.home))
             }
             return FlowPluginStage(
@@ -216,20 +223,35 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard stage.id.hasPrefix(Self.stagePrefix),
             FileManager.default.fileExists(atPath: staging.path(percentEncoded: false))
         else { throw .changedSince }
-        let key = stage.contents.needsAllow ? Self.allowKey(of: staging) : nil
+        let hash = Self.allowKey(of: staging)
+        let key = stage.contents.needsAllow ? hash : nil
         guard key == stage.allowKey else { throw .changedSince }
+        let name = "\(stage.slug)@\(hash.prefix(Self.versionLength))"
         do {
-            try Self.replace(folder(of: stage.slug), with: staging)
+            if exists(folder(name)) {
+                // The same files are kept already; the copy projects load is never written over.
+                try FileManager.default.removeItem(at: staging)
+            } else {
+                try FileManager.default.moveItem(at: staging, to: folder(name))
+            }
         } catch {
             throw .writeFailed(error.localizedDescription)
         }
-        var updated = loadedSources()
-        updated[stage.slug] = stage.source
-        try save(updated)
         if allowing, let key {
             try approve(key)
         }
-        return try plugin(stage.slug, source: stage.source)
+        var record = loadedRecords()[stage.slug] ?? Record(source: stage.source)
+        record.source = stage.source
+        if record.current == nil, record.loaded == nil, let legacy = try? plugin(stage.slug, record: record) {
+            record.loaded = legacy.loadedFolder?.lastPathComponent
+        }
+        record.current = name
+        if key.map(loadedApprovals().keys.contains) ?? true {
+            record.loaded = name
+        }
+        try save(stage.slug, record)
+        removeUnusedCopies(of: stage.slug)
+        return try plugin(stage.slug, record: record)
     }
 
     package func discard(_ stage: FlowPluginStage) {
@@ -238,46 +260,59 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     package func allow(_ slug: String, as shownKey: String) throws(FlowPluginError) {
-        guard let source = loadedSources()[slug] else { throw .notImported(slug) }
-        let current = try plugin(slug, source: source)
+        guard var record = loadedRecords()[slug] else { throw .notImported(slug) }
+        let current = try plugin(slug, record: record)
         guard current.allowKey == shownKey else { throw .changedSince }
         try approve(shownKey)
+        record.current = record.currentName(slug)
+        record.loaded = record.current
+        try save(slug, record)
+        removeUnusedCopies(of: slug)
     }
 
     package func remove(_ slug: String) {
-        try? FileManager.default.removeItem(at: folder(of: slug))
-        var updated = loadedSources()
+        var updated = loadedRecords()
         guard updated.removeValue(forKey: slug) != nil else { return }
         do {
-            try save(updated)
+            try write(updated)
         } catch {
             Self.log.error("Forgetting an imported plugin failed: \(error.message, privacy: .private)")
         }
+        removeUnusedCopies(of: slug)
     }
 
     // MARK: - Files
 
-    private func loadedSources() -> [String: FlowPluginSource] {
-        if let sources { return sources }
-        var read: [String: FlowPluginSource] = [:]
+    /// The length of `<version>` in a copy's folder name, in hex digits.
+    private static let versionLength = 16
+
+    private func loadedRecords() -> [String: Record] {
+        if let records { return records }
+        var read: [String: Record] = [:]
         do {
             if let data = try JSONFile.read(sourcesFile) {
-                read = try JSONDecoder().decode(StoredSources.self, from: data).plugins
+                read = try JSONDecoder().decode(StoredRecords.self, from: data).plugins
             }
         } catch {
             Self.log.error("Unreadable list of imported plugins: \(String(describing: error), privacy: .private)")
         }
-        sources = read
+        records = read
         return read
     }
 
-    private func save(_ updated: [String: FlowPluginSource]) throws(FlowPluginError) {
+    private func save(_ slug: String, _ record: Record) throws(FlowPluginError) {
+        var updated = loadedRecords()
+        updated[slug] = record
+        try write(updated)
+    }
+
+    private func write(_ updated: [String: Record]) throws(FlowPluginError) {
         do {
-            try JSONFile.write(JSONFile.encode(StoredSources(plugins: updated), for: sourcesFile), to: sourcesFile)
+            try JSONFile.write(JSONFile.encode(StoredRecords(plugins: updated), for: sourcesFile), to: sourcesFile)
         } catch {
             throw .writeFailed(Self.reason(error))
         }
-        sources = updated
+        records = updated
     }
 
     private func loadedApprovals() -> FlowApprovals {
@@ -297,20 +332,70 @@ package actor FlowPluginImporter: FlowPluginImports {
         approvals = updated
     }
 
-    /// Removes staging folders a crash or a closed question left behind, once per launch.
-    private func removeStaleStages() {
-        guard !cleaned else { return }
-        cleaned = true
+    /// Removes copies no record keeps, of `slug` or, once per launch, of every plugin, and staging
+    /// folders a crash or a closed question left behind.
+    private func removeUnusedCopies(of slug: String? = nil) {
+        if slug == nil {
+            guard !cleaned else { return }
+            cleaned = true
+        }
+        let records = loadedRecords()
+        var kept: Set<String> = []
+        for (name, record) in records {
+            kept.insert(record.currentName(name))
+            if let loaded = record.loaded { kept.insert(loaded) }
+        }
         let items = (try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? []
-        for item in items where item.hasPrefix(Self.stagePrefix) {
-            try? FileManager.default.removeItem(at: root.appending(path: item, directoryHint: .isDirectory))
+        for item in items where !kept.contains(item) {
+            let owner = String(item.split(separator: "@", maxSplits: 1).first ?? "")
+            let stale = slug.map { owner == $0 } ?? (item.hasPrefix(Self.stagePrefix) || !item.hasPrefix("."))
+            guard stale else { continue }
+            try? FileManager.default.removeItem(at: folder(item))
         }
     }
 
-    private struct StoredSources: Codable {
+    /// What `imported.json` keeps of a plugin.
+    private struct Record: Codable, Equatable {
+        var source: FlowPluginSource
+        /// The newest copy's folder, `<slug>@<version>`; `nil` in a record from before versions,
+        /// whose one copy is the folder `<slug>`.
+        var current: String?
+        /// The copy projects load; `nil` when none was allowed.
+        var loaded: String?
+
+        init(source: FlowPluginSource, current: String? = nil, loaded: String? = nil) {
+            self.source = source
+            self.current = current
+            self.loaded = loaded
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case source, current, loaded
+        }
+
+        /// Also reads the record of a file from before versions: the source alone.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.contains(.source) else {
+                self.init(source: try FlowPluginSource(from: decoder))
+                return
+            }
+            self.init(
+                source: try container.decode(FlowPluginSource.self, forKey: .source),
+                current: try container.decodeIfPresent(String.self, forKey: .current),
+                loaded: try container.decodeIfPresent(String.self, forKey: .loaded)
+            )
+        }
+
+        func currentName(_ slug: String) -> String {
+            current ?? slug
+        }
+    }
+
+    private struct StoredRecords: Codable {
         /// Missing in a file written by hand.
-        var version: Int? = 1
-        var plugins: [String: FlowPluginSource]
+        var version: Int? = 2
+        var plugins: [String: Record]
     }
 
     // MARK: - Reading a plugin
@@ -336,6 +421,13 @@ package actor FlowPluginImporter: FlowPluginImports {
             contents.servers += FlowPluginContents.servers(from: config, kind: .lsp)
         }
         contents.binFiles = files(in: folder.appending(path: "bin", directoryHint: .isDirectory))
+        for path in files(in: folder) where path.lowercased().hasSuffix(".md") {
+            guard ["skills/", "commands/", "agents/"].contains(where: path.hasPrefix),
+                let data = data(folder, path), let text = String(data: data, encoding: .utf8),
+                let runs = FlowPluginContents.runs(markdown: text)
+            else { continue }
+            contents.runningFiles.append("\(path): \(runs)")
+        }
         return contents
     }
 
@@ -361,10 +453,12 @@ package actor FlowPluginImporter: FlowPluginImports {
         return found
     }
 
-    /// The Allow key of the plugin in `folder`: SHA-256 of every file but Markdown and `.git`, by path.
+    /// The Allow key and version of the plugin in `folder`: SHA-256 of every file but `.git`, by path.
+    ///
+    /// Markdown counts too: a hook may run a `.md` file, and a skill may run `` !`commands` ``.
     package static func allowKey(of folder: URL) -> String {
         var hasher = SHA256()
-        for path in files(in: folder) where !path.lowercased().hasSuffix(".md") {
+        for path in files(in: folder) {
             let file = folder.appending(path: path, directoryHint: .notDirectory)
             let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path(percentEncoded: false)))
             let bytes =
@@ -404,20 +498,6 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     private static func data(_ folder: URL, _ path: String) -> Data? {
         FileManager.default.contents(atPath: folder.appending(path: path).path(percentEncoded: false))
-    }
-
-    /// Puts `staging` in place of `target`; the old folder is deleted.
-    private static func replace(_ target: URL, with staging: URL) throws {
-        let from = staging.path(percentEncoded: false)
-        let to = target.path(percentEncoded: false)
-        if FileManager.default.fileExists(atPath: to) {
-            guard renamex_np(from, to, UInt32(RENAME_SWAP)) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            try? FileManager.default.removeItem(at: staging)
-        } else {
-            guard rename(from, to) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        }
     }
 
     /// The home folder without a trailing slash, for `~` in a source's text.
