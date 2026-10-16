@@ -91,6 +91,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var inventory: Inventory?
     /// Where the workspaces live with the current Settings, from the last refresh.
     @ObservationIgnored var worktreeLayout: WorktreeLayout?
+    /// The Location's folder inside the repository that `info/exclude` was seen to hold, so it is
+    /// written once and tried again after a failure.
+    @ObservationIgnored var excludedLocationFolder: String?
     @ObservationIgnored var commonDir: URL?
     @ObservationIgnored var sessionsTask: Task<Void, Never>?
     @ObservationIgnored var refreshTask: Task<Void, Never>?

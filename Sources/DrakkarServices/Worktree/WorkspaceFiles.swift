@@ -38,8 +38,8 @@ package enum WorkspaceFiles {
         try edit(excludeFile, line: excludeLine, present: excluded, isLine: isDrakkarLine)
     }
 
-    /// The line that keeps the agents' in-repository worktrees (`.claude/worktrees/`) out of git status.
-    static let claudeWorktreesLine = "/.claude/worktrees/"
+    /// The folder that holds the agents' in-repository worktrees.
+    static let claudeWorktreesFolder = ".claude/worktrees"
 
     /// Adds the `.claude/worktrees/` line to `info/exclude` unless an equivalent one is there.
     ///
@@ -49,8 +49,27 @@ package enum WorkspaceFiles {
     /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
     @concurrent
     package static func excludeClaudeWorktrees(excludeFile: URL) async throws {
-        try edit(excludeFile, line: claudeWorktreesLine, present: true) {
-            [claudeWorktreesLine, ".claude/worktrees/", "/.claude/worktrees", ".claude/worktrees"].contains($0)
+        try await excludeFolder(claudeWorktreesFolder, excludeFile: excludeFile)
+    }
+
+    /// Adds `/<folder>/` to `info/exclude` unless an equivalent line is there, so worktrees inside the
+    /// repository stay out of the main checkout's status, Files and Open file.
+    ///
+    /// Same safety as ``setExcluded(_:excludeFile:)``.
+    ///
+    /// - Parameters:
+    ///   - folder: A folder relative to the repository root, such as `.worktrees`.
+    ///   - excludeFile: The repository's `info/exclude`, which may not exist.
+    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    @concurrent
+    package static func excludeFolder(_ folder: String, excludeFile: URL) async throws {
+        let bare = folder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let equivalents: Set = [bare, "/" + bare, bare + "/", "/" + bare + "/"]
+        try edit(excludeFile, line: "/" + bare + "/", present: true) { line in
+            // A pattern's trailing spaces don't count for git; leading ones and tabs do.
+            var pattern = Substring(line)
+            while pattern.last == " " { pattern.removeLast() }
+            return equivalents.contains(String(pattern))
         }
     }
 

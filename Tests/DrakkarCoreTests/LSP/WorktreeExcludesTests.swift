@@ -18,12 +18,16 @@ struct WorktreeExcludesTests {
         #expect(globs.contains("**/.claude/worktrees/**") && globs.contains("**/.worktrees/**"))
         #expect(globs.contains("**/node_modules/**"))
 
+        // pyright's own default `**/.*` skips both folders; any list would replace it and turn off
+        // pyright's virtualenv skipping.
         let python = try #require(registry.spec(for: "python", placeholders: placeholders))
-        let exclude = python.settings?.value(atPath: "python.analysis.exclude")?.arrayValue
-        #expect(exclude?.contains("**/.claude/worktrees") == true && exclude?.contains("**/__pycache__") == true)
+        #expect(python.settings?.value(atPath: "python.analysis.exclude") == nil)
 
         let go = try #require(registry.spec(for: "go", placeholders: placeholders))
-        #expect(go.initializationOptions?["directoryFilters"]?.arrayValue?.contains("-.claude/worktrees") == true)
+        #expect(
+            go.initializationOptions?["directoryFilters"]?.arrayValue
+                == ["-**/node_modules", "-.claude/worktrees", "-.worktrees"]
+        )
 
         let rust = try #require(registry.spec(for: "rust", placeholders: placeholders))
         #expect(
@@ -52,5 +56,124 @@ struct WorktreeExcludesTests {
         )
         #expect(go.initializationOptions?["staticcheck"] == true)
         #expect(go.initializationOptions?["directoryFilters"] != nil)
+    }
+
+    @Test("intelephense settings of the user's own keep intelephense's default excludes beside the folders")
+    func intelephenseDefaultsKept() throws {
+        let user = LanguageServerConfigFile(
+            servers: ["php": LanguageServerConfig(settings: ["intelephense": ["environment": ["phpVersion": "8.2"]]])]
+        )
+        let registry = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, user])
+        let settings = try #require(registry.spec(for: "php", placeholders: placeholders)?.settings)
+        #expect(settings.value(atPath: "intelephense.environment.phpVersion") == "8.2")
+        let globs = try #require(settings.value(atPath: "intelephense.files.exclude")?.arrayValue)
+        #expect(globs.starts(with: WorktreeExcludes.intelephenseDefaults))
+        #expect(globs.contains("**/node_modules/**") && globs.contains("**/.git/**"))
+        #expect(globs.suffix(2) == ["**/.claude/worktrees/**", "**/.worktrees/**"])
+
+        let own = try spec(
+            "php",
+            LanguageServerConfig(
+                command: ["/opt/homebrew/bin/intelephense", "--stdio"],
+                settings: ["intelephense": ["files": ["exclude": ["**/cache/**"]]]]
+            )
+        )
+        #expect(
+            own.settings?.value(atPath: "intelephense.files.exclude")?.arrayValue
+                == ["**/cache/**", "**/.claude/worktrees/**", "**/.worktrees/**"]
+        )
+    }
+
+    @Test("pyright's own exclude list gains only the folders; without one it gets none")
+    func pyrightKeepsUserIntent() throws {
+        let own = try spec(
+            "python",
+            LanguageServerConfig(
+                command: ["pyright-langserver", "--stdio"],
+                settings: ["python": ["analysis": ["exclude": ["**/build"]]]]
+            )
+        )
+        #expect(
+            own.settings?.value(atPath: "python.analysis.exclude")?.arrayValue
+                == ["**/build", "**/.claude/worktrees", "**/.worktrees"]
+        )
+
+        let none = try spec(
+            "python",
+            LanguageServerConfig(
+                command: ["pyright-langserver", "--stdio"],
+                settings: ["python": ["analysis": ["typeCheckingMode": "strict"]]]
+            )
+        )
+        #expect(none.settings == ["python": ["analysis": ["typeCheckingMode": "strict"]]])
+    }
+
+    @Test("basedpyright gets the folders in the section it reads: basedpyright.analysis when the user has it")
+    func basedpyrightSection() throws {
+        let based = try spec(
+            "python",
+            LanguageServerConfig(
+                command: ["basedpyright-langserver", "--stdio"],
+                settings: ["basedpyright": ["analysis": ["typeCheckingMode": "standard"]]]
+            )
+        )
+        let settings = try #require(based.settings)
+        #expect(settings.value(atPath: "basedpyright.analysis.typeCheckingMode") == "standard")
+        #expect(
+            settings.value(atPath: "basedpyright.analysis.exclude")?.arrayValue
+                == ["**/.claude/worktrees", "**/.worktrees"]
+        )
+        #expect(settings["python"] == nil)
+
+        let plain = try spec("python", LanguageServerConfig(command: ["basedpyright-langserver", "--stdio"]))
+        #expect(
+            plain.settings?.value(atPath: "python.analysis.exclude")?.arrayValue
+                == ["**/.claude/worktrees", "**/.worktrees"]
+        )
+    }
+
+    @Test("gopls and rust-analyzer lists of the user's own keep their items and gain only the folders")
+    func userListsKept() throws {
+        let go = try spec(
+            "go",
+            LanguageServerConfig(command: ["gopls"], initializationOptions: ["directoryFilters": ["-vendor"]])
+        )
+        #expect(
+            go.initializationOptions?["directoryFilters"]?.arrayValue == [
+                "-vendor", "-.claude/worktrees", "-.worktrees",
+            ]
+        )
+
+        let rust = try spec(
+            "rust",
+            LanguageServerConfig(
+                command: ["/opt/homebrew/bin/rust-analyzer"],
+                initializationOptions: ["files": ["excludeDirs": ["target", ".worktrees"], "watcher": "client"]]
+            )
+        )
+        #expect(rust.initializationOptions?.value(atPath: "files.watcher") == "client")
+        #expect(
+            rust.initializationOptions?.value(atPath: "files.excludeDirs")?.arrayValue
+                == ["target", ".worktrees", ".claude/worktrees"]
+        )
+        #expect(rust.settings == nil)
+
+        // Settings make rust-analyzer pull its section, which replaces the initialization options.
+        let pulled = try spec(
+            "rust",
+            LanguageServerConfig(
+                command: ["rust-analyzer"],
+                settings: ["rust-analyzer": ["cargo": ["features": "all"]]]
+            )
+        )
+        #expect(pulled.settings?.value(atPath: "rust-analyzer.cargo.features") == "all")
+        #expect(
+            pulled.settings?.value(atPath: "rust-analyzer.files.excludeDirs")?.arrayValue
+                == [".claude/worktrees", ".worktrees"]
+        )
+        #expect(
+            pulled.initializationOptions?.value(atPath: "files.excludeDirs")?.arrayValue
+                == [".claude/worktrees", ".worktrees"]
+        )
     }
 }
