@@ -87,6 +87,16 @@ enum SettingsCatalog {
             SettingsEntry(page: .agents, id: "claude", words: ["claude", "Programs", "PATH", "Choose"]),
             SettingsEntry(
                 page: .agents,
+                id: "statusLine",
+                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", "claude"]
+            ),
+            SettingsEntry(
+                page: .agents,
+                id: "statusLineShow",
+                words: ["Show", "Model", "Effort", "Context", "5h / week limits", "Cost", "status line"]
+            ),
+            SettingsEntry(
+                page: .agents,
                 id: "notifyWait",
                 words: ["Notify", "notifications", "When an agent needs you"]
             ),
@@ -180,6 +190,9 @@ package final class SettingsModel {
     package var recording: String?
     /// Where `claude` is, once looked up.
     private(set) var claude: ClaudeCheck?
+    /// The command of the user's own `statusLine` in Claude Code's settings: `nil` until looked up,
+    /// an empty string when there is none.
+    private(set) var ownStatusLine: String?
 
     @ObservationIgnored let app: AppStore
     @ObservationIgnored let updates: UpdateChecker
@@ -245,6 +258,33 @@ package final class SettingsModel {
             let check = await app.locateClaude()
             claude = check
         }
+    }
+
+    /// Looks up the user's own status line again, for the Agents page.
+    func checkStatusLine() {
+        Task {
+            ownStatusLine = await app.ownStatusLine() ?? ""
+        }
+    }
+
+    /// True when Claude Code's settings name a `statusLine` command of the user's.
+    var hasOwnStatusLine: Bool {
+        !(ownStatusLine ?? "").isEmpty
+    }
+
+    /// The status line mode shown: the one chosen, or the default for the user's settings.
+    var statusLineMode: StatusLineMode {
+        settings.statusLineMode(userHasOwn: hasOwnStatusLine)
+    }
+
+    /// Uses the status line `mode`; running agents take it on their next update.
+    func useStatusLine(_ mode: StatusLineMode) {
+        update { $0.claudeStatusLine = mode }
+    }
+
+    /// Shows or hides a part of Drakkar's status line.
+    func toggle(_ segment: StatusLineSegment) {
+        update { $0.statusLineSegments[segment].toggle() }
     }
 
     /// Uses the `claude` the user picked, or the one on `PATH` for `nil`.

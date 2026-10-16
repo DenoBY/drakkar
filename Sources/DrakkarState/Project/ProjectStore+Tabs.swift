@@ -106,6 +106,7 @@ extension ProjectStore {
     func launch(_ pane: PaneModel, start: ClaudeStart?) {
         pane.exit = nil
         pane.claudeMissing = nil
+        pane.claudeStatus = nil
         pane.isInShell = false
         switch pane.kind {
         case .shell:
@@ -333,6 +334,8 @@ extension ProjectStore {
             commandFinished(in: pane)
             return
         }
+        // The meter of an agent that is gone would only mislead.
+        pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
         pane.exit = PaneExit(code: code, date: Date())
         pane.isStarting = false

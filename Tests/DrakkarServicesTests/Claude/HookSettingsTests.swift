@@ -24,9 +24,22 @@ struct HookSettingsTests {
         return handlers[0]
     }
 
-    @Test("The file holds only hooks, worktree and permissions: no statusLine or other settings")
+    @Test("Without the proxy script the file holds only hooks, worktree and permissions: the user's statusLine stays")
     func onlyHooksAndWorktree() throws {
         #expect(try settings().keys.sorted() == ["hooks", "permissions", "worktree"])
+    }
+
+    @Test("statusLine runs Drakkar's proxy, its path quoted for the shell")
+    func statusLineProxy() throws {
+        let script = URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/statusline")
+        let data = HookSettings.json(for: try endpoint(), statusLine: script)
+        let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let statusLine = try #require(file["statusLine"] as? [String: String])
+        #expect(
+            statusLine == [
+                "type": "command", "command": "'/Users/me/Library/Application Support/Drakkar/hooks/statusline'",
+            ]
+        )
     }
 
     @Test("Drakkar's MCP tools are allowed without asking, and nothing else is")
@@ -134,14 +147,20 @@ struct HookSettingsTests {
         #expect(request.contains(#"{"hook_event_name":"SessionStart"}"#))
     }
 
-    @Test("The file is written into the Application Support folder, with the worktree hook scripts")
+    @Test("The file is written into the Application Support folder, with the worktree hooks and the status line proxy")
     func writesFile() throws {
         let folder = try TempFolder()
         let support = AppSupportFolder(url: folder.url)
         let file = try HookSettings.write(for: try endpoint(), in: support)
         #expect(file.lastPathComponent == "claude-hooks.json")
         let scripts = WorktreeHooks.paths(in: support)
-        #expect(try Data(contentsOf: file) == HookSettings.json(for: try endpoint(), worktreeHooks: scripts))
+        let statusLine = StatusLineScript.path(in: support)
+        #expect(
+            try Data(contentsOf: file)
+                == HookSettings.json(for: try endpoint(), worktreeHooks: scripts, statusLine: statusLine)
+        )
+        let attributes = try FileManager.default.attributesOfItem(atPath: statusLine.path(percentEncoded: false))
+        #expect(attributes[.posixPermissions] as? Int == 0o700)
         #expect(FileManager.default.isExecutableFile(atPath: scripts.create.path(percentEncoded: false)))
         #expect(FileManager.default.isExecutableFile(atPath: scripts.remove.path(percentEncoded: false)))
     }

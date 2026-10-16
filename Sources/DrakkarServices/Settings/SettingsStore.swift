@@ -23,6 +23,9 @@ package protocol SettingsStore: Sendable {
 package actor FileSettingsStore: SettingsStore {
     private static let log = Logger(subsystem: "dev.drakkar", category: "settings")
 
+    /// Name of the settings file in the Application Support folder.
+    package static let fileName = "settings.json"
+
     private let file: URL
     private var current: Settings?
     private var listeners: [UUID: AsyncStream<Settings>.Continuation] = [:]
@@ -34,7 +37,7 @@ package actor FileSettingsStore: SettingsStore {
 
     /// Creates a store on `settings.json` in `folder`.
     package init(folder: AppSupportFolder) {
-        self.init(file: folder.file("settings.json"))
+        self.init(file: folder.file(Self.fileName))
     }
 
     package func load() -> Settings {

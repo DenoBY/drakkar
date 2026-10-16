@@ -11,6 +11,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, settings-<page> (general, appearance, terminal,
 /// agents, git, languages, keymap), settings-select, settings-recording, settings-search,
+/// settings-statusline (Agents with the Drakkar status line chosen),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
 @MainActor
@@ -83,7 +84,10 @@ final class AppScreensHarness {
     private func writeFixture() {
         let manager = FileManager.default
         try? manager.createDirectory(at: folder.url, withIntermediateDirectories: true)
-        let settings = Data(#"{"onStart":"welcome"}"#.utf8)
+        let settings = Data(
+            (state == "settings-statusline"
+                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar"}"# : #"{"onStart":"welcome"}"#).utf8
+        )
         manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
         guard !state.hasPrefix("firstrun") else { return }
         let home = FileManager.default.homeDirectoryForCurrentUser.appending(
@@ -210,6 +214,8 @@ final class AppScreensHarness {
         case "settings-recording":
             screens.openSettings(page: "keymap")
             model.recording = "commit"
+        case "settings-statusline":
+            screens.openSettings(page: "agents")
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = "font"

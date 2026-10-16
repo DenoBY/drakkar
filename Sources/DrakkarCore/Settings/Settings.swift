@@ -34,6 +34,10 @@ package struct Settings: Sendable, Hashable, Codable {
     package var notifyWhenNeedsYou = true
     package var notifyWhenFinished = true
     package var dockBadge = true
+    /// What `claude` shows under its prompt; `nil` until the user picks, see ``statusLineMode(userHasOwn:)``.
+    package var claudeStatusLine: StatusLineMode?
+    /// The parts of Drakkar's own status line.
+    package var statusLineSegments = StatusLineSegments()
 
     // Workspaces & Git
     /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the
