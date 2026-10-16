@@ -58,8 +58,9 @@ package protocol FlowStore: Sendable {
     ///     command waiting for Allow.
     ///   - author: Who made the save, an agent's tool call or an import, remembered for a text left
     ///     waiting for Allow so the page can name it; `nil` for the user. Any line of the flow an
-    ///     agent's save makes work (turned on, added back, taken out of a set that is off, a role
-    ///     whose "when the role finishes" line then works) waits for Allow again.
+    ///     agent's save makes work or armed (turned on, added back, taken out of a set that is off,
+    ///     turned on or moved inside sets that are off, a role whose "when the role finishes" line
+    ///     then works) waits for Allow again, so turning its set on later does not run it.
     /// - Throws: `FlowStoreError`.
     func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy author: FlowChange?)
         async throws(FlowStoreError)
@@ -455,7 +456,7 @@ package actor FileFlowStore: FlowStore {
                 let before = known[flow] ?? current
                 var after = before
                 after.put(stored)
-                try withdrawAllow(of: after.newlyActive(from: before), in: flow, by: author)
+                try withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
             }
             if let approval {
                 try recordChange(approval, by: author)
@@ -682,7 +683,7 @@ package actor FileFlowStore: FlowStore {
             let before = known[flow] ?? current
             var after = before
             after.put(stored)
-            try withdrawAllow(of: after.newlyActive(from: before), in: flow, by: author)
+            try withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
         }
         try writeManifest(manifest, flow: flow)
         known[flow]?.put(stored)
@@ -902,16 +903,17 @@ package actor FileFlowStore: FlowStore {
     }
 
     /// Withdraws the Allow of every line that runs something and that an edit outside Drakkar made
-    /// work, as for an agent that turns one on through the flow tools: it then waits for Allow,
-    /// `changed outside Drakkar`.
+    /// work or armed (``Flow/needsAllowAgain(from:)``), as for an agent that turns one on through
+    /// the flow tools: it then waits for Allow, `changed outside Drakkar`.
     ///
     /// Turning the line or its set on, taking it out of a set that is off, naming a set that
-    /// `flow.json` gains, or doing any of that to the role of a "when the role finishes" line all
-    /// count; so does a line or flow that was not there.
+    /// `flow.json` gains, turning it on or moving it inside sets that are off, or doing any of that
+    /// to the role of a "when the role finishes" line all count; so does a line or flow that was
+    /// not there.
     private func withdrawAllowOfOutsideChanges(to flows: [Flow]) {
         for flow in flows {
             let before = known[flow.slug] ?? Flow(slug: flow.slug, name: flow.name)
-            let approved = flow.newlyActive(from: before).filter { line in
+            let approved = flow.needsAllowAgain(from: before).filter { line in
                 FlowApprovals.key(for: line, inFlow: flow.slug).map(loadedApprovals().keys.contains) == true
             }
             do {

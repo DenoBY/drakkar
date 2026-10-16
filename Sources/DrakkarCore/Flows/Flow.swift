@@ -104,6 +104,37 @@ package struct Flow: Sendable, Hashable, Identifiable {
         }
     }
 
+    /// Whether `line` would work if every set were on: it is on, and for a "when the role
+    /// finishes" line so is its role.
+    package func isArmed(_ line: FlowLine) -> Bool {
+        guard line.enabled else { return false }
+        if case .roleDone(let done) = line.kind {
+            return role(of: done)?.enabled == true
+        }
+        return true
+    }
+
+    /// The lines that do nothing now, only because their set is off, and that were turned on,
+    /// added, or moved to another set since `previous`.
+    ///
+    /// The user turning a set on allows only what the user saw on: a line armed by someone else
+    /// inside a set that is off must wait for Allow too, or it would run with its old Allow once
+    /// the set is turned on. A line that works both before and now keeps working as allowed.
+    package func newlyArmed(from previous: Flow) -> [FlowLine] {
+        lines.filter { line in
+            guard isArmed(line), !isActive(line) else { return false }
+            guard let before = previous.line(line.id) else { return true }
+            return !previous.isArmed(before) || previous.setOf(before) != setOf(line)
+        }
+    }
+
+    /// The lines a change since `previous` made work or armed, in order: what must wait for Allow
+    /// again when the change was not the user's own.
+    package func needsAllowAgain(from previous: Flow) -> [FlowLine] {
+        let ids = Set(newlyActive(from: previous).map(\.id)).union(newlyArmed(from: previous).map(\.id))
+        return lines.filter { ids.contains($0.id) }
+    }
+
     private func role(of done: FlowRoleDone) -> FlowLine? {
         guard let role = line(done.role), case .role = role.kind else { return nil }
         return role

@@ -84,7 +84,7 @@ final class FakeFlowStore: FlowStore, Sendable {
             if case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
                 var after = before
                 Self.put(line, in: &after)
-                withdrawAllow(of: after.newlyActive(from: before), in: flow, by: author)
+                withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
             }
             if let key = FlowApprovals.key(for: line, inFlow: flow) {
                 authors.withLock { $0[key] = author.mark }
@@ -93,7 +93,7 @@ final class FakeFlowStore: FlowStore, Sendable {
         try change(flow) { Self.put(line, in: &$0) }
     }
 
-    /// As the file store: a line an agent makes work, by any route, waits for Allow again.
+    /// As the file store: a line an agent makes work or armed, by any route, waits for Allow again.
     private func withdrawAllow(of lines: [FlowLine], in flow: String, by author: FlowChange) {
         for line in lines {
             guard let key = FlowApprovals.key(for: line, inFlow: flow) else { continue }
@@ -122,7 +122,7 @@ final class FakeFlowStore: FlowStore, Sendable {
         if let author, case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
             var after = before
             Self.put(set, in: &after)
-            withdrawAllow(of: after.newlyActive(from: before), in: flow, by: author)
+            withdrawAllow(of: after.needsAllowAgain(from: before), in: flow, by: author)
         }
         try change(flow) { Self.put(set, in: &$0) }
     }

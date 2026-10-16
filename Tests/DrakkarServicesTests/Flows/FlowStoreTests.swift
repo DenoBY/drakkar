@@ -650,8 +650,14 @@ private func command(_ id: String, set: String? = nil, enabled: Bool = true) -> 
     FlowLine(id: id, title: id, enabled: enabled, set: set, kind: .messageCommand(FlowCommand(command: "echo \(id)")))
 }
 
-private func role(_ id: String, set: String? = nil) -> FlowLine {
-    FlowLine(id: id, title: id, set: set, kind: .role(FlowRole(callItFor: "Reviewing", instructions: "Read it.")))
+private func role(_ id: String, set: String? = nil, enabled: Bool = true) -> FlowLine {
+    FlowLine(
+        id: id,
+        title: id,
+        enabled: enabled,
+        set: set,
+        kind: .role(FlowRole(callItFor: "Reviewing", instructions: "Read it."))
+    )
 }
 
 private func roleDone(_ id: String, role: String) -> FlowLine {
@@ -1005,5 +1011,118 @@ struct FlowStoreSetTests {
         await #expect(throws: FlowStoreError.brokenManifest(flow: "default")) {
             try await other.store.saveSet(FlowSet(id: "x", name: "X"), in: "default", changedBy: nil)
         }
+    }
+}
+
+@Suite("Flow store lines armed inside sets that are off")
+struct FlowStoreArmedTests {
+    private static let ref = FlowLineRef(flow: "default", line: "lint")
+
+    /// The user turns `set` on from the page, then reads the snapshot.
+    private func turnOn(_ set: FlowSet, _ fixture: Fixture) async throws -> FlowSnapshot {
+        var on = set
+        on.enabled = true
+        try await fixture.store.saveSet(on, in: "default", changedBy: nil)
+        return await fixture.store.load()
+    }
+
+    @Test("A command an agent turns on inside a set that is off waits for Allow once the user turns the set on")
+    func agentArmsLine() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(
+            command("lint", set: "review", enabled: false),
+            in: "default",
+            approvedByUser: true
+        )
+        try await fixture.store.saveLine(
+            command("lint", set: "review"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        let snapshot = try await turnOn(review, fixture)
+        #expect(snapshot.isAwaitingApproval("lint", in: "default"))
+        #expect(snapshot.changedBy[Self.ref] == "claude")
+    }
+
+    @Test("A command turned on by hand inside a set that is off waits for Allow once the user turns the set on")
+    func handArmsLine() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(
+            command("lint", set: "review", enabled: false),
+            in: "default",
+            approvedByUser: true
+        )
+        try fixture.writeLine(command("lint", set: "review"))
+        fixture.touch("default/lint.md")
+        #expect(await eventually { await recorder.last?.flow("default")?.line("lint")?.enabled == true })
+
+        let snapshot = try await turnOn(review, fixture)
+        #expect(snapshot.isAwaitingApproval("lint", in: "default"))
+        #expect(snapshot.changedBy[Self.ref] == "outside")
+        await recorder.stop()
+    }
+
+    @Test("A role an agent turns on inside a set that is off makes its when-it-finishes command wait")
+    func agentArmsRole() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(
+            role("reviewer", set: "review", enabled: false),
+            in: "default",
+            approvedByUser: true
+        )
+        try await fixture.store.saveLine(
+            roleDone("after-review", role: "reviewer"),
+            in: "default",
+            approvedByUser: true
+        )
+        try await fixture.store.saveLine(
+            role("reviewer", set: "review"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        let snapshot = try await turnOn(review, fixture)
+        #expect(snapshot.awaitingApproval == [FlowLineRef(flow: "default", line: "after-review")])
+    }
+
+    @Test("A command an agent moves from one set that is off to another waits for Allow once that set is on")
+    func agentMovesBetweenOffSets() async throws {
+        let fixture = try Fixture()
+        let slow = FlowSet(id: "slow", name: "Slow", enabled: false)
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveSet(slow, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(
+            command("lint", set: "slow"),
+            in: "default",
+            approvedByUser: false,
+            changedBy: .agent(.claude)
+        )
+        let snapshot = try await turnOn(slow, fixture)
+        #expect(snapshot.isAwaitingApproval("lint", in: "default"))
+    }
+
+    @Test("A command the user turns on inside a set that is off keeps its Allow when the user turns the set on")
+    func userArmsLine() async throws {
+        let fixture = try Fixture()
+        let recorder = Recorder()
+        await recorder.record(await fixture.store.snapshots())
+        try await fixture.store.saveSet(review, in: "default", changedBy: nil)
+        try await fixture.store.saveLine(
+            command("lint", set: "review", enabled: false),
+            in: "default",
+            approvedByUser: true
+        )
+        try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: false)
+        _ = try await turnOn(review, fixture)
+        let snapshot = try await fixture.settle(recorder, marker: "by-hand")
+        #expect(snapshot.awaitingApproval.isEmpty)
+        await recorder.stop()
     }
 }

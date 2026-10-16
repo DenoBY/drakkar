@@ -97,4 +97,35 @@ struct FlowTests {
         #expect(setRemoved.newlyActive(from: removedBefore).isEmpty)
         #expect(before.newlyActive(from: before).isEmpty)
     }
+
+    @Test("Lines turned on, added or moved inside sets that are off are armed; working lines are not")
+    func newlyArmed() {
+        let slow = FlowSet(id: "slow", name: "Slow", enabled: false)
+        let before = flow(
+            [
+                rule("turned-on", enabled: false, set: "off"), rule("moved", set: "off"),
+                role("reviewer", enabled: false, set: "off"), roleDone("after", role: "reviewer"),
+                rule("untouched", set: "off"), rule("works", set: "on"), rule("still-off", enabled: false, set: "off"),
+            ],
+            sets: [Self.on, Self.off, slow]
+        )
+        var after = before
+        after.lines[0].enabled = true
+        after.lines[1].set = "slow"
+        after.lines[2].enabled = true
+        after.lines[5].set = nil
+        after.lines.append(rule("added", set: "off"))
+        #expect(after.isArmed(after.lines[3]) && !before.isArmed(before.lines[3]))
+        #expect(after.newlyArmed(from: before).map(\.id) == ["turned-on", "moved", "reviewer", "after", "added"])
+        #expect(after.newlyActive(from: before).isEmpty)
+
+        var both = after
+        both.sets[1].enabled = true
+        #expect(
+            both.needsAllowAgain(from: before).map(\.id) == [
+                "turned-on", "moved", "reviewer", "after", "untouched", "added",
+            ]
+        )
+        #expect(before.needsAllowAgain(from: before).isEmpty)
+    }
 }
