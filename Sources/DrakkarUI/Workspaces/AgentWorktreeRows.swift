@@ -56,7 +56,7 @@ enum CopyStateDisplay: Equatable {
 }
 
 /// A copy's state at the end of its row: `● working`, `+24 −3 unmerged`, `○ abandoned`,
-/// `no agent running`, `○ clean`, `○ missing`.
+/// `no agent running`, `○ merged`, `○ clean`, `○ missing`.
 final class CopyStateView: FlippedView {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let word = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
@@ -100,6 +100,9 @@ final class CopyStateView: FlippedView {
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"
+        case .state(.merged):
+            dot.style = .idle
+            word.stringValue = "merged"
         case .state(.clean):
             dot.style = .idle
             word.stringValue = "clean"
@@ -265,9 +268,11 @@ final class AgentCopyRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(name: String, state display: CopyStateDisplay, hint: String) {
+    /// Shows the copy; `stateHint` is the tooltip of its state, such as where a merged copy's changes are.
+    func show(name: String, state display: CopyStateDisplay, hint: String, stateHint: String? = nil) {
         self.name.stringValue = name
         state.show(display)
+        state.toolTip = stateHint
         toolTip = hint
         needsLayout = true
     }

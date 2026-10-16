@@ -49,7 +49,7 @@ extension WorkspacesSidebar {
         let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
         let rollup = isOpen ? nil : Self.rollup(of: copies)
         // A closed row keeps telling first who works or what is left; Clean up waits for it to open.
-        let showsClean = isOpen || rollup == .state(.clean)
+        let showsClean = isOpen || rollup == .state(.clean) || rollup == .state(.merged)
         group.show(
             count: copies.count,
             isOpen: isOpen,
@@ -61,7 +61,13 @@ extension WorkspacesSidebar {
         for copy in copies {
             let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
             let display = CopyStateDisplay(copy)
-            row.show(name: copy.folderName, state: display, hint: copyHint(copy, parent: parent))
+            let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
+            row.show(
+                name: copy.folderName,
+                state: display,
+                hint: copyHint(copy, parent: parent),
+                stateHint: display == .state(.merged) ? mergedHint : nil
+            )
             let isSelected = project.activeTab?.workspacePath == copy.path
             row.background = isSelected ? Theme.Color.surfaceSelected : nil
             order.append(Slot(row, Metrics.subRowHeight, 0))

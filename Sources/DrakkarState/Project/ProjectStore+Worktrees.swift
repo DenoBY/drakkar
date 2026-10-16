@@ -469,32 +469,45 @@ extension ProjectStore {
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
             if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
-            if copy.copyState != nil { copy.update(commitsAhead: work.commitsAhead) }
+            if copy.copyState != nil {
+                copy.update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
+            }
         }
     }
 
     /// Reads the uncommitted files, nested worktrees left out, the unique commits of a copy and, for an
     /// agent's copy, the commits its parent's branch lacks: Clean up keeps those even when another
-    /// branch, such as a pushed one, holds them.
+    /// branch, such as a pushed one, holds them, unless the parent's branch has their changes.
     private func readWork(of copy: WorkspaceModel) async -> CopyWork {
         let git = services.git
         var uncommitted: Int?
         var unique: Int?
         var ahead: Int?
+        var changesInParent = false
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
-            uncommitted = try await git.status(in: copy.path).excluding(nested: inside).changes.count
+            let status = try await git.status(in: copy.path).excluding(nested: inside)
+            uncommitted = status.changes.count
             if let branch = copy.branch {
                 unique = try await git.uniqueCommits(branch: branch, in: copy.path)
             }
-            if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
-                ahead = try await git.commitCount("\(countBase(of: parentPath))..HEAD", in: copy.path)
+            if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key,
+                let head = status.head
+            {
+                let hold = try await hold(of: head, in: countBase(of: parentPath))
+                ahead = hold.missing
+                changesInParent = hold.missing > 0 && hold.holdsAll
             }
         } catch {
             // The state then rests on the line counts alone.
             Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
         }
-        return CopyWork(uncommitted: uncommitted, uniqueCommits: unique, commitsAhead: ahead)
+        return CopyWork(
+            uncommitted: uncommitted,
+            uniqueCommits: unique,
+            commitsAhead: ahead,
+            changesInParent: changesInParent
+        )
     }
 
     // MARK: - Missing

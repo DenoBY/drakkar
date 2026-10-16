@@ -204,9 +204,10 @@ extension ProjectStore {
     /// Checks soon whether `copies` hold anything, and removes those that do not and whose agent
     /// cannot work in them any more.
     ///
-    /// A clean copy whose commits are all in its parent's branch loses nothing: it goes without the
-    /// trash and Undo, with `git worktree remove` without `--force` and its branch with `-d` (SEC-5's
-    /// exception to GIT-3). A copy with work stays an `unmerged` row until its branch is merged.
+    /// A clean copy whose commits are all in its parent's branch, or whose changes are there after a
+    /// squash or a cherry-pick (``hold(of:in:)``), loses nothing: it goes without the trash and Undo,
+    /// with `git worktree remove` without `--force` and its branch with `-d` (SEC-5's exception to GIT-3),
+    /// which keeps a squashed branch. A copy with work stays an `unmerged` row until its branch is merged.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
         guard let app else { return }
         let live = app.liveClaudeSessions
@@ -257,7 +258,8 @@ extension ProjectStore {
             var beyond: Int?
             if head != marker.base {
                 let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
-                beyond = try await git.commitCount("\(parentRef)..\(head)", in: project.root)
+                let hold = try await hold(of: head, in: parentRef)
+                beyond = hold.holdsAll ? 0 : hold.missing
             }
             guard
                 SubagentCopy.isRemovable(

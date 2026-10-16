@@ -228,6 +228,9 @@ package final class WorkspaceModel: Identifiable {
     ///
     /// An agent's copy gets it against its parent's branch from ``ProjectStore/refreshBusy()``.
     package internal(set) var commitsAhead: Int?
+    /// True for an agent's copy whose commits ``commitsAhead`` counts are in its parent's branch as
+    /// changes: squashed or cherry-picked there, so merging it would change no file.
+    package internal(set) var changesInParent = false
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -314,6 +317,7 @@ package final class WorkspaceModel: Identifiable {
                 uncommitted: uncommittedCount,
                 uniqueCommits: uniqueCommits,
                 commitsAhead: commitsAhead,
+                changesInParent: changesInParent,
                 additions: additions,
                 deletions: deletions
             )
@@ -371,6 +375,11 @@ package final class WorkspaceModel: Identifiable {
 
     func update(commitsAhead: Int?) {
         if self.commitsAhead != commitsAhead { self.commitsAhead = commitsAhead }
+    }
+
+    func update(commitsAhead: Int?, changesInParent: Bool) {
+        update(commitsAhead: commitsAhead)
+        if self.changesInParent != changesInParent { self.changesInParent = changesInParent }
     }
 
     /// Notes that a merge check saw the branch ahead of its parent's.

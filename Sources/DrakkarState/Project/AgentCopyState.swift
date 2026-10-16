@@ -9,6 +9,9 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     package var uniqueCommits: Int?
     /// Commits the parent's branch lacks, even when another branch holds them; `nil` until read.
     package var commitsAhead: Int?
+    /// True when the parent's branch has the changes of those commits anyway: they were squashed or
+    /// cherry-picked into it, and merging the copy would change no file.
+    package var changesInParent: Bool
     /// Lines added and removed against the parent's branch, uncommitted ones included.
     package var additions: Int
     package var deletions: Int
@@ -17,19 +20,24 @@ nonisolated package struct CopyWork: Sendable, Hashable {
         uncommitted: Int? = nil,
         uniqueCommits: Int? = nil,
         commitsAhead: Int? = nil,
+        changesInParent: Bool = false,
         additions: Int = 0,
         deletions: Int = 0
     ) {
         self.uncommitted = uncommitted
         self.uniqueCommits = uniqueCommits
         self.commitsAhead = commitsAhead
+        self.changesInParent = changesInParent
         self.additions = additions
         self.deletions = deletions
     }
 
     /// True when the copy holds something its parent lacks: Clean up keeps it.
+    ///
+    /// With its changes in the parent, only uncommitted files count: its commits and lines are there.
     package var exists: Bool {
-        (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0 || additions > 0
+        if changesInParent { return (uncommitted ?? 0) > 0 }
+        return (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0 || additions > 0
             || deletions > 0
     }
 }
@@ -44,6 +52,9 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
     case unmerged(additions: Int, deletions: Int)
     /// Work is left and nobody is inside; the owner keeps no lock that would tell whether it comes back.
     case noAgentRunning
+    /// Nothing to lose, though commits are missing from the parent's history: their changes are in
+    /// it, after a squash or a cherry-pick.
+    case merged
     /// Nothing to lose.
     case clean
 
@@ -68,7 +79,7 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
         if isWorking {
             self = .working
         } else if !work.exists {
-            self = .clean
+            self = work.changesInParent ? .merged : .clean
         } else if reasons.contains(.claudeLock(alive: false)) {
             self = .abandoned
         } else if busy == nil || owner.agent == AgentWorktreeConventions.claude.id {
@@ -92,7 +103,7 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
         case .abandoned: 3
         case .unmerged: 2
         case .noAgentRunning: 1
-        case .clean: 0
+        case .merged, .clean: 0
         }
     }
 }

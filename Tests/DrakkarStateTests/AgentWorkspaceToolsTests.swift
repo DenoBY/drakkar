@@ -448,4 +448,24 @@ struct AgentWorkspaceToolsTests {
         await disk.app.trash.purgeWaiting()
         #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) != "")
     }
+
+    @Test("A child squashed into its parent is merged and removed; the purge deletes its branch")
+    func squashedChildRemoved() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        try await disk.git("merge", "--squash", "--quiet", try #require(child.branch), in: fixture.parent.path)
+        try await disk.commitAll("form, squashed", in: fixture.parent.path)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        guard case .removedMerged = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        #expect(!project.workspaces.contains { $0 === child })
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) == "")
+    }
 }
