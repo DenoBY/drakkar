@@ -21,7 +21,8 @@ import Foundation
 /// (the same with Clean up's confirmation open), wssettings, wssettings-repo, runsetup, setupskipped,
 /// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
-/// main checkout's tabs closed, its row clicked: no sessions). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
+/// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
+/// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
 /// the sidebar's width.
 @MainActor
 final class WindowHarness {
@@ -199,6 +200,14 @@ final class WindowHarness {
             case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
             case "docs-update": send(.stop)
             default: if manyCopies, project.workspace(of: tab).isMain { send(.stop) }
+            }
+            if state == "context", let percent = ["ring-buffer": 81, "fix-reattach": 58, "docs-update": 7][name] {
+                let context = ClaudeStatusLine.Context(
+                    usedTokens: percent * 10_000,
+                    windowSize: 1_000_000,
+                    percent: percent
+                )
+                _ = store.statusLine(ClaudeStatusLine(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
             }
         }
     }
@@ -975,6 +984,7 @@ private struct DemoHookServer: HookServer {
     func stop() async {}
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
+    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
 }
 
 private struct DemoSessions: SessionStore {

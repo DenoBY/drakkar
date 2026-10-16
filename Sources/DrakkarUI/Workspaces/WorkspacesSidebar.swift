@@ -125,10 +125,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 isCurrent: false,
                 diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
                     ? (project.main.additions, project.main.deletions) : nil,
-                hint: "Switch to the last tab here"
+                hint: "Switch to the last tab here",
+                context: project.mainContextMeter
             )
         )
-        order.append(Slot(mainRow, Metrics.workspaceRowHeight, 0))
+        order.append(Slot(mainRow, mainRow.height, 0))
 
         var shownTabRows = Set<UUID>()
         let mainTabs = project.mainTabs
@@ -350,7 +351,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? missingContent(content)
                 : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
         )
-        order.append(Slot(row, Metrics.workspaceRowHeight, 0))
+        order.append(Slot(row, row.height, 0))
         let under = order.count
         if isMissing {
             order.append(missingActions(for: workspace, project: project))
@@ -488,6 +489,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
         )
         content.byAgent = workspace.createdBy == .agent
+        content.context = project.contextMeter(for: workspace)
         if let child = Self.childHint(workspace, project: project) {
             content.hint = [child, content.hint].compactMap(\.self).joined(separator: "\n")
         }

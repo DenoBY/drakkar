@@ -140,6 +140,9 @@ package final class AppStore {
             await self?.sessionStartContext(forAgent: agentID)
         }
         await services.hookServer.provideMCPTools(AgentWorkspaceBroker(app: self))
+        await services.hookServer.provideStatusLine { [weak self] agentID, status in
+            await self?.statusLine(status, fromAgent: agentID) ?? ""
+        }
         listenForHooks()
         listenForSettings()
         listenForNotifications()

@@ -7,6 +7,10 @@ import os
 /// Text added to Claude's context when a session starts in the pane `agentID`; `nil` adds nothing.
 package typealias SessionContextProvider = @Sendable (_ agentID: String) async -> String?
 
+/// Takes what Claude Code passed to the status line of the pane `agentID` (`nil` when the request
+/// named none) and returns Drakkar's line for it, ANSI colours included.
+package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: ClaudeStatusLine) async -> String
+
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
@@ -31,6 +35,10 @@ package protocol HookServer: Sendable {
 
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
+
+    /// Sets who takes the status line input `StatusLineScript` posts and renders the line; until then
+    /// the reply is empty.
+    func provideStatusLine(_ provider: @escaping StatusLineProvider) async
 }
 
 /// Why the hook server is not running.
@@ -45,7 +53,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// Drakkar watches and never decides, except `SessionStart`: its reply may carry context for
 /// Claude, such as the other repositories of a linked workspace. `POST /mcp` is Drakkar's MCP
 /// server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
-/// stream of server messages.
+/// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
+/// with Drakkar's line as plain text.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -55,6 +64,7 @@ package actor LocalHookServer: HookServer {
     private let slots: ConnectionSlots
     private let contexts = SessionContextSource()
     private let mcpTools = MCPToolSource()
+    private let statusLines = StatusLineSource()
     private let version: String
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
@@ -109,6 +119,7 @@ package actor LocalHookServer: HookServer {
             token: token,
             continuation: continuation,
             contexts: contexts,
+            statusLines: statusLines,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version)
         )
         let queue = self.queue
@@ -152,6 +163,10 @@ package actor LocalHookServer: HookServer {
 
     package func provideMCPTools(_ handler: any MCPToolHandler) {
         mcpTools.set(handler)
+    }
+
+    package func provideStatusLine(_ provider: @escaping StatusLineProvider) {
+        statusLines.set(provider)
     }
 
     package func stop() {
@@ -215,6 +230,7 @@ package actor LocalHookServer: HookServer {
 enum Route: String, Sendable {
     case hook = "/hook"
     case mcp = "/mcp"
+    case statusLine = "/statusline"
 
     /// The route of a request target, the query left out; `nil` for any other path.
     init?(target: String) {
@@ -230,6 +246,7 @@ struct RequestHandler: Sendable {
     let token: String
     let continuation: AsyncStream<HookEvent>.Continuation
     let contexts: SessionContextSource
+    let statusLines: StatusLineSource
     let mcp: MCPResponder
 
     /// What to answer a request with.
@@ -240,6 +257,8 @@ struct RequestHandler: Sendable {
         case sessionStart(agentID: String, hookEventName: String)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
+        /// The status line input of the pane `agentID`; the reply is Drakkar's line.
+        case statusLine(agentID: String?, status: ClaudeStatusLine)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -257,10 +276,15 @@ struct RequestHandler: Sendable {
 
     /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.
     func handle(_ request: HTTPRequest) -> Reply {
-        if Route(target: request.head.path) == .mcp {
+        let route = Route(target: request.head.path)
+        if route == .mcp {
             return .mcp(request)
         }
         let agent = request.header(HookSettings.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
+        if route == .statusLine {
+            guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
+            return .statusLine(agentID: agent, status: status)
+        }
         do {
             let event = try HookEvent(json: request.body, agentID: agent)
             continuation.yield(event)
@@ -314,6 +338,21 @@ struct RequestHandler: Sendable {
         let right = Array(rhs.utf8)
         guard left.count == right.count else { return false }
         return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+}
+
+/// The status line provider, set once the app store is ready and read by every connection.
+final class StatusLineSource: Sendable {
+    private let provider = Mutex<StatusLineProvider?>(nil)
+
+    func set(_ provider: @escaping StatusLineProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    /// Drakkar's line for `status` as a plain-text reply; empty until a provider is set.
+    func response(agentID: String?, status: ClaudeStatusLine) async -> Data {
+        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
+        return HTTPStatus.ok.response(text: await provider(agentID, status))
     }
 }
 
@@ -425,6 +464,11 @@ private final class HookConnection: Sendable {
                                 hookEventName: hookEventName
                             )
                             self.respond(reply)
+                        }
+                    case .statusLine(let agentID, let status):
+                        let source = self.handler.statusLines
+                        Task {
+                            self.respond(await source.response(agentID: agentID, status: status))
                         }
                     case .mcp(let request):
                         self.answeringTool.withLock { $0 = true }

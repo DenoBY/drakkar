@@ -35,6 +35,8 @@ package struct StoreServices: Sendable {
     /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
     /// (`<common dir>/worktrees/<id>/`).
     package var dropWorktreeEntry: @Sendable (URL) throws -> Void
+    /// Reads the command of the user's own `statusLine` from Claude Code's settings; `nil` when none.
+    package var ownStatusLine: @Sendable () async -> String?
 
     package init(
         git: any GitClient,
@@ -54,7 +56,8 @@ package struct StoreServices: Sendable {
         sleepGuard: (any SleepGuard)? = nil,
         inventory: (any WorktreeInventory)? = nil,
         occupancy: (any WorktreeOccupancy)? = nil,
-        dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:)
+        dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
+        ownStatusLine: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() }
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -75,6 +78,7 @@ package struct StoreServices: Sendable {
         self.inventory = inventory ?? GitWorktreeInventory(git: git, claudeHome: ClaudeHome())
         self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
         self.dropWorktreeEntry = dropWorktreeEntry
+        self.ownStatusLine = ownStatusLine
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

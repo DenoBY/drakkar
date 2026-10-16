@@ -56,6 +56,9 @@ package final class PaneModel: Identifiable {
     package internal(set) var sessionID: String?
     /// Title the session got from `/rename` or Claude Code.
     package internal(set) var sessionTitle: String?
+    /// The latest status line input of the agent: context and limits; `nil` until its first update
+    /// and after it ends.
+    package internal(set) var claudeStatus: ClaudeStatusLine?
     /// Title the program set in the terminal.
     package var terminalTitle = ""
     /// Columns and rows of the pane's terminal, once it is on screen.
@@ -146,8 +149,14 @@ package final class PaneModel: Identifiable {
         statusDetail = nil
         sessionID = nil
         sessionTitle = nil
+        claudeStatus = nil
         hasTranscript = false
         isQuietAfterRestore = false
+    }
+
+    /// The share of the context window in use, from the status line; `nil` until claude reports one.
+    package var contextPercent: Int? {
+        kind == .claude ? claudeStatus?.context?.percent : nil
     }
 }
 

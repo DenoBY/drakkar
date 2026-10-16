@@ -52,6 +52,9 @@ struct WorkspaceRowContent: Equatable {
     var byAgent = false
     /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
     var elsewhere: String?
+    /// `▬ context 81%` on a line under the note: a claude of the row has half its context window or
+    /// more in use.
+    var context: ContextMeter?
 
     /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
     static func indent(ofDepth depth: Int) -> CGFloat {
@@ -63,7 +66,7 @@ struct WorkspaceRowContent: Equatable {
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
-            && lhs.byAgent == rhs.byAgent && lhs.elsewhere == rhs.elsewhere
+            && lhs.byAgent == rhs.byAgent && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context
     }
 }
 
@@ -87,6 +90,7 @@ package final class WorkspaceRowView: Surface {
     private let linkChip = LinkChip()
     private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let projectTag = ProjectTag()
+    private let contextMeter = ContextMeterView()
     private var content: WorkspaceRowContent?
     /// The row's menu is open under it (a click on a row without tabs): the row looks selected.
     var isMenuOpen = false {
@@ -101,12 +105,18 @@ package final class WorkspaceRowView: Surface {
         linkChip.isHidden = true
         byAgent.isHidden = true
         projectTag.isHidden = true
-        [dot, name, note, chip, lock, linkChip, byAgent, projectTag].forEach(addSubview)
+        contextMeter.isHidden = true
+        [dot, name, note, chip, lock, linkChip, byAgent, projectTag, contextMeter].forEach(addSubview)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// The row's height: one line taller while it shows the context meter.
+    var height: CGFloat {
+        Metrics.workspaceRowHeight + (content?.context == nil ? 0 : RowMetrics.noteHeight)
     }
 
     func show(_ content: WorkspaceRowContent) {
@@ -121,6 +131,8 @@ package final class WorkspaceRowView: Surface {
         name.stringValue = content.name
         note.stringValue = content.note
         note.color = content.noteColor
+        contextMeter.isHidden = content.context == nil
+        if let context = content.context { contextMeter.show(context) }
         applySelection()
         projectTag.isHidden = content.elsewhere == nil
         projectTag.text = content.elsewhere ?? ""
@@ -158,7 +170,8 @@ package final class WorkspaceRowView: Surface {
         let textWidth = max(0, right - textX)
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
-        let top = (height - nameHeight - noteHeight) / 2
+        let meterHeight = contextMeter.isHidden ? 0 : noteHeight
+        let top = (height - nameHeight - noteHeight - meterHeight) / 2
         // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
         typealias Chip = LinkChipMetrics
@@ -197,6 +210,16 @@ package final class WorkspaceRowView: Surface {
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
+        if !contextMeter.isHidden {
+            // Its own line under the note, the bar lined up with the note's text.
+            let inset = ContextMeterMetrics.labelInset
+            contextMeter.frame = NSRect(
+                x: textX + inset,
+                y: top + nameHeight + noteHeight,
+                width: max(0, textWidth - inset),
+                height: meterHeight
+            )
+        }
     }
 
     override package func mouseUp(with event: NSEvent) {

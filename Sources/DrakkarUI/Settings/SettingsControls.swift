@@ -200,6 +200,8 @@ struct SettingsSegment: Identifiable {
     var label: String
     var mark: String?
     var markColor: RGBA = Theme.Color.textMuted
+    /// False greys the label out and ignores clicks, such as Mine without a status line of the user's.
+    var isEnabled = true
 }
 
 /// A segmented control: the chosen segment pressed-grey in a dark track.
@@ -221,7 +223,8 @@ struct SettingsSegmented: View {
                             Text(mark).foregroundStyle(option.markColor.color)
                         }
                         Text(option.label).foregroundStyle(
-                            (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
+                            (option.isEnabled
+                                ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textFaint).color
                         )
                     }
                     .font(fonts.field)
@@ -233,7 +236,8 @@ struct SettingsSegmented: View {
                     )
                     .contentShape(Rectangle())
                 }
-                .settingsButtonStyle()
+                .settingsButtonStyle(enabled: option.isEnabled)
+                .disabled(!option.isEnabled)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }

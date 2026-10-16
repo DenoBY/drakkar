@@ -54,6 +54,10 @@ final class RecordingHookServer: HookServer {
     func provideMCPTools(_ handler: any MCPToolHandler) async {
         await server.provideMCPTools(handler)
     }
+
+    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
+        await server.provideStatusLine(provider)
+    }
 }
 
 /// A process runner that keeps the folder of every git command it runs.

@@ -174,7 +174,10 @@ struct SettingsPageView: View {
             case .keymap: KeymapPage(model: model)
             }
         }
-        .onAppear { model.checkClaude() }
+        .onAppear {
+            model.checkClaude()
+            model.checkStatusLine()
+        }
     }
 
     private var settings: DrakkarCore.Settings { model.settings }
@@ -414,6 +417,18 @@ struct SettingsPageView: View {
             SettingsGroup(title: "PROGRAMS") {
                 SettingsRow(label: "claude", mark: ("✻", Theme.Color.accent), highlighted: lit("claude")) {
                     ClaudePathField(model: model)
+                }
+            }
+            SettingsGroup(title: "STATUS LINE") {
+                SettingsRow(label: "claude", mark: ("✻", Theme.Color.accent), highlighted: lit("statusLine")) {
+                    StatusLineModeControl(model: model)
+                }
+                // The parts are only Drakkar's line; Mine and Off have nothing to tick.
+                if model.statusLineMode == .drakkar {
+                    SettingsRow(label: "Show", highlighted: lit("statusLineShow")) {
+                        StatusLineShowControl(model: model)
+                    }
+                    .padding(.top, -DesignTokens.Space.s4)
                 }
             }
             SettingsGroup(title: "NOTIFICATIONS") {

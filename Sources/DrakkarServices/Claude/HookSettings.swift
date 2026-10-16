@@ -23,9 +23,10 @@ package struct HookEndpoint: Sendable, Hashable {
 /// The file holds the hooks and `worktree.baseRef: "head"`, so worktrees of subagents and
 /// `--worktree` branch from the workspace HEAD instead of `origin/<default>`, and
 /// `permissions.allow` for Drakkar's MCP tools: without it Claude Code refuses their calls in its
-/// default permission mode, and the tools themselves never do anything destructive. `statusLine` and
-/// everything else stay with the user's own `~/.claude/settings.json`, which Claude Code merges
-/// with this file.
+/// default permission mode, and the tools themselves never do anything destructive. `statusLine` is
+/// Drakkar's proxy (``StatusLineScript``): it overrides the user's own, which it runs itself in the
+/// Mine mode. Everything else stays with the user's `~/.claude/settings.json`, which Claude Code
+/// merges with this file.
 package enum HookSettings {
     /// Name of the file in the Application Support folder.
     package static let fileName = "claude-hooks.json"
@@ -71,8 +72,13 @@ package enum HookSettings {
     ///   - endpoint: The hook server.
     ///   - worktreeHooks: The scripts `WorktreeHooks.write(in:)` wrote; `nil` leaves Claude Code's
     ///     own worktrees.
+    ///   - statusLine: The script `StatusLineScript.write(in:)` wrote; `nil` leaves the user's own line.
     /// - Returns: The JSON of the settings file.
-    package static func json(for endpoint: HookEndpoint, worktreeHooks: WorktreeHooks.Paths? = nil) -> Data {
+    package static func json(
+        for endpoint: HookEndpoint,
+        worktreeHooks: WorktreeHooks.Paths? = nil,
+        statusLine: URL? = nil
+    ) -> Data {
         var hooks: [String: [Matcher]] = [:]
         let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
         for event in httpEvents {
@@ -101,7 +107,8 @@ package enum HookSettings {
         let file = File(
             hooks: hooks,
             worktree: Worktree(baseRef: "head"),
-            permissions: Permissions(allow: [MCPConfig.permission])
+            permissions: Permissions(allow: [MCPConfig.permission]),
+            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
         )
         // The value holds only strings and integers; encoding cannot fail.
         return (try? encoder.encode(file)) ?? Data()
@@ -126,11 +133,11 @@ package enum HookSettings {
         "exit 0",
     ].joined(separator: "\n")
 
-    /// Writes the settings for `endpoint` and the worktree hook scripts into `folder`, replacing the
-    /// files of an earlier launch.
+    /// Writes the settings for `endpoint`, the worktree hook scripts and the status line proxy into
+    /// `folder`, replacing the files of an earlier launch.
     ///
-    /// When the scripts cannot be written the settings go without them, and Claude Code makes its
-    /// worktrees itself.
+    /// When a script cannot be written the settings go without it: Claude Code makes its worktrees
+    /// itself, and the user's own status line stays.
     ///
     /// - Returns: The path to pass to `claude --settings`.
     /// - Throws: `PersistenceError.writeFailed`.
@@ -142,8 +149,16 @@ package enum HookSettings {
             scripts = nil
             log.error("Worktree hooks not written: \(String(describing: error), privacy: .private)")
         }
+        let statusLine: URL?
+        do {
+            statusLine = try StatusLineScript.write(in: folder)
+        } catch {
+            // The user's own line, if any, stays.
+            statusLine = nil
+            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
+        }
         let file = folder.file(fileName)
-        try JSONFile.write(json(for: endpoint, worktreeHooks: scripts), to: file)
+        try JSONFile.write(json(for: endpoint, worktreeHooks: scripts, statusLine: statusLine), to: file)
         return file
     }
 
@@ -153,6 +168,13 @@ package enum HookSettings {
         var hooks: [String: [Matcher]]
         var worktree: Worktree
         var permissions: Permissions
+        var statusLine: StatusLine?
+    }
+
+    /// Claude Code's `statusLine`: a command that reads the session's state on stdin and prints the line.
+    private struct StatusLine: Encodable {
+        var type = "command"
+        var command: String
     }
 
     /// Rules Claude Code adds to the user's own; `allow` runs a tool without asking.
