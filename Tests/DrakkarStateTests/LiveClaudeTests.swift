@@ -187,7 +187,9 @@ struct LiveClaudeTests {
             hookServer: hooks,
             serviceRunner: serviceRunner,
             fileWatcher: fileWatcher,
-            flows: flows
+            flows: flows,
+            // The real plugins: claude reads them.
+            flowPlugins: { FlowPluginWriter(folder: $0) }
         )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
@@ -641,7 +643,7 @@ struct LiveClaudeTests {
             ]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins)
+        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )

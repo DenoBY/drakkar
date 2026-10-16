@@ -184,7 +184,10 @@ struct FlowPluginWriterTests {
         let other = Flow(slug: "other", name: "Other")
         let linked = await writer.sync(
             flows: [Self.flow, other],
-            projects: [FlowPluginProject(root: root, flow: "work"), FlowPluginProject(root: root, flow: "missing")]
+            projects: [
+                FlowPluginProject(root: root, flow: "work"),
+                FlowPluginProject(root: URL(filePath: "/Users/dev/Other"), flow: "missing"),
+            ]
         )
         #expect(linked == [root])
         let folder = writer.projectFolder(forProject: root)
@@ -204,5 +207,26 @@ struct FlowPluginWriterTests {
                 == writer.builtFolder(of: "other").path(percentEncoded: false)
         )
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) == ["drakkar"])
+    }
+
+    @Test("A project with no flow to point at loses its link and folder instead of keeping a dangling one")
+    func unlink() async throws {
+        let temp = try TempFolder()
+        let writer = FlowPluginWriter(folder: AppSupportFolder(url: temp.url))
+        let root = URL(filePath: "/Users/dev/Projects/app")
+        let folder = writer.projectFolder(forProject: root).path(percentEncoded: false)
+        #expect(
+            await writer.sync(flows: [Self.flow], projects: [FlowPluginProject(root: root, flow: "work")]) == [root]
+        )
+        #expect(FileManager.default.fileExists(atPath: folder + "/drakkar/agents/reviewer.md"))
+
+        // The flow is gone: its built folder goes, and so does the link to it.
+        #expect(await writer.sync(flows: [], projects: [FlowPluginProject(root: root, flow: "work")]).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: folder))
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: folder + "/drakkar")) == nil)
+
+        await writer.sync(flows: [Self.flow], projects: [FlowPluginProject(root: root, flow: "work")])
+        #expect(await writer.sync(flows: [Self.flow], projects: [FlowPluginProject(root: root, flow: nil)]).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: folder))
     }
 }

@@ -55,10 +55,10 @@ final class DiskWorkspaces {
     private let mover: WorktreeTrash.Mover
     private nonisolated(unsafe) var processes: [Int32] = []
 
-    /// Flows in memory and the plugins built from them in `<base>/support`.
+    /// Flows in memory and the plugins made of them.
     struct Flows {
         let store: FakeFlowStore
-        let plugins: FlowPluginWriter
+        let plugins: any FlowPlugins
     }
 
     /// The app's flows; `nil` when the harness runs without them.
@@ -78,7 +78,9 @@ final class DiskWorkspaces {
     ///     in for a trash on another volume.
     ///   - portProbe: Tells which ports are in use; the real sockets by default.
     ///   - portAllocator: The range and size of the workspaces' blocks of ports.
-    ///   - flows: The app's flows, kept in memory and built into `<base>/support`; `nil` runs without.
+    ///   - flows: The app's flows, kept in memory; `nil` runs without.
+    ///   - flowPlugins: Makes the plugins of `flows` from the support folder `<base>/support`; plugin
+    ///     folders kept in memory by default.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -89,14 +91,15 @@ final class DiskWorkspaces {
         mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename,
         portProbe: any PortProbe = SocketPortProbe(),
         portAllocator: PortBlockAllocator = .standard,
-        flows: [Flow]? = nil
+        flows: [Flow]? = nil,
+        flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() }
     ) async throws {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: FlowPluginWriter(folder: support)) }
+        self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: flowPlugins(support)) }
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner

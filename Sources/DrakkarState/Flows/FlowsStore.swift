@@ -10,7 +10,7 @@ import os
 /// follows is `ProjectPreferences.flow` (`nil` for the default), the default is `Settings.defaultFlow`.
 /// A slug that names no flow falls back: a project's to the default, the default to `Default`, then
 /// to the first flow. Every change of the flows or of that mapping rebuilds the flow plugins and the
-/// projects' plugin folders (`FlowPluginWriter`) in the background.
+/// projects' plugin folders (`FlowPlugins`) in the background.
 @Observable
 package final class FlowsStore {
     /// Every flow, sorted by name.
@@ -27,7 +27,7 @@ package final class FlowsStore {
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let store: (any FlowStore)?
-    @ObservationIgnored private let plugins: FlowPluginWriter?
+    @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Never>?
     @ObservationIgnored private var needsSync = false
@@ -43,7 +43,7 @@ package final class FlowsStore {
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
-    init(store: (any FlowStore)?, plugins: FlowPluginWriter?) {
+    init(store: (any FlowStore)?, plugins: (any FlowPlugins)?) {
         self.store = store
         self.plugins = plugins
     }
@@ -191,10 +191,18 @@ package final class FlowsStore {
     func preparePluginFolder(forProject root: URL) async -> URL? {
         guard let plugins else { return nil }
         let key = PathKey.normalized(root)
-        askedRoots[key] = root
-        scheduleSync()
+        let folder = plugins.projectFolder(forProject: Self.folderURL(key))
+        // Every change of flows or of the mapping starts a sync, so with none running a linked
+        // folder is current.
+        if syncing == nil, linkedRoots.contains(key) {
+            return folder
+        }
+        if askedRoots[key] == nil || !linkedRoots.contains(key) {
+            askedRoots[key] = root
+            scheduleSync()
+        }
         await syncing?.value
-        return linkedRoots.contains(key) ? plugins.projectFolder(forProject: Self.folderURL(key)) : nil
+        return linkedRoots.contains(key) ? folder : nil
     }
 
     /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
@@ -258,8 +266,8 @@ package final class FlowsStore {
             needsSync = false
             var targets: [String: FlowPluginProject] = [:]
             for (key, root) in rootsToLink() {
-                guard let flow = flow(forProject: root) else { continue }
-                targets[key] = FlowPluginProject(root: Self.folderURL(key), flow: flow.slug)
+                // Without a flow the project's folder goes, so no claude gets an empty --plugin-dir.
+                targets[key] = FlowPluginProject(root: Self.folderURL(key), flow: flow(forProject: root)?.slug)
             }
             let done = await plugins.sync(flows: flows, projects: Array(targets.values))
             // Re-check after await: a later change sets `needsSync` and the loop goes again.

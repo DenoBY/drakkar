@@ -525,7 +525,7 @@ struct Harness {
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
-        flowPlugins: FlowPluginWriter? = nil
+        flowPlugins: (any FlowPlugins)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)

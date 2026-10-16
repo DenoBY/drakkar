@@ -81,6 +81,45 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 }
 
+/// Plugin folders in memory: which flow each project's folder points at.
+final class FakeFlowPlugins: FlowPlugins, Sendable {
+    /// Each linked project's flow, by root path without a trailing slash.
+    let links = Mutex<[String: String]>([:])
+    /// How many syncs ran.
+    let syncs = Mutex(0)
+
+    nonisolated func projectFolder(forProject root: URL) -> URL {
+        URL(filePath: "/flow-plugins/projects" + Self.key(root), directoryHint: .isDirectory)
+    }
+
+    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL> {
+        syncs.withLock { $0 += 1 }
+        let slugs = Set(flows.map(\.slug))
+        var linked: Set<URL> = []
+        links.withLock { links in
+            for project in projects {
+                if let flow = project.flow, slugs.contains(flow) {
+                    links[Self.key(project.root)] = flow
+                    linked.insert(project.root)
+                } else {
+                    links[Self.key(project.root)] = nil
+                }
+            }
+        }
+        return linked
+    }
+
+    /// The flow the folder of the project at `root` points at.
+    @MainActor func flow(of root: URL) -> String? {
+        links.withLock { $0[PathKey.normalized(root)] }
+    }
+
+    private static func key(_ root: URL) -> String {
+        let path = root.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+}
+
 @Suite("Flows store")
 @MainActor
 struct FlowsStoreTests {
@@ -94,13 +133,6 @@ struct FlowsStoreTests {
         Flow(slug: "default", name: "Default", lines: [rule]),
         Flow(slug: "work", name: "Work", lines: [reviewer]),
     ]
-
-    private static func temporaryFolder() throws -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-flows-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }
 
     @Test("A project follows the default flow until it names one; a slug that names no flow falls back")
     func mapping() async {
@@ -153,31 +185,57 @@ struct FlowsStoreTests {
         }
     }
 
-    @Test("claude starts with the project's plugin folder; a change of flow swaps the folder's link")
+    @Test("claude starts with the project's plugin folder; a change of flow relinks it")
     func pluginFolder() async throws {
-        let support = try Self.temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: support) }
-        let writer = FlowPluginWriter(folder: AppSupportFolder(url: support))
-        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: writer)
+        let plugins = FakeFlowPlugins()
+        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
         let project = await harness.open()
-        let folder = writer.projectFolder(forProject: URL(filePath: harness.root.path(percentEncoded: false)))
-        let link = folder.appending(path: "drakkar").path(percentEncoded: false)
-        let pointsAt = { (flow: String) in
-            (try? FileManager.default.destinationOfSymbolicLink(atPath: link))
-                == writer.builtFolder(of: flow).path(percentEncoded: false)
-        }
+        let folder = plugins.projectFolder(forProject: URL(filePath: PathKey.normalized(harness.root)))
+            .path(percentEncoded: false)
 
         let pane = project.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
-        #expect(pane?.command?.command?.contains("--plugin-dir \(folder.path(percentEncoded: false))") == true)
-        #expect(pointsAt("default"))
+        #expect(pane?.command?.command?.contains("--plugin-dir \(folder)") == true)
+        #expect(plugins.flow(of: harness.root) == "default")
 
         harness.store.flows.setFlow("work", forProject: harness.root)
-        #expect(await eventually { pointsAt("work") })
-        #expect(FileManager.default.fileExists(atPath: link + "/agents/reviewer.md"))
+        #expect(await eventually { plugins.flow(of: harness.root) == "work" })
 
         let shell = project.newTab(.shell).orderedPanes.first
-        #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder.path(percentEncoded: false))
+        #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder)
+    }
+
+    @Test("A claude in a linked project starts without waiting for another sync")
+    func linkedStartsAtOnce() async throws {
+        let plugins = FakeFlowPlugins()
+        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
+        let project = await harness.open()
+        let first = project.newTab(.claude).orderedPanes.first
+        #expect(await eventually { first?.command != nil })
+        let syncs = plugins.syncs.withLock { $0 }
+
+        let second = project.newTab(.claude).orderedPanes.first
+        #expect(await eventually { second?.command != nil })
+        #expect(second?.command?.command?.contains("--plugin-dir") == true)
+        #expect(plugins.syncs.withLock { $0 } == syncs)
+    }
+
+    @Test("With no flow left the project's folder is unlinked and claude starts without --plugin-dir")
+    func noFlowLeft() async throws {
+        let store = FakeFlowStore(Self.flows)
+        let plugins = FakeFlowPlugins()
+        let harness = Harness(flowStore: store, flowPlugins: plugins)
+        let project = await harness.open()
+        let first = project.newTab(.claude).orderedPanes.first
+        #expect(await eventually { first?.command != nil })
+        #expect(plugins.flow(of: harness.root) == "default")
+
+        store.replace([])
+        #expect(await eventually { harness.store.flows.flows.isEmpty })
+        #expect(await eventually { plugins.flow(of: harness.root) == nil })
+        let pane = project.newTab(.claude).orderedPanes.first
+        #expect(await eventually { pane?.command != nil })
+        #expect(pane?.command?.command?.contains("--plugin-dir") == false)
     }
 
     @Test("Without flows claude gets no --plugin-dir and shells an empty folder variable")

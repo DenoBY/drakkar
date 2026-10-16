@@ -3,17 +3,37 @@ import DrakkarCore
 import Foundation
 import os
 
-/// What ``FlowPluginWriter/sync(flows:projects:)`` should leave on disk.
+/// A project for ``FlowPlugins/sync(flows:projects:)``: its folder should point at `flow`.
 package struct FlowPluginProject: Sendable, Hashable {
     /// The project's root folder.
     package var root: URL
-    /// Slug of the flow claude follows there.
-    package var flow: String
+    /// Slug of the flow claude follows there; `nil` when there is none, which empties its folder.
+    package var flow: String?
 
-    package init(root: URL, flow: String) {
+    package init(root: URL, flow: String?) {
         self.root = root
         self.flow = flow
     }
+}
+
+/// The flows built into Claude Code plugins, and the folder each project passes to `--plugin-dir`.
+package protocol FlowPlugins: Sendable {
+    /// Returns the folder `claude` gets with `--plugin-dir` in the project at `root`.
+    ///
+    /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
+    /// - Returns: The folder, which may not exist yet.
+    nonisolated func projectFolder(forProject root: URL) -> URL
+
+    /// Builds every flow, drops the plugins of flows that are gone and points each project at its flow.
+    ///
+    /// A project whose flow is `nil`, missing or could not be built loses its folder, so nothing
+    /// passes a folder with no plugin in it.
+    ///
+    /// - Parameters:
+    ///   - flows: Every flow.
+    ///   - projects: The projects to link.
+    /// - Returns: The roots of the projects whose folder now points at their flow.
+    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL>
 }
 
 /// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads.
@@ -31,7 +51,7 @@ package struct FlowPluginProject: Sendable, Hashable {
 /// `--plugin-dir` for its whole life, a change of flow swaps the symlink, a change in the flow rebuilds
 /// the folder it points at. Both are replaced in one `rename`, so a starting `claude` never reads half
 /// a plugin.
-package actor FlowPluginWriter {
+package actor FlowPluginWriter: FlowPlugins {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
     /// Name of the folder in the Application Support folder.
@@ -59,10 +79,6 @@ package actor FlowPluginWriter {
 
     // MARK: - Paths
 
-    /// Returns the folder `claude` gets with `--plugin-dir` in the project at `root`.
-    ///
-    /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
-    /// - Returns: The folder, which may not exist yet.
     nonisolated package func projectFolder(forProject root: URL) -> URL {
         projectsRoot.appending(path: Self.projectKey(for: root), directoryHint: .isDirectory)
     }
@@ -84,12 +100,6 @@ package actor FlowPluginWriter {
 
     // MARK: - Writing
 
-    /// Builds every flow, removes the plugins of flows that are gone and points each project at its flow.
-    ///
-    /// - Parameters:
-    ///   - flows: Every flow.
-    ///   - projects: The projects to link; one naming a flow not in `flows` is skipped.
-    /// - Returns: The roots of the projects whose folder now points at their flow.
     @discardableResult
     package func sync(flows: [Flow], projects: [FlowPluginProject]) -> Set<URL> {
         var built: Set<String> = []
@@ -103,15 +113,35 @@ package actor FlowPluginWriter {
         }
         removeBuilt(except: Set(flows.map(\.slug)))
         var linked: Set<URL> = []
-        for project in projects where built.contains(project.flow) {
+        for project in projects {
+            guard let flow = project.flow, built.contains(flow) else {
+                unlink(project.root)
+                continue
+            }
             do {
-                try link(project.root, to: project.flow)
+                try link(project.root, to: flow)
                 linked.insert(project.root)
             } catch {
                 Self.log.error("Linking a project's flow failed: \(String(describing: error), privacy: .private)")
+                // A link left behind would point at a flow the project no longer follows.
+                unlink(project.root)
             }
         }
         return linked
+    }
+
+    /// Removes the folder of the project at `root`, so a shell's `claude` gets no `--plugin-dir` for it.
+    ///
+    /// The folder holds only the `drakkar` symlink; anything else in it stays, and so does the folder.
+    package func unlink(_ root: URL) {
+        let folder = projectFolder(forProject: root)
+        let link = folder.appending(path: Self.pluginName, directoryHint: .notDirectory).path(percentEncoded: false)
+        let fileManager = FileManager.default
+        if (try? fileManager.destinationOfSymbolicLink(atPath: link)) != nil {
+            try? fileManager.removeItem(atPath: link)
+        }
+        // rmdir(2) removes only an empty folder.
+        rmdir(folder.path(percentEncoded: false))
     }
 
     /// Writes the plugin of `flow` into ``builtFolder(of:)``, unless it is there already as it would be.
