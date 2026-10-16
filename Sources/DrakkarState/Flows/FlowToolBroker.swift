@@ -50,6 +50,7 @@ final class FlowToolBroker {
         case FlowMCPTools.flowLineSave: return try await saveLine(arguments, for: caller)
         case FlowMCPTools.flowLineDelete: return try await deleteLine(arguments, for: caller)
         case FlowMCPTools.flowSave: return try await saveFlow(arguments, for: caller)
+        case FlowMCPTools.flowSetSave: return try await saveSet(arguments, for: caller)
         default: throw FlowToolArgumentError("Drakkar has no tool \(tool).")
         }
     }
@@ -68,6 +69,9 @@ final class FlowToolBroker {
                 "default": .bool(flow.slug == flows.defaultFlow?.slug),
                 "this_project": .bool(flow.slug == current),
                 "lines": .number(Double(flow.lines.count)),
+                "sets": .array(
+                    flow.sets.map { ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)] }
+                ),
                 "chosen_by": .array(flows.projectNames(following: flow.slug).map(LSPAny.string)),
             ]
         }
@@ -83,6 +87,7 @@ final class FlowToolBroker {
     {
         let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
         guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        let runnable = flows.runnable(flow)
         let lines: [LSPAny] = flow.lines.map { line in
             var object: [String: LSPAny] = ["id": .string(line.id)]
             let (header, text) = FlowFile.fields(of: line)
@@ -95,7 +100,14 @@ final class FlowToolBroker {
             }
             if !text.isEmpty { object["text"] = .string(text) }
             if flows.isAwaitingApproval(line.id, in: flow.slug) { object["waiting_for_allow"] = true }
+            object["active"] = .bool(runnable.line(line.id)?.enabled == true)
             return .object(object)
+        }
+        let sets: [LSPAny] = flow.sets.map { set in
+            [
+                "set": .string(set.id), "name": .string(set.name), "about": .string(set.about),
+                "enabled": .bool(set.enabled),
+            ]
         }
         let json: LSPAny = [
             "flow": .string(flow.slug),
@@ -103,6 +115,7 @@ final class FlowToolBroker {
             "default": .bool(flow.slug == flows.defaultFlow?.slug),
             "this_project": .bool(flow.slug == flows.flow(forProject: caller.root)?.slug),
             "chosen_by": .array(flows.projectNames(following: flow.slug).map(LSPAny.string)),
+            "sets": .array(sets),
             "lines": .array(lines),
         ]
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
@@ -137,6 +150,11 @@ final class FlowToolBroker {
                 throw FlowToolArgumentError("`title` is required for a new line: its id comes from it.")
             }
             id = FlowSlug.make(from: title, taken: Set(flow.lines.map(\.id)), fallback: parsed.fields["kind"] ?? "line")
+        }
+        if let set = parsed.fields["set"], !set.isEmpty, flow.set(set) == nil {
+            throw FlowToolArgumentError(
+                "Flow \(flow.slug) has no set \(set); flow_get lists its sets, flow_set_save creates one."
+            )
         }
         let line = try parsed.line(id: id, replacing: existing)
         guard line != existing else {
@@ -238,6 +256,83 @@ final class FlowToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["flow": .string(slug), "name": .string(flow.name)]))
     }
 
+    // MARK: - Sets
+
+    private func saveSet(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
+        -> MCPToolResult
+    {
+        let parsed: FlowSetArguments
+        switch FlowSetArguments.parse(arguments) {
+        case .success(let value): parsed = value
+        case .failure(let error): throw error
+        }
+        let flow = try resolve(parsed.flow, for: caller)
+        let existing = parsed.set.flatMap(flow.set(_:))
+        let set = try Self.set(parsed, existing: existing, in: flow)
+        guard set != existing else {
+            return MCPToolResult(
+                text: AgentWorkspaceBroker.text(of: [
+                    "flow": .string(flow.slug), "set": .string(set.id), "note": "Nothing changed.",
+                ])
+            )
+        }
+        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        do {
+            try await flows.saveSet(set, in: flow.slug, changedBy: .agent(caller.agent))
+        } catch {
+            throw FlowToolArgumentError(Self.text(of: error))
+        }
+        let undo = flows.remember(.set(flow: flow.slug, id: set.id, previous: existing, written: set), by: caller.agent)
+        notify(
+            FlowChangeText.setTitle(set, previous: existing, agent: caller.agent),
+            flow: flow,
+            undo: undo,
+            for: caller
+        )
+        let note =
+            existing == nil
+            ? "Created. Put lines in it with flow_line_save `set`."
+            : "Saved."
+        let json: LSPAny = [
+            "flow": .string(flow.slug),
+            "set": .string(set.id),
+            "created": .bool(existing == nil),
+            "enabled": .bool(set.enabled),
+            "note": .string(note),
+        ]
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+    }
+
+    /// The set `parsed` asks for: `existing` changed, or a new set, on unless it says otherwise.
+    private static func set(_ parsed: FlowSetArguments, existing: FlowSet?, in flow: Flow)
+        throws(FlowToolArgumentError) -> FlowSet
+    {
+        if let id = parsed.set, !FlowSlug.isValid(id) {
+            throw FlowToolArgumentError("`set` must be kebab-case, such as planning.")
+        }
+        guard var set = existing else {
+            guard let name = parsed.name else {
+                throw FlowToolArgumentError(
+                    "`name` is required for a new set: flow \(flow.slug) has no set \(parsed.set ?? "")."
+                )
+            }
+            // Ids lines already name count as taken, so a made-up id does not wake lines up.
+            let taken = Set(flow.sets.map(\.id) + flow.lines.compactMap(\.set))
+            let id = parsed.set ?? FlowSlug.make(from: name, taken: taken, fallback: "set")
+            return FlowSet(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
+        }
+        // Turning a set on makes all its lines work at once; the user does that, seeing them.
+        if parsed.enabled == true, !set.enabled {
+            throw FlowToolArgumentError(
+                "Only the user turns a set on, in Settings › Flows: ask the user to do it there."
+            )
+        }
+        set.name = parsed.name ?? set.name
+        set.about = parsed.about ?? set.about
+        set.enabled = parsed.enabled ?? set.enabled
+        return set
+    }
+
     // MARK: - Helpers
 
     /// The flow named by `reference` (slug, then name in any case), or the caller's project flow for `nil`.
@@ -314,6 +409,22 @@ enum FlowChangeText {
         switched.enabled = line.enabled
         if switched == line { return title(agent, line.enabled ? "turned on" : "turned off", line: line) }
         return title(agent, "changed", line: line)
+    }
+
+    /// `<agent> <verb> a set · <name>`: `claude created a set · Planning`, `claude renamed a set · Plan`,
+    /// `claude turned off a set · Planning`, `claude changed a set · Planning`.
+    static func setTitle(_ set: FlowSet, previous: FlowSet?, agent: AgentKind) -> String {
+        let verb: String
+        if let previous {
+            var renamed = previous
+            renamed.name = set.name
+            var switched = previous
+            switched.enabled = set.enabled
+            verb = renamed == set ? "renamed" : switched == set ? (set.enabled ? "turned on" : "turned off") : "changed"
+        } else {
+            verb = "created"
+        }
+        return "\(agent.name) \(verb) a set · \(set.name)"
     }
 
     /// `<agent> <verb> a <kind> · <name>` for `line`.
