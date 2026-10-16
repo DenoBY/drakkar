@@ -138,10 +138,14 @@ final class CopyStateView: FlippedView {
     }
 }
 
-/// `⑂ N agent worktrees` under a workspace or YOUR BRANCH: a chevron, the count and, while closed,
-/// the most important state of the copies.
+/// `⑂ N agent worktrees` under a workspace or YOUR BRANCH: a chevron, the count and either the most
+/// important state of the copies (closed) or `28 clean · Clean up`.
 final class WorktreeGroupRow: Surface, DepthIndented {
     var onToggle: (() -> Void)?
+    /// Clean up: asks before removing the clean copies.
+    var onCleanUp: (() -> Void)?
+    /// Opens the row menu at a point in window coordinates.
+    var onMenu: ((NSPoint) -> Void)?
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
@@ -149,11 +153,16 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
     private let title = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     private let state = CopyStateView()
+    private let cleanCount = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let cleanUp = ChromeButton("Clean up", style: .link)
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        [chevron, icon, title, state].forEach(addSubview)
+        cleanUp.textFont = DesignTokens.Text.small.nsFont
+        cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
+        cleanUp.onPress = { [weak self] in self?.onCleanUp?() }
+        [chevron, icon, title, state, cleanCount, cleanUp].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -161,11 +170,16 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the count of copies; `rollup` is the state the closed row shows, `nil` while open.
-    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?) {
+    /// Shows the count of copies with `rollup`, the state a closed row shows, or `clean`, the copies
+    /// Clean up would remove; `clean` wins when both are given and above zero.
+    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
         title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
-        state.isHidden = rollup == nil
+        let showsClean = (clean ?? 0) > 0
+        cleanCount.isHidden = !showsClean
+        cleanUp.isHidden = !showsClean
+        if let clean, showsClean { cleanCount.stringValue = "\(clean) clean ·" }
+        state.isHidden = rollup == nil || showsClean
         if let rollup { state.show(rollup) }
         toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
         needsLayout = true
@@ -183,6 +197,14 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let iconInset = (Dims.iconColumn - Dims.iconSize) / 2
         icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
         var right = bounds.width - Dims.rightPadding
+        if !cleanUp.isHidden {
+            let width = cleanUp.intrinsicContentSize.width
+            cleanUp.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+            right -= width + Dims.gap
+            let countWidth = cleanCount.fittingWidth
+            place(cleanCount, x: right - countWidth, height: height, width: countWidth)
+            right -= countWidth + Dims.gap
+        }
         if !state.isHidden {
             let width = state.intrinsicContentSize.width
             state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
@@ -197,6 +219,10 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     }
 
     override func mouseDown(with event: NSEvent) {}
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMenu?(event.locationInWindow)
+    }
 }
 
 /// One agent's copy under an open `⑂` row: icon, folder name in mono, state.

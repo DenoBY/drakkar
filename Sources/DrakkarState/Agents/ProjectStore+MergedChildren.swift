@@ -284,7 +284,7 @@ extension ProjectStore {
         return steps
     }
 
-    /// Undo on the notice of a merged child Drakkar removed: brings its folders back.
+    /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.
     package func undoMergedRemoval(_ undo: DeleteUndo) async {
         guard let app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {

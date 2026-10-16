@@ -13,7 +13,7 @@ nonisolated enum DemoWorktreeCopies {
     private static let codex = AgentWorktreeOwner(agent: "codex", displayName: "Codex")
 
     /// The copies of the demo `drakkar` project, after its main checkout and workspaces; `many` adds
-    /// thirty clean copies under docs-update, so the open group scrolls.
+    /// thirty copies under docs-update, two of them with work, so the open group scrolls.
     static func entries(project: URL, root: URL, many: Bool = false) -> [ClassifiedWorktree] {
         func copy(_ name: String, in parent: URL, owner: AgentWorktreeOwner, lock: String? = nil) -> ClassifiedWorktree
         {
@@ -53,12 +53,12 @@ nonisolated enum DemoWorktreeCopies {
     /// Lines of each copy, by folder name.
     static let numbers: [String: (Int, Int)] = [
         "agent-31c0": (18, 2), "agent-7c02": (24, 3), "agent-e9b1": (40, 6), "agent-0f3d": (7, 0),
-        "fix-typo": (4, 4), "wip-auth": (31, 0),
+        "fix-typo": (4, 4), "wip-auth": (31, 0), "agent-c004": (4, 0), "agent-c017": (1, 2),
     ]
 
     /// Copies with nothing to lose.
     static func isClean(_ name: String) -> Bool {
-        ["agent-88d2", "spike-old"].contains(name) || name.hasPrefix("agent-c")
+        ["agent-88d2", "spike-old"].contains(name) || (name.hasPrefix("agent-c") && numbers[name] == nil)
     }
 }
 
