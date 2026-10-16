@@ -44,9 +44,12 @@ enum FlowsSettingsMetrics {
     static let emptyDash: [CGFloat] = [4, 3]
     static let setRowMinHeight: CGFloat = 36
     static let setIndent: CGFloat = DesignTokens.Space.s24
-    static let setRowLeading: CGFloat = 26
+    /// Between the dashed line of a set and its lines; the rows' own leading is less by as much, so
+    /// switches and titles stay where they were.
+    static let setRuleGap: CGFloat = DesignTokens.Space.s6
+    static let setRowLeading: CGFloat = 26 - setRuleGap
     static let subgroupSize: Double = 10.5
-    static let subgroupInsets = EdgeInsets(top: 6, leading: 50, bottom: 2, trailing: 10)
+    static let subgroupInsets = EdgeInsets(top: 6, leading: 50 - setRuleGap, bottom: 2, trailing: 10)
     static let moreSize = CGSize(width: 24, height: 22)
     static let setMenuWidth: CGFloat = 280
     static let tagInsets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
