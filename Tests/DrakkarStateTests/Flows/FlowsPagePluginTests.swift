@@ -88,4 +88,32 @@ struct FlowsPagePluginTests {
         }
         #expect(skill.name == "reviewer-3")
     }
+
+    @Test("A plugin block counts what it holds as a set does, tags its source, lists its parts by group")
+    func pluginBlock() {
+        let contents = FlowPluginContents(
+            name: "team",
+            skills: [FlowPluginItem(name: "commits", description: "Writing commits"), FlowPluginItem(name: "docs")],
+            agents: [FlowPluginItem(name: "linter", description: "Linting")],
+            hooks: [FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./lint.sh")]
+        )
+        let git = ImportedFlowPlugin(
+            slug: "team",
+            source: .git("https://example.com/team.git"),
+            contents: contents,
+            allowKey: nil,
+            isAllowed: true,
+            loadedFolder: URL(filePath: "/tmp/team")
+        )
+        #expect(FlowsPage.pluginSummary(.loads(git)) == "2 skills · 1 role · 1 hook")
+        #expect(FlowsPage.pluginSummary(.waitingForAllow(git)) == "2 skills · 1 role · 1 hook")
+        #expect(FlowsPage.pluginSummary(.missing) == "not imported on this Mac")
+        #expect(FlowsPage.pluginTag(.loads(git)) == "plugin · git")
+        #expect(FlowsPage.pluginTag(.missing) == "plugin")
+        let sections = FlowsPage.pluginSections(contents)
+        #expect(sections.map(\.group) == [.whenFits, .handsWorkTo, .otherHooks])
+        #expect(sections[0].rows.map(\.title) == ["commits", "docs"])
+        #expect(sections[0].rows.map(\.detail) == ["Writing commits", ""])
+        #expect(sections[2].rows == [FlowPluginRow(title: "PostToolUse · Edit|Write", detail: "./lint.sh")])
+    }
 }

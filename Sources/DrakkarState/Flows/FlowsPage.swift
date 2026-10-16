@@ -4,7 +4,7 @@ import Foundation
 
 /// A group of lines on Settings › Flows, in page order: when the line matters to claude.
 package enum FlowGroup: CaseIterable, Sendable, Hashable {
-    case always, eachMessage, whenFits, handsWorkTo, aroundTools, beforeFinishing, otherHooks, alsoLoads
+    case always, eachMessage, whenFits, handsWorkTo, aroundTools, beforeFinishing, otherHooks
 
     /// The group's name in a sentence, such as `When the task fits`.
     package var name: String {
@@ -16,7 +16,6 @@ package enum FlowGroup: CaseIterable, Sendable, Hashable {
         case .aroundTools: "Around tools"
         case .beforeFinishing: "Before finishing"
         case .otherHooks: "Other hooks"
-        case .alsoLoads: "Also loads"
         }
     }
 
@@ -25,8 +24,8 @@ package enum FlowGroup: CaseIterable, Sendable, Hashable {
 }
 
 extension FlowLine {
-    /// The group the page lists the line in.
-    package var group: FlowGroup {
+    /// The group the page lists the line in; `nil` for an imported plugin, a block of SETS instead.
+    package var group: FlowGroup? {
         switch kind {
         case .rule: .always
         case .messageCommand: .eachMessage
@@ -35,7 +34,7 @@ extension FlowLine {
         case .toolCheck: .aroundTools
         case .finishCheck: .beforeFinishing
         case .rawHook: .otherHooks
-        case .plugin: .alsoLoads
+        case .plugin: nil
         }
     }
 }
@@ -49,12 +48,44 @@ package struct FlowRow: Sendable, Hashable, Identifiable {
     package var id: String { line.id }
 }
 
-/// A group of the page with its lines.
+/// A group of the page with its lines, on the page itself or inside a set.
 package struct FlowSection: Sendable, Hashable, Identifiable {
     package var group: FlowGroup
     package var rows: [FlowRow]
+    /// Unique on the page: `lines/<group>`, or `set/<set>/<group>` inside a set.
+    package var id: String
+}
 
-    package var id: FlowGroup { group }
+/// A set of the flow on the page: its row, and its lines in groups when it is expanded.
+package struct FlowSetBlock: Sendable, Hashable, Identifiable {
+    package var set: FlowSet
+    package var sections: [FlowSection]
+
+    package var id: String { "set/" + set.id }
+
+    /// The lines in the set, in page order.
+    package var lines: [FlowLine] { sections.flatMap { $0.rows.map(\.line) } }
+}
+
+/// An imported plugin of the flow, a block of SETS after the sets.
+package struct FlowPluginBlock: Sendable, Hashable, Identifiable {
+    /// The flow's line that loads it.
+    package var line: FlowLine
+
+    package var id: String { "plugin/" + line.id }
+}
+
+/// What Settings › Flows lists of a flow, top to bottom: SETS (sets, then plugins), then the lines
+/// in no set by group.
+package struct FlowLayout: Sendable, Hashable {
+    package var sets: [FlowSetBlock]
+    package var plugins: [FlowPluginBlock]
+    package var sections: [FlowSection]
+
+    /// Whether the page shows SETS.
+    package var hasSets: Bool { !sets.isEmpty || !plugins.isEmpty }
+    /// Whether the page shows nothing at all.
+    package var isEmpty: Bool { !hasSets && sections.isEmpty }
 }
 
 /// A kind of line the page's + Add menu creates, empty and open.
@@ -76,7 +107,7 @@ package enum FlowAddition: CaseIterable, Sendable, Hashable {
 
     /// The group the new line goes to.
     package var group: FlowGroup {
-        FlowsPage.blank(self, id: fallbackID).group
+        FlowsPage.blank(self, id: fallbackID).group ?? .always
     }
 
     /// True for the item the menu sets apart with a divider.
@@ -123,10 +154,13 @@ package struct FlowHistoryEntry: Sendable, Hashable {
 package struct FlowProjectChoice: Sendable, Hashable, Identifiable {
     package var root: URL
     package var name: String
-    /// True when the project names this flow.
+    /// True when the project is on this flow.
     package var isTicked: Bool
-    /// The project's folder when ticked, otherwise the flow it follows.
+    /// Empty when ticked; otherwise what the project is on: `uses Default` or `own: Fast`.
     package var note: String
+    /// False for a project ticked in the default flow's list: it leaves the default only by
+    /// getting a flow of its own.
+    package var canToggle: Bool
 
     package var id: String { PathKey.normalized(root) }
 }
@@ -136,15 +170,62 @@ package enum FlowsPage {
     /// The id the page gives a new line until it is saved.
     package static let draftID = "+new"
 
-    /// The flow's lines grouped for the page.
+    /// The flow as the page lists it.
     ///
-    /// Groups come in page order and empty ones are left out. Each role's "when it finishes" lines
-    /// follow the role, nested; one whose role is not in the flow comes last in its group, not nested.
-    package static func sections(of flow: Flow) -> [FlowSection] {
+    /// Each set holds the lines ``Flow/setOf(_:)`` puts in it, so a role's "when it finishes" lines
+    /// go with the role; a line naming a set the flow does not have stays in its group, where it
+    /// shows as off. Groups come in page order and empty ones are left out; each role's "when it
+    /// finishes" lines follow the role, nested, and one whose role is elsewhere comes last, not nested.
+    package static func layout(of flow: Flow) -> FlowLayout {
+        let known = Set(flow.sets.map(\.id))
+        func setID(_ line: FlowLine) -> String? {
+            flow.setOf(line).flatMap { known.contains($0) ? $0 : nil }
+        }
+        let sets = flow.sets.map { set in
+            FlowSetBlock(set: set, sections: sections(flow.lines.filter { setID($0) == set.id }, in: "set/\(set.id)"))
+        }
+        let plugins = flow.lines.filter { $0.group == nil }.map { FlowPluginBlock(line: $0) }
+        let free = flow.lines.filter { setID($0) == nil && $0.group != nil }
+        return FlowLayout(sets: sets, plugins: plugins, sections: sections(free, in: "lines"))
+    }
+
+    private static func sections(_ lines: [FlowLine], in scope: String) -> [FlowSection] {
         FlowGroup.allCases.compactMap { group in
-            let lines = flow.lines.filter { $0.group == group }
+            let lines = lines.filter { $0.group == group }
             guard !lines.isEmpty else { return nil }
-            return FlowSection(group: group, rows: group == .handsWorkTo ? roleRows(lines) : lines.map(row))
+            return FlowSection(
+                group: group,
+                rows: group == .handsWorkTo ? roleRows(lines) : lines.map(row),
+                id: "\(scope)/\(group.name)"
+            )
+        }
+    }
+
+    /// What a set holds, in words: `1 skill · 1 check · 1 command`, or `empty`.
+    package static func summary(of block: FlowSetBlock) -> String {
+        summary(counting: block.lines.compactMap(noun(of:)))
+    }
+
+    /// `2 skills · 1 role · 1 hook` from the nouns of the things counted, in ``summaryNouns`` order.
+    static func summary(counting nouns: [String]) -> String {
+        let parts = summaryNouns.compactMap { noun -> String? in
+            let count = nouns.count { $0 == noun }
+            return count == 0 ? nil : count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
+        }
+        return parts.isEmpty ? "empty" : parts.joined(separator: " · ")
+    }
+
+    private static let summaryNouns = ["rule", "skill", "role", "check", "command", "hook"]
+
+    private static func noun(of line: FlowLine) -> String? {
+        switch line.kind {
+        case .rule, .ruleWhenFits: "rule"
+        case .skill: "skill"
+        case .role: "role"
+        case .roleDone, .toolCheck, .finishCheck: "check"
+        case .messageCommand: "command"
+        case .rawHook: "hook"
+        case .plugin: nil
         }
     }
 
@@ -433,14 +514,14 @@ package enum FlowsPage {
     ///
     /// The default flow covers every project but the ones with a flow of their own (`elsewhere`);
     /// the ★ already marks it, so the note says who it reaches. Other flows: their projects,
-    /// `not used` or `empty`.
+    /// `not used`, or `empty` when no line does anything.
     package static func listNote(of flow: Flow, isDefault: Bool, projects: [String], elsewhere: [String] = []) -> String
     {
         if isDefault {
             return elsewhere.isEmpty ? "all projects" : "all projects except " + elsewhere.joined(separator: ", ")
         }
         if !projects.isEmpty { return projects.joined(separator: ", ") }
-        return flow.lines.contains(where: \.enabled) ? "not used" : "empty"
+        return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
 
     /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`,
@@ -491,6 +572,13 @@ package enum FlowsPage {
             case .outside: "it was changed outside Drakkar"
             }
         return "Allow it first: " + why
+    }
+
+    /// The footnote under the Projects… list of the default flow or of another one.
+    package static func projectsFootnote(isDefault: Bool) -> String {
+        isDefault
+            ? "Default reaches every project without its own flow. A tick here takes a project back from its own flow."
+            : "A project has one flow. Ticked — it uses this one; unticked — back to the default."
     }
 
     /// Where the flow is used, under its name.

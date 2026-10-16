@@ -19,12 +19,12 @@ package struct FlowProblem: Sendable, Hashable {
     }
 }
 
-/// What Settings › Flows shows besides the flows: the flow picked, the open line, a new line, the
-/// dialogs, the last failed change.
+/// What Settings › Flows shows besides the flows: the flow picked, the open line or set, a new line
+/// or set, the expanded sets, the dialogs, the last failed change.
 ///
 /// Fields save on their own, also as they close (Done, another line, another flow), so a save can
-/// arrive after its line closed; ``lineToSave(_:in:)`` still names a new line then, and drops a save
-/// for a line just deleted.
+/// arrive after its line closed; ``lineToSave(_:in:)`` and ``setToSave(_:in:)`` still name a new
+/// line or set then, and drop a save for one just deleted.
 @Observable
 package final class FlowsPageState {
     /// A line + Add opened; it is written once one of its fields is saved.
@@ -35,12 +35,35 @@ package final class FlowsPageState {
         package var line: FlowLine
     }
 
+    /// A set "A set" in + Add or New set… opened; it is written once its name is saved.
+    package struct SetDraft: Sendable, Equatable {
+        package var flow: String
+        /// The set as filled in; its id is made from its name on the first save.
+        package var set: FlowSet
+        /// The line New set… was picked in; it moves into the set once the set is written.
+        package var moving: String?
+    }
+
+    /// A set to write, with the line to move into it once it is written.
+    package struct SetSave: Sendable, Equatable {
+        package var set: FlowSet
+        package var moving: String?
+    }
+
     /// The flow shown, by slug; `nil` or a gone flow shows the default one.
     package var flow: String?
     /// The open line by id; ``FlowsPage/draftID`` for a new line not saved yet.
     package private(set) var openLine: String?
     /// The new line while it is open.
     package private(set) var draft: Draft?
+    /// The set whose Name and About are open, by id; ``FlowsPage/draftID`` for a new set not saved yet.
+    package private(set) var openSet: String?
+    /// The new set while it is open.
+    package private(set) var setDraft: SetDraft?
+    /// Sets shown with their lines, as `flow/set`.
+    package private(set) var expandedSets: Set<String> = []
+    /// The set Delete set and its lines… asks about.
+    package var deletingSet: String?
     /// Earlier versions of the open line, for History.
     package var history: [FlowHistoryEntry] = []
     package var isRenaming = false
@@ -97,15 +120,20 @@ package final class FlowsPageState {
     @ObservationIgnored private var closedDraft: Draft?
     /// A line deleted from the page; the saves its fields make as they close are dropped.
     @ObservationIgnored private var removed: (flow: String, line: String)?
+    /// A new set that closed; the saves its fields make as they close still belong to it.
+    @ObservationIgnored private var closedSetDraft: SetDraft?
+    /// A set ungrouped or deleted from the page; the saves its fields make as they close are dropped.
+    @ObservationIgnored private var removedSet: (flow: String, set: String)?
 
     package init() {}
 
-    /// Opens line `id`, or closes the open one for `nil`.
+    /// Opens line `id`, or closes the open one for `nil`; an open set closes either way.
     package func open(_ id: String?) {
         if let draft, id != draft.line.id {
             closedDraft = draft
             self.draft = nil
         }
+        closeSet()
         if id != nil { removed = nil }
         openLine = id
         history = []
@@ -119,12 +147,127 @@ package final class FlowsPageState {
         open(line)
     }
 
-    /// Opens an empty line of `addition` in `flow`.
-    package func add(_ addition: FlowAddition, to flow: String) {
+    /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given.
+    package func add(_ addition: FlowAddition, to flow: String, set: String? = nil) {
         open(nil)
         removed = nil
-        draft = Draft(flow: flow, addition: addition, line: FlowsPage.blank(addition, id: FlowsPage.draftID))
+        var line = FlowsPage.blank(addition, id: FlowsPage.draftID)
+        line.set = set
+        draft = Draft(flow: flow, addition: addition, line: line)
         openLine = FlowsPage.draftID
+        if let set { expandedSets.insert(Self.key(set, in: flow)) }
+    }
+
+    // MARK: - Sets
+
+    /// Whether set `id` of `flow` shows its lines.
+    package func isExpanded(_ id: String, in flow: String) -> Bool {
+        expandedSets.contains(Self.key(id, in: flow))
+    }
+
+    /// Shows or hides the lines of set `id`; hiding them closes its Name and About too.
+    package func toggleExpanded(_ id: String, in flow: String) {
+        let key = Self.key(id, in: flow)
+        if expandedSets.remove(key) == nil {
+            expandedSets.insert(key)
+        } else if openSet == id {
+            openSet(nil, in: flow)
+        }
+    }
+
+    /// A click on the name of set `id`: a collapsed set shows its lines, an expanded one opens its
+    /// Name and About, an open one closes them.
+    package func clickSetName(_ id: String, in flow: String) {
+        if !isExpanded(id, in: flow) {
+            expandedSets.insert(Self.key(id, in: flow))
+        } else {
+            openSet(openSet == id ? nil : id, in: flow)
+        }
+    }
+
+    /// Opens the Name and About of set `id` of `flow`, or closes the open set for `nil`; an open line
+    /// closes.
+    package func openSet(_ id: String?, in flow: String) {
+        let keep = setDraft.map { $0.flow == flow && $0.set.id == id } ?? false
+        let draft = keep ? setDraft : nil
+        open(nil)
+        if keep {
+            setDraft = draft
+            closedSetDraft = nil
+        }
+        guard let id else { return }
+        removedSet = nil
+        openSet = id
+        expandedSets.insert(Self.key(id, in: flow))
+    }
+
+    /// Opens a new, empty set in `flow`; `moving` is the line New set… was picked in.
+    package func addSet(to flow: String, moving line: String? = nil) {
+        open(nil)
+        removedSet = nil
+        setDraft = SetDraft(flow: flow, set: FlowSet(id: FlowsPage.draftID, name: ""), moving: line)
+        openSet = FlowsPage.draftID
+    }
+
+    /// Closes set `id` of `flow` as it is ungrouped or deleted; a new set is dropped, never saved.
+    package func removeSet(_ id: String, in flow: String) {
+        openSet(nil, in: flow)
+        setDraft = nil
+        if closedSetDraft?.set.id == id || id == FlowsPage.draftID { closedSetDraft = nil }
+        expandedSets.remove(Self.key(id, in: flow))
+        removedSet = (flow, id)
+    }
+
+    /// The set to write for a save made on the page, `nil` when it must not be written.
+    ///
+    /// A new set is written once it has a name, getting its id from it, also when it closed before
+    /// its fields saved; later saves keep that id. The first write carries the line New set… was
+    /// picked in, to move into it.
+    package func setToSave(_ set: FlowSet, in flow: Flow) -> SetSave? {
+        if let removedSet, removedSet.flow == flow.slug, removedSet.set == set.id { return nil }
+        if let draft = setDraft, draft.flow == flow.slug, draft.set.id == set.id || set.id == FlowsPage.draftID {
+            guard let saved = named(set, as: draft, in: flow) else {
+                setDraft?.set = set
+                return nil
+            }
+            setDraft?.set = saved
+            setDraft?.moving = nil
+            if openSet == FlowsPage.draftID { openSet = saved.id }
+            expandedSets.insert(Self.key(saved.id, in: flow.slug))
+            return SetSave(set: saved, moving: draft.set.id == FlowsPage.draftID ? draft.moving : nil)
+        }
+        if let closed = closedSetDraft, closed.flow == flow.slug,
+            set.id == FlowsPage.draftID || closed.set.id == set.id
+        {
+            guard let saved = named(set, as: closed, in: flow) else { return nil }
+            closedSetDraft?.set = saved
+            closedSetDraft?.moving = nil
+            return SetSave(set: saved, moving: closed.set.id == FlowsPage.draftID ? closed.moving : nil)
+        }
+        return set.id == FlowsPage.draftID ? nil : SetSave(set: set, moving: nil)
+    }
+
+    private func named(_ set: FlowSet, as draft: SetDraft, in flow: Flow) -> FlowSet? {
+        var set = set
+        guard draft.set.id == FlowsPage.draftID else {
+            set.id = draft.set.id
+            return set
+        }
+        guard !set.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        set.id = FlowSlug.make(from: set.name, taken: Set(flow.sets.map(\.id)), fallback: "set")
+        return set
+    }
+
+    private func closeSet() {
+        if let setDraft {
+            closedSetDraft = setDraft
+            self.setDraft = nil
+        }
+        openSet = nil
+    }
+
+    private static func key(_ set: String, in flow: String) -> String {
+        "\(flow)/\(set)"
     }
 
     /// Closes line `id` of `flow` as it is deleted; a new line is dropped, never saved.

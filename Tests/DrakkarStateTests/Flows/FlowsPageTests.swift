@@ -29,7 +29,7 @@ struct FlowsPageTests {
                 Self.role("worker", "Worker"),
             ]
         )
-        let sections = FlowsPage.sections(of: flow)
+        let sections = FlowsPage.layout(of: flow).sections
         #expect(sections.map(\.group) == [.always, .handsWorkTo, .otherHooks])
         let roles = sections[1].rows
         #expect(roles.map(\.id) == ["reviewer", "worker", "worker-done", "orphan"])
@@ -154,18 +154,187 @@ struct FlowsPageTests {
 
         var choice = store.projectChoices(for: "work").first { $0.root == root }
         #expect(choice?.isTicked == false)
-        #expect(choice?.note == "Default · default")
+        #expect(choice?.note == "uses Default")
 
         store.toggleProject(root, in: "work")
         #expect(store.assignedFlow(forProject: root) == "work")
         #expect(store.projectNames(following: "work") == [root.lastPathComponent])
         choice = store.projectChoices(for: "work").first { $0.root == root }
         #expect(choice?.isTicked == true)
-        #expect(store.projectChoices(for: "default").first { $0.root == root }?.note == "Work")
+        #expect(choice?.note == "")
+        let inDefault = store.projectChoices(for: "default").first { $0.root == root }
+        #expect(inDefault?.isTicked == false)
+        #expect(inDefault?.note == "own: Work")
 
         store.toggleProject(root, in: "work")
         #expect(store.assignedFlow(forProject: root) == nil)
         #expect(store.projectNames(following: "work").isEmpty)
+    }
+
+    @Test("Projects… of the default flow: a tick takes a project back without naming the default; a ticked one stays")
+    func defaultProjects() async {
+        let flows = [Flow(slug: "default", name: "Default"), Flow(slug: "work", name: "Work")]
+        let harness = Harness(flowStore: FakeFlowStore(flows))
+        _ = await harness.open()
+        let store = harness.store.flows
+        let root = harness.root
+
+        var choice = store.projectChoices(for: "default").first { $0.root == root }
+        #expect(choice?.isTicked == true)
+        #expect(choice?.note == "")
+        #expect(choice?.canToggle == false)
+        store.toggleProject(root, in: "default")
+        #expect(store.assignedFlow(forProject: root) == nil)
+
+        store.setFlow("work", forProject: root)
+        choice = store.projectChoices(for: "default").first { $0.root == root }
+        #expect(choice?.isTicked == false)
+        #expect(choice?.canToggle == true)
+        store.toggleProject(root, in: "default")
+        #expect(store.assignedFlow(forProject: root) == nil)
+
+        // A project that names the default by its slug is on it, as one that names none.
+        store.setFlow("default", forProject: root)
+        #expect(store.projectChoices(for: "default").first { $0.root == root }?.isTicked == true)
+        #expect(store.projectChoices(for: "work").first { $0.root == root }?.note == "uses Default")
+        #expect(FlowsPage.projectsFootnote(isDefault: true).hasPrefix("Default reaches every project"))
+    }
+
+    @Test("Sets come first with their lines by group, a role's finish lines go with the role, plugins after")
+    func layoutWithSets() {
+        var swift = FlowLine(id: "swift", title: "Swift", kind: .ruleWhenFits(when: "Swift", text: "x"))
+        swift.set = "style"
+        var worker = Self.role("worker", "Worker")
+        worker.set = "style"
+        var lost = FlowLine(id: "lost", title: "Lost", kind: .rule(text: "x"))
+        lost.set = "gone"
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: [
+                FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x")), swift, worker,
+                Self.done("worker-done", role: "worker"), lost,
+                FlowLine(id: "team", title: "team", kind: .plugin(name: "team")),
+                FlowLine(id: "other", title: "Other", kind: .rule(text: "x")),
+            ],
+            sets: [FlowSet(id: "style", name: "Style"), FlowSet(id: "empty", name: "Empty", enabled: false)]
+        )
+        let layout = FlowsPage.layout(of: flow)
+        #expect(layout.hasSets)
+        #expect(layout.sets.map(\.set.id) == ["style", "empty"])
+        let style = layout.sets[0]
+        #expect(style.sections.map(\.group) == [.whenFits, .handsWorkTo])
+        #expect(style.sections[1].rows.map(\.id) == ["worker", "worker-done"])
+        #expect(style.sections[1].rows.map(\.isNested) == [false, true])
+        #expect(layout.sets[1].sections.isEmpty)
+        #expect(layout.plugins.map(\.line.id) == ["team"])
+        // A line naming a set the flow lacks stays in its group.
+        #expect(layout.sections.map(\.group) == [.always])
+        #expect(layout.sections[0].rows.map(\.id) == ["rule", "lost", "other"])
+        let ids =
+            layout.sets.map(\.id) + layout.plugins.map(\.id) + layout.sets.flatMap(\.sections).map(\.id)
+            + layout.sections.map(\.id)
+        #expect(Set(ids).count == ids.count)
+        #expect(FlowsPage.summary(of: style) == "1 rule · 1 role · 1 check")
+        #expect(FlowsPage.summary(of: layout.sets[1]) == "empty")
+        #expect(!FlowsPage.layout(of: Flow(slug: "e", name: "E")).hasSets)
+        #expect(FlowsPage.layout(of: Flow(slug: "e", name: "E")).isEmpty)
+    }
+
+    @Test("A summary counts lines by what they are, in a fixed order")
+    func setSummary() {
+        let skill = FlowLine(id: "s", title: "S", kind: .skill(FlowSkill(name: "s", when: "x", body: "")))
+        let check = FlowLine(
+            id: "c",
+            title: "C",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "ExitPlanMode", action: .command("x")))
+        )
+        let command = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "jq")))
+        let block = FlowSetBlock(
+            set: FlowSet(id: "plan", name: "Planning"),
+            sections: [
+                FlowSection(
+                    group: .always,
+                    rows: [command, skill, check, check].map { FlowRow(line: $0, isNested: false) },
+                    id: "x"
+                )
+            ]
+        )
+        #expect(FlowsPage.summary(of: block) == "1 skill · 2 checks · 1 command")
+    }
+
+    @Test("A flow is not used, not empty, only while a line does something: lines of a set that is off do not count")
+    func listNoteWithSets() {
+        var line = FlowLine(id: "r", title: "R", kind: .rule(text: ""))
+        line.set = "off"
+        var flow = Flow(slug: "b", name: "B", lines: [line], sets: [FlowSet(id: "off", name: "Off", enabled: false)])
+        #expect(FlowsPage.listNote(of: flow, isDefault: false, projects: []) == "empty")
+        flow.sets[0].enabled = true
+        #expect(FlowsPage.listNote(of: flow, isDefault: false, projects: []) == "not used")
+    }
+
+    @Test("Clicking a set's name expands it, then opens its fields, then closes them; a line closes the set")
+    func setOpening() {
+        let page = FlowsPageState()
+        page.clickSetName("plan", in: "work")
+        #expect(page.isExpanded("plan", in: "work"))
+        #expect(!page.isExpanded("plan", in: "other"))
+        #expect(page.openSet == nil)
+        page.clickSetName("plan", in: "work")
+        #expect(page.openSet == "plan")
+        page.clickSetName("plan", in: "work")
+        #expect(page.openSet == nil)
+        page.openSet("plan", in: "work")
+        page.open("rule")
+        #expect(page.openSet == nil)
+        #expect(page.openLine == "rule")
+        page.openSet("plan", in: "work")
+        #expect(page.openLine == nil)
+        page.toggleExpanded("plan", in: "work")
+        #expect(!page.isExpanded("plan", in: "work"))
+        #expect(page.openSet == nil)
+    }
+
+    @Test("A new set is written once named, its id from the name; New set… moves its line in on that save")
+    func newSet() throws {
+        let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "planning", name: "Planning")])
+        let page = FlowsPageState()
+        page.addSet(to: "work", moving: "tests")
+        #expect(page.openSet == FlowsPage.draftID)
+
+        var set = FlowSet(id: FlowsPage.draftID, name: "", about: "Plan first")
+        #expect(page.setToSave(set, in: flow) == nil)
+        set.name = "Planning"
+        let save = try #require(page.setToSave(set, in: flow))
+        #expect(save.set.id == "planning-2")
+        #expect(save.set.about == "Plan first")
+        #expect(save.moving == "tests")
+        #expect(page.openSet == "planning-2")
+        #expect(page.isExpanded("planning-2", in: "work"))
+
+        // A later save, also after the set closed, keeps the id and moves nothing.
+        page.open(nil)
+        set.about = "Plan before work"
+        let later = try #require(page.setToSave(set, in: flow))
+        #expect(later.set.id == "planning-2")
+        #expect(later.moving == nil)
+
+        page.removeSet("planning-2", in: "work")
+        #expect(page.setToSave(later.set, in: flow) == nil)
+        #expect(page.setToSave(FlowSet(id: "planning", name: "P"), in: flow)?.set.id == "planning")
+    }
+
+    @Test("+ Add to a set opens a new line already in it")
+    func addToSet() throws {
+        let page = FlowsPageState()
+        page.add(.skill, to: "work", set: "planning")
+        #expect(page.draft?.line.set == "planning")
+        #expect(page.isExpanded("planning", in: "work"))
+        var skill = try #require(page.draft?.line)
+        skill.title = "Plan"
+        let saved = try #require(page.lineToSave(skill, in: Flow(slug: "work", name: "Work")))
+        #expect(saved.id == "plan")
+        #expect(saved.set == "planning")
     }
 
     @Test("A new line whose title is typed and closed with Done is saved under that title")

@@ -153,18 +153,19 @@ private enum SettingsMenuMetrics {
 }
 
 extension View {
-    /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge.
+    /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge, `gap` below it.
     func settingsMenu(
         isOpen: Bool,
         alignment: Alignment = .topLeading,
         below height: CGFloat,
+        gap: CGFloat = DesignTokens.Space.s4,
         @ViewBuilder menu: () -> some View
     ) -> some View {
         overlay(alignment: alignment) {
             if isOpen {
                 menu()
                     .fixedSize()
-                    .offset(y: height + DesignTokens.Space.s4)
+                    .offset(y: height + gap)
             }
         }
     }

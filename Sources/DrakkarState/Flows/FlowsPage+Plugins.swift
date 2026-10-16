@@ -56,6 +56,21 @@ package struct FlowPluginQuestion: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A skill, agent or hook of an imported plugin, shown read-only in its block.
+package struct FlowPluginRow: Sendable, Hashable {
+    package var title: String
+    /// Its description, or a hook's command.
+    package var detail: String
+}
+
+/// A group of an imported plugin's block.
+package struct FlowPluginSection: Sendable, Hashable, Identifiable {
+    package var group: FlowGroup
+    package var rows: [FlowPluginRow]
+
+    package var id: FlowGroup { group }
+}
+
 extension FlowsPage {
     /// The status of every plugin line of `flow`, by line id.
     ///
@@ -106,6 +121,49 @@ extension FlowsPage {
         case .waitingForAllow: "updated · waiting for Allow"
         case .clash(let name): "not loaded: another plugin is named \(name)"
         case .missing: "not imported on this Mac"
+        }
+    }
+
+    /// What a plugin block holds, in the words of a set's summary: `4 skills · 1 role · 1 hook`,
+    /// then the servers and programs it starts; or why it does not load.
+    package static func pluginSummary(_ status: FlowPluginStatus) -> String {
+        guard let plugin = status.plugin else { return pluginDetail(status) }
+        let contents = plugin.contents
+        var parts: [String] = []
+        let counted = summary(
+            counting: contents.skills.map { _ in "skill" } + contents.agents.map { _ in "role" }
+                + contents.hooks.map { _ in "hook" }
+        )
+        if counted != "empty" { parts.append(counted) }
+        if contents.servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
+        if contents.servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
+        if !contents.binFiles.isEmpty { parts.append("bin") }
+        return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: " · ")
+    }
+
+    /// The tag after a plugin block's name: `plugin · git`, `plugin · folder`, or `plugin` when it is
+    /// not imported on this Mac.
+    package static func pluginTag(_ status: FlowPluginStatus?) -> String {
+        switch status?.plugin?.source {
+        case .git: "plugin · git"
+        case .folder: "plugin · folder"
+        case nil: "plugin"
+        }
+    }
+
+    /// What an imported plugin holds, by group, as the read-only rows of its block: skills under
+    /// When the task fits, agents under Hands work to, hooks under Other hooks.
+    package static func pluginSections(_ contents: FlowPluginContents) -> [FlowPluginSection] {
+        let skills = contents.skills.map { FlowPluginRow(title: $0.name, detail: $0.description) }
+        let agents = contents.agents.map { FlowPluginRow(title: $0.name, detail: $0.description) }
+        let hooks = contents.hooks.map { hook in
+            FlowPluginRow(
+                title: hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)",
+                detail: hook.handler
+            )
+        }
+        return [(FlowGroup.whenFits, skills), (.handsWorkTo, agents), (.otherHooks, hooks)].compactMap { group, rows in
+            rows.isEmpty ? nil : FlowPluginSection(group: group, rows: rows)
         }
     }
 
