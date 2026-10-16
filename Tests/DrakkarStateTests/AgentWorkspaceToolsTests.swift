@@ -240,6 +240,26 @@ struct AgentWorkspaceToolsTests {
         #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
     }
 
+    @Test("A renamed child's marker takes the new branch, and the child is still removed once merged")
+    func renamedChildStillRemoved() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let child = try await child(fixture)
+        try await project.renameBranch(of: child, from: "feature/form", to: "feature/form-renamed")
+        let marker = try await WorktreeMarkerStore(git: fixture.disk.client).read(in: child.path)
+        #expect(marker?.branch == "feature/form-renamed")
+        #expect(child.branch == "feature/form-renamed")
+
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        guard case .removedMerged = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        #expect(!project.workspaces.contains { $0 === child })
+    }
+
     @Test("The purge deletes the branch of a removed merged child, though main does not hold it")
     func purgesMergedChildBranch() async throws {
         let fixture = try await parentOnDisk()

@@ -89,6 +89,10 @@ private final class RemovalSpy: WorktreeManager {
     func setLinkID(_ id: UUID?, of worktree: URL) async throws {
         try await inner.setLinkID(id, of: worktree)
     }
+
+    func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
+        try await inner.renameMarkerBranch(old, to: branch, of: worktree)
+    }
 }
 
 /// Two repositories on disk, `backend` on `main` and `frontend` with a `develop` branch, opened in one

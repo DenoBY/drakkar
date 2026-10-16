@@ -583,8 +583,7 @@ extension ReviewStore {
         guard isCurrent(workspace), workspace.branch == current else {
             return "\(workspace.name) changed meanwhile. Try again."
         }
-        try await project.services.git.renameBranch(current, to: name, in: workspace.path)
-        project.noteBranchRenamed(workspace, to: name)
+        try await project.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
 

@@ -802,6 +802,8 @@ private actor DemoWorktrees: WorktreeManager {
 
     func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
+    func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
+
     func create(
         _ options: WorkspaceOptions,
         in project: URL,

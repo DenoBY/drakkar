@@ -189,6 +189,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
+    func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
+
     /// The worktrees each `assignPorts` call was asked about, in order.
     let portRuns = Mutex<[[URL]]>([])
 

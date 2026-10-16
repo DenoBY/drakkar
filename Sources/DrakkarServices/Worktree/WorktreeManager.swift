@@ -452,6 +452,18 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setLinkID(_ id: UUID?, of worktree: URL) async throws
 
+    /// Writes a branch's new name into the marker of the worktree it was made for, after a rename.
+    ///
+    /// Only a marker that names `old` changes: a worktree made on another branch, or without a
+    /// marker, is left alone.
+    ///
+    /// - Parameters:
+    ///   - old: The name the branch had.
+    ///   - branch: Its new name.
+    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
+    /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
+    func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws
+
     // MARK: - Ports
 
     /// Gives each workspace whose marker has no block of ports one and writes it into the marker.
