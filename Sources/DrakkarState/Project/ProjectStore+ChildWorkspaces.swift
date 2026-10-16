@@ -196,7 +196,9 @@ extension ProjectStore {
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
-            if case .failure(let failure) = plan, !routes[index].isElsewhere { observer?.finished(index, .failure(failure)) }
+            if case .failure(let failure) = plan, !routes[index].isElsewhere {
+                observer?.finished(index, .failure(failure))
+            }
         }
         async let made = create(planned, observer: observer)
         let delegated = await createElsewhere(routes, observer: observer)

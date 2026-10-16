@@ -77,6 +77,23 @@ package struct WorkspaceOptions: Sendable, Hashable {
     }
 }
 
+/// What a creation reports while it runs, off the main actor.
+package struct CreationReports: Sendable {
+    /// Called now and then while files are copied.
+    package var progress: (@Sendable (CopyProgress) -> Void)?
+    /// Called once with the workspace as soon as its worktree and marker are there, before anything
+    /// is copied or run; not called when the creation fails before that.
+    package var added: (@Sendable (Workspace) -> Void)?
+
+    package init(
+        progress: (@Sendable (CopyProgress) -> Void)? = nil,
+        added: (@Sendable (Workspace) -> Void)? = nil
+    ) {
+        self.progress = progress
+        self.added = added
+    }
+}
+
 /// A file or folder that could not be copied into a new workspace.
 package struct FailedCopy: Sendable, Hashable {
     package var path: String
@@ -312,15 +329,20 @@ package protocol WorktreeManager: Sendable {
     /// Creates a workspace as `create(_:in:layout:preferences:progress:)` does and says when its
     /// worktree is added, before anything is copied or run.
     ///
-    /// - Parameter added: Called once, off the main actor, with the workspace as soon as its worktree
-    ///   and marker are there; not called when the creation fails before that.
+    /// - Parameters:
+    ///   - options: Name, base and branch.
+    ///   - project: Root of the main checkout.
+    ///   - layout: From `layout(for:settings:)`.
+    ///   - preferences: The project's own setup, copy list and approvals.
+    ///   - reports: Copy progress, and the workspace as soon as its worktree and marker are there.
+    /// - Returns: The workspace with what the copy and the setup did.
+    /// - Throws: `WorktreeError` when no worktree was created.
     func create(
         _ options: WorkspaceOptions,
         in project: URL,
         layout: WorktreeLayout,
         preferences: ProjectPreferences,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable (Workspace) -> Void)?
+        reports: CreationReports
     ) async throws -> CreatedWorkspace
 
     /// Runs the project's setup command in an existing workspace, such as after the user approved it.
@@ -405,8 +427,13 @@ package protocol WorktreeManager: Sendable {
     /// Creates a linked workspace as `createLinked(_:progress:)` does and says when every member's
     /// worktree is added, before anything is copied or run.
     ///
-    /// - Parameter added: Called once, off the main actor, with each member's workspace in the order
-    ///   of the options as soon as all of them are added; not called when the creation fails.
+    /// - Parameters:
+    ///   - options: The link's id, name, branch and members.
+    ///   - progress: Called now and then while files are copied, with the total over all members.
+    ///   - added: Called once, off the main actor, with each member's workspace in the order of the
+    ///     options as soon as all of them are added; not called when the creation fails.
+    /// - Returns: The name, the branch and each member as created, in the order of the options.
+    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
     func createLinked(
         _ options: LinkedWorkspaceOptions,
         progress: (@Sendable (CopyProgress) -> Void)?,
@@ -444,11 +471,16 @@ extension WorktreeManager {
         in project: URL,
         layout: WorktreeLayout,
         preferences: ProjectPreferences,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable (Workspace) -> Void)?
+        reports: CreationReports
     ) async throws -> CreatedWorkspace {
-        let created = try await create(options, in: project, layout: layout, preferences: preferences, progress: progress)
-        added?(created.workspace)
+        let created = try await create(
+            options,
+            in: project,
+            layout: layout,
+            preferences: preferences,
+            progress: reports.progress
+        )
+        reports.added?(created.workspace)
         return created
     }
 

@@ -212,7 +212,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace {
-        try await create(options, in: project, layout: layout, preferences: preferences, progress: progress, added: nil)
+        let reports = CreationReports(progress: progress)
+        return try await create(options, in: project, layout: layout, preferences: preferences, reports: reports)
     }
 
     /// Adds the worktree, says so, then copies: `duringCreate` stands for the copy and the setup.
@@ -221,8 +222,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         in project: URL,
         layout: WorktreeLayout,
         preferences: ProjectPreferences,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable (Workspace) -> Void)?
+        reports: CreationReports
     ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-1"
         if failNext.withLock({ value in
@@ -239,8 +239,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         createdOptions.withLock { $0.append(options) }
         createdPreferences.withLock { $0.append(preferences) }
         git.repository.withLock { $0.workspaces.append(name) }
-        added?(workspace(name, in: project))
-        for step in progressSteps.withLock({ $0 }) { progress?(step) }
+        reports.added?(workspace(name, in: project))
+        for step in progressSteps.withLock({ $0 }) { reports.progress?(step) }
         if let hook = duringCreate.withLock({ $0 }) { await hook() }
         return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
     }

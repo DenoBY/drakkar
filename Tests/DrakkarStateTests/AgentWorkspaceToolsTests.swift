@@ -128,7 +128,9 @@ struct AgentWorkspaceToolsTests {
         #expect(try json(third).arrayValue?.allSatisfy { $0["status"] == "created" } == true)
         #expect(fixture.project.children(of: fixture.parent).count == 2)
         // Another agent asking the same makes its own.
-        let other = try #require(fixture.project.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let other = try #require(
+            fixture.project.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first
+        )
         _ = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks, agent: other.agentID)
         await created(fixture)
         #expect(fixture.project.children(of: fixture.parent).count == 4)

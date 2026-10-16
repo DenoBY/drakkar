@@ -127,6 +127,12 @@ extension ProjectStore {
             createdBy: request.createdBy
         )
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let reports = CreationReports(
+            progress: { [weak self] copied in
+                Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
+            },
+            added: Self.hop(onAdded)
+        )
         let created: CreatedWorkspace
         do {
             created = try await services.worktrees.create(
@@ -134,10 +140,7 @@ extension ProjectStore {
                 in: project.root,
                 layout: layout,
                 preferences: preferences,
-                progress: { [weak self] copied in
-                    Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
-                },
-                added: Self.hop(onAdded)
+                reports: reports
             )
         } catch {
             return .failure(.refused(Self.creationError(error, name: name, agent: request.agent, request: request)))

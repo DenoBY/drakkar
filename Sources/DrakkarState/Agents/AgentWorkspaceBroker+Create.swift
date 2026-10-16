@@ -86,12 +86,18 @@ extension AgentWorkspaceBroker {
     private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
         switch state {
         case .added(let added):
+            let key = PathKey.normalized(added.path)
+            // Its creation may have ended since: the row is there, the call has not heard yet.
+            let made = added.project.workspaces.first { PathKey.normalized($0.path) == key }
+            let status =
+                made.map { Self.status(of: $0, stage: added.project.agentStage(of: $0), in: added.project) }
+                ?? (added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up")
             var object: [String: LSPAny] = [
                 "workspace": .string(added.id),
                 "name": .string(added.name),
                 "branch": .string(added.branch),
                 "path": .string(WorkspaceEnvironment.path(of: added.path)),
-                "status": .string(added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up"),
+                "status": .string(status),
             ]
             if added.project !== caller { object["project"] = .string(added.project.project.name) }
             if !added.linkedPaths.isEmpty {
@@ -107,7 +113,13 @@ extension AgentWorkspaceBroker {
                 "name": .string(child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),
-                "status": .string(Self.status(of: child, in: store)),
+                "status": .string(
+                    Self.status(
+                        of: child.workspace,
+                        stage: store?.agentStage(of: child.workspace) ?? child.stage,
+                        in: store
+                    )
+                ),
             ]
             // A task for only the other repository of a linked parent is made in that project.
             if let store, store !== caller { object["project"] = .string(store.project.name) }
@@ -120,12 +132,16 @@ extension AgentWorkspaceBroker {
 
     /// `created`, `setting_up`, `waiting_for_setup_approval` or `setup_failed`, as the workspace is now:
     /// a repeated call may come long after the child was made.
-    private static func status(of child: ChildWorkspace, in store: ProjectStore?) -> String {
-        switch store?.agentStage(of: child.workspace) ?? child.stage {
+    private static func status(
+        of workspace: WorkspaceModel,
+        stage: ChildWorkspaceStage,
+        in store: ProjectStore?
+    ) -> String {
+        switch stage {
         case .waitingForSetupApproval: return "waiting_for_setup_approval"
         case .setupFailed: return "setup_failed"
         case .agentStarted:
-            switch store?.setupStatus(at: child.workspace.path) {
+            switch store?.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"
             default: return "created"

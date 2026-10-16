@@ -78,7 +78,10 @@ struct CreationConcurrencyTests {
         let key = PathKey.normalized(path)
         let gone = WorkspaceModel(path: path, isMain: false, branch: "feature/old", folderName: "ws-1")
         project.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
-        project.setSetupStatus(.failed(SetupFailure(code: 1, date: Date(), output: "", agent: .claude, agentRuns: false)), at: path)
+        project.setSetupStatus(
+            .failed(SetupFailure(code: 1, date: Date(), output: "", agent: .claude, agentRuns: false)),
+            at: path
+        )
 
         let fresh = try await project.createWorkspace(NewWorkspaceRequest(agent: .claude)).get()
         #expect(fresh.path == path)
