@@ -113,7 +113,8 @@ package struct ClaudeHomeItem: Sendable, Hashable, Identifiable {
         return found ?? .sameAsMain
     }
 
-    private static func oneLine(_ text: String) -> String {
+    /// The text with its lines trimmed and joined by spaces, empty lines left out.
+    static func oneLine(_ text: String) -> String {
         text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")
     }

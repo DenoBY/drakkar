@@ -51,8 +51,8 @@ struct FlowPluginImporterTests {
 
         let stage = try await importer.stage(folder: source)
         #expect(stage.slug == "team-conventions")
-        #expect(stage.contents.skills == 3)
-        #expect(stage.contents.agents == 1)
+        #expect(stage.contents.skills.count == 3)
+        #expect(stage.contents.agents.count == 1)
         #expect(stage.contents.detail == "3 skills, 1 agent")
         #expect(!stage.contents.needsAllow)
         #expect(stage.allowKey == nil)
@@ -103,6 +103,33 @@ struct FlowPluginImporterTests {
         #expect(stage.contents.needsAllow)
         #expect(stage.contents.runsText.contains("commands/branch.md: runs !`git branch --show-current`"))
         #expect(stage.contents.runsText.contains("skills/push/SKILL.md: allowed-tools: Bash(git push:*)"))
+    }
+
+    @Test("Skills, commands and agents are listed by name with their descriptions")
+    func listedItems() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        try temp.write("Lint it.", to: "source/skills/lint/SKILL.md")
+        try temp.write("---\ndescription: |\n  Ships it\n  today\n---\nShip.", to: "source/commands/ship.md")
+        try temp.write("---\ndescription: Fixes\n---\nFix.", to: "source/agents/fixer.md")
+        let contents = try await Self.importer(temp).stage(folder: source).contents
+        #expect(
+            contents.skills == [
+                FlowPluginItem(name: "lint"),
+                FlowPluginItem(name: "release", description: "Release"),
+                FlowPluginItem(name: "style", description: "Style"),
+                FlowPluginItem(name: "deploy"),
+                FlowPluginItem(name: "ship", description: "Ships it today"),
+            ]
+        )
+        #expect(
+            contents.agents == [
+                FlowPluginItem(name: "fixer", description: "Fixes"),
+                FlowPluginItem(name: "reviewer", description: "Reviews"),
+            ]
+        )
+        #expect(contents.detail == "5 skills, 2 agents")
     }
 
     @Test("A plugin named drakkar is refused")

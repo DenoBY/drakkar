@@ -9,8 +9,8 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// The plugin's `name` in `.claude-plugin/plugin.json`: claude's prefix for its skills and agents.
     package var name: String
     /// Skills, `commands/` files included: Claude Code treats commands as skills.
-    package var skills: Int
-    package var agents: Int
+    package var skills: [FlowPluginItem]
+    package var agents: [FlowPluginItem]
     package var hooks: [FlowPluginHook]
     /// Files under `bin/`, by path inside it.
     package var binFiles: [String]
@@ -21,8 +21,8 @@ package struct FlowPluginContents: Sendable, Hashable {
 
     package init(
         name: String,
-        skills: Int = 0,
-        agents: Int = 0,
+        skills: [FlowPluginItem] = [],
+        agents: [FlowPluginItem] = [],
         hooks: [FlowPluginHook] = [],
         binFiles: [String] = [],
         servers: [FlowPluginServer] = [],
@@ -35,6 +35,27 @@ package struct FlowPluginContents: Sendable, Hashable {
         self.binFiles = binFiles
         self.servers = servers
         self.runningFiles = runningFiles
+    }
+
+    /// Contents with only so many skills and agents, named `skill-1`, `agent-1` and on, without descriptions.
+    package init(
+        name: String,
+        skills: Int,
+        agents: Int = 0,
+        hooks: [FlowPluginHook] = [],
+        binFiles: [String] = [],
+        servers: [FlowPluginServer] = [],
+        runningFiles: [String] = []
+    ) {
+        self.init(
+            name: name,
+            skills: (0..<skills).map { FlowPluginItem(name: "skill-\($0 + 1)") },
+            agents: (0..<agents).map { FlowPluginItem(name: "agent-\($0 + 1)") },
+            hooks: hooks,
+            binFiles: binFiles,
+            servers: servers,
+            runningFiles: runningFiles
+        )
     }
 
     /// Whether the plugin runs anything on this Mac, and so waits for the user's Allow.
@@ -102,8 +123,8 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// The short note of its line, such as `4 skills, 1 agent, hooks`.
     package var detail: String {
         var parts: [String] = []
-        if skills > 0 { parts.append(Self.count(skills, "skill")) }
-        if agents > 0 { parts.append(Self.count(agents, "agent")) }
+        if !skills.isEmpty { parts.append(Self.count(skills.count, "skill")) }
+        if !agents.isEmpty { parts.append(Self.count(agents.count, "agent")) }
         if !hooks.isEmpty { parts.append("hooks") }
         if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
@@ -222,6 +243,32 @@ package struct FlowPluginContents: Sendable, Hashable {
             return command.joined(separator: " ")
         }
         return server["url"] as? String ?? "?"
+    }
+}
+
+/// A skill, command or agent of an imported plugin, as its header names and describes it.
+package struct FlowPluginItem: Sendable, Hashable {
+    package var name: String
+    /// The `description`, on one line; empty when the file has none.
+    package var description: String
+
+    package init(name: String, description: String = "") {
+        self.name = name
+        self.description = description
+    }
+
+    /// The item a skill, command or agent file describes: its `name`, or `fallback` without one.
+    ///
+    /// - Parameters:
+    ///   - text: The file's text.
+    ///   - fallback: The name claude uses when the header has none: the skill's folder, the
+    ///     command's or agent's file without `.md`.
+    package init(markdown text: String, fallback: String) {
+        let (header, _) = Frontmatter.split(text)
+        self.init(
+            name: header.value("name") ?? fallback,
+            description: ClaudeHomeItem.oneLine(header.value("description") ?? "")
+        )
     }
 }
 
