@@ -13,13 +13,13 @@ package enum FlowMCPTools {
     package static let flowLineSave = "flow_line_save"
     package static let flowLineDelete = "flow_line_delete"
     package static let flowSave = "flow_save"
-    package static let flowSetDefault = "flow_set_default"
-    package static let projectFlowSet = "project_flow_set"
 
     /// Every flow tool name.
-    package static let names: Set<String> = [
-        flowsList, flowGet, flowLineSave, flowLineDelete, flowSave, flowSetDefault, projectFlowSet,
-    ]
+    ///
+    /// None picks the flow a project uses or the default flow: an agent nudged
+    /// by a repository must not move a project onto a flow whose commands are already allowed, so
+    /// only the user does that, in Settings › Flows.
+    package static let names: Set<String> = [flowsList, flowGet, flowLineSave, flowLineDelete, flowSave]
 
     /// The keys of a line's file header besides `kind`, `title` and `enabled`, as `flow_line_save`
     /// takes them.
@@ -33,7 +33,8 @@ package enum FlowMCPTools {
         + "Drakkar flow."
     private static let allowNote =
         " A line that runs a command or a hook (role-done, message-command, a tool-check or finish-check "
-        + "with action command, raw-hook) is saved but waits for the user's Allow in Drakkar before it runs."
+        + "with action command, raw-hook) is saved but waits for the user's Allow in Drakkar before it runs; "
+        + "so does such a line you turn on."
 
     /// Returns the tool definitions for `tools/list`.
     package static func definitions() -> [MCPTool] {
@@ -42,7 +43,8 @@ package enum FlowMCPTools {
                 name: flowsList,
                 description: "List the Drakkar flows: named sets of rules, skills, roles and checks that set how "
                     + "you, the agent, work in a project. Shows which flow is the default (used by every project that "
-                    + "chose none), which one this project uses, and the projects that chose each.",
+                    + "chose none), which one this project uses, and the projects that chose each. Only the user "
+                    + "changes which flow a project uses, in Settings › Flows.",
                 inputSchema: ["type": "object", "properties": [:]]
             ),
             MCPTool(
@@ -82,7 +84,7 @@ package enum FlowMCPTools {
             MCPTool(
                 name: flowSave,
                 description: "Create, rename or duplicate a Drakkar flow. A new flow is empty; a duplicate copies "
-                    + "every line. Neither is used by a project until project_flow_set or flow_set_default."
+                    + "every line. Neither is used by a project until the user picks it in Settings › Flows."
                     + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
@@ -96,28 +98,6 @@ package enum FlowMCPTools {
                     ],
                     "required": ["action", "name"],
                     "additionalProperties": false,
-                ]
-            ),
-            MCPTool(
-                name: flowSetDefault,
-                description: "Make a Drakkar flow the default: every project that names no flow of its own uses it."
-                    + onlyWhenAsked,
-                inputSchema: [
-                    "type": "object",
-                    "properties": ["flow": ["type": "string", "description": "The flow's id or name."]],
-                    "required": ["flow"],
-                ]
-            ),
-            MCPTool(
-                name: projectFlowSet,
-                description: "Choose the Drakkar flow this project uses; agent sessions started afterwards follow "
-                    + "it. Pass `default` to go back to the default flow." + onlyWhenAsked,
-                inputSchema: [
-                    "type": "object",
-                    "properties": [
-                        "flow": ["type": "string", "description": "The flow's id or name, or `default`."]
-                    ],
-                    "required": ["flow"],
                 ]
             ),
         ]

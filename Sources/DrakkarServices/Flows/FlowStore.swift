@@ -15,6 +15,9 @@ package enum FlowStoreError: Error, Sendable, Hashable {
     /// hand edit in it is never overwritten.
     case brokenManifest(flow: String)
     case writeFailed(path: String, reason: String)
+    /// The line, or the flow when `line` is `nil`, is no longer what the user was shown: an Allow
+    /// or an Undo would act on something else.
+    case changedSince(flow: String, line: String?)
 }
 
 /// An earlier text of a line file, kept in the flow history.
@@ -56,10 +59,15 @@ package protocol FlowStore: Sendable {
     func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy agent: AgentKind?)
         async throws(FlowStoreError)
 
-    /// Allows line `id` of `flow` to run as it is now: the user's Allow.
+    /// Allows line `id` of `flow` to run, the user's Allow, only if it still runs what `shown` runs.
     ///
-    /// - Throws: `FlowStoreError`.
-    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError)
+    /// - Parameters:
+    ///   - id: The line.
+    ///   - flow: The flow's slug.
+    ///   - shown: The line as the user saw it when clicking Allow.
+    /// - Throws: `FlowStoreError.changedSince` when what the line runs changed after it was shown,
+    ///   so an Allow never approves a command the user did not see.
+    func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError)
 
     /// Removes the line `id` from `flow`; its last text goes to the history.
     ///
@@ -287,10 +295,17 @@ package actor FileFlowStore: FlowStore {
         changedBy agent: AgentKind?
     ) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
-        var manifest = try manifestForChange(try existingFlow(flow))
+        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(current)
         if approvedByUser, let approval = FlowApprovals.key(for: line, inFlow: flow) {
             try approve(approval)
         } else if let agent, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+            // An agent that turns on, or adds back, a line that runs something needs the user's
+            // Allow again, even for a command allowed before.
+            let previous = current.line(line.id)
+            if line.enabled, previous?.enabled != true {
+                try revoke(approval)
+            }
             try recordChange(approval, by: agent)
         }
         let file = lineFile(flow: flow, line: line.id)
@@ -306,9 +321,10 @@ package actor FileFlowStore: FlowStore {
         refresh()
     }
 
-    package func approveLine(_ id: String, in flow: String) throws(FlowStoreError) {
+    package func approveLine(_ id: String, in flow: String, as shown: FlowLine) throws(FlowStoreError) {
         guard let line = try existingFlow(flow).line(id) else { throw .noSuchLine(flow: flow, line: id) }
         guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { return }
+        guard approval == FlowApprovals.key(for: shown, inFlow: flow) else { throw .changedSince(flow: flow, line: id) }
         try approve(approval)
         refresh()
     }
@@ -317,6 +333,19 @@ package actor FileFlowStore: FlowStore {
         var updated = loadedApprovals()
         do {
             try updated.approve(key)
+        } catch {
+            throw .writeFailed(
+                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
+                reason: "\(error)"
+            )
+        }
+        approvals = updated
+    }
+
+    private func revoke(_ key: String) throws(FlowStoreError) {
+        var updated = loadedApprovals()
+        do {
+            try updated.revoke(key)
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),

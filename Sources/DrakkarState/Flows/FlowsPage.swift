@@ -327,6 +327,7 @@ package enum FlowsPage {
         case .writeFailed(let path, let reason):
             message = reason
             file = URL(filePath: path)
+        case .changedSince: message = "it changed since it was shown; look at it again"
         case nil: message = error.localizedDescription
         }
         return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)

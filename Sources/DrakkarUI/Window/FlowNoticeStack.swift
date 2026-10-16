@@ -6,13 +6,14 @@ import DrakkarState
 /// with Allow, Show and Undo (`Settings.dc.html`, picture 2), in the window's notice stack.
 ///
 /// The store decides which notices exist; this draws them and reports the ones that closed. They
-/// last as long as an Undo notice and hold while the pointer is over them.
+/// last as long as an Undo notice and hold while the pointer is over them. A notice the store
+/// changed (it lost its Allow when the line was saved again) is drawn again.
 @MainActor
 final class FlowNoticeStack {
     private weak var window: NSWindow?
     private let flows: FlowsStore
     private let hooks: WindowHooks
-    private var shown: [(id: UUID, view: NoticeView)] = []
+    private var shown: [(notice: FlowNotice, view: NoticeView)] = []
 
     init(window: NSWindow?, flows: FlowsStore, hooks: WindowHooks) {
         self.window = window
@@ -20,17 +21,21 @@ final class FlowNoticeStack {
         self.hooks = hooks
     }
 
-    /// Shows `notices`: new ones appear, gone ones close.
+    /// Shows `notices`: new ones appear, gone or changed ones close, changed ones appear again.
     func update(_ notices: [FlowNotice]) {
-        let wanted = Set(notices.map(\.id))
-        let gone = shown.filter { !wanted.contains($0.id) }
-        shown.removeAll { !wanted.contains($0.id) }
-        gone.forEach { $0.view.close() }
+        let wanted = Set(notices)
+        let gone = shown.filter { !wanted.contains($0.notice) }
+        shown.removeAll { !wanted.contains($0.notice) }
+        for entry in gone {
+            // Closing a changed notice must not dismiss it from the store.
+            entry.view.onClose = nil
+            entry.view.close()
+        }
         guard let window else { return }
-        for notice in notices where !shown.contains(where: { $0.id == notice.id }) {
+        for notice in notices where !shown.contains(where: { $0.notice == notice }) {
             let view = makeView(notice)
             view.show(in: window, lifetime: ReviewMetrics.undoNoticeLifetime)
-            shown.append((notice.id, view))
+            shown.append((notice, view))
         }
     }
 
@@ -49,12 +54,15 @@ final class FlowNoticeStack {
                 hooks?.showFlow?(notice.flow, notice.line)
             }
         )
-        links.append(
-            NoticeLink("Undo", toolTip: "Puts the flow back as it was") { [weak flows] in
-                Task { await flows?.undo(notice) }
-            }
-        )
-        let view = NoticeView(mark: .agent(notice.agent.mark), title: notice.title, detail: notice.detail, links: links)
+        if notice.change != nil {
+            links.append(
+                NoticeLink("Undo", toolTip: "Puts the flow back as it was") { [weak flows] in
+                    Task { await flows?.undo(notice) }
+                }
+            )
+        }
+        let mark: NoticeView.Mark = notice.isProblem ? .dot(.error) : .agent(notice.agent.mark)
+        let view = NoticeView(mark: mark, title: notice.title, detail: notice.detail, links: links)
         view.pausesOnHover = true
         view.onClose = { [weak flows] in flows?.dismissNotice(id: notice.id) }
         return view

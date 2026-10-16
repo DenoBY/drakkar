@@ -4,7 +4,8 @@ import Foundation
 import os
 
 /// A change an agent made to a flow through Drakkar's tools, shown in the window of the agent's
-/// tab: `✻ claude added a check · swift test` with Allow, Show and Undo.
+/// tab: `✻ claude added a check · swift test` with Allow, Show and Undo; or a follow-up saying an
+/// Allow or Undo of one could not be done.
 package struct FlowNotice: Identifiable, Sendable, Hashable {
     package let id: UUID
     /// The window of the calling agent's tab.
@@ -18,10 +19,16 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
     package let flow: String
     /// The line Show opens.
     package let line: String?
-    /// True when the line waits for the user's Allow: the notice offers Allow.
-    package let awaitsAllow: Bool
-    /// The change Undo reverts, an ``AgentFlowChange`` id.
-    package let change: UUID
+    /// The line as the notice shows it, for Allow: Allow approves only this text. `nil` once the
+    /// line was saved again, and for changes that wait for nothing.
+    package internal(set) var allowing: FlowLine?
+    /// The change Undo reverts, an ``AgentFlowChange`` id; `nil` offers no Undo.
+    package let change: UUID?
+    /// A follow-up saying an Allow or Undo failed; it offers only Show.
+    package let isProblem: Bool
+
+    /// True when the notice offers Allow.
+    package var awaitsAllow: Bool { allowing != nil }
 
     package init(
         id: UUID = UUID(),
@@ -31,8 +38,9 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
         detail: String,
         flow: String,
         line: String? = nil,
-        awaitsAllow: Bool = false,
-        change: UUID
+        allowing: FlowLine? = nil,
+        change: UUID? = nil,
+        isProblem: Bool = false
     ) {
         self.id = id
         self.windowID = windowID
@@ -41,23 +49,22 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
         self.detail = detail
         self.flow = flow
         self.line = line
-        self.awaitsAllow = awaitsAllow
+        self.allowing = allowing
         self.change = change
+        self.isProblem = isProblem
     }
 }
 
-/// What Undo restores after a change from a flow tool.
+/// What Undo restores after a change from a flow tool, with what the agent left, so Undo never
+/// overwrites a later change.
 enum FlowUndo: Sendable, Hashable {
-    /// Line `id` of `flow` as it was: `nil` when it did not exist.
-    case line(flow: String, id: String, previous: FlowLine?)
-    /// A flow the tool created or duplicated; Undo deletes it.
-    case createdFlow(String)
-    /// The name `flow` had.
-    case renamedFlow(String, previous: String)
-    /// The default flow before.
-    case defaultFlow(previous: String)
-    /// The flow the project at `root` named before, `nil` for the default.
-    case projectFlow(root: URL, previous: String?)
+    /// Line `id` of `flow`: as it was (`nil` when it did not exist) and as the agent wrote it (`nil`
+    /// when it deleted it).
+    case line(flow: String, id: String, previous: FlowLine?, written: FlowLine?)
+    /// A flow the tool created or duplicated, with the lines it had then; Undo deletes it.
+    case createdFlow(String, lines: [FlowLine])
+    /// The name `flow` had and the name the agent gave it.
+    case renamedFlow(String, previous: String, written: String)
 }
 
 /// A change an agent made through the flow tools: which agent, and what Undo restores.
@@ -84,24 +91,25 @@ extension FlowsStore {
         notices.removeAll { $0.id == id }
     }
 
-    /// Allows the line of `notice` to run as it is now: the user's Allow.
+    /// Allows the line of `notice` to run, only as the notice showed it; a failure gets a follow-up.
     package func allow(_ notice: FlowNotice) async {
         dismissNotice(id: notice.id)
-        guard let line = notice.line else { return }
+        guard let line = notice.line, let shown = notice.allowing else { return }
         do {
-            try await approveLine(line, in: notice.flow)
+            try await approveLine(line, in: notice.flow, as: shown)
         } catch {
-            Self.noticeLog.error("Allow failed: \(String(describing: error), privacy: .private)")
+            showProblem(error, action: "allow", about: notice)
         }
     }
 
-    /// Reverts the change of `notice`.
+    /// Reverts the change of `notice`, unless it was changed since; a failure gets a follow-up.
     package func undo(_ notice: FlowNotice) async {
         dismissNotice(id: notice.id)
+        guard let change = notice.change else { return }
         do {
-            try await revert(notice.change)
+            try await revert(change)
         } catch {
-            Self.noticeLog.error("Undo failed: \(String(describing: error), privacy: .private)")
+            showProblem(error, action: "undo", about: notice)
         }
     }
 
@@ -117,33 +125,71 @@ extension FlowsStore {
         return change.id
     }
 
-    /// Shows `notice` in its window.
+    /// Shows `notice` in its window; older notices about the same line no longer offer Allow, as
+    /// they show a text the line no longer has.
     func show(_ notice: FlowNotice) {
+        if let line = notice.line, !notice.isProblem {
+            for index in notices.indices where notices[index].flow == notice.flow && notices[index].line == line {
+                notices[index].allowing = nil
+            }
+        }
         notices.append(notice)
     }
 
     /// Puts back what the change `id` replaced; a change already undone or pushed out does nothing.
     ///
-    /// - Throws: `FlowStoreError`.
+    /// - Throws: `FlowStoreError.changedSince` when what the agent left was changed after it, so
+    ///   Undo would overwrite someone else's change; other `FlowStoreError`s from the store.
     func revert(_ id: UUID) async throws(FlowStoreError) {
         guard let index = agentChanges.firstIndex(where: { $0.id == id }) else { return }
-        switch agentChanges.remove(at: index).undo {
-        case .line(let flow, let id, let previous):
+        let undo = agentChanges[index].undo
+        try checkUnchanged(undo)
+        agentChanges.remove(at: index)
+        switch undo {
+        case .line(let flow, let id, let previous, _):
             if let previous {
                 try await saveLine(previous, in: flow, approvedByUser: false)
             } else if self.flow(flow)?.line(id) != nil {
                 try await deleteLine(id, in: flow)
             }
-        case .createdFlow(let flow):
+        case .createdFlow(let flow, _):
             guard self.flow(flow) != nil else { return }
             try await deleteFlow(flow)
-        case .renamedFlow(let flow, let previous):
+        case .renamedFlow(let flow, let previous, _):
             try await renameFlow(flow, to: previous)
-        case .defaultFlow(let previous):
-            await setDefaultFlow(previous)
-        case .projectFlow(let root, let previous):
-            setFlow(previous, forProject: root)
         }
+    }
+
+    /// Throws when the flow is no longer as the agent left it.
+    private func checkUnchanged(_ undo: FlowUndo) throws(FlowStoreError) {
+        switch undo {
+        case .line(let flow, let id, _, let written):
+            guard self.flow(flow)?.line(id) == written else { throw .changedSince(flow: flow, line: id) }
+        case .createdFlow(let flow, let lines):
+            guard let current = self.flow(flow) else { return }
+            guard current.lines == lines else { throw .changedSince(flow: flow, line: nil) }
+        case .renamedFlow(let flow, _, let written):
+            guard self.flow(flow)?.name == written else { throw .changedSince(flow: flow, line: nil) }
+        }
+    }
+
+    /// Follows `notice` with `Couldn't <action>: …` and Show.
+    private func showProblem(_ error: any Error, action: String, about notice: FlowNotice) {
+        Self.noticeLog.error(
+            "Flow notice \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
+        )
+        let problem = FlowsPage.problem(error, action: action, line: notice.line ?? "", flowsFolder: nil)
+        show(
+            FlowNotice(
+                windowID: notice.windowID,
+                agent: notice.agent,
+                title: problem.text,
+                detail: notice.title,
+                flow: notice.flow,
+                line: notice.line,
+                isProblem: true
+            )
+        )
     }
 
     private static let noticeLog = Logger(subsystem: "dev.drakkar", category: "flows")

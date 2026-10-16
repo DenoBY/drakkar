@@ -527,7 +527,8 @@ private struct FlowDetail: View {
 
     private func allow(_ line: FlowLine) {
         let slug = flow.slug
-        change("allow", line: line.id) { [flows] in try await flows.approveLine(line.id, in: slug) }
+        // The row's own line: Allow approves only the command the row shows.
+        change("allow", line: line.id) { [flows] in try await flows.approveLine(line.id, in: slug, as: line) }
     }
 
     private func remove(_ line: FlowLine) {

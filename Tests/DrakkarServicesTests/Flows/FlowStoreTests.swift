@@ -281,7 +281,12 @@ struct FlowStoreApprovalTests {
         try await fixture.store.saveLine(changed, in: "default", approvedByUser: false)
         #expect(await fixture.store.load().isAwaitingApproval("tests-pass", in: "default"))
 
-        try await fixture.store.approveLine("tests-pass", in: "default")
+        // An Allow given for the text shown before approves nothing.
+        await #expect(throws: FlowStoreError.changedSince(flow: "default", line: "tests-pass")) {
+            try await fixture.store.approveLine("tests-pass", in: "default", as: tests)
+        }
+        #expect(await fixture.store.load().isAwaitingApproval("tests-pass", in: "default"))
+        try await fixture.store.approveLine("tests-pass", in: "default", as: changed)
         #expect(await fixture.store.load().awaitingApproval.isEmpty)
         try await fixture.store.saveLine(reviewer, in: "default", approvedByUser: false)
         #expect(await fixture.store.load().awaitingApproval.isEmpty)
@@ -319,9 +324,25 @@ struct FlowStoreApprovalTests {
         #expect(snapshot.isAwaitingApproval("tests-pass", in: "default") && snapshot.changedBy.isEmpty)
 
         try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .claude)
-        try await fixture.store.approveLine("tests-pass", in: "default")
+        try await fixture.store.approveLine("tests-pass", in: "default", as: tests)
         #expect(await fixture.store.load().changedBy.isEmpty)
         #expect(FlowApprovals.read(folder: AppSupportFolder(url: fixture.temp.url)).changedBy.isEmpty)
+    }
+
+    @Test("An agent turning on an allowed command makes it wait again; the user's switch does not")
+    func agentEnables() async throws {
+        let fixture = try Fixture()
+        var off = tests
+        off.enabled = false
+        try await fixture.store.saveLine(off, in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false)
+        #expect(await fixture.store.load().awaitingApproval.isEmpty)
+
+        try await fixture.store.saveLine(off, in: "default", approvedByUser: false)
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .claude)
+        let snapshot = await fixture.store.load()
+        #expect(snapshot.isAwaitingApproval("tests-pass", in: "default"))
+        #expect(snapshot.changedBy == [FlowLineRef(flow: "default", line: "tests-pass"): "claude"])
     }
 
     @Test("A command changed by hand waits for Allow; a title changed by hand does not")

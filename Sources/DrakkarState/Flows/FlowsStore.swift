@@ -141,11 +141,15 @@ package final class FlowsStore {
         await reload()
     }
 
-    /// Allows line `id` of `flow` to run as it is now: the user's Allow.
+    /// Allows line `id` of `flow` to run, the user's Allow, if it still runs what `shown` runs.
     ///
-    /// - Throws: `FlowStoreError`.
-    package func approveLine(_ id: String, in flow: String) async throws(FlowStoreError) {
-        try await files(flow).approveLine(id, in: flow)
+    /// - Parameters:
+    ///   - id: The line.
+    ///   - flow: The flow's slug.
+    ///   - shown: The line as the page or the notice showed it.
+    /// - Throws: `FlowStoreError`; `changedSince` when the command changed after it was shown.
+    package func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError) {
+        try await files(flow).approveLine(id, in: flow, as: shown)
         await reload()
     }
 

@@ -81,6 +81,11 @@ final class FakeFlowStore: FlowStore, Sendable {
         if approvedByUser {
             approve(line, in: flow)
         } else if let agent, let key = FlowApprovals.key(for: line, inFlow: flow) {
+            // As the file store: an agent turning on or adding back a command needs Allow again.
+            let previous = state.withLock { $0.flow(flow)?.line(line.id) }
+            if line.enabled, previous?.enabled != true {
+                approvals.withLock { _ = $0?.remove(key) }
+            }
             authors.withLock { $0[key] = agent.rawValue }
         }
         try change(flow) { flow in
@@ -92,8 +97,11 @@ final class FakeFlowStore: FlowStore, Sendable {
         }
     }
 
-    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError) {
+    func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError) {
         guard approvals.withLock({ $0 != nil }), let line = state.withLock({ $0.flow(flow)?.line(id) }) else { return }
+        guard FlowApprovals.key(for: line, inFlow: flow) == FlowApprovals.key(for: shown, inFlow: flow) else {
+            throw .changedSince(flow: flow, line: id)
+        }
         approve(line, in: flow)
         replace(state.withLock { $0.flows })
     }

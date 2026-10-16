@@ -50,8 +50,6 @@ final class FlowToolBroker {
         case FlowMCPTools.flowLineSave: return try await saveLine(arguments, for: caller)
         case FlowMCPTools.flowLineDelete: return try await deleteLine(arguments, for: caller)
         case FlowMCPTools.flowSave: return try await saveFlow(arguments, for: caller)
-        case FlowMCPTools.flowSetDefault: return try await setDefault(arguments, for: caller)
-        case FlowMCPTools.projectFlowSet: return try await setProjectFlow(arguments, for: caller)
         default: throw FlowToolArgumentError("Drakkar has no tool \(tool).")
         }
     }
@@ -73,7 +71,11 @@ final class FlowToolBroker {
                 "chosen_by": .array(flows.projectNames(following: flow.slug).map(LSPAny.string)),
             ]
         }
-        return ["flows": .array(items), "project": .string(caller.project.project.name)]
+        return [
+            "flows": .array(items),
+            "project": .string(caller.project.project.name),
+            "note": .string(Self.choiceNote),
+        ]
     }
 
     private func get(_ arguments: [String: LSPAny], for caller: Caller) throws(FlowToolArgumentError)
@@ -145,7 +147,7 @@ final class FlowToolBroker {
             throw FlowToolArgumentError(Self.text(of: error))
         }
         let waiting = flows.isAwaitingApproval(id, in: flow.slug)
-        let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing), by: caller.agent)
+        let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing, written: line), by: caller.agent)
         let title = FlowChangeText.lineTitle(
             line,
             previous: existing,
@@ -153,7 +155,7 @@ final class FlowToolBroker {
             waiting: waiting,
             agent: caller.agent
         )
-        notify(title, flow: flow, line: id, waiting: waiting, undo: undo, for: caller)
+        notify(title, flow: flow, line: id, allowing: waiting ? line : nil, undo: undo, for: caller)
         let note =
             waiting
             ? "Saved, but it runs a command, so it waits for the user's Allow in Drakkar and does not run until then. "
@@ -183,8 +185,14 @@ final class FlowToolBroker {
         } catch {
             throw FlowToolArgumentError(Self.text(of: error))
         }
-        let undo = flows.remember(.line(flow: flow.slug, id: id, previous: line), by: caller.agent)
-        notify("\(flow.name) · \(FlowChangeText.name(of: line)) removed", flow: flow, undo: undo, for: caller)
+        let undo = flows.remember(.line(flow: flow.slug, id: id, previous: line, written: nil), by: caller.agent)
+        notify(
+            "\(flow.name) · \(FlowChangeText.name(of: line)) removed",
+            flow: flow,
+            line: id,
+            undo: undo,
+            for: caller
+        )
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["flow": .string(flow.slug), "deleted": .string(id)]))
     }
 
@@ -202,75 +210,31 @@ final class FlowToolBroker {
         // `flow_save` without `flow` creates, so only rename and duplicate name one.
         let source = parsed.action == .create ? nil : try resolve(parsed.flow, for: caller)
         let slug: String
-        let title: String
-        let undo: UUID
         do {
             switch (parsed.action, source) {
             case (.rename, let source?):
                 slug = source.slug
                 try await flows.renameFlow(slug, to: parsed.name)
-                undo = flows.remember(.renamedFlow(slug, previous: source.name), by: caller.agent)
-                title = "\(parsed.name) · renamed from \(source.name)"
             case (.duplicate, let source?):
                 slug = try await flows.duplicateFlow(source.slug, named: parsed.name)
-                undo = flows.remember(.createdFlow(slug), by: caller.agent)
-                title = "New flow · \(parsed.name)"
             default:
                 slug = try await flows.createFlow(named: parsed.name)
-                undo = flows.remember(.createdFlow(slug), by: caller.agent)
-                title = "New flow · \(parsed.name)"
             }
         } catch {
             throw FlowToolArgumentError(Self.text(of: error))
         }
         guard let flow = flows.flow(slug) else { throw FlowToolArgumentError(Self.noFlows) }
+        let undo: UUID
+        let title: String
+        if let source, parsed.action == .rename {
+            undo = flows.remember(.renamedFlow(slug, previous: source.name, written: flow.name), by: caller.agent)
+            title = "\(flow.name) · renamed from \(source.name)"
+        } else {
+            undo = flows.remember(.createdFlow(slug, lines: flow.lines), by: caller.agent)
+            title = "New flow · \(flow.name)"
+        }
         notify(title, flow: flow, undo: undo, for: caller)
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["flow": .string(slug), "name": .string(flow.name)]))
-    }
-
-    private func setDefault(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
-        -> MCPToolResult
-    {
-        let flow = try resolve(try FlowToolArguments.required("flow", in: arguments), for: caller)
-        guard let flows, let app else { throw FlowToolArgumentError(Self.noFlows) }
-        let previous = app.settings.defaultFlow
-        guard flows.defaultFlow?.slug != flow.slug else {
-            return MCPToolResult(
-                text: AgentWorkspaceBroker.text(of: ["default": .string(flow.slug), "note": "Nothing changed."])
-            )
-        }
-        await flows.setDefaultFlow(flow.slug)
-        let undo = flows.remember(.defaultFlow(previous: previous), by: caller.agent)
-        notify("\(flow.name) · now the default flow", flow: flow, undo: undo, for: caller)
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["default": .string(flow.slug)]))
-    }
-
-    private func setProjectFlow(_ arguments: [String: LSPAny], for caller: Caller) async throws(FlowToolArgumentError)
-        -> MCPToolResult
-    {
-        let reference = try FlowToolArguments.required("flow", in: arguments)
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
-        let target: String? =
-            reference.lowercased() == "default" && flows.flow(reference) == nil
-            ? nil : try resolve(reference, for: caller).slug
-        let previous = flows.assignedFlow(forProject: caller.root)
-        guard previous != target else {
-            return MCPToolResult(
-                text: AgentWorkspaceBroker.text(of: ["flow": .string(target ?? "default"), "note": "Nothing changed."])
-            )
-        }
-        flows.setFlow(target, forProject: caller.root)
-        let undo = flows.remember(.projectFlow(root: caller.root, previous: previous), by: caller.agent)
-        let project = caller.project.project.name
-        guard let flow = flows.flow(forProject: caller.root) else { throw FlowToolArgumentError(Self.noFlows) }
-        let title = target == nil ? "\(project) · back to the default flow" : "\(flow.name) · now used in \(project)"
-        notify(title, flow: flow, undo: undo, for: caller)
-        let json: LSPAny = [
-            "project": .string(project),
-            "flow": .string(flow.slug),
-            "note": "Agent sessions started in this project from now on follow it.",
-        ]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
     }
 
     // MARK: - Helpers
@@ -294,25 +258,34 @@ final class FlowToolBroker {
         _ title: String,
         flow: Flow,
         line: String? = nil,
-        waiting: Bool = false,
+        allowing: FlowLine? = nil,
         undo: UUID,
         for caller: Caller
     ) {
         guard let app, let flows, let window = app.window(of: caller.project) else { return }
-        let place = "\(caller.agent.name) in \(caller.project.project.name) · \(caller.project.title(of: caller.tab))"
+        // The board names the workspace (its branch's name), not the tab: a tab may be titled
+        // "flow: Mine".
+        let workspace = caller.project.workspace(of: caller.tab)
+        let name = workspace.isMain ? caller.project.mainName : workspace.name
+        let place = "\(caller.agent.name) in \(caller.project.project.name) · \(name)"
         flows.show(
             FlowNotice(
                 windowID: window.id,
                 agent: caller.agent,
                 title: title,
-                detail: waiting ? "\(flow.name) · waits for you · \(place)" : place,
+                detail: allowing == nil ? place : "\(flow.name) · waits for you · \(place)",
                 flow: flow.slug,
                 line: line,
-                awaitsAllow: waiting,
+                allowing: allowing,
                 change: undo
             )
         )
     }
+
+    /// Where an agent learns that only the user picks flows for projects.
+    private static let choiceNote =
+        "Which flow a project uses, and the default flow, only the user changes, in Settings › Flows; "
+        + "ask the user to do it there."
 
     private static let noFlows = "Drakkar has no flows to change."
 
@@ -325,6 +298,7 @@ final class FlowToolBroker {
         case .brokenManifest(let flow):
             "flow.json of flow \(flow) cannot be read; the user has to fix it in Settings › Flows first."
         case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
+        case .changedSince(let flow, _): "Flow \(flow) changed meanwhile; read it again with flow_get."
         }
     }
 }
