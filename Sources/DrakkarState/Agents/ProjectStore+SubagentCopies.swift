@@ -206,8 +206,9 @@ extension ProjectStore {
     ///
     /// A clean copy whose commits are all in its parent's branch, or whose changes are there after a
     /// squash or a cherry-pick (``hold(of:in:)``), loses nothing: it goes without the trash and Undo,
-    /// with `git worktree remove` without `--force` and its branch with `-d` (SEC-5's exception to GIT-3),
-    /// which keeps a squashed branch. A copy with work stays an `unmerged` row until its branch is merged.
+    /// with `git worktree remove` without `--force` (SEC-5's exception to GIT-3), and its branch with `-D`
+    /// only while the parent's branch still holds it. A copy with work stays an `unmerged` row until its
+    /// branch is merged.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
         guard let app else { return }
         let live = app.liveClaudeSessions
@@ -251,13 +252,15 @@ extension ProjectStore {
         else { return }
         let git = services.git
         let parent = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
+        let head: String
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
             let status = try await git.status(in: copy.path).excluding(nested: inside)
-            guard let head = status.head else { return }
+            guard let tip = status.head else { return }
+            head = tip
             var beyond: Int?
             if head != marker.base {
-                let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
                 let hold = try await hold(of: head, in: parentRef)
                 beyond = hold.holdsAll ? 0 : hold.missing
             }
@@ -285,15 +288,35 @@ extension ProjectStore {
         }
         Self.log.info("Removed a subagent's clean copy \(copy.path.path(percentEncoded: false), privacy: .private)")
         noteWorkspaceRemoved()
-        let repository = parent.flatMap { services.files.kind(of: $0) == .folder ? $0 : nil } ?? project.root
+        await deleteBranch(of: marker, removedAt: head, parentRef: parentRef)
+        scheduleRefresh()
+    }
+
+    /// Deletes the branch the hook made for a removed copy while its parent's branch still holds it.
+    ///
+    /// `-D`, so a squashed or cherry-picked branch goes too, but only while the branch is still at the
+    /// commit the copy had and ``hold(of:in:)`` still says so; otherwise it stays. No other branch is
+    /// ever deleted.
+    private func deleteBranch(of marker: DrakkarWorktreeMarker, removedAt head: String, parentRef: String) async {
+        let git = services.git
+        let root = project.root
         do {
-            // From the parent: `-d` then asks whether the parent's branch holds it.
-            try await git.deleteBranch(marker.branch, force: false, in: repository)
+            // Re-check after await: the branch may have moved, or the parent dropped the change, since.
+            let tip = try await git.refs(in: root).first { $0.kind == .local && $0.name == marker.branch }?.target
+            guard let tip else { return }
+            guard tip == head else {
+                Self.log.info("Kept the branch of a removed subagent's copy: it got new commits")
+                return
+            }
+            guard try await hold(of: tip, in: parentRef).holdsAll else {
+                Self.log.info("Kept the branch of a removed subagent's copy: its parent's branch lacks its commits")
+                return
+            }
+            try await git.deleteBranch(marker.branch, force: true, in: root)
         } catch {
             Self.log.info(
                 "Kept the branch of a removed subagent's copy: \(String(describing: error), privacy: .private)"
             )
         }
-        scheduleRefresh()
     }
 }
