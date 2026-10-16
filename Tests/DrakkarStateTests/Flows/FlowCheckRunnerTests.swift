@@ -107,10 +107,15 @@ struct FlowCheckRunnerTests {
         title: "Branch",
         kind: .messageCommand(FlowCommand(command: "git branch --show-current"))
     )
+    static let reviewer = FlowLine(
+        id: "reviewer",
+        title: "Reviewer",
+        kind: .role(FlowRole(callItFor: "Reviewing", instructions: "Review."))
+    )
     static let flow = Flow(
         slug: "default",
         name: "Default",
-        lines: [commit, lint, tests, review, changelog, built, branch]
+        lines: [commit, lint, tests, review, changelog, built, branch, reviewer]
     )
 
     private struct Setup {
@@ -319,6 +324,82 @@ struct FlowCheckRunnerTests {
         await harness.store.flows.useHookEndpoint(HookEndpoint(url: URL(filePath: "/hook"), token: "t"))
         #expect(await eventually { plugins.built.withLock { $0.count } > builds })
         #expect(plugins.endpoints.withLock { $0.count } == 2)
+    }
+
+    /// The check flow with a set that is off holding the commit check, a skill and the reviewer role,
+    /// whose "when the role finishes" line `built` is then off too.
+    static var setOff: Flow {
+        var flow = Self.flow
+        flow.sets = [FlowSet(id: "planning", name: "Planning", enabled: false)]
+        flow.lines[0].set = "planning"
+        let plan = FlowLine(
+            id: "plan",
+            title: "Plan",
+            set: "planning",
+            kind: .skill(FlowSkill(name: "plan", when: "Before work", body: "Plan."))
+        )
+        flow.lines.append(plan)
+        if let index = flow.lines.firstIndex(where: { $0.id == Self.reviewer.id }) {
+            flow.lines[index].set = "planning"
+        }
+        return flow
+    }
+
+    @Test("A set that is off: its check and its role's finishing check do not run, the rest do")
+    func setOffRunsNothing() async throws {
+        let setup = try await setup([Self.setOff])
+        setup.runner.script(.exit(1, "denied"), .exit(1, "lint"))
+        #expect(try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"]) == nil)
+        let done = ["hook_event_name": "SubagentStop", "agent_type": "drakkar:reviewer", "agent_id": "a1"]
+        #expect(try await setup.reply("built", done) == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
+        let lint = try await setup.reply("lint", ["hook_event_name": "PostToolUse", "tool_input": ["file_path": "/a"]])
+        #expect(lint?["decision"] as? String == "block")
+
+        var on = Self.setOff
+        on.sets[0].enabled = true
+        setup.flows.replace([on])
+        #expect(await eventually { setup.harness.store.flows.flow("default")?.sets.first?.enabled == true })
+        setup.runner.script(.exit(1, "denied"))
+        let output = try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        #expect(Self.reason(output)?.contains("denied") == true)
+    }
+
+    @Test("A role turned off: its finishing check does not run")
+    func roleOff() async throws {
+        var flow = Self.flow
+        if let index = flow.lines.firstIndex(where: { $0.id == Self.reviewer.id }) {
+            flow.lines[index].enabled = false
+        }
+        let setup = try await setup([flow])
+        setup.runner.script(.exit(2, "error: x"))
+        let done = ["hook_event_name": "SubagentStop", "agent_type": "drakkar:reviewer", "agent_id": "a1"]
+        #expect(try await setup.reply("built", done) == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
+    }
+
+    @Test("A set that is off leaves its skill, role, hooks and its role's finishing check out of the plugin")
+    func setOffLeavesPlugin() async throws {
+        let plugins = RecordingPlugins()
+        let harness = Harness(flowStore: FakeFlowStore([Self.setOff]), flowPlugins: plugins)
+        _ = await harness.open()
+        #expect(await eventually { !plugins.built.withLock { $0.isEmpty } })
+        let built = try #require(plugins.built.withLock { $0.last })
+        for id in ["no-commit", "plan", "reviewer", "built"] {
+            #expect(built.line(id)?.enabled == false, "\(id)")
+        }
+        #expect(built.line("lint")?.enabled == true)
+        let files = FlowPluginWriter.files(of: built, hooks: nil)
+        #expect(files["skills/plan/SKILL.md"] == nil)
+        #expect(files["agents/reviewer.md"] == nil)
+        let hooks = try #require(
+            FlowHooks.json(for: built, endpoint: HookEndpoint(url: URL(filePath: "/hook"), token: "t"))
+        )
+        #expect(!hooks.contains("no-commit"))
+        #expect(!hooks.contains("/built"))
+        #expect(hooks.contains("lint"))
+        // The page still sees each line's own switch.
+        #expect(harness.store.flows.flow("default")?.line("plan")?.enabled == true)
     }
 
     @Test("On each message the command's output reaches claude as additionalContext")
