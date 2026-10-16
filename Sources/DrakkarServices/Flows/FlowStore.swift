@@ -11,6 +11,9 @@ package enum FlowStoreError: Error, Sendable, Hashable {
     case invalidLineID(String)
     /// A flow name that is empty after trimming.
     case emptyName
+    /// The flow's `flow.json` cannot be read; the flow is not changed until it is fixed, so a
+    /// hand edit in it is never overwritten.
+    case brokenManifest(flow: String)
     case writeFailed(path: String, reason: String)
 }
 
@@ -41,8 +44,19 @@ package protocol FlowStore: Sendable {
     ///
     /// The text it replaces goes to the line's history first.
     ///
+    /// - Parameters:
+    ///   - line: The line to save.
+    ///   - flow: The flow's slug.
+    ///   - approvedByUser: True only for a save the user made in Drakkar's own interface: a line
+    ///     that runs something is then allowed to run as saved. Any other save leaves a changed
+    ///     command waiting for Allow.
     /// - Throws: `FlowStoreError`.
-    func saveLine(_ line: FlowLine, in flow: String) async throws(FlowStoreError)
+    func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) async throws(FlowStoreError)
+
+    /// Allows line `id` of `flow` to run as it is now: the user's Allow.
+    ///
+    /// - Throws: `FlowStoreError`.
+    func approveLine(_ id: String, in flow: String) async throws(FlowStoreError)
 
     /// Removes the line `id` from `flow`; its last text goes to the history.
     ///
@@ -66,7 +80,7 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError`.
     func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String
 
-    /// Removes `flow`; the text of each of its lines goes to the history.
+    /// Removes `flow`; every line file and `flow.json` go to the history first, broken ones included.
     ///
     /// - Throws: `FlowStoreError`.
     func deleteFlow(_ flow: String) async throws(FlowStoreError)
@@ -89,6 +103,7 @@ package actor FileFlowStore: FlowStore {
     /// Versions kept per line.
     package static let historyLimit = 20
 
+    private let folder: AppSupportFolder
     private let root: URL
     private let historyRoot: URL
     private let watcher: any FileWatcher
@@ -98,14 +113,17 @@ package actor FileFlowStore: FlowStore {
     private var ownWrites: [String: String?] = [:]
     private var listeners: [UUID: AsyncStream<FlowSnapshot>.Continuation] = [:]
     private var watch: Task<Void, Never>?
+    /// Read with the first snapshot.
+    private var approvals: FlowApprovals?
 
     /// Creates a store; nothing is read until the first `load()`.
     ///
     /// - Parameters:
-    ///   - folder: Drakkar's Application Support folder.
+    ///   - folder: Drakkar's Application Support folder; approvals are in its `flow-approvals.json`.
     ///   - watcher: Watches `flows/` for edits made outside Drakkar.
     ///   - now: The clock that names history files; replaced in tests.
     package init(folder: AppSupportFolder, watcher: any FileWatcher, now: @escaping @Sendable () -> Date = Date.init) {
+        self.folder = folder
         root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
         historyRoot = folder.url.appending(path: Self.historyFolderName, directoryHint: .isDirectory)
         self.watcher = watcher
@@ -160,18 +178,33 @@ package actor FileFlowStore: FlowStore {
             flows.append(readFlow(slug, in: folder, previous: previous?.flow(slug), issues: &issues))
         }
         flows.sort { ($0.name.localizedLowercase, $0.slug) < ($1.name.localizedLowercase, $1.slug) }
-        return FlowSnapshot(flows: flows, issues: issues)
+        let approvals = loadedApprovals()
+        var awaiting: Set<FlowLineRef> = []
+        for flow in flows {
+            for line in flow.lines where !approvals.isApproved(line, inFlow: flow.slug) {
+                awaiting.insert(FlowLineRef(flow: flow.slug, line: line.id))
+            }
+        }
+        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting)
+    }
+
+    private func loadedApprovals() -> FlowApprovals {
+        if let approvals {
+            return approvals
+        }
+        let read = FlowApprovals.read(folder: folder)
+        approvals = read
+        return read
     }
 
     private func readFlow(_ slug: String, in folder: URL, previous: Flow?, issues: inout [FlowIssue]) -> Flow {
         var manifest = previous?.manifest ?? FlowManifest(name: slug)
-        let manifestFile = folder.appending(path: FlowFile.manifestName, directoryHint: .notDirectory)
-        if let data = try? Data(contentsOf: manifestFile) {
-            do throws(FlowFileError) {
-                manifest = try FlowFile.parseManifest(data)
-            } catch {
-                issues.append(FlowIssue(file: "\(slug)/\(error.file)", message: error.message))
+        do throws(FlowFileError) {
+            if let read = try readManifest(slug) {
+                manifest = read
             }
+        } catch {
+            issues.append(FlowIssue(file: "\(slug)/\(error.file)", message: error.message))
         }
         var lines: [FlowLine] = []
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
@@ -196,6 +229,32 @@ package actor FileFlowStore: FlowStore {
         return Flow(slug: slug, manifest: manifest, lines: lines)
     }
 
+    /// The flow's `flow.json` as it is on disk, `nil` when there is none.
+    private func readManifest(_ flow: String) throws(FlowFileError) -> FlowManifest? {
+        let file = manifestFile(flow)
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
+        }
+        return try FlowFile.parseManifest(data)
+    }
+
+    /// The manifest a change to `flow` starts from, read from disk just before the change.
+    ///
+    /// - Throws: `FlowStoreError.brokenManifest` when `flow.json` does not read: writing it from an
+    ///   older version would erase the user's edit.
+    private func manifestForChange(_ flow: Flow) throws(FlowStoreError) -> FlowManifest {
+        do throws(FlowFileError) {
+            return try readManifest(flow.slug) ?? flow.manifest
+        } catch {
+            throw .brokenManifest(flow: flow.slug)
+        }
+    }
+
     private func readLine(_ file: URL) throws(FlowFileError) -> Data {
         do {
             return try Data(contentsOf: file)
@@ -206,30 +265,51 @@ package actor FileFlowStore: FlowStore {
 
     // MARK: - Changes
 
-    package func saveLine(_ line: FlowLine, in flow: String) throws(FlowStoreError) {
+    package func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.id) else { throw .invalidLineID(line.id) }
-        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(try existingFlow(flow))
+        if approvedByUser, let approval = FlowApprovals.key(for: line, inFlow: flow) {
+            try approve(approval)
+        }
         let file = lineFile(flow: flow, line: line.id)
         let text = Data(FlowFile.serialize(line).utf8)
         if let old = try? Data(contentsOf: file), old != text {
-            try keepInHistory(old, flow: flow, line: line.id)
+            try keepInHistory(old, flow: flow, entry: line.id)
         }
         try write(text, to: file, key: key(flow, FlowFile.fileName(of: line.id)))
-        if current.line(line.id) == nil {
-            var manifest = current.manifest
+        if !manifest.lines.contains(line.id) {
             manifest.lines.append(line.id)
             try writeManifest(manifest, flow: flow)
         }
         refresh()
     }
 
+    package func approveLine(_ id: String, in flow: String) throws(FlowStoreError) {
+        guard let line = try existingFlow(flow).line(id) else { throw .noSuchLine(flow: flow, line: id) }
+        guard let approval = FlowApprovals.key(for: line, inFlow: flow) else { return }
+        try approve(approval)
+        refresh()
+    }
+
+    private func approve(_ key: String) throws(FlowStoreError) {
+        var updated = loadedApprovals()
+        do {
+            try updated.approve(key)
+        } catch {
+            throw .writeFailed(
+                path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
+                reason: "\(error)"
+            )
+        }
+        approvals = updated
+    }
+
     package func deleteLine(_ id: String, in flow: String) throws(FlowStoreError) {
-        let current = try existingFlow(flow)
+        var manifest = try manifestForChange(try existingFlow(flow))
         let file = lineFile(flow: flow, line: id)
         guard let old = try? Data(contentsOf: file) else { throw .noSuchLine(flow: flow, line: id) }
-        try keepInHistory(old, flow: flow, line: id)
+        try keepInHistory(old, flow: flow, entry: id)
         try remove(file, key: key(flow, FlowFile.fileName(of: id)))
-        var manifest = current.manifest
         manifest.lines.removeAll { $0 == id }
         try writeManifest(manifest, flow: flow)
         refresh()
@@ -244,7 +324,7 @@ package actor FileFlowStore: FlowStore {
     }
 
     package func renameFlow(_ flow: String, to name: String) throws(FlowStoreError) {
-        var manifest = try existingFlow(flow).manifest
+        var manifest = try manifestForChange(try existingFlow(flow))
         manifest.name = try validName(name)
         try writeManifest(manifest, flow: flow)
         refresh()
@@ -254,7 +334,12 @@ package actor FileFlowStore: FlowStore {
         let source = try existingFlow(flow)
         let name = try validName(name)
         let slug = FlowSlug.make(from: name, taken: takenSlugs(), fallback: "flow")
+        let approvals = loadedApprovals()
         for line in source.lines {
+            // Copying is the user's action: what was allowed in the source stays allowed in the copy.
+            if approvals.isApproved(line, inFlow: flow), let approval = FlowApprovals.key(for: line, inFlow: slug) {
+                try approve(approval)
+            }
             let file = lineFile(flow: slug, line: line.id)
             try write(Data(FlowFile.serialize(line).utf8), to: file, key: key(slug, FlowFile.fileName(of: line.id)))
         }
@@ -266,13 +351,16 @@ package actor FileFlowStore: FlowStore {
     }
 
     package func deleteFlow(_ flow: String) throws(FlowStoreError) {
-        let current = try existingFlow(flow)
-        for line in current.lines {
-            if let old = try? Data(contentsOf: lineFile(flow: flow, line: line.id)) {
-                try keepInHistory(old, flow: flow, line: line.id)
-            }
-        }
+        _ = try existingFlow(flow)
         let folder = flowFolder(flow)
+        // Every file that can be restored, also the ones that never parsed or are not in the order.
+        for file in visibleItems(in: folder)
+        where file.pathExtension == FlowFile.lineExtension || file.lastPathComponent == FlowFile.manifestName {
+            guard let old = try? Data(contentsOf: file) else { continue }
+            let isManifest = file.lastPathComponent == FlowFile.manifestName
+            let entry = isManifest ? FlowFile.manifestName : file.deletingPathExtension().lastPathComponent
+            try keepInHistory(old, flow: flow, entry: entry, fileExtension: file.pathExtension)
+        }
         do {
             try FileManager.default.removeItem(at: folder)
         } catch {
@@ -298,8 +386,7 @@ package actor FileFlowStore: FlowStore {
     }
 
     private func writeManifest(_ manifest: FlowManifest, flow: String) throws(FlowStoreError) {
-        let file = flowFolder(flow).appending(path: FlowFile.manifestName, directoryHint: .notDirectory)
-        try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
+        try write(FlowFile.serialize(manifest), to: manifestFile(flow), key: key(flow, FlowFile.manifestName))
     }
 
     /// Reads the folder again and tells listeners when something changed.
@@ -385,6 +472,10 @@ package actor FileFlowStore: FlowStore {
         root.appending(path: flow, directoryHint: .isDirectory)
     }
 
+    private func manifestFile(_ flow: String) -> URL {
+        flowFolder(flow).appending(path: FlowFile.manifestName, directoryHint: .notDirectory)
+    }
+
     private func lineFile(flow: String, line: String) -> URL {
         flowFolder(flow).appending(path: FlowFile.fileName(of: line), directoryHint: .notDirectory)
     }
@@ -401,7 +492,7 @@ package actor FileFlowStore: FlowStore {
     }
 
     /// Writes `data` through a hidden temporary file renamed over the target, so a reader never
-    /// sees half a file; a symlinked file is written at its target.
+    /// sees half a file; a symlinked file is written at its target and keeps the target's permissions.
     private func write(_ data: Data, to file: URL, key: String) throws(FlowStoreError) {
         let target = file.resolvingSymlinksInPath()
         let folder = target.deletingLastPathComponent()
@@ -412,6 +503,13 @@ package actor FileFlowStore: FlowStore {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: temporary)
+            let path = target.path(percentEncoded: false)
+            if let permissions = try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: permissions],
+                    ofItemAtPath: temporary.path(percentEncoded: false)
+                )
+            }
             guard rename(temporary.path(percentEncoded: false), target.path(percentEncoded: false)) == 0 else {
                 throw CocoaError(
                     .fileWriteUnknown,
@@ -434,15 +532,21 @@ package actor FileFlowStore: FlowStore {
         ownWrites[key] = .some(nil)
     }
 
-    /// Saves `text` as the newest version of the line and drops versions beyond the limit.
-    private func keepInHistory(_ text: Data, flow: String, line: String) throws(FlowStoreError) {
-        let folder = historyFolder(flow: flow, line: line)
+    /// Saves `text` as the newest version of `entry` (a line id, or `flow.json`) and drops versions
+    /// beyond the limit.
+    private func keepInHistory(
+        _ text: Data,
+        flow: String,
+        entry: String,
+        fileExtension: String = FlowFile.lineExtension
+    ) throws(FlowStoreError) {
+        let folder = historyFolder(flow: flow, line: entry)
         var date = now()
-        var file = folder.appending(path: "\(Self.stamp(date)).md", directoryHint: .notDirectory)
+        var file = folder.appending(path: "\(Self.stamp(date)).\(fileExtension)", directoryHint: .notDirectory)
         // Two saves in the same millisecond still keep both, in order.
         while FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
             date += 0.001
-            file = folder.appending(path: "\(Self.stamp(date)).md", directoryHint: .notDirectory)
+            file = folder.appending(path: "\(Self.stamp(date)).\(fileExtension)", directoryHint: .notDirectory)
         }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -455,10 +559,9 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// History files of one line, oldest first.
+    /// History files of one line or `flow.json`, oldest first.
     private func historyFiles(in folder: URL) -> [URL] {
         visibleItems(in: folder)
-            .filter { $0.pathExtension == FlowFile.lineExtension }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 

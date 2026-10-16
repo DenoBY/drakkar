@@ -134,7 +134,6 @@ private let fixtures: [LineFixture] = [
         kind: message-command
         title: Git status
         enabled: true
-        pending-approval: true
         time-limit: 120
         ---
 
@@ -143,7 +142,6 @@ private let fixtures: [LineFixture] = [
         FlowLine(
             id: "git-status",
             title: "Git status",
-            pendingApproval: true,
             kind: .messageCommand(FlowCommand(command: "git status --short"))
         )
     ),
@@ -316,7 +314,6 @@ struct FlowFileTests {
         let line = try FlowFile.parseLine(text, id: "helper")
         #expect(line.title == "helper")
         #expect(line.enabled)
-        #expect(!line.pendingApproval)
         #expect(line.kind == .role(FlowRole(callItFor: "  Anything  ", instructions: "Do it.")))
         #expect(try FlowFile.parseLine(FlowFile.serialize(line), id: "helper") == line)
     }

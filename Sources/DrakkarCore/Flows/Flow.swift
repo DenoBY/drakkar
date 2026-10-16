@@ -79,10 +79,19 @@ package struct FlowSnapshot: Sendable, Hashable {
     /// Flows sorted by name.
     package var flows: [Flow]
     package var issues: [FlowIssue]
+    /// Lines that run something and whose current text the user has not allowed; Drakkar does not
+    /// run them.
+    package var awaitingApproval: Set<FlowLineRef>
 
-    package init(flows: [Flow] = [], issues: [FlowIssue] = []) {
+    package init(flows: [Flow] = [], issues: [FlowIssue] = [], awaitingApproval: Set<FlowLineRef> = []) {
         self.flows = flows
         self.issues = issues
+        self.awaitingApproval = awaitingApproval
+    }
+
+    /// Whether line `id` of `flow` waits for the user's Allow.
+    package func isAwaitingApproval(_ id: String, in flow: String) -> Bool {
+        awaitingApproval.contains(FlowLineRef(flow: flow, line: id))
     }
 
     /// The flow with `slug`.

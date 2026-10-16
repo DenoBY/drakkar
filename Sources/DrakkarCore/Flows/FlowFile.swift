@@ -26,9 +26,11 @@ import Foundation
 /// line with surrounding spaces removed; wrap it in `"…"` to keep surrounding spaces (Drakkar writes
 /// an empty value as `""`). There are no
 /// comments, lists, escapes or multi-line values. An unknown key, a repeated key or a value outside
-/// a key's list is an error. Every kind takes `title` (default: the file name), `enabled` (`true` or
-/// `false`, default `true`) and `pending-approval` (default `false`). `time-limit` is whole seconds,
-/// 1 to 3600, default 120. Kinds, their keys and what the text below the header is:
+/// a key's list is an error. Every kind takes `title` (default: the file name) and `enabled` (`true`
+/// or `false`, default `true`). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
+/// command may run is not in these files: Drakkar keeps approvals on this Mac (see
+/// ``FlowLine/approvalText(inFlow:)``), so editing a file cannot approve it. Kinds, their keys and
+/// what the text below the header is:
 ///
 /// - `rule` — the rule text.
 /// - `rule-when-fits` — `when` (required); the rule text.
@@ -81,19 +83,15 @@ package enum FlowFile {
         let kindName = try header.required("kind")
         let title = header.optional("title") ?? id
         let enabled = try header.bool("enabled", default: true)
-        let pendingApproval = try header.bool("pending-approval", default: false)
         let kind = try parseKind(kindName, id: id, header: &header, body: body)
         try header.checkAllUsed(kind: kindName)
-        return FlowLine(id: id, title: title, enabled: enabled, pendingApproval: pendingApproval, kind: kind)
+        return FlowLine(id: id, title: title, enabled: enabled, kind: kind)
     }
 
     /// The text of a line file for `line`; reading it back gives `line`.
     package static func serialize(_ line: FlowLine) -> String {
         var pairs: [(String, String)] = [("kind", kindName(of: line.kind)), ("title", line.title)]
         pairs.append(("enabled", line.enabled ? "true" : "false"))
-        if line.pendingApproval {
-            pairs.append(("pending-approval", "true"))
-        }
         let (fields, body) = fieldsAndBody(of: line.kind)
         pairs += fields
         var text = "---\n"
@@ -166,7 +164,8 @@ package enum FlowFile {
         static let plugin = "plugin"
     }
 
-    private static func kindName(of kind: FlowLine.Kind) -> String {
+    /// The `kind` value of a line file.
+    static func kindName(of kind: FlowLine.Kind) -> String {
         switch kind {
         case .rule: KindName.rule
         case .ruleWhenFits: KindName.ruleWhenFits

@@ -11,15 +11,12 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     package var title: String
     /// A disabled line stays in the flow but does nothing.
     package var enabled: Bool
-    /// A command or hook claude added that waits for the user's Allow; it does nothing until then.
-    package var pendingApproval: Bool
     package var kind: Kind
 
-    package init(id: String, title: String, enabled: Bool = true, pendingApproval: Bool = false, kind: Kind) {
+    package init(id: String, title: String, enabled: Bool = true, kind: Kind) {
         self.id = id
         self.title = title
         self.enabled = enabled
-        self.pendingApproval = pendingApproval
         self.kind = kind
     }
 
