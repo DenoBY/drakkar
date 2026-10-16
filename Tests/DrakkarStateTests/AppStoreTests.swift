@@ -501,6 +501,25 @@ struct WorkspaceRaceTests {
         #expect(project.workspaces.map(\.folderName) == ["ws-1"])
         #expect(project.tab(for: project.workspaces[0]) != nil)
     }
+
+    @Test("A git refresh that read the list before a workspace was removed does not bring it back")
+    func staleRefreshAfterRemoval() async {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.newWorkspace(agent: .shell)
+        #expect(project.workspaces.map(\.folderName) == ["ws-1"])
+        harness.worktrees.beforeList.withLock { hook in
+            hook = {
+                // A removal finishes while this refresh holds its list, and refreshes after it.
+                harness.git.repository.withLock { $0.workspaces.removeAll() }
+                project.noteWorkspaceRemoved()
+                await project.refreshGit()
+            }
+        }
+        await project.refreshGit()
+        // Its tab keeps the row, as missing; the old list would have made it present again.
+        #expect(project.workspaces.map(\.availability) == [.missing])
+    }
 }
 
 @Suite("Pane tree")

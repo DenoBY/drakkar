@@ -33,6 +33,11 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     package var branchTip: String?
     /// What the purge does to the branch; `nil` keeps it.
     package var deleteBranch: BranchDeletion?
+    /// The branch that must still hold ``branchTip`` for the purge to delete the branch.
+    ///
+    /// Set when Drakkar removed a merged child by itself; `nil` when the user chose the deletion, and
+    /// in records written before the field.
+    package var mergedInto: String?
     package var deletedAt: Date
     /// Shared by everything one Delete trashed: Undo brings them back together.
     package var batch: UUID
@@ -58,10 +63,12 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         branch: String?,
         branchTip: String?,
         deleteBranch: BranchDeletion?,
+        mergedInto: String? = nil,
         deletedAt: Date,
         batch: UUID,
         sequence: Int
     ) {
+        self.mergedInto = mergedInto
         version = Self.currentVersion
         self.entry = entry
         self.originalPath = originalPath

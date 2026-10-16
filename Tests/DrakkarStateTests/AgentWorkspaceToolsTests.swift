@@ -274,4 +274,124 @@ struct AgentWorkspaceToolsTests {
         #expect(project.workspaces.contains { $0 === child })
         #expect(!child.isMerged)
     }
+
+    @Test("A merged child on a branch its agent checked out shows merged but stays, and that branch too")
+    func otherBranchStays() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        // Not the branch made for the child: the purge would delete it with -D.
+        try await disk.git("checkout", "--quiet", "-b", "develop", in: child.path)
+        try disk.write("dev.txt", "dev\n", in: child.path)
+        try await disk.commitAll("dev", in: child.path)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "develop", in: fixture.parent.path)
+        await project.refreshGit()
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { child.isMerged })
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === child })
+        #expect(project.notice == nil)
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "develop", in: disk.repo()) != "")
+    }
+
+    @Test("A child only synced with its parent, then renamed, is not merged and stays")
+    func syncedOrRenamedStays() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let child = try await child(fixture)
+        try disk.write("more.txt", "more\n", in: parent.path)
+        try await disk.commitAll("more parent work", in: parent.path)
+        try await disk.git("merge", "--quiet", "--ff-only", "feature/login-redirect", in: child.path)
+        try stopAgent(of: child, in: fixture)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(!child.isMerged)
+        #expect(project.workspaces.contains { $0 === child })
+
+        try await disk.git("branch", "--move", "feature/form", "feature/form-2", in: child.path)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(!child.isMerged)
+        #expect(project.workspaces.contains { $0 === child })
+        #expect(project.notice == nil)
+    }
+
+    @Test("A merged child seen ahead before goes after a fast-forward merge too")
+    func fastForwardAfterSeenAhead() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { child.wasAhead })
+        try await disk.git("merge", "--quiet", "--ff-only", "feature/form", in: fixture.parent.path)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        #expect(!project.workspaces.contains { $0 === child })
+    }
+
+    @Test("A merged child with a shell tab shows merged but stays with its tabs")
+    func shellTabStays() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let child = try await child(fixture)
+        let shell = project.addTab(in: child.path, kind: .shell, start: nil)
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { child.isMerged })
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === child })
+        #expect(project.tabs(for: child).contains { $0 === shell })
+        #expect(project.notice == nil)
+    }
+
+    @Test("A Delete of a child Drakkar is removing is refused, and the removal leaves a child the user claimed")
+    func removalAndDeleteExclude() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        let key = PathKey.normalized(child.path)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(child)
+        let choice = try review.deleteDialog().defaultChoice
+        // Drakkar's removal holds it.
+        project.finishingByUser.insert(key)
+        await review.runDelete(choice: choice)
+        guard case .failure(let title, _) = review.notice else {
+            Issue.record("expected a refusal, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "form not deleted")
+        #expect(disk.exists(child.path))
+        #expect(project.finishingByUser.contains(key))
+
+        // The user's Merge or Delete holds it: the merge check leaves it.
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === child })
+        project.finishingByUser.remove(key)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        #expect(!project.workspaces.contains { $0 === child })
+    }
+
+    @Test("The purge keeps the branch of a removed merged child when the parent undid the merge")
+    func purgeKeepsUnmergedBranch() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { project.notice != nil })
+        guard case .removedMerged = project.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: project.notice))")
+            return
+        }
+        try await disk.git("reset", "--quiet", "--hard", "HEAD~1", in: fixture.parent.path)
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "feature/form", in: disk.repo()) != "")
+    }
 }

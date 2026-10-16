@@ -113,6 +113,7 @@ package struct GitWorktreeManager: WorktreeManager {
             task: options.task,
             createdBy: options.createdBy
         )
+        marker.parentID = await markerID(of: options.parent)
         marker.ports = await allocatePorts(for: [project], layout: layout)
         try await addWorktree(at: path, project: project, marker: marker)
         return (Workspace(name: name, path: path, branch: branch, isMain: false), marker.ports)
@@ -127,6 +128,14 @@ package struct GitWorktreeManager: WorktreeManager {
             try await git.addWorktree(at: path, newBranch: marker.branch, base: marker.base, in: project)
         }
         try await writeMarker(marker, at: path, project: project)
+    }
+
+    /// Returns the marker id of the workspace a new one is made from, so its child finds it by id; `nil`
+    /// for the main checkout or a parent without a readable marker, whose children go by path alone.
+    func markerID(of parent: URL?) async -> UUID? {
+        guard let parent else { return nil }
+        // Without the id the child is matched by path, as before markers kept it; not worth failing for.
+        return try? await markers.read(in: parent)?.id
     }
 
     /// Returns the marker of a new workspace of `project`.

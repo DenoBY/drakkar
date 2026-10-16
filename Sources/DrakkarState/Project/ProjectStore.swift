@@ -104,8 +104,10 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
-    /// Workspaces the user merges or deletes from Review right now, by normalized path; Drakkar's own
-    /// removal of merged children leaves them to that.
+    /// Workspaces being merged or removed right now, by normalized path.
+    ///
+    /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged
+    /// child once its last check passed. Whoever claims it first has it; the other leaves it alone.
     @ObservationIgnored var finishingByUser: Set<String> = []
     /// `ws-N` names promised to workspaces being created, before their folders exist.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
@@ -119,8 +121,8 @@ package final class ProjectStore: Identifiable {
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     @ObservationIgnored var closedMainTabs: [PaneLayout] = []
-    /// Changes when a workspace is created or its branch renamed, so a git refresh started before knows
-    /// its list is old.
+    /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
+    /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
@@ -338,17 +340,27 @@ package final class ProjectStore: Identifiable {
         await refreshRepository()
         startWatching()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
-        scheduleSubagentCopyChecks(of: subagentCopies().map(\.copy))
+        let earlier = subagentCopies().map(\.copy)
+        app?.subagentActivity.noteEarlierCopies(earlier.map(\.path))
+        scheduleSubagentCopyChecks(of: earlier)
     }
 
     func stopWatching() {
         watchTask?.cancel()
         sessionsTask?.cancel()
         refreshTask?.cancel()
+        // A closed project removes nothing by itself: no window would show the notice or its Undo.
+        mergeCheckTask?.cancel()
+        subagentCheckTask?.cancel()
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
         sessionsTask = nil
+        refreshTask = nil
+        mergeCheckTask = nil
+        subagentCheckTask = nil
+        pendingMergeChecks = []
+        pendingSubagentChecks = []
     }
 
     /// Stops every pane: the project is closing.

@@ -201,6 +201,11 @@ package final class WorkspaceModel: Identifiable {
     /// The workspace its marker says it was made from, listed or gone; `nil` for one made from the
     /// main checkout.
     package internal(set) var markerParent: URL?
+    /// The marker id of the workspace it was made from; `nil` for one made from the main checkout or
+    /// before markers kept it.
+    var markerParentID: UUID?
+    /// The id of its own marker, `nil` until the inventory lists it.
+    var markerID: UUID?
     /// The branch of the parent when the workspace was made, from its marker.
     package internal(set) var parentBranch: String?
     /// What the workspace was made to do, from its marker.
@@ -221,6 +226,9 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var uniqueCommits: Int?
     /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
     package internal(set) var commitsAhead: Int?
+    /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
+    /// so nothing ahead later means it was merged, even by a fast-forward.
+    @ObservationIgnored private(set) var wasAhead = false
     /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
     package internal(set) var linkID: UUID?
     /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
@@ -318,6 +326,8 @@ package final class WorkspaceModel: Identifiable {
         if let marker = entry.marker {
             if linkID != marker.linkID { linkID = marker.linkID }
             if let block = marker.ports { update(ports: block) }
+            if markerID != marker.id { markerID = marker.id }
+            if markerParentID != marker.parentID { markerParentID = marker.parentID }
             update(origin: WorkspaceOrigin(marker: marker))
         }
     }
@@ -351,6 +361,11 @@ package final class WorkspaceModel: Identifiable {
 
     func update(commitsAhead: Int?) {
         if self.commitsAhead != commitsAhead { self.commitsAhead = commitsAhead }
+    }
+
+    /// Notes that a merge check saw the branch ahead of its parent's.
+    func noteCommitsAhead() {
+        wasAhead = true
     }
 
     func update(uncommitted: Int?) {

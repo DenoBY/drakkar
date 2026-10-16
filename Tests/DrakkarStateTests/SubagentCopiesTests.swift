@@ -44,7 +44,9 @@ struct SubagentCopiesTests {
         tool: String? = nil,
         worktreePath: String? = nil,
         status: String? = nil,
-        cwd: String? = nil
+        cwd: String? = nil,
+        source: String? = nil,
+        reason: String? = nil
     ) {
         fixture.disk.app.handle(
             HookEvent(
@@ -54,6 +56,8 @@ struct SubagentCopiesTests {
                 subagentID: subagent,
                 cwd: cwd.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 toolName: tool,
+                source: source,
+                reason: reason,
                 toolWorktreePath: worktreePath.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 toolAgentID: tool == nil ? nil : subagent,
                 toolStatus: status
@@ -281,6 +285,66 @@ struct SubagentCopiesTests {
 
         send(fixture, .sessionEnd)
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+    }
+
+    @Test("A copy on a branch its subagent checked out stays when it stops, and that branch is never deleted")
+    func otherBranchStays() async throws {
+        let fixture = try await fixture()
+        let disk = fixture.disk
+        // An ancestor of main checked out nowhere else: `branch -d` from main would take it.
+        try await disk.git("branch", "develop", in: disk.repo())
+        send(fixture, .subagentStart, subagent: "a7")
+        let path = try await makeCopy(fixture, name: "agent-a7")
+        try await disk.git("checkout", "--quiet", "develop", in: URL(filePath: path))
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a7")
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: path)))
+        #expect(try await branchExists(fixture, "develop"))
+        #expect(try await branchExists(fixture, "drakkar/agent-a7"))
+    }
+
+    @Test("An EnterWorktree copy stays through /clear and goes when that claude really ends")
+    func enteredCopySurvivesClear() async throws {
+        let fixture = try await fixture()
+        let entered = try await makeCopy(fixture, name: "mywt")
+        await fixture.project.refreshGit()
+        // `/clear`: the claude in the copy goes on in a new session no pane has reported yet.
+        send(fixture, .sessionEnd, reason: "clear")
+        let next = "5d1c0b6e-1f2a-4b3c-9d4e-000000000002"
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+        send(fixture, .sessionStart, session: next, source: "clear")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+
+        send(fixture, .sessionEnd, session: next, reason: "prompt_input_exit")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+        #expect(try await !branchExists(fixture, "drakkar/mywt"))
+    }
+
+    @Test("A claude -w copy whose session has not reached its pane yet stays")
+    func unheardSessionKeepsCopy() async throws {
+        let fixture = try await fixture()
+        // `claude -w feat` typed in a shell: the hook ran, SessionStart is still on its way.
+        let entered = try await makeCopy(fixture, name: "feat", session: "7e6f5a4b-0000-4c3d-8e9f-000000000003")
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+    }
+
+    @Test("Closing the project cancels its pending copy checks: nothing is removed after")
+    func closeCancelsChecks() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a9")
+        let path = try await makeCopy(fixture, name: "agent-a9")
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a9")
+        #expect(fixture.project.subagentCheckTask != nil)
+        fixture.project.close()
+        #expect(fixture.project.subagentCheckTask == nil)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(fixture.disk.exists(URL(filePath: path)))
     }
 
     @Test("Opening the project sweeps the clean copies an earlier run left")

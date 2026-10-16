@@ -170,6 +170,14 @@ extension ProjectStore {
         scheduleRefresh()
     }
 
+    /// Notes that worktrees of this project were just removed.
+    ///
+    /// A git refresh that listed worktrees before the removal and finishes after the one that follows
+    /// it would bring the removed rows back, so its list is dropped.
+    func noteWorkspaceRemoved() {
+        workspaceGeneration += 1
+    }
+
     // MARK: - Child workspaces
 
     /// The workspaces shown at the top of the list: every one whose parent is not listed.
@@ -215,11 +223,16 @@ extension ProjectStore {
 
     /// The listed workspace the marker of `workspace` names as its parent; `nil` when it is gone or
     /// the parents run in a loop.
+    ///
+    /// A marker that keeps its parent's id takes only the workspace with that marker id at the path: a
+    /// workspace made there after the parent was deleted is another task, and the child is top-level.
+    /// Older markers go by the path alone.
     private func listedParent(of workspace: WorkspaceModel, in byKey: [String: WorkspaceModel]) -> WorkspaceModel? {
         let ownKey = PathKey.normalized(workspace.path)
         guard let declared = workspace.markerParent.map(PathKey.normalized), declared != ownKey,
             let parent = byKey[declared]
         else { return nil }
+        if let parentID = workspace.markerParentID, parent.markerID != parentID { return nil }
         // Bounded: markers are files on disk and may name each other.
         var current: WorkspaceModel? = parent
         for _ in 0..<byKey.count {

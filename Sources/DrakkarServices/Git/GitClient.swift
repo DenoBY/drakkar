@@ -109,9 +109,9 @@ package protocol GitClient: Sendable {
     /// branch and no remote-tracking branch.
     func uniqueCommits(branch: String, in repository: URL) async throws -> Int
 
-    /// Returns true when the local branch `name` has moved since it was made: its reflog has more than
-    /// the entry of its creation. False also when the reflog is off.
-    func branchMoved(_ name: String, in repository: URL) async throws -> Bool
+    /// Returns the commits the local branch `name` pointed at, one per reflog entry, newest first: the
+    /// last is where it was made. Empty when the reflog is off.
+    func reflogTips(of name: String, in repository: URL) async throws -> [String]
 
     // MARK: - Remotes
 

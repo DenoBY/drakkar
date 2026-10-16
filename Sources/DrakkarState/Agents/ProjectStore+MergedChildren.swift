@@ -13,6 +13,8 @@ private struct MergedHalf {
     /// The commit its branch is at, the one found in `target`.
     let head: String
     let isClean: Bool
+    /// True when `branch` is the one made for the child, as its marker names it; only that one may go.
+    let isOwnBranch: Bool
 }
 
 extension ProjectStore {
@@ -22,28 +24,31 @@ extension ProjectStore {
     /// parents: `refreshed` itself, its children, and for the main checkout the workspaces that merge
     /// into it.
     ///
-    /// A child its agent asked for (``WorkspaceModel/createdBy``) whose branch moved since it was made
-    /// and is now wholly in its parent's branch shows "merged". When it is also clean and its agent does
-    /// not work, Drakkar removes it as Delete would, with Undo (SEC-5's exception to GIT-3).
+    /// A child its agent asked for (``WorkspaceModel/createdBy``) whose branch got commits of its own
+    /// and is now wholly in its parent's branch shows "merged". When it is also clean, on its own branch
+    /// and its tabs hold only agents that do not work, Drakkar removes it as Delete would, with Undo
+    /// (SEC-5's exception to GIT-3).
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
         let candidates = refreshed.flatMap(mergeCandidates(after:))
         guard !candidates.isEmpty else { return }
         pendingMergeChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
         guard mergeCheckTask == nil else { return }
+        // Holds the store only while one child is checked; closing the project cancels it.
         mergeCheckTask = Task { [weak self] in
-            while let self, !self.pendingMergeChecks.isEmpty {
-                let keys = self.pendingMergeChecks
-                self.pendingMergeChecks = []
-                for key in keys {
-                    // Re-check after await: an earlier check may have removed it.
-                    guard let child = self.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
-                        continue
-                    }
-                    await self.checkMerged(child)
-                }
+            while !Task.isCancelled, let child = self?.nextMergeCheck() {
+                await self?.checkMerged(child)
             }
-            self?.mergeCheckTask = nil
+            if !Task.isCancelled { self?.mergeCheckTask = nil }
         }
+    }
+
+    /// Takes the next pending child that is still listed; `nil` when none is left.
+    private func nextMergeCheck() -> WorkspaceModel? {
+        while let key = pendingMergeChecks.popFirst() {
+            // Re-check after await: an earlier check may have removed it.
+            if let child = workspaces.first(where: { PathKey.normalized($0.path) == key }) { return child }
+        }
+        return nil
     }
 
     /// The agents' children whose merge `copy` changing may decide.
@@ -55,9 +60,16 @@ extension ProjectStore {
         return own + children(of: copy).filter { $0.createdBy == .agent }
     }
 
-    /// True when an agent in a tab of `workspace` works or waits for an answer.
-    func agentWorks(in workspace: WorkspaceModel) -> Bool {
-        tabs(for: workspace).contains(where: \.isBusy)
+    /// True when the tabs of `workspace` hold only what Drakkar may close by itself: agents that
+    /// neither work nor wait for an answer, and processes that already ended.
+    ///
+    /// A shell may run the user's command, which nothing here can see, so one keeps the child.
+    func onlyIdleAgents(in workspace: WorkspaceModel) -> Bool {
+        tabs(for: workspace).allSatisfy { tab in
+            tab.orderedPanes.allSatisfy { pane in
+                pane.exit != nil || (pane.kind == .claude && !pane.displayStatus.isBusy)
+            }
+        }
     }
 
     /// Marks an agent's child workspace merged when its branch is wholly in its parent's, and removes it
@@ -68,18 +80,19 @@ extension ProjectStore {
         else { return }
         let link = app?.link(of: child)
         var halves: [MergedHalf] = []
-        var anyMoved = false
+        var anyOwnWork = false
         for (store, model) in mergeHalves(of: child, link: link) {
-            guard let (half, moved) = await store.mergedHalf(model) else { return }
+            guard let (half, ownWork) = await store.mergedHalf(model) else { return }
             halves.append(half)
-            anyMoved = anyMoved || moved
+            anyOwnWork = anyOwnWork || ownWork
         }
-        // A branch that never moved holds nothing to merge: a child whose agent has not committed yet.
-        guard anyMoved, !halves.isEmpty else { return }
+        // A branch without commits of its own holds nothing to merge: a child whose agent has not
+        // committed yet, or one only synced with its parent or renamed.
+        guard anyOwnWork, !halves.isEmpty else { return }
         for half in halves where half.workspace.mergedTip != half.head {
             half.workspace.markMerged(tip: half.head)
         }
-        guard halves.allSatisfy(\.isClean), !halves.contains(where: { $0.store.agentWorks(in: $0.workspace) }) else {
+        guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch && $0.store.onlyIdleAgents(in: $0.workspace) }) else {
             return
         }
         await removeMerged(child, halves: halves, link: link)
@@ -100,9 +113,15 @@ extension ProjectStore {
         return halves
     }
 
-    /// Reads whether the branch of `workspace` is wholly in its parent's and whether it moved since it
-    /// was made; `nil` when it is not in the parent's branch or git fails.
-    private func mergedHalf(_ workspace: WorkspaceModel) async -> (MergedHalf, moved: Bool)? {
+    /// The branch made for `workspace`, as its marker names it; `nil` before the inventory lists it.
+    private func ownBranch(of workspace: WorkspaceModel) -> String? {
+        let key = PathKey.normalized(workspace.path)
+        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }?.marker?.branch
+    }
+
+    /// Reads whether the branch of `workspace` is wholly in its parent's and whether it got commits of
+    /// its own since it was made; `nil` when it is not in the parent's branch or git fails.
+    private func mergedHalf(_ workspace: WorkspaceModel) async -> (MergedHalf, ownWork: Bool)? {
         guard let branch = workspace.branch else { return nil }
         let target = mergeTarget(of: workspace)
         let git = services.git
@@ -112,9 +131,13 @@ extension ProjectStore {
             let ahead = try await git.commitCount("\(target.branch)..\(branch)", in: root)
             // Re-check after await: the workspace may have been removed meanwhile.
             guard workspaces.contains(where: { $0 === workspace }) else { return nil }
-            if mergeTarget(of: workspace) == target { workspace.update(commitsAhead: ahead) }
+            if mergeTarget(of: workspace) == target {
+                workspace.update(commitsAhead: ahead)
+                if ahead > 0 { workspace.noteCommitsAhead() }
+            }
             guard ahead == 0 else { return nil }
-            let moved = try await git.branchMoved(branch, in: root)
+            var ownWork = workspace.wasAhead
+            if !ownWork { ownWork = try await hasOwnCommits(branch, besides: target.branch) }
             let inside = inventory.map { nested(in: $0, of: workspace.path) } ?? []
             let status = try await git.status(in: workspace.path).excluding(nested: inside)
             guard let head = status.head, workspaces.contains(where: { $0 === workspace }) else { return nil }
@@ -125,20 +148,38 @@ extension ProjectStore {
                 branch: branch,
                 target: target,
                 head: head,
-                isClean: status.changes.isEmpty
+                isClean: status.changes.isEmpty,
+                isOwnBranch: status.branch == branch && ownBranch(of: workspace) == branch
             )
-            return (half, moved)
+            return (half, ownWork)
         } catch {
             Self.log.error("Checking a merged child failed: \(String(describing: error), privacy: .private)")
             return nil
         }
     }
 
-    /// Removes a merged child as Delete does: teardown, its tabs, its folders to the trash, its branch
-    /// at the purge while it still points at the merged tip; a notice offers Undo.
+    /// Returns true when `branch` pointed, after it was made, at a commit `target` never pointed at.
     ///
-    /// Everything is read again first; when a half got commits or changes, its agent started working
-    /// or anything holds its folder, nothing is removed.
+    /// Such a commit was made on the branch; a sync with `target` or a rename only moves it to `target`'s
+    /// tips. A commit `target` took by a fast-forward is one it pointed at too, so a single commit merged
+    /// that way counts only once a check saw the branch ahead (``WorkspaceModel/wasAhead``).
+    private func hasOwnCommits(_ branch: String, besides target: String) async throws -> Bool {
+        let git = services.git
+        let root = project.root
+        // Newest first; the oldest entry is the branch's creation.
+        let tips = try await git.reflogTips(of: branch, in: root).dropLast()
+        guard !tips.isEmpty else { return false }
+        let targetTips = Set(try await git.reflogTips(of: target, in: root))
+        return tips.contains { !targetTips.contains($0) }
+    }
+
+    /// Removes a merged child as Delete does: teardown, its tabs, its folders to the trash, its branch
+    /// at the purge while it still points at the merged tip and the parent's branch still holds it; a
+    /// notice offers Undo.
+    ///
+    /// Everything is read again first; when a half got commits or changes, its agent started working,
+    /// a shell or the user's Merge or Delete holds it, or anything holds its folder, nothing is removed.
+    /// From the last check on, the child counts as finishing, so a Merge or Delete of it waits.
     private func removeMerged(_ child: WorkspaceModel, halves: [MergedHalf], link: WorkspaceLink?) async {
         guard let app, !removingMergedChildren.contains(PathKey.normalized(child.path)) else { return }
         let key = PathKey.normalized(child.path)
@@ -149,23 +190,49 @@ extension ProjectStore {
             guard let steps = await half.store.removalSteps(of: half) else { return }
             plans.append((half, steps))
         }
-        // Re-check after await: the agents may have started working, the link or the parents changed, or
-        // the user started a Merge or Delete of it in Review.
-        guard
-            plans.allSatisfy({ plan in
-                plan.0.store.workspaces.contains { $0 === plan.0.workspace }
-                    && !plan.0.store.agentWorks(in: plan.0.workspace)
-                    && !plan.0.store.finishingByUser.contains(PathKey.normalized(plan.0.workspace.path))
-                    && plan.0.store.mergeTarget(of: plan.0.workspace) == plan.0.target
-            }),
-            app.link(of: child)?.id == link?.id
+        // Re-check after await: the agents may have started working, the link or the parents changed, the
+        // user started a Merge or Delete of it in Review, or the project closed.
+        guard !Task.isCancelled, plans.allSatisfy({ $0.0.mayStillGo }), app.link(of: child)?.id == link?.id
         else { return }
+        await trash(child, plans: plans, link: link, app: app)
+    }
+
+    /// Claims the halves of a merged child that passed every check, closes their tabs and moves them
+    /// to the trash under one batch.
+    private func trash(
+        _ child: WorkspaceModel,
+        plans: [(MergedHalf, [RemovalStep])],
+        link: WorkspaceLink?,
+        app: AppStore
+    ) async {
+        let halves = plans.map(\.0)
+        let into = halves[0].target.name
+        let notRemoved = ProjectNotice.failure(
+            title: "\(child.name) merged into \(into) · not removed",
+            detail: "Delete it from Review."
+        )
+        // No await since the last check: nothing of the user's has claimed a half yet.
+        for half in halves {
+            half.store.finishingByUser.insert(PathKey.normalized(half.workspace.path))
+        }
+        defer {
+            for half in halves {
+                half.store.finishingByUser.remove(PathKey.normalized(half.workspace.path))
+            }
+        }
         for half in halves {
             for tab in half.store.tabs(for: half.workspace) {
                 half.store.removeTab(tab)
             }
         }
-        if let link { await app.unlink(link.id) }
+        if let link {
+            await app.unlink(link.id)
+            // Re-check after await: a tab may have opened in the child, or an agent started there.
+            guard halves.allSatisfy(\.stayedClosed) else {
+                notice = notRemoved
+                return
+            }
+        }
         // One batch for every half: one Undo brings the whole child back.
         let batch = UUID()
         var removed = true
@@ -175,22 +242,19 @@ extension ProjectStore {
                 plan: steps,
                 in: store.project.root,
                 preferences: app.preferences(for: store.project.root),
-                trash: TrashRequest(root: store.worktreeLayout?.root, batch: batch)
+                trash: TrashRequest(root: store.worktreeLayout?.root, batch: batch, mergedInto: half.target.branch)
             )
             app.trash.keep(result.trashed, batch: batch, link: link)
             removed = removed && !result.stopped
+            store.noteWorkspaceRemoved()
             await store.refreshGit()
         }
-        let name = child.name
-        let into = halves[0].target.name
-        if removed {
-            notice = .removedMerged(
-                title: "\(name) merged into \(into) · removed",
-                undo: DeleteUndo(batch: batch, name: name)
-            )
-        } else {
-            notice = .failure(title: "\(name) merged into \(into) · not removed", detail: "Delete it from Review.")
-        }
+        notice =
+            removed
+            ? .removedMerged(
+                title: "\(child.name) merged into \(into) · removed",
+                undo: DeleteUndo(batch: batch, name: child.name)
+            ) : notRemoved
     }
 
     /// Reads `half` again as Delete would and returns the steps that remove it, `nil` when it changed
@@ -204,13 +268,15 @@ extension ProjectStore {
             Self.log.error("Reading a merged child failed: \(String(describing: error), privacy: .private)")
             return nil
         }
-        // Only the child itself goes: a copy nested in it holds someone's work.
+        // Only the child itself goes, on its own branch: a copy nested in it holds someone's work, and a
+        // branch checked out there may be the user's.
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
             member.head == half.head, member.mergedIntoBase, member.uniqueCommits == 0, member.busy.isEmpty,
-            member.branch == half.branch
+            member.branch == half.branch, half.isOwnBranch, ownBranch(of: half.workspace) == half.branch
         else { return nil }
         // Its tip is in the parent's branch, but `branch -d` at the purge asks the main checkout's HEAD
-        // and would keep it; the purge deletes it only while it still points at this tip.
+        // and would keep it; the purge deletes it only while it still points at this tip and the parent's
+        // branch still holds it.
         snapshot.squashedAtTip = true
         guard case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged)) else {
             return nil
@@ -233,5 +299,24 @@ extension ProjectStore {
             title: "\(undo.name) not restored",
             detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
         )
+    }
+}
+
+@MainActor
+extension MergedHalf {
+    /// True when the half may still go as checked: listed on the same parent, its tabs holding only
+    /// agents that do not work, and no Merge or Delete of the user's on it.
+    var mayStillGo: Bool {
+        isListed && store.onlyIdleAgents(in: workspace)
+            && !store.finishingByUser.contains(PathKey.normalized(workspace.path))
+    }
+
+    /// True when the half, its tabs closed, is still listed on the same parent and no tab opened again.
+    var stayedClosed: Bool {
+        isListed && store.tabs(for: workspace).isEmpty
+    }
+
+    private var isListed: Bool {
+        store.workspaces.contains { $0 === workspace } && store.mergeTarget(of: workspace) == target
     }
 }

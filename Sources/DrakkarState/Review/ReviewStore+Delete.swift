@@ -334,10 +334,13 @@ extension ReviewStore {
         guard case .delete(let facts) = dialog, !isRunning else { return }
         let generation = dialogGeneration
         let workspace = facts.workspace
-        isRunning = true
         let key = PathKey.normalized(workspace.path)
         let project = project
-        project?.finishingByUser.insert(key)
+        guard project?.finishingByUser.insert(key).inserted ?? true else {
+            notice = Self.busyNotice(workspace, "not deleted")
+            return
+        }
+        isRunning = true
         defer {
             isRunning = false
             project?.finishingByUser.remove(key)
@@ -371,6 +374,15 @@ extension ReviewStore {
             closeDialog()
             notice = .failure(title: "\(workspace.name) not deleted", detail: RemovalSnapshot.reason(error))
         }
+    }
+
+    /// The notice when a Merge or Delete finds the workspace already being merged or removed, by the
+    /// user or by Drakkar's removal of a merged child.
+    static func busyNotice(_ workspace: WorkspaceModel, _ outcome: String) -> ReviewNotice {
+        .failure(
+            title: "\(workspace.name) \(outcome)",
+            detail: "It is being merged or removed right now. Try again when that is done."
+        )
     }
 
     /// Reads what the Delete dialog shows and the removal needs.
@@ -468,6 +480,7 @@ extension ReviewStore {
             trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch)
         )
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
+        project.noteWorkspaceRemoved()
         await project.refreshGit()
         return report(
             result,

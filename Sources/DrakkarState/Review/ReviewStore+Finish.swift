@@ -205,13 +205,24 @@ extension ReviewStore {
             )
             return
         }
-        isRunning = true
         let key = PathKey.normalized(workspace.path)
-        project.finishingByUser.insert(key)
+        guard project.finishingByUser.insert(key).inserted else {
+            closeDialog()
+            notice = Self.busyNotice(workspace, "not merged")
+            return
+        }
+        isRunning = true
         defer {
             isRunning = false
             project.finishingByUser.remove(key)
         }
+        await merge(facts, way: way, deleteAfter: deleteAfter, generation: generation)
+    }
+
+    /// Runs the merge of the dialog once its checks passed and the workspace is claimed for it.
+    private func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, generation: Int) async {
+        guard let project else { return }
+        let workspace = facts.workspace
         if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
         let outcome: MergeOutcome
         do {
