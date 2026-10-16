@@ -8,6 +8,8 @@ struct FlowLineActions {
     var save: (FlowLine) -> Void
     var allow: (FlowLine) -> Void
     var remove: (FlowLine) -> Void
+    /// Saves the line as it was when opened; the flag says whether it was waiting for Allow then.
+    var revert: (FlowLine, Bool) -> Void
 }
 
 /// A line of a flow: its switch, its words and a note; a click opens it in place.
@@ -99,7 +101,9 @@ struct FlowLineRow: View {
                     flow: flow,
                     line: line,
                     isNested: row.isNested,
+                    wasWaiting: isWaiting,
                     save: actions.save,
+                    revert: actions.revert,
                     remove: { actions.remove(line) }
                 )
             }
@@ -128,18 +132,26 @@ struct FlowLineRow: View {
     }
 }
 
-/// An open line: its name and the fields of its kind, then History, Delete and Done.
+/// An open line: its name and the fields of its kind, then History, Revert, Delete and Done.
 ///
-/// Every field saves on its own; Done only closes.
+/// Every field saves on its own; Revert brings back the line as opened; Done only closes.
 private struct FlowLineEditor: View {
     var model: SettingsModel
     var flow: Flow
     var line: FlowLine
     var isNested: Bool
     var save: (FlowLine) -> Void
+    var revert: (FlowLine, Bool) -> Void
     var remove: () -> Void
     /// The line as last saved from here: a second change made before the flow reloads builds on it.
     @State private var current: FlowLine
+    /// The line when it was opened, and whether it waited for Allow then: what Revert brings back.
+    @State private var opened: FlowLine
+    @State private var openedWaiting: Bool
+    @State private var openedSaved: Bool
+    /// Bumped when Revert or History replaces the line: the fields are made anew, and a commit from
+    /// an old field (its text losing focus or going away) is dropped instead of undoing the change.
+    @State private var revision = 0
     @Environment(\.settingsFonts) private var fonts
 
     init(
@@ -147,7 +159,9 @@ private struct FlowLineEditor: View {
         flow: Flow,
         line: FlowLine,
         isNested: Bool,
+        wasWaiting: Bool,
         save: @escaping (FlowLine) -> Void,
+        revert: @escaping (FlowLine, Bool) -> Void,
         remove: @escaping () -> Void
     ) {
         self.model = model
@@ -155,8 +169,12 @@ private struct FlowLineEditor: View {
         self.line = line
         self.isNested = isNested
         self.save = save
+        self.revert = revert
         self.remove = remove
         _current = State(initialValue: line)
+        _opened = State(initialValue: line)
+        _openedWaiting = State(initialValue: wasWaiting)
+        _openedSaved = State(initialValue: flow.line(line.id) != nil)
     }
 
     private var state: FlowsPageState { model.flowsPage }
@@ -172,17 +190,21 @@ private struct FlowLineEditor: View {
     }
 
     var body: some View {
+        let rev = revision
         VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
-            if case .plugin = current.kind {
-                EmptyView()
-            } else {
-                field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
-                    SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
-                        change { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            Group {
+                if case .plugin = current.kind {
+                    EmptyView()
+                } else {
+                    field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
+                        SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
+                            change(rev) { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
                     }
                 }
+                kindFields
             }
-            kindFields
+            .id(rev)
             // What Allow would let run: never hidden behind the Files field's "+N more".
             if model.app.flows.isAwaitingApproval(line.id, in: flow.slug), let runs = FlowsPage.runsText(of: line) {
                 Text(runs)
@@ -215,7 +237,8 @@ private struct FlowLineEditor: View {
         .onChange(of: line) { _, new in current = new }
     }
 
-    private func change(_ edit: (inout FlowLine) -> Void) {
+    private func change(_ rev: Int, _ edit: (inout FlowLine) -> Void) {
+        guard rev == revision else { return }
         var next = current
         edit(&next)
         guard next != current else { return }
@@ -380,6 +403,7 @@ private struct FlowLineEditor: View {
     }
 
     @ViewBuilder private func roleFields(_ role: FlowRole) -> some View {
+        let rev = revision
         input("Call it for", role.callItFor) { line, value in
             var edited = role
             edited.callItFor = value
@@ -415,7 +439,7 @@ private struct FlowLineEditor: View {
                 selected: role.access.rawValue,
                 compact: true
             ) { id in
-                change { line in
+                change(rev) { line in
                     var edited = role
                     edited.access = FlowRole.Access(rawValue: id) ?? .readOnly
                     line.kind = .role(edited)
@@ -538,9 +562,10 @@ private struct FlowLineEditor: View {
         hint: String? = nil,
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
-        field(label, hint: hint) {
+        let rev = revision
+        return field(label, hint: hint) {
             SettingsTextField(value: value, placeholder: "", width: nil, mono: mono) { text in
-                change { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
         }
     }
@@ -549,13 +574,15 @@ private struct FlowLineEditor: View {
         _ label: String,
         _ value: String,
         mono: Bool = false,
+        minHeight: CGFloat = SettingsMetrics.editorMinHeight,
         hint: String?,
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
-        field(label, hint: hint) {
-            SettingsTextEditor(value: value, mono: mono) { text in
+        let rev = revision
+        return field(label, hint: hint) {
+            SettingsTextEditor(value: value, mono: mono, minHeight: minHeight) { text in
                 // The file keeps no blank lines around the text.
-                change { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
         }
     }
@@ -568,6 +595,7 @@ private struct FlowLineEditor: View {
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
         let menu = Menu.select + "." + label
+        let rev = revision
         return field(label, hint: hint) {
             SettingsSelect(
                 options: options,
@@ -575,7 +603,7 @@ private struct FlowLineEditor: View {
                 width: FlowsSettingsMetrics.selectWidth,
                 compact: true,
                 isOpen: Binding(get: { model.openMenu == menu }, set: { model.openMenu = $0 ? menu : nil })
-            ) { id in change { apply(&$0, id) } }
+            ) { id in change(rev) { apply(&$0, id) } }
         }
         .zIndex(model.openMenu == menu ? 1 : 0)
     }
@@ -587,7 +615,10 @@ private struct FlowLineEditor: View {
         hint: String,
         apply: @escaping (inout FlowLine, String, Duration) -> Void
     ) -> some View {
-        input("Command", text, mono: true) { line, value in apply(&line, value, limit) }
+        // Several lines: a script must read as one and keep its line breaks.
+        area("Command", text, mono: true, minHeight: SettingsMetrics.commandMinHeight, hint: nil) { line, value in
+            apply(&line, value, limit)
+        }
         select(
             "Time limit",
             options: FlowsPage.timeLimits(for: current, current: limit).map {
@@ -598,7 +629,7 @@ private struct FlowLineEditor: View {
         ) { line, id in apply(&line, text, .seconds(Int64(id) ?? limit.components.seconds)) }
     }
 
-    // MARK: - History, Delete, Done
+    // MARK: - History, Revert, Delete, Done
 
     private var actions: some View {
         HStack(spacing: DesignTokens.Space.s12) {
@@ -634,6 +665,18 @@ private struct FlowLineEditor: View {
                 }
             }
             Spacer(minLength: 0)
+            // A new line has nothing to go back to; Delete drops it.
+            if openedSaved, current != opened {
+                Button {
+                    model.openMenu = nil
+                    replace(with: opened)
+                    revert(opened, openedWaiting)
+                } label: {
+                    Text("Revert").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+                }
+                .settingsButtonStyle()
+                .help("Back to how it was when you opened it")
+            }
             Button(action: remove) {
                 Text(isPlugin ? "Remove" : "Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
             }
@@ -709,7 +752,13 @@ private struct FlowLineEditor: View {
             return
         }
         old.id = current.id
-        current = old
+        replace(with: old)
         save(old)
+    }
+
+    /// Shows `line` in fresh fields, so text still in an old field cannot be saved over it.
+    private func replace(with line: FlowLine) {
+        current = line
+        revision += 1
     }
 }

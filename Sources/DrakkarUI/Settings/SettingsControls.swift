@@ -57,6 +57,8 @@ enum SettingsMetrics {
     static let editorMinHeight: CGFloat = 58
     static let editorInsets = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
     static let editorLine: CGFloat = 19
+    /// A command field: one line tall until the command has more.
+    static let commandMinHeight: CGFloat = editorInsets.top + editorLine + editorInsets.bottom
     /// Keymap rows 28 tall, group rows 26.
     static let keyGroupHeight: CGFloat = 26
 }
@@ -509,6 +511,7 @@ struct SettingsTextEditor: View {
     var value: String
     /// Monospaced, for commands and JSON.
     var mono = false
+    var minHeight = SettingsMetrics.editorMinHeight
     var commit: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -525,7 +528,7 @@ struct SettingsTextEditor: View {
             // The text view keeps its own 4-point line padding on each side.
             .padding(.horizontal, SettingsMetrics.editorInsets.leading - DesignTokens.Space.s4)
             .padding(.vertical, SettingsMetrics.editorInsets.top)
-            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.editorMinHeight, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(SettingsFieldBackground())
             .onAppear { text = value }

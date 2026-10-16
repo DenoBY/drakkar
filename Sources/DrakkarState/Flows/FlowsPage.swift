@@ -323,6 +323,17 @@ package enum FlowsPage {
         return old.approvalText(inFlow: flow) != line.approvalText(inFlow: flow)
     }
 
+    /// Whether Revert allows `line`, the line as it was when opened, to run: as a save does, but never
+    /// a line that was waiting for Allow then, so undoing an edit cannot approve claude's command.
+    package static func revertApproves(
+        _ line: FlowLine,
+        replacing old: FlowLine?,
+        inFlow flow: String,
+        wasWaiting: Bool
+    ) -> Bool {
+        !wasWaiting && approves(line, replacing: old, inFlow: flow)
+    }
+
     /// The failed change `action` (`save`, `allow`) of line `id`, in words, with the file to reveal.
     package static func problem(
         _ error: any Error,
