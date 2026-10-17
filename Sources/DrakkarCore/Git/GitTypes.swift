@@ -56,6 +56,8 @@ package struct StatusSnapshot: Sendable, Hashable {
     package var changes: [FileChange]
     /// Ignored paths, listed only when status runs with `--ignored`.
     package var ignored: [String]
+    /// What git says of each unmerged path, in git's order; ``changes`` lists them as `.conflicted`.
+    package var unmerged: [UnmergedEntry]
 
     package init(
         branch: String?,
@@ -65,7 +67,8 @@ package struct StatusSnapshot: Sendable, Hashable {
         ahead: Int = 0,
         behind: Int = 0,
         changes: [FileChange] = [],
-        ignored: [String] = []
+        ignored: [String] = [],
+        unmerged: [UnmergedEntry] = []
     ) {
         self.branch = branch
         self.head = head
@@ -75,12 +78,69 @@ package struct StatusSnapshot: Sendable, Hashable {
         self.behind = behind
         self.changes = changes
         self.ignored = ignored
+        self.unmerged = unmerged
     }
 
     /// The upstream when its remote-tracking branch exists: a gone one cannot be compared, pulled or
     /// pushed against, so it counts as none.
     package var existingUpstream: String? {
         isUpstreamGone ? nil : upstream
+    }
+}
+
+/// An unmerged path as `git status --porcelain=v2` prints it: a `u` record.
+package struct UnmergedEntry: Sendable, Hashable {
+    /// Mode git writes for a stage the path is absent from.
+    private static let absent = "000000"
+    /// Modes of a regular file, plain and executable.
+    private static let regularFile: Set<String> = ["100644", "100755"]
+
+    package var path: String
+    /// What each side did: `UU` both modified, `AA` both added, `DU` / `UD` deleted by one side,
+    /// `AU` / `UA` added by one side, `DD` deleted by both.
+    package var code: String
+    /// True for a submodule (`S…` in the record).
+    package var isSubmodule: Bool
+    /// Mode of the common base (stage 1), as git prints it.
+    package var baseMode: String
+    /// Mode of our side (stage 2).
+    package var oursMode: String
+    /// Mode of their side (stage 3).
+    package var theirsMode: String
+    /// Mode of the file in the work tree.
+    package var workTreeMode: String
+
+    package init(
+        path: String,
+        code: String,
+        isSubmodule: Bool = false,
+        baseMode: String = "100644",
+        oursMode: String = "100644",
+        theirsMode: String = "100644",
+        workTreeMode: String = "100644"
+    ) {
+        self.path = path
+        self.code = code
+        self.isSubmodule = isSubmodule
+        self.baseMode = baseMode
+        self.oursMode = oursMode
+        self.theirsMode = theirsMode
+        self.workTreeMode = workTreeMode
+    }
+
+    /// True when both sides changed or added the content of a regular file and the work tree holds one:
+    /// the only conflict whose resolution can be read from the file itself.
+    ///
+    /// A side's deletion, a submodule, a symlink or a file against a folder needs `git add` or `git rm`.
+    package var isContentConflict: Bool {
+        guard !isSubmodule, [oursMode, theirsMode, workTreeMode].allSatisfy(Self.regularFile.contains) else {
+            return false
+        }
+        switch code {
+        case "UU": return Self.regularFile.contains(baseMode)
+        case "AA": return baseMode == Self.absent
+        default: return false
+        }
     }
 }
 

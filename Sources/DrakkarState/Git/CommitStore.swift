@@ -124,9 +124,14 @@ package final class CommitStore {
             && (!included.isEmpty || isAmending)
     }
 
-    /// Files of the stopped merge or rebase that still hold conflict markers: Resolve… opens them.
-    package var conflictedPaths: Set<String> {
-        Set(operation?.conflictedPaths ?? [])
+    /// The files of the stopped merge or rebase not resolved yet, with the tooltip of their Resolve…:
+    /// Files for a text file with markers, a terminal for any other kind.
+    package var resolveHints: [String: String] {
+        guard let operation else { return [:] }
+        return Dictionary(
+            operation.conflictedPaths.map { ($0, OperationText.resolveHint($0, of: operation)) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     // MARK: - Loading
@@ -289,14 +294,14 @@ package final class CommitStore {
         return (tracked, untracked)
     }
 
-    /// Shows an unmerged file of a stopped merge or rebase whose markers are gone as modified: it is
-    /// resolved, and Continue marks it so.
+    /// Shows an unmerged file of a stopped merge or rebase that is resolved, a text file whose markers are
+    /// gone, as modified: Continue marks it resolved.
     package static func resolving(_ entries: [GitFileEntry], in operation: GitOperation?) -> [GitFileEntry] {
         guard let operation else { return entries }
-        let marked = Set(operation.conflictedPaths)
+        let unresolved = Set(operation.conflictedPaths)
         return entries.map { entry in
             var entry = entry
-            if entry.kind == .conflicted, !marked.contains(entry.path) { entry.kind = .modified }
+            if entry.kind == .conflicted, !unresolved.contains(entry.path) { entry.kind = .modified }
             return entry
         }
     }

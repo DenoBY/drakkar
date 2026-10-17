@@ -27,14 +27,15 @@ final class CheckTree: FlippedView {
     var onSelect: ((String) -> Void)?
     /// Runs after folding changed the number of rows.
     var onResize: (() -> Void)?
-    /// Runs with a file shown as conflicted (``show(_:checked:selected:conflicted:)``) when its Resolve… is clicked.
+    /// Runs with a file shown as conflicted (``show(_:checked:selected:conflicted:)``) when its Resolve… is
+    /// clicked.
     var onResolve: ((String) -> Void)?
     /// Space around the rows.
     var inset: CGFloat = 0
     private var sections: [Section] = []
     private var checked: Set<String> = []
     private var selected: String?
-    private var conflicted: Set<String> = []
+    private var conflicted: [String: String] = [:]
     /// Keys of folded rows: ``Row/key``.
     private var collapsed: Set<String> = []
     /// Keys of the folders of a section with its own fold already closed on arrival.
@@ -76,9 +77,14 @@ final class CheckTree: FlippedView {
     ///   - sections: The roots in order; empty ones are left out.
     ///   - checked: Paths whose boxes are ticked.
     ///   - selected: The file picked for its diff; the cursor goes to it when it changes.
-    ///   - conflicted: Files of a stopped merge or rebase that still hold conflict markers: `conflicted`
-    ///     after the name and Resolve… on the right.
-    func show(_ sections: [Section], checked: Set<String>, selected: String? = nil, conflicted: Set<String> = []) {
+    ///   - conflicted: Files of a stopped merge or rebase not resolved yet, with the tooltip of their
+    ///     Resolve…: `conflicted` after the name and Resolve… on the right.
+    func show(
+        _ sections: [Section],
+        checked: Set<String>,
+        selected: String? = nil,
+        conflicted: [String: String] = [:]
+    ) {
         guard
             sections != self.sections || checked != self.checked || selected != self.selected
                 || conflicted != self.conflicted
@@ -217,8 +223,8 @@ final class CheckTree: FlippedView {
             )
             view.dimsIcon = GitColors.dimsIcon(file.kind)
             view.toolTip = file.deletedHint
-            if conflicted.contains(file.path) {
-                view.showConflict { [weak self] in self?.onResolve?(file.path) }
+            if let hint = conflicted[file.path] {
+                view.showConflict(hint: hint) { [weak self] in self?.onResolve?(file.path) }
             }
         }
         view.isCurrent = row.key == cursor
@@ -350,7 +356,7 @@ private final class CheckTreeRow: Surface {
     private var onResolve: (() -> Void)?
     private var resolveTip: NSView.ToolTipTag?
     /// Kept alive here: a tooltip rect does not retain its owner.
-    private let resolveHint = OperationText.resolveHint as NSString
+    private var resolveHint: NSString = ""
 
     /// Creates a row; `isOpen` is `nil` for a file, which has no chevron.
     init(
@@ -384,8 +390,9 @@ private final class CheckTreeRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Marks the file as still holding conflict markers; `onResolve` runs on its Resolve….
-    func showConflict(onResolve: @escaping () -> Void) {
+    /// Marks the file as not resolved yet; `onResolve` runs on its Resolve…, whose tooltip is `hint`.
+    func showConflict(hint: String, onResolve: @escaping () -> Void) {
+        resolveHint = hint as NSString
         let note = TextLabel(
             "conflicted",
             font: DesignTokens.Text.small.resized(to: DesignTokens.Text.monoSmall.size),

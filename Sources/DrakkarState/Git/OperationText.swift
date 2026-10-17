@@ -57,6 +57,7 @@ package enum OperationText {
         operation.isMerge ? "Abort merge" : "Abort"
     }
 
+    /// The tooltip of the bar's Abort: where the branch goes back to, and the git command.
     package static func abortHint(_ operation: GitOperation) -> String {
         operation.isMerge
             ? "Puts \(branch(operation)) back as before the merge: git merge --abort"
@@ -101,6 +102,11 @@ package enum OperationText {
         return files == 0 ? nil : "Resolutions in \(GitText.count(files, "file")) are lost."
     }
 
+    /// The files staged since the stop that Abort puts back too, `nil` when there are none.
+    package static func confirmStaged(_ operation: GitOperation) -> String? {
+        operation.stagedSinceStop.isEmpty ? nil : "Files staged since then go back too."
+    }
+
     /// The note of Update project while one waits.
     package static func updateNote(_ operation: GitOperation) -> String {
         operation.isMerge ? "Finish or abort the merge first." : "Finish or abort the rebase first."
@@ -110,10 +116,17 @@ package enum OperationText {
     package static let updateHint = "Finish or abort it first: git cannot update a branch in the middle of one"
 
     /// The tooltip of the Commit window's grey Commit.
-    package static let commitHint = "Continue in the bar above finishes it: a merge commits all its files together"
+    package static func commitHint(_ operation: GitOperation) -> String {
+        operation.isMerge
+            ? "Continue in the bar above finishes it: a merge commits all its files together"
+            : "Continue in the bar above goes on: the rebase commits each replayed commit itself"
+    }
 
-    /// The tooltip of Resolve… on a file with conflicts.
-    package static let resolveHint = "Opens the file in Files with its conflict markers"
+    /// The tooltip of Resolve… on `path`, a conflicted file of `operation`.
+    package static func resolveHint(_ path: String, of operation: GitOperation) -> String {
+        operation.terminalPaths.contains(path)
+            ? "Resolve it in a terminal: git add or git rm" : "Opens the file in Files with its conflict markers"
+    }
 
     private static func branch(_ operation: GitOperation) -> String {
         operation.branch ?? "HEAD"

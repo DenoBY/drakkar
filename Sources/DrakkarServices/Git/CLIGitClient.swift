@@ -13,6 +13,8 @@ package struct CLIGitClient: GitClient {
 
     let runner: any ProcessRunner
     private let executable: String
+    /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
+    let operationCache = OperationCache()
 
     /// Creates a client that starts `executable` (looked up in `PATH`) through `runner`.
     package init(runner: any ProcessRunner, executable: String = "git") {
@@ -309,14 +311,12 @@ package struct CLIGitClient: GitClient {
     /// The ones of `paths` whose file in the work tree still holds conflict markers.
     static func markedPaths(_ paths: [String], in repository: URL) -> [String] {
         paths.filter { path in
-            let file = repository.appending(path: path).path(percentEncoded: false)
             // A side that deleted the file leaves nothing to read, and so no markers. A very large file is
-            // not read into memory: it is taken as resolved, as git itself would take it on `add`.
-            guard let size = try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int,
-                size <= Self.markerScanLimit,
-                let data = FileManager.default.contents(atPath: file)
-            else { return false }
-            return ConflictMarkers.present(in: data)
+            // not read: it is taken as resolved, as git itself would take it on `add`. A link is not followed.
+            WorkTreeFile.hasMarkers(
+                at: repository.appending(path: path).path(percentEncoded: false),
+                limit: Self.markerScanLimit
+            )
         }
     }
 

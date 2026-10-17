@@ -146,20 +146,26 @@ final class FakeGit: GitClient, Sendable {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 
-    func operationInProgress(in repository: URL) async throws -> GitOperation? {
+    func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
         self.repository.withLock { $0.operation }
     }
 
     func abort(_ operation: GitOperation, in repository: URL) async throws {
-        self.repository.withLock {
-            $0.operationCalls.append("abort")
-            $0.operation = nil
+        try self.repository.withLock { state throws(GitError) in
+            state.operationCalls.append("abort")
+            if let current = state.operation, !current.isSameStop(as: operation) {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
+            state.operation = nil
         }
     }
 
     func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
         try self.repository.withLock { state throws(GitError) in
             state.operationCalls.append("continue")
+            if let current = state.operation, !current.isSameStop(as: operation) {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
             if let current = state.operation, current.hasConflicts {
                 throw GitError.unresolvedConflicts(paths: current.conflictedPaths)
             }

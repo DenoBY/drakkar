@@ -136,8 +136,13 @@ extension ProjectStore {
         if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
         let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
         main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
-        let operation = try await git.operationInProgress(in: root)
-        if operation != inProgress { inProgress = operation }
+        do {
+            let operation = try await git.operationInProgress(in: root, status: status)
+            if operation != inProgress { inProgress = operation }
+        } catch {
+            // The branch and counts are read; the stop shown keeps its last known state.
+            Self.log.error("Reading a stopped merge or rebase failed: \(String(describing: error), privacy: .private)")
+        }
     }
 
     /// The router for the copies and folders as last read; `nil` before the first full refresh.
@@ -311,6 +316,8 @@ extension ProjectStore {
             "A rebase is in progress: finish it with git rebase --continue or undo it with git rebase --abort."
         case GitError.updateConflicted(let paths):
             "The update conflicts in \(listed(paths)); it was undone and nothing changed."
+        case GitError.operationChanged(let isMerge):
+            "The \(isMerge ? "merge" : "rebase") changed since you looked; open it again."
         case GitError.unresolvedConflicts(let paths):
             "Conflict markers are still in \(listed(paths)): resolve them before committing, or mark "
                 + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."

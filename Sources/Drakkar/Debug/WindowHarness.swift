@@ -845,7 +845,7 @@ private actor DemoGit: GitClient {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 
-    func operationInProgress(in repository: URL) async throws -> GitOperation? { nil }
+    func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? { nil }
     func abort(_ operation: GitOperation, in repository: URL) async throws {}
     func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
 

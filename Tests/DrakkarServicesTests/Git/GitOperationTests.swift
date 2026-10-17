@@ -118,19 +118,41 @@ struct GitOperationTests {
         try await git.abort(operation, in: repo.url)
     }
 
-    @Test("A merge seen by the user is not mistaken for a rebase that stopped meanwhile")
-    func otherKindRefused() async throws {
+    @Test("Abort and Continue refuse a stop other than the one the user looked at")
+    func otherStopRefused() async throws {
         let repo = try await rebasing()
-        let merge = GitOperation(
-            kind: .merge,
-            branch: "feature",
-            incoming: "main",
-            unmergedPaths: [],
-            conflictedPaths: []
-        )
-        await #expect(throws: GitError.rebaseInProgress) { try await git.abort(merge, in: repo.url) }
-        await #expect(throws: GitError.rebaseInProgress) { try await git.continueOperation(merge, in: repo.url) }
-        #expect(try await git.operationInProgress(in: repo.url) != nil)
+        let rebase = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(rebase.incomingCommit == (try await repo.git("rev-parse", "main")))
+        #expect(rebase.headName == "refs/heads/feature")
+        #expect(rebase.origHead == (try await repo.git("rev-parse", "feature")))
+
+        var merge = rebase
+        merge.kind = .merge
+        var otherStart = rebase
+        otherStart.origHead = "0000000000000000000000000000000000000000"
+        var otherOnto = rebase
+        otherOnto.incomingCommit = "0000000000000000000000000000000000000000"
+        await #expect(throws: GitError.operationChanged(isMerge: true)) { try await git.abort(merge, in: repo.url) }
+        for stale in [otherStart, otherOnto] {
+            await #expect(throws: GitError.operationChanged(isMerge: false)) {
+                try await git.abort(stale, in: repo.url)
+            }
+            await #expect(throws: GitError.operationChanged(isMerge: false)) {
+                try await git.continueOperation(stale, in: repo.url)
+            }
+        }
+        #expect(try await git.operationInProgress(in: repo.url) == rebase)
+    }
+
+    @Test("Abort names files staged since the stop beyond what the merge brought")
+    func stagedSinceStop() async throws {
+        let repo = try await forked()
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+        #expect(try await git.operationInProgress(in: repo.url)?.stagedSinceStop == [])
+        try repo.write("notes.txt", "mine\n")
+        try await repo.git("add", "notes.txt")
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.stagedSinceStop == ["notes.txt"])
     }
 
     @Test("A stopped rebase names its branch, what it replays onto and the commit it stopped at")

@@ -25,17 +25,13 @@ final class OperationBar: Surface {
     var onAbort: (() -> Void)?
     var onContinue: (() -> Void)?
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
-    private let abort = ChromeButton("Abort merge", style: .secondary)
-    private let proceed = ChromeButton("Continue", style: .secondary)
+    private let abort = ChromeButton("Abort merge", style: .outline)
+    private let proceed = ChromeButton("Continue", style: .outline)
 
     init() {
         super.init(background: Theme.Color.promptFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
-        for button in [abort, proceed] {
-            button.textFont = DesignTokens.Text.small.nsFont
-            button.textColor = Theme.Color.textPrimary
-        }
         abort.onPress = { [weak self] in self?.onAbort?() }
         proceed.onPress = { [weak self] in self?.onContinue?() }
         [message, abort, proceed].forEach(addSubview)
@@ -102,8 +98,12 @@ enum OperationAbortQuestion {
             )
             .wraps()
         ]
-        if let loss = OperationText.confirmLoss(operation) {
-            parts.append(TextLabel(loss, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps())
+        let lost = [OperationText.confirmLoss(operation), OperationText.confirmStaged(operation)].compactMap(\.self)
+        if !lost.isEmpty {
+            parts.append(
+                TextLabel(lost.joined(separator: " "), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+                    .wraps()
+            )
         }
         let cancel = ChromeButton("Cancel", style: .plain)
         let abort = FilledButton(OperationText.abortTitle(operation), fill: Theme.Color.statusError)

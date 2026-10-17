@@ -12,6 +12,7 @@ struct GitOperationStoreTests {
         kind: .merge,
         branch: "main",
         incoming: "origin/main",
+        incomingCommit: "abc",
         unmergedPaths: ["a.py", "b.py"],
         conflictedPaths: ["a.py"]
     )
@@ -42,7 +43,7 @@ struct GitOperationStoreTests {
         #expect(store.canCommit == false)
         #expect(store.changes.first { $0.path == "a.py" }?.kind == .conflicted)
         #expect(store.changes.first { $0.path == "b.py" }?.kind == .modified)
-        #expect(store.conflictedPaths == ["a.py"])
+        #expect(store.resolveHints == ["a.py": "Opens the file in Files with its conflict markers"])
         // A file with markers is never checked for the user; a resolved one is.
         #expect(store.checked.contains("a.py") == false)
         #expect(store.checked.contains("b.py"))
@@ -75,6 +76,9 @@ struct GitOperationStoreTests {
             kind: .rebase(step: 2, total: 5),
             branch: "main",
             incoming: "origin/main",
+            incomingCommit: "abc",
+            origHead: "def",
+            headName: "refs/heads/main",
             unmergedPaths: ["a.py"],
             conflictedPaths: []
         )
@@ -117,6 +121,23 @@ struct GitOperationStoreTests {
         #expect(project.inProgress == merge)
     }
 
+    @Test("Abort and Continue refuse a stop other than the one the window showed")
+    func staleWindowRefused() async {
+        let harness = Harness(repository: FakeRepository(unmerged: ["a.py", "b.py"], operation: resolvedMerge))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        var other = resolvedMerge
+        other.incomingCommit = "fed"
+        harness.git.repository.withLock { $0.operation = other }
+
+        await store.continueOperation(resolvedMerge)
+        #expect(store.error == "The merge changed since you looked; open it again.")
+        await store.abortOperation(resolvedMerge)
+        #expect(store.error == "The merge changed since you looked; open it again.")
+        #expect(store.operation == other)
+    }
+
     @Test("Update project waits while a merge is in progress")
     func updateWaits() async {
         let harness = Harness(repository: FakeRepository(operation: merge))
@@ -141,8 +162,10 @@ struct OperationTextTests {
             kind: kind,
             branch: "main",
             incoming: "origin/main",
+            incomingCommit: "abc",
             unmergedPaths: unmerged,
-            conflictedPaths: conflicted
+            conflictedPaths: conflicted,
+            terminalPaths: conflicted.filter { $0.hasSuffix(".bin") }
         )
     }
 
@@ -197,5 +220,24 @@ struct OperationTextTests {
         #expect(OperationText.confirmLoss(rebase) == "Resolutions in 1 file are lost.")
         #expect(OperationText.confirmLoss(operation(.merge, unmerged: [], conflicted: [])) == nil)
         #expect(OperationText.updateNote(merge) == "Finish or abort the merge first.")
+        #expect(OperationText.confirmStaged(merge) == nil)
+        var staged = merge
+        staged.stagedSinceStop = ["notes.txt"]
+        #expect(OperationText.confirmStaged(staged) == "Files staged since then go back too.")
+    }
+
+    @Test("Commit's tooltip and Resolve…'s say how each kind is finished")
+    func hints() {
+        #expect(
+            OperationText.commitHint(operation(.merge))
+                == "Continue in the bar above finishes it: a merge commits all its files together"
+        )
+        #expect(
+            OperationText.commitHint(operation(.rebase(step: 1, total: 2)))
+                == "Continue in the bar above goes on: the rebase commits each replayed commit itself"
+        )
+        let binary = operation(.merge, unmerged: ["a", "logo.bin"], conflicted: ["a", "logo.bin"])
+        #expect(OperationText.resolveHint("a", of: binary) == "Opens the file in Files with its conflict markers")
+        #expect(OperationText.resolveHint("logo.bin", of: binary) == "Resolve it in a terminal: git add or git rm")
     }
 }

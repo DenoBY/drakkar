@@ -15,17 +15,56 @@ package struct GitOperation: Sendable, Hashable {
     /// What comes in: the branch merged or the one rebased onto, such as `origin/main`; a short hash when
     /// no branch or tag points at it.
     package var incoming: String
+    /// The commit that comes in: `MERGE_HEAD`, or the one a rebase replays onto.
+    package var incomingCommit: String
+    /// Where a rebase started from (`orig-head`) and the ref it rebases (`head-name`); `nil` for a merge.
+    package var origHead: String?
+    package var headName: String?
     /// Files git could not merge, whether resolved in the work tree or not: an abort loses their resolutions.
     package var unmergedPaths: [String]
-    /// The ones of ``unmergedPaths`` that still hold conflict markers: Continue waits for them.
+    /// The ones of ``unmergedPaths`` not resolved yet: Continue waits for them.
+    ///
+    /// A conflict in a text file is resolved once its markers are gone; any other kind only once `git add`
+    /// or `git rm` took it out of the unmerged ones.
     package var conflictedPaths: [String]
+    /// The ones of ``conflictedPaths`` that no edit of the file resolves: a side's deletion, a binary file,
+    /// a submodule, a symlink, a file against a folder.
+    package var terminalPaths: [String]
+    /// Files staged since git stopped beyond what the merge or the replayed commit brought: an abort
+    /// puts them back too.
+    package var stagedSinceStop: [String]
 
-    package init(kind: Kind, branch: String?, incoming: String, unmergedPaths: [String], conflictedPaths: [String]) {
+    package init(
+        kind: Kind,
+        branch: String?,
+        incoming: String,
+        incomingCommit: String,
+        origHead: String? = nil,
+        headName: String? = nil,
+        unmergedPaths: [String],
+        conflictedPaths: [String],
+        terminalPaths: [String] = [],
+        stagedSinceStop: [String] = []
+    ) {
         self.kind = kind
         self.branch = branch
         self.incoming = incoming
+        self.incomingCommit = incomingCommit
+        self.origHead = origHead
+        self.headName = headName
         self.unmergedPaths = unmergedPaths
         self.conflictedPaths = conflictedPaths
+        self.terminalPaths = terminalPaths
+        self.stagedSinceStop = stagedSinceStop
+    }
+
+    /// Returns true when `other` is the same stop: the same kind and step, the same commit coming in, and
+    /// for a rebase the same start and branch.
+    ///
+    /// Abort and Continue act only on the stop the user looked at; files resolved since do not count.
+    package func isSameStop(as other: GitOperation) -> Bool {
+        kind == other.kind && incomingCommit == other.incomingCommit && origHead == other.origHead
+            && headName == other.headName
     }
 
     /// True for a merge, false for a rebase.

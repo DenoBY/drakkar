@@ -60,6 +60,35 @@ struct StatusParserTests {
                 FileChange(path: "заметка.md", kind: .conflicted),
             ]
         )
+        #expect(
+            status.unmerged == [
+                UnmergedEntry(path: "staged-new.txt", code: "UD", theirsMode: "000000"),
+                UnmergedEntry(path: "заметка.md", code: "UU"),
+            ]
+        )
+    }
+
+    static let unmergedKinds =
+        "u AA N... 000000 100644 100644 100644 0000000000000000000000000000000000000000 "
+        + "abd82dff563c33bd93afe51ee53d60e7aa20123d 77c4ef0acd923d2771fae5f01dcab266c95b8628 both added.txt\0"
+        + "u UU SC.. 160000 160000 160000 160000 2d70f87180af4132ec306e7ff6eeebffb6bd67a2 "
+        + "abd82dff563c33bd93afe51ee53d60e7aa20123d 77c4ef0acd923d2771fae5f01dcab266c95b8628 vendor/lib\0"
+        + "u UU N... 100644 100644 120000 120000 2d70f87180af4132ec306e7ff6eeebffb6bd67a2 "
+        + "abd82dff563c33bd93afe51ee53d60e7aa20123d 77c4ef0acd923d2771fae5f01dcab266c95b8628 link\0"
+        + "u AU N... 000000 100644 000000 100644 0000000000000000000000000000000000000000 "
+        + "abd82dff563c33bd93afe51ee53d60e7aa20123d 0000000000000000000000000000000000000000 x~HEAD\0"
+        + "u DU N... 100644 000000 100644 100644 2d70f87180af4132ec306e7ff6eeebffb6bd67a2 "
+        + "0000000000000000000000000000000000000000 77c4ef0acd923d2771fae5f01dcab266c95b8628 gone.txt\0"
+        + "u UU N... 100644 100755 100755 100755 2d70f87180af4132ec306e7ff6eeebffb6bd67a2 "
+        + "abd82dff563c33bd93afe51ee53d60e7aa20123d 77c4ef0acd923d2771fae5f01dcab266c95b8628 run.sh\0"
+
+    @Test("Only both sides changing a regular file is a conflict the file itself can resolve")
+    func unmergedKindsOfConflict() {
+        let entries = GitParser.status(Self.unmergedKinds).unmerged
+        #expect(entries.map(\.code) == ["AA", "UU", "UU", "AU", "DU", "UU"])
+        #expect(entries.map(\.isSubmodule) == [false, true, false, false, false, false])
+        #expect(entries.map(\.isContentConflict) == [true, false, false, false, false, true])
+        #expect(entries[2].theirsMode == "120000")
     }
 
     @Test("Repository without commits has no head")

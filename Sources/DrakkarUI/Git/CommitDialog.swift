@@ -123,11 +123,11 @@ enum CommitDialog {
                 )
             )
             title.show(branch: store.branch, summary: summary, trailing: store.isFirstCommit ? "first commit" : nil)
-            push.toolTip = store.operation == nil ? "Commit, then push \(store.branch)" : OperationText.commitHint
+            push.toolTip = store.operation.map(OperationText.commitHint) ?? "Commit, then push \(store.branch)"
             commit.title = commitTitle(store, files: files)
             commit.isEnabled = store.canCommit
             // One way to finish a merge or rebase: Continue in the bar above.
-            commit.toolTip = store.operation == nil ? nil : OperationText.commitHint
+            commit.toolTip = store.operation.map(OperationText.commitHint)
             push.title =
                 store.isAmending
                 ? (store.lastCommitIsPushed ? "Amend and force push…" : "Amend and push…") : "Commit and push…"
@@ -331,7 +331,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             ],
             checked: store.checked,
             selected: store.selectedPath,
-            conflicted: store.conflictedPaths
+            conflicted: store.resolveHints
         )
         if let operation = store.operation { operationBar.show(operation, isBusy: store.phase != .ready) }
         operationBar.isHidden = store.operation == nil
