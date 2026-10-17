@@ -19,6 +19,33 @@ package struct FlowProblem: Sendable, Hashable {
     }
 }
 
+/// A set of a flow, as a dialog asks about it while the page may show another flow.
+package struct FlowSetRef: Sendable, Hashable {
+    /// The flow, by slug.
+    package var flow: String
+    /// The set, by id.
+    package var set: String
+
+    package init(flow: String, set: String) {
+        self.flow = flow
+        self.set = set
+    }
+}
+
+/// A dialog of Settings › Flows, with the flow (and set or plugin) it was opened for.
+package enum FlowsDialog: Sendable, Hashable {
+    /// Allow a plugin that runs something.
+    case allow(FlowPluginQuestion)
+    /// Delete a flow, by slug.
+    case deleteFlow(String)
+    /// Delete a set and its lines.
+    case deleteSet(FlowSetRef)
+    /// Rename a flow, by slug.
+    case rename(String)
+    /// Import a plugin from git into a flow, by slug.
+    case gitImport(String)
+}
+
 /// What Settings › Flows shows besides the flows: the flow picked, the open line or set, a new line
 /// or set, the expanded sets, the dialogs, the last failed change.
 ///
@@ -62,21 +89,23 @@ package final class FlowsPageState {
     package private(set) var setDraft: SetDraft?
     /// Sets shown with their lines, as `flow/set`.
     package private(set) var expandedSets: Set<String> = []
-    /// The set Delete set and its lines… asks about.
-    package var deletingSet: String?
+    /// The set Delete set and its lines… asks about, with its flow.
+    package var deletingSet: FlowSetRef?
     /// Earlier versions of the open line, for History.
     package var history: [FlowHistoryEntry] = []
-    package var isRenaming = false
+    /// The flow Rename flow asks a name for, by slug.
+    package var renamingFlow: String?
     package var newName = ""
-    package var isDeleting = false
+    /// The flow Delete flow asks about, by slug.
+    package var deletingFlow: String?
     /// The last change that failed.
     package var problem: FlowProblem?
     /// The tab Edit with the agent opened, for the line under the flow's head.
     package var agentOpened: AgentTab?
     /// A plugin that runs something, shown with what it runs until the user allows it or not.
     package var pluginQuestion: FlowPluginQuestion?
-    /// Import › Claude plugin from git… asks for the repository.
-    package var isAskingGit = false
+    /// The flow Import › Claude plugin from git… asks a repository for, by slug.
+    package var gitImportFlow: String?
     package var gitSource = ""
     /// The agents and skills of `~/.claude` to pick from while that sheet is open.
     package var homeItems: [ClaudeHomeItem]?
@@ -156,6 +185,31 @@ package final class FlowsPageState {
         draft = Draft(flow: flow, addition: addition, line: line)
         openLine = FlowsPage.draftID
         if let set { expandedSets.insert(Self.key(set, in: flow)) }
+    }
+
+    // MARK: - Dialogs
+
+    /// The dialog to show next, one at a time: the Allow question first, as it arrives on its own
+    /// after a clone; then Delete flow, Delete set, Rename, Import from git.
+    package var pendingDialog: FlowsDialog? {
+        if let pluginQuestion { return .allow(pluginQuestion) }
+        if let deletingFlow { return .deleteFlow(deletingFlow) }
+        if let deletingSet { return .deleteSet(deletingSet) }
+        if let renamingFlow { return .rename(renamingFlow) }
+        if let gitImportFlow { return .gitImport(gitImportFlow) }
+        return nil
+    }
+
+    /// Takes `dialog` down as it is answered; a dialog of the same kind asked since stays.
+    package func close(_ dialog: FlowsDialog) {
+        switch dialog {
+        case .allow(let question) where pluginQuestion == question: pluginQuestion = nil
+        case .deleteFlow(let flow) where deletingFlow == flow: deletingFlow = nil
+        case .deleteSet(let set) where deletingSet == set: deletingSet = nil
+        case .rename(let flow) where renamingFlow == flow: renamingFlow = nil
+        case .gitImport(let flow) where gitImportFlow == flow: gitImportFlow = nil
+        default: break
+        }
     }
 
     // MARK: - Sets

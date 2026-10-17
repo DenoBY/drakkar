@@ -114,6 +114,6 @@ struct FlowsPagePluginTests {
         #expect(sections.map(\.group) == [.whenFits, .handsWorkTo, .otherHooks])
         #expect(sections[0].rows.map(\.title) == ["commits", "docs"])
         #expect(sections[0].rows.map(\.detail) == ["Writing commits", ""])
-        #expect(sections[2].rows == [FlowPluginRow(title: "PostToolUse · Edit|Write", detail: "./lint.sh")])
+        #expect(sections[2].rows == [FlowPluginRow(title: "PostToolUse · Edit|Write", detail: "")])
     }
 }

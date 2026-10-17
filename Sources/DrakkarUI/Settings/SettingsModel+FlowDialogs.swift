@@ -1,0 +1,143 @@
+import DrakkarCore
+import DrakkarState
+import Foundation
+import os
+
+/// What the dialogs of Settings › Flows do once answered.
+///
+/// Each takes its flow and set from the dialog, never from the page: by the time it is answered the
+/// page may show another flow.
+extension SettingsModel {
+    private static let flowsLog = Logger(subsystem: "dev.drakkar", category: "flows")
+
+    /// Whether a dialog of Settings › Flows is up; search and ⌘F wait for it.
+    var isDialogShown: Bool {
+        flowsPage.pendingDialog != nil
+    }
+
+    /// Renames flow `slug` to the name typed in Rename flow; an empty or unchanged name does nothing.
+    func renameFlow(_ slug: String) {
+        guard let flow = app.flows.flow(slug) else { return }
+        let name = flowsPage.newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != flow.name else { return }
+        let flows = app.flows
+        performFlowChange("rename") { try await flows.renameFlow(slug, to: name) }
+    }
+
+    /// Deletes flow `slug`; the default flow stays.
+    func deleteFlow(_ slug: String) {
+        let flows = app.flows
+        guard slug != flows.defaultFlow?.slug else { return }
+        let state = flowsPage
+        performFlowChange("delete") {
+            try await flows.deleteFlow(slug)
+            // Re-check after await: the page may have moved on to another flow.
+            guard state.flow == slug else { return }
+            state.flow = nil
+            state.open(nil)
+        }
+    }
+
+    /// Deletes a set and its lines; a failure opens the set and shows why under its fields.
+    func deleteSet(_ ref: FlowSetRef) {
+        let state = flowsPage
+        state.removeSet(ref.set, in: ref.flow)
+        guard app.flows.flow(ref.flow)?.set(ref.set) != nil else { return }
+        let flows = app.flows
+        let problemID = FlowSetActions.problemID(ref.set)
+        let folder = flowsFolder
+        Task {
+            do {
+                try await flows.deleteSet(ref.set, in: ref.flow, keepLines: false)
+                if state.problem?.line == problemID { state.problem = nil }
+            } catch {
+                Self.flowsLog.error("Set delete failed: \(String(describing: error), privacy: .private)")
+                // Re-check after await: the page may show another flow, with a set of the same id.
+                guard (state.flow ?? flows.defaultFlow?.slug) == ref.flow else { return }
+                if state.openSet != ref.set { state.openSet(ref.set, in: ref.flow) }
+                state.problem = FlowsPage.problem(error, action: "delete", line: problemID, flowsFolder: folder)
+            }
+        }
+    }
+
+    /// Clones the repository typed in Import from git into flow `slug`.
+    func importFromGit(into slug: String) {
+        let source = flowsPage.gitSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty else { return }
+        flowsPage.importNote = .init(flow: slug, text: "Getting \(source)…", isProblem: false)
+        let flows = app.flows
+        stagePlugin(in: slug) { try await flows.stagePlugin(git: source) }
+    }
+
+    /// Stages a plugin, then adds it to flow `slug`, or first asks Allow when it runs something.
+    ///
+    /// The question arrives after the copy is made, also when Settings shows another page or is
+    /// closed by then; it waits as the dialog to show next.
+    func stagePlugin(in slug: String, _ work: @escaping () async throws -> FlowPluginStage) {
+        let state = flowsPage
+        let flows = app.flows
+        Task {
+            do {
+                let stage = try await work()
+                if stage.contents.needsAllow {
+                    state.importNote = nil
+                    state.pluginQuestion = FlowPluginQuestion(flow: slug, stage: stage)
+                } else {
+                    try await flows.addPlugin(stage, to: slug, allowing: false)
+                    state.importNote = .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)
+                }
+            } catch {
+                Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: "import"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    /// The answer to the Allow question: add or allow, or drop the staged copy.
+    func answer(_ question: FlowPluginQuestion, allowing: Bool) {
+        let state = flowsPage
+        let flows = app.flows
+        Task {
+            do {
+                if let stage = question.stage {
+                    guard allowing else {
+                        await flows.discardPlugin(stage)
+                        return
+                    }
+                    try await flows.addPlugin(stage, to: question.flow, allowing: true)
+                    state.importNote = .init(
+                        flow: question.flow,
+                        text: "Added \(stage.contents.name).",
+                        isProblem: false
+                    )
+                } else if let plugin = question.plugin, allowing {
+                    try await flows.allowPlugin(plugin)
+                }
+            } catch {
+                Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                if let stage = question.stage { await flows.discardPlugin(stage) }
+                state.importNote = .init(
+                    flow: question.flow,
+                    text: FlowsPage.importProblem(error, action: "import"),
+                    isProblem: true
+                )
+            }
+        }
+    }
+
+    private func performFlowChange(_ action: String, _ work: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await work()
+            } catch {
+                Self.flowsLog.error(
+                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
+                )
+            }
+        }
+    }
+}

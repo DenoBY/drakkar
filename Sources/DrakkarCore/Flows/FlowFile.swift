@@ -38,7 +38,8 @@ import Foundation
 /// or `false`, default `true`). Every kind but `plugin` and `role-done` takes `set`, the id of a set
 /// in `flow.json`; the line then works only while that set is on, and a line naming a set
 /// `flow.json` does not have does nothing. A `role-done` line is in its role's set and works only
-/// while its role does. `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
+/// while its role does. Every kind takes `about`, one line on what the line does, shown under its
+/// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
 /// command may run is not in these files: Drakkar keeps approvals on this Mac (see
 /// ``FlowLine/approvalText(inFlow:)``), so editing a file cannot approve it. Kinds, their keys and
 /// what the text below the header is:
@@ -99,12 +100,13 @@ package enum FlowFile {
         let title = header.optional("title") ?? id
         let enabled = try header.bool("enabled", default: true)
         let set = try header.optionalName("set")
+        let about = header.optional("about") ?? ""
         let kind = try parseKind(kindName, id: id, header: &header, body: body)
         try header.checkAllUsed(kind: kindName)
         if set != nil, kindName == KindName.plugin || kindName == KindName.roleDone {
             throw FlowFileError(file: file, problem: .setNotAllowed(kind: kindName))
         }
-        return FlowLine(id: id, title: title, enabled: enabled, set: set, kind: kind)
+        return FlowLine(id: id, title: title, enabled: enabled, set: set, about: about, kind: kind)
     }
 
     /// The text of a line file for `line`; reading it back gives `line`.
@@ -115,13 +117,16 @@ package enum FlowFile {
 
     /// Returns the header pairs and the text of the file of `line`.
     ///
-    /// Pairs are in file order: `kind`, `title`, `enabled`, `set` when the line has one, then the
-    /// kind's keys.
+    /// Pairs are in file order: `kind`, `title`, `enabled`, `set` and `about` when the line has them,
+    /// then the kind's keys.
     package static func fields(of line: FlowLine) -> (header: [(String, String)], text: String) {
         var pairs: [(String, String)] = [("kind", kindName(of: line.kind)), ("title", line.title)]
         pairs.append(("enabled", line.enabled ? "true" : "false"))
         if let set = line.set {
             pairs.append(("set", set))
+        }
+        if !line.about.isEmpty {
+            pairs.append(("about", line.about))
         }
         let (fields, body) = fieldsAndBody(of: line.kind)
         return (pairs + fields, body)

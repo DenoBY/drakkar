@@ -48,18 +48,22 @@ package struct FlowPluginQuestion: Sendable, Hashable, Identifiable {
         "Allow \(contents?.name ?? "the plugin") to run on this Mac?"
     }
 
-    /// What runs, then what that means.
-    package var message: String {
-        let runs = contents?.runsText ?? ""
-        return runs + "\n\nClaude Code runs these in every project with this flow. Drakkar asks again "
-            + "when an update changes them."
+    /// What runs, a line each: `Hook PostToolUse (Edit|Write): ./bin/format`, `bin/format`.
+    package var runs: String {
+        contents?.runsText ?? ""
+    }
+
+    /// What allowing it means, under ``runs``.
+    package var note: String {
+        "Claude Code runs these in every project with this flow. "
+            + "Drakkar asks again when an update changes them."
     }
 }
 
 /// A skill, agent or hook of an imported plugin, shown read-only in its block.
 package struct FlowPluginRow: Sendable, Hashable {
     package var title: String
-    /// Its description, or a hook's command.
+    /// Its description; empty for a hook, whose event is in its title.
     package var detail: String
 }
 
@@ -152,15 +156,12 @@ extension FlowsPage {
     }
 
     /// What an imported plugin holds, by group, as the read-only rows of its block: skills under
-    /// When the task fits, agents under Hands work to, hooks under Other hooks.
+    /// When claude sees it fits, agents under Claude hands work to, hooks under Other hooks.
     package static func pluginSections(_ contents: FlowPluginContents) -> [FlowPluginSection] {
         let skills = contents.skills.map { FlowPluginRow(title: $0.name, detail: $0.description) }
         let agents = contents.agents.map { FlowPluginRow(title: $0.name, detail: $0.description) }
         let hooks = contents.hooks.map { hook in
-            FlowPluginRow(
-                title: hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)",
-                detail: hook.handler
-            )
+            FlowPluginRow(title: hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)", detail: "")
         }
         return [(FlowGroup.whenFits, skills), (.handsWorkTo, agents), (.otherHooks, hooks)].compactMap { group, rows in
             rows.isEmpty ? nil : FlowPluginSection(group: group, rows: rows)

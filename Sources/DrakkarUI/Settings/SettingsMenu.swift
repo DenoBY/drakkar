@@ -61,6 +61,7 @@ struct SettingsMenu: View {
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+        .settingsMenuShadow()
     }
 
     @ViewBuilder private func row(_ item: SettingsMenuItem) -> some View {

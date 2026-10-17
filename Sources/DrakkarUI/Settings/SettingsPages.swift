@@ -37,6 +37,7 @@ struct SettingsRootView: View {
         .background(
             Button("") { searchFocused = true }
                 .keyboardShortcut("f", modifiers: .command)
+                .disabled(model.isDialogShown)
                 .hidden()
         )
     }
@@ -49,6 +50,7 @@ struct SettingsRootView: View {
                 shortcut: "⌘F",
                 focus: $searchFocused
             )
+            .disabled(model.isDialogShown)
             .help("Finds settings on every page: matching sections stay in the list, matching rows are highlighted")
             .padding(.bottom, DesignTokens.Space.s8)
             ForEach(model.visiblePages) { page in

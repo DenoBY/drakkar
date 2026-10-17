@@ -42,6 +42,9 @@ struct FlowSetBlockView: View {
     private var menu: String { FlowBlockMenu.prefix + set.id }
     private var addMenu: String { menu + FlowBlockMenu.addSuffix }
     private var isMenuOpen: Bool { model.openMenu == menu || model.openMenu == addMenu }
+    /// An expanded set says what it is for under its name; then its lines tell what it holds, so the
+    /// summary goes.
+    private var showsAbout: Bool { isExpanded && !set.about.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -49,12 +52,13 @@ struct FlowSetBlockView: View {
                 head.zIndex(isMenuOpen ? 1 : 0)
                 if isOpen {
                     fields
-                } else if isExpanded, !set.about.isEmpty {
+                } else if showsAbout {
                     Text(set.about)
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.textMuted.color)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(set.about)
                         .padding(.leading, FlowsSettingsMetrics.setAboutLeading)
                         .padding(.trailing, FlowsSettingsMetrics.rowLeading)
@@ -125,10 +129,12 @@ struct FlowSetBlockView: View {
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
             }
             HStack(spacing: DesignTokens.Space.s10) {
-                Text(FlowsPage.summary(of: block))
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .lineLimit(1)
+                if !showsAbout {
+                    Text(FlowsPage.summary(of: block))
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                }
                 if !isDraft {
                     FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
                         .help("Add to it, export it, ungroup or delete it")
@@ -500,7 +506,7 @@ struct FlowSetLines<Content: View>: View {
     }
 }
 
-/// The small caps name of a group inside a set: `ON EACH MESSAGE`.
+/// The small caps name of a group inside a set: `WHEN YOU SEND A MESSAGE`.
 struct FlowSubgroupTitle: View {
     var group: FlowGroup
     @Environment(\.settingsFonts) private var fonts

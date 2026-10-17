@@ -12,7 +12,8 @@ struct FlowLineActions {
     var revert: (FlowLine, Bool) -> Void
 }
 
-/// A line of a flow: its switch, its words and a note; a click opens it in place.
+/// A line of a flow: its switch, its name with its About under it, and a note; a click opens it in
+/// place.
 ///
 /// A line that is on but does nothing, as in a set that is off, keeps its own switch on, dimmed,
 /// and its words grey.
@@ -40,7 +41,9 @@ struct FlowLineRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: DesignTokens.Space.s12) {
+            // Top-aligned, each part as tall as a line without About: the switch and the note stay
+            // on the name's line when the About adds a second one.
+            HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
                 Button {
                     var toggled = line
                     toggled.enabled.toggle()
@@ -52,7 +55,7 @@ struct FlowLineRow: View {
                 }
                 .settingsButtonStyle(enabled: !isWaiting)
                 .disabled(isWaiting)
-                .frame(width: FlowsSettingsMetrics.switchColumn)
+                .frame(width: FlowsSettingsMetrics.switchColumn, height: FlowsSettingsMetrics.rowMinHeight)
                 .help(
                     isWaiting
                         ? FlowsPage.waitingSwitchHelp(waitReason)
@@ -65,13 +68,27 @@ struct FlowLineRow: View {
                     model.openMenu = nil
                     state.open(isOpen ? nil : line.id)
                 } label: {
-                    Text(title.isEmpty ? "New — give it a name" : title)
-                        .font(fonts.body)
-                        .foregroundStyle(titleColor.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: FlowsSettingsMetrics.rowMinHeight, alignment: .leading)
-                        .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutGap) {
+                        Text(title.isEmpty ? "New — give it a name" : title)
+                            .font(fonts.body)
+                            .foregroundStyle(titleColor.color)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(height: FlowsSettingsMetrics.nameLineHeight)
+                        // The open line shows its About in its field instead.
+                        if !isOpen, !about.isEmpty {
+                            Text(about)
+                                .font(fonts.small)
+                                .foregroundStyle(Theme.Color.textMuted.color)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(height: FlowsSettingsMetrics.aboutLineHeight)
+                                .help(about)
+                        }
+                    }
+                    .padding(.vertical, (FlowsSettingsMetrics.rowMinHeight - FlowsSettingsMetrics.nameLineHeight) / 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -90,6 +107,7 @@ struct FlowLineRow: View {
                     }
                 }
                 .font(fonts.small)
+                .frame(height: FlowsSettingsMetrics.rowMinHeight)
             }
             .padding(.leading, leading)
             .padding(.trailing, FlowsSettingsMetrics.rowLeading)
@@ -111,9 +129,12 @@ struct FlowLineRow: View {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                 .fill(isOpen ? Theme.Color.surfaceChrome.color : Color.clear)
         )
+        .padding(.top, inSet && isOpen ? FlowsSettingsMetrics.openInSetTop : 0)
     }
 
     private var title: String { FlowsPage.title(of: row) }
+
+    private var about: String { isWaiting ? FlowsPage.waitingAbout(of: line) : FlowsPage.about(of: line) }
 
     private var detail: String {
         isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
@@ -136,7 +157,8 @@ struct FlowLineRow: View {
     }
 }
 
-/// An open line: its name and the fields of its kind, then History, Revert, Delete and Done.
+/// An open line: what it is (Name, About, Set), a rule, how it works (the fields of its kind), then
+/// History, Revert, Delete and Done.
 ///
 /// Every field saves on its own; Revert brings back the line as opened; Done only closes.
 private struct FlowLineEditor: View {
@@ -184,6 +206,10 @@ private struct FlowLineEditor: View {
 
     private var state: FlowsPageState { model.flowsPage }
     private var isSaved: Bool { flow.line(line.id) != nil }
+    private var hasKindFields: Bool {
+        if case .plugin = current.kind { return false }
+        return true
+    }
 
     private enum Menu {
         static let select = "flows.select"
@@ -192,15 +218,30 @@ private struct FlowLineEditor: View {
 
     var body: some View {
         let rev = revision
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.fieldGap) {
             Group {
                 field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
                     SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
                         change(rev) { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
                     }
                 }
+                field("About", hint: nil) {
+                    SettingsTextField(
+                        value: current.about,
+                        placeholder: "What it does, in one line",
+                        width: nil,
+                        mono: false
+                    ) { text in
+                        change(rev) { $0.about = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    }
+                }
                 setField
-                kindFields
+                if hasKindFields {
+                    Theme.Color.borderDivider.color
+                        .frame(height: 1)
+                        .padding(.vertical, FlowsSettingsMetrics.fieldGroupRule)
+                    kindFields
+                }
             }
             .id(rev)
             // What Allow would let run: never hidden behind the Files field's "+N more".
@@ -258,12 +299,7 @@ private struct FlowLineEditor: View {
                 [SettingsOption(id: Self.noSet, label: "None")]
                 + flow.sets.map { SettingsOption(id: $0.id, label: $0.name, note: $0.enabled ? nil : "off") }
                 + (isSaved ? [SettingsOption(id: Self.newSet, label: "New set…")] : [])
-            select(
-                "Set",
-                options: options,
-                selected: current.set ?? Self.noSet,
-                hint: "None — the line sits in its group; a set — it moves there."
-            ) { line, id in
+            select("Set", options: options, selected: current.set ?? Self.noSet, words: words(.set)) { line, id in
                 switch id {
                 case Self.noSet: line.set = nil
                 case Self.newSet: break
@@ -281,7 +317,11 @@ private struct FlowLineEditor: View {
     @ViewBuilder private var kindFields: some View {
         switch current.kind {
         case .rule(let text):
-            area("Text", text, hint: "Claude has this from the start of every session with this flow.") {
+            area(
+                "Text",
+                text,
+                words: FlowFieldWords(hint: "Claude has this from the start of every session with this flow.")
+            ) {
                 $0.kind = .rule(text: $1)
             }
         case .ruleWhenFits(let when, let text):
@@ -289,7 +329,9 @@ private struct FlowLineEditor: View {
             area(
                 "Text",
                 text,
-                hint: "Only the “When” line sits in claude’s context; it reads the text when the task fits."
+                words: FlowFieldWords(
+                    hint: "Only the “When” line sits in claude’s context; it reads the text when the task fits."
+                )
             ) { line, value in line.kind = .ruleWhenFits(when: when, text: value) }
         case .skill(let skill):
             input("When", skill.when) { line, value in
@@ -298,7 +340,7 @@ private struct FlowLineEditor: View {
                 line.kind = .skill(edited)
             }
             let hint = "SKILL.md below its header: claude reads it when the task fits."
-            area("Text", skill.body, hint: hint) { line, value in
+            area("Text", skill.body, words: FlowFieldWords(hint: hint)) { line, value in
                 var edited = skill
                 edited.body = value
                 line.kind = .skill(edited)
@@ -307,22 +349,13 @@ private struct FlowLineEditor: View {
         case .role(let role):
             roleFields(role)
         case .roleDone(let done):
-            let role = FlowsPage.roleTitle(done.role, in: flow)
-            command(
-                done.command,
-                limit: done.timeLimit,
-                hint: "Runs in the tab’s folder when the \(role) reports back. If it fails, the \(role) gets the "
-                    + "output and keeps working, so claude only sees a report that builds."
-            ) { line, command, limit in
+            command(done.command, limit: done.timeLimit) { line, command, limit in
                 line.kind = .roleDone(FlowRoleDone(role: done.role, command: command, timeLimit: limit))
             }
         case .messageCommand(let command):
-            self.command(
-                command.command,
-                limit: command.timeLimit,
-                hint: "Runs when you send a message; what it prints is added to the message for claude. "
-                    + "You never see it in the prompt."
-            ) { line, text, limit in line.kind = .messageCommand(FlowCommand(command: text, timeLimit: limit)) }
+            self.command(command.command, limit: command.timeLimit) { line, text, limit in
+                line.kind = .messageCommand(FlowCommand(command: text, timeLimit: limit))
+            }
         case .toolCheck(let check):
             toolCheckFields(check)
         case .finishCheck(let check):
@@ -344,10 +377,7 @@ private struct FlowLineEditor: View {
 
     /// The files of a skill folder, with Reveal in Finder on the folder.
     private func skillFolder(_ skill: FlowSkill) -> some View {
-        field(
-            "Files",
-            hint: "A skill folder: claude reads SKILL.md when the task fits and may use the files next to it."
-        ) {
+        field("Files", words: words(.files)) {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s12) {
                     Text(FlowsPage.skillFilesText(skill))
@@ -400,7 +430,7 @@ private struct FlowLineEditor: View {
             edited.callItFor = value
             line.kind = .role(edited)
         }
-        area("Instructions", role.instructions, hint: nil) { line, value in
+        area("Instructions", role.instructions, words: FlowFieldWords()) { line, value in
             var edited = role
             edited.instructions = value
             line.kind = .role(edited)
@@ -415,7 +445,7 @@ private struct FlowLineEditor: View {
                 )
             },
             selected: role.model.rawValue,
-            hint: nil
+            words: FlowFieldWords()
         ) { line, id in
             var edited = role
             edited.model = FlowRole.Model(rawValue: id) ?? .sameAsMain
@@ -440,21 +470,34 @@ private struct FlowLineEditor: View {
     }
 
     @ViewBuilder private func toolCheckFields(_ check: FlowToolCheck) -> some View {
+        select(
+            "When",
+            options: FlowsPage.timingChoices(for: check.action).map {
+                SettingsOption(id: $0.id, label: $0.label, detail: $0.detail)
+            },
+            selected: check.timing.rawValue,
+            listWidth: FlowsSettingsMetrics.whenListWidth,
+            words: FlowFieldWords()
+        ) { line, id in
+            var edited = check
+            edited.timing = FlowToolCheck.Timing(rawValue: id) ?? check.timing
+            line.kind = .toolCheck(edited)
+        }
+        input("Tools", check.tools, mono: true, words: words(.tools)) { line, value in
+            var edited = check
+            edited.tools = value
+            line.kind = .toolCheck(edited)
+        }
         switch check.action {
         case .command(let text):
-            command(
-                text,
-                limit: check.timeLimit,
-                hint: "Runs after each edit; $FILE is the edited file. If it fails, claude sees the output."
-            ) { line, text, limit in
+            command(text, limit: check.timeLimit) { line, text, limit in
                 var edited = check
                 edited.action = .command(text)
                 edited.timeLimit = limit
                 line.kind = .toolCheck(edited)
             }
         case .reminder(let text):
-            let hint = "Claude gets this just before the command runs; nothing is blocked."
-            area("Text", text, hint: hint) { line, value in
+            area("Text", text, words: words(.reminder)) { line, value in
                 var edited = check
                 edited.action = .reminder(value)
                 line.kind = .toolCheck(edited)
@@ -465,12 +508,7 @@ private struct FlowLineEditor: View {
     @ViewBuilder private func finishCheckFields(_ check: FlowFinishCheck) -> some View {
         switch check.action {
         case .command(let text):
-            command(
-                text,
-                limit: check.timeLimit,
-                hint: "Runs in the tab’s folder when claude wants to stop. If it fails, claude gets the output "
-                    + "and keeps working."
-            ) { line, text, limit in
+            command(text, limit: check.timeLimit) { line, text, limit in
                 var edited = check
                 edited.action = .command(text)
                 edited.timeLimit = limit
@@ -484,15 +522,14 @@ private struct FlowLineEditor: View {
                     return SettingsOption(id: line.id, label: line.title.isEmpty ? line.id : line.title)
                 },
                 selected: role,
-                hint: "When claude wants to stop and files changed, it runs this role on them and fixes what it "
-                    + "finds. Once per reply."
+                words: words(.role)
             ) { line, id in
                 var edited = check
                 edited.action = .handTo(role: id, message: message)
                 line.kind = .finishCheck(edited)
             }
         case .reminder(let text):
-            area("Text", text, hint: "Claude gets this when it wants to stop, once per reply.") { line, value in
+            area("Text", text, words: words(.reminder)) { line, value in
                 var edited = check
                 edited.action = .reminder(value)
                 line.kind = .finishCheck(edited)
@@ -507,37 +544,40 @@ private struct FlowLineEditor: View {
                 SettingsOption(id: $0, label: $0, note: FlowsPage.drakkarEvents.contains($0) ? "Drakkar’s" : nil)
             },
             selected: hook.event,
-            hint: "Any Claude Code hook event. Drakkar’s own events are marked: a hook there would fight Drakkar."
+            words: words(.event)
         ) { line, id in line.kind = .rawHook(FlowRawHook(event: id, matcher: hook.matcher, handler: hook.handler)) }
-        input(
-            "Matcher",
-            hook.matcher,
-            mono: true,
-            hint: "What the event is filtered on: a tool name, auto or manual for compaction… Empty: always."
-        ) { line, value in line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: value, handler: hook.handler)) }
-        area(
-            "Hook",
-            hook.handler,
-            mono: true,
-            hint: "As in Claude Code settings: command, http, mcp_tool, prompt or agent. Drakkar passes it as it is."
-        ) { line, value in line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: hook.matcher, handler: value)) }
+        input("Matcher", hook.matcher, mono: true, words: words(.matcher)) { line, value in
+            line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: value, handler: hook.handler))
+        }
+        area("Hook", hook.handler, mono: true, words: words(.hook)) { line, value in
+            line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: hook.matcher, handler: value))
+        }
     }
 
     // MARK: - Field kinds
 
+    /// The words around `field` of the line as it is now.
+    private func words(_ field: FlowLineField) -> FlowFieldWords {
+        FlowsPage.words(for: field, of: current, in: flow)
+    }
+
     private func field(_ label: String, hint: String?, @ViewBuilder control: () -> some View) -> some View {
         FlowField(label: label, hint: hint, control: control)
+    }
+
+    private func field(_ label: String, words: FlowFieldWords, @ViewBuilder control: () -> some View) -> some View {
+        FlowField(label: label, hint: words.hint, help: words.help, control: control)
     }
 
     private func input(
         _ label: String,
         _ value: String,
         mono: Bool = false,
-        hint: String? = nil,
+        words: FlowFieldWords = FlowFieldWords(),
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
         let rev = revision
-        return field(label, hint: hint) {
+        return field(label, words: words) {
             SettingsTextField(value: value, placeholder: "", width: nil, mono: mono) { text in
                 change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
@@ -549,11 +589,11 @@ private struct FlowLineEditor: View {
         _ value: String,
         mono: Bool = false,
         minHeight: CGFloat = SettingsMetrics.editorMinHeight,
-        hint: String?,
+        words: FlowFieldWords,
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
         let rev = revision
-        return field(label, hint: hint) {
+        return field(label, words: words) {
             SettingsTextEditor(value: value, mono: mono, minHeight: minHeight) { text in
                 // The file keeps no blank lines around the text.
                 change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -565,16 +605,18 @@ private struct FlowLineEditor: View {
         _ label: String,
         options: [SettingsOption],
         selected: String,
-        hint: String?,
+        listWidth: CGFloat? = nil,
+        words: FlowFieldWords,
         apply: @escaping (inout FlowLine, String) -> Void
     ) -> some View {
         let menu = Menu.select + "." + label
         let rev = revision
-        return field(label, hint: hint) {
+        return field(label, words: words) {
             SettingsSelect(
                 options: options,
                 selected: selected,
                 width: FlowsSettingsMetrics.selectWidth,
+                listWidth: listWidth,
                 compact: true,
                 isOpen: Binding(get: { model.openMenu == menu }, set: { model.openMenu = $0 ? menu : nil })
             ) { id in
@@ -589,15 +631,21 @@ private struct FlowLineEditor: View {
         .zIndex(model.openMenu == menu ? 1 : 0)
     }
 
-    /// A command with its time limit.
+    /// A command with its time limit: what a failure does under the command, what running too long
+    /// does under the limit.
     @ViewBuilder private func command(
         _ text: String,
         limit: Duration,
-        hint: String,
         apply: @escaping (inout FlowLine, String, Duration) -> Void
     ) -> some View {
         // Several lines: a script must read as one and keep its line breaks.
-        area("Command", text, mono: true, minHeight: SettingsMetrics.commandMinHeight, hint: nil) { line, value in
+        area(
+            "Command",
+            text,
+            mono: true,
+            minHeight: SettingsMetrics.commandMinHeight,
+            words: words(.command)
+        ) { line, value in
             apply(&line, value, limit)
         }
         select(
@@ -606,7 +654,7 @@ private struct FlowLineEditor: View {
                 SettingsOption(id: "\($0.components.seconds)", label: FlowsPage.timeLimitText($0))
             },
             selected: "\(limit.components.seconds)",
-            hint: hint
+            words: words(.timeLimit)
         ) { line, id in apply(&line, text, .seconds(Int64(id) ?? limit.components.seconds)) }
     }
 
@@ -744,6 +792,8 @@ private struct FlowLineEditor: View {
 struct FlowField<Control: View>: View {
     var label: String
     var hint: String?
+    /// The field's tooltip: what does not fit in its one-line hint.
+    var help: String?
     @ViewBuilder var control: Control
     @Environment(\.settingsFonts) private var fonts
 
@@ -766,5 +816,6 @@ struct FlowField<Control: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .help(help ?? "")
     }
 }
