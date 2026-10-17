@@ -28,7 +28,7 @@ private func hasExited(_ pid: Int32) -> Bool {
     return waitpid(pid, &status, WNOHANG) != 0
 }
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct LanguageServerProcessTests {
     private func startStubborn() async throws -> LanguageServerProcess {
         let locator = LanguageServerLocator.standard()

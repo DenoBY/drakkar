@@ -25,7 +25,7 @@ private final class Received: Sendable {
     }
 }
 
-@Suite("Status line proxy")
+@Suite("Status line proxy", .timeLimit(.minutes(1)))
 struct StatusLineScriptTests {
     private final class Setup: Sendable {
         let temp: TempFolder

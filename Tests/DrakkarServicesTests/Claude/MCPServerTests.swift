@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("MCP server on the hook listener")
+@Suite("MCP server on the hook listener", .timeLimit(.minutes(1)))
 struct MCPServerTests {
     private struct FakeTools: MCPToolHandler {
         func tools() async -> [MCPTool] {

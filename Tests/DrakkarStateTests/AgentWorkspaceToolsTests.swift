@@ -7,7 +7,7 @@ import Testing
 
 /// Drakkar's MCP tools on real repositories: an agent in `feature/login-redirect` makes children, lists
 /// them, and Drakkar removes the ones merged back.
-@Suite("Agent workspace tools", .serialized)
+@Suite("Agent workspace tools", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct AgentWorkspaceToolsTests {
     private struct Fixture {

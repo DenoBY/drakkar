@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("Hook server")
+@Suite("Hook server", .timeLimit(.minutes(1)))
 struct HookServerTests {
     private let body = Data(
         #"{"hook_event_name":"PermissionRequest","session_id":"s-1","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
