@@ -135,7 +135,7 @@ package final class FilesStatusBar: Surface {
             view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
-        case .stoppedByPool:
+        case .stoppedByPool, .crashedRepeatedly:
             Task { [store] in await store.startServer(of: document) }
             return
         default:
@@ -291,6 +291,7 @@ private final class ServerStatus: FlippedView {
 
     func show(_ status: LanguageStatus) {
         isHidden = false
+        label.color = Theme.Color.textMuted
         switch status {
         case .none:
             isHidden = true
@@ -318,6 +319,11 @@ private final class ServerStatus: FlippedView {
             dot.color = Theme.Color.textFaint
             label.stringValue = "\(name) · stopped"
             hint = "Stopped to save memory: at most 4 servers run. Click to start."
+        case .crashedRepeatedly(let name, let reason):
+            dot.color = Theme.Color.statusError
+            label.color = Theme.Color.statusError
+            label.stringValue = "\(name) crashed 5 times · Click to restart"
+            hint = reason + " · click to start it again"
         }
         updateToolTip()
         needsLayout = true
