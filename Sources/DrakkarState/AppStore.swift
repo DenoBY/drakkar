@@ -242,6 +242,15 @@ package final class AppStore {
         await open(directory)
     }
 
+    /// Opens the folders a launch asked for, each as a project; the last one comes forward.
+    ///
+    /// They come from `open -a`, the Dock and later launches; what is not a folder is passed over.
+    package func openRequested(_ folders: [URL]) async {
+        for folder in folders where folderExists(folder) {
+            select(await open(folder))
+        }
+    }
+
     // MARK: - Projects and windows
 
     /// Opens a folder as a project: its repository root, or the folder itself without git.
