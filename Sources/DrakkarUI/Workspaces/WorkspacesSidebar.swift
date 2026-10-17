@@ -612,7 +612,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             case .createHereOnly:
                 Task { await project.retryWorkspaceWithoutAlsoIn() }
             case .deleteLeftBehind:
-                self.deleteLeftBehind(error.leftBehind, from: project)
+                self.deleteLeftBehind(of: error, from: project)
             case .dismiss:
                 project.dismissWorkspaceError()
             }
@@ -625,15 +625,20 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// in the project that lists it.
     ///
     /// The rollback only schedules a refresh, so a quick click may come before any project lists the
-    /// worktree; then the projects are read first.
-    private func deleteLeftBehind(_ worktrees: [URL], from project: ProjectStore) {
+    /// worktree; then the projects of the link are read first, the others hold none of it.
+    private func deleteLeftBehind(of error: WorkspaceCreationError, from project: ProjectStore) {
+        let worktrees = error.leftBehind
         let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
         if openDelete(of: worktrees, in: candidates, from: project) { return }
+        let memberRoots = Set(error.request.alsoIn.map { LinkNames.pathKey($0.projectRoot) })
+        let members =
+            [project]
+            + candidates.dropFirst().filter { memberRoots.contains(LinkNames.pathKey($0.project.root)) }
         Task { [weak self, weak project] in
-            for store in candidates { await store.refreshGit() }
+            for store in members { await store.refreshGit() }
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
             guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
-            _ = self.openDelete(of: worktrees, in: candidates, from: project)
+            _ = self.openDelete(of: worktrees, in: members, from: project)
         }
     }
 

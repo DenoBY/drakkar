@@ -99,6 +99,17 @@ extension AppStore {
         }
     }
 
+    /// Links the members of `link` again, as ``relink(_:)`` does, when every member's worktree is there:
+    /// back from the trash or never gone, such as the one whose removal stopped.
+    ///
+    /// A link missing a member would only show as broken; its members stay ordinary workspaces then. A
+    /// member erased instead of trashed, such as one on another volume, is as missing as one that
+    /// failed to come back.
+    func relinkIfWhole(_ link: WorkspaceLink) async {
+        guard link.members.allSatisfy({ services.files.kind(of: $0.worktree) == .folder }) else { return }
+        await relink(link)
+    }
+
     /// Keeps a new linked workspace, for this and later launches.
     func addLink(_ link: WorkspaceLink) {
         links.append(link)

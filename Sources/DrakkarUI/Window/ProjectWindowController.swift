@@ -189,8 +189,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             view = NoticeView(dot: .error, title: title, detail: detail)
         case .done(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
-        case .removedMerged(let title, let detail, let undo):
-            Self.showUndoNotice(title: title, detail: detail, undo: undo, project: project, in: window)
+        case .removedMerged(let title, let undo):
+            Self.showUndoNotice(title: title, detail: nil, undo: undo, project: project, in: window)
             return
         case .removedCopies(let title, let detail, let undo):
             Self.showUndoNotice(title: title, detail: detail, undo: undo, project: project, in: window)

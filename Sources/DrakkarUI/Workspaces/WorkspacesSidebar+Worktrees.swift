@@ -183,8 +183,9 @@ extension WorkspacesSidebar {
         guard let project, !isAskingCleanup else { return }
         isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
+            // Without an overlay host the dialog would not show, and nothing would clear the flag.
             guard let project, let plan = await project.planCleanup(under: parentPath), !plan.going.isEmpty,
-                let self, let window = self.window
+                let self, let window = self.window, OverlayHost.of(window) != nil
             else {
                 self?.isAskingCleanup = false
                 return

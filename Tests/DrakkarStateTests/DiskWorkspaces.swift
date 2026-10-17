@@ -53,6 +53,8 @@ final class DiskWorkspaces {
     private let portAllocator: PortBlockAllocator
     /// Renames folders into the trash and back for the app's worktree manager.
     private let mover: WorktreeTrash.Mover
+    /// The app's worktree manager, which lets a test step in before each removal.
+    private(set) var removals: RemovalSpy
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Flows in memory and the plugins made of them.
@@ -118,6 +120,12 @@ final class DiskWorkspaces {
         self.mover = mover
         self.portProbe = portProbe
         self.portAllocator = portAllocator
+        removals = Self.removalSpy(
+            trash: mover,
+            ports: PortLedger(probe: portProbe, allocator: portAllocator),
+            runner: self.serviceRunner,
+            home: base
+        )
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -128,12 +136,7 @@ final class DiskWorkspaces {
             )
             .watching(with: fileWatcher)
             .following(self.flows)
-            .worktrees(
-                trash: mover,
-                ports: PortLedger(probe: portProbe, allocator: portAllocator),
-                runner: self.serviceRunner,
-                home: base
-            )
+            .worktrees(removals)
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -178,6 +181,26 @@ final class DiskWorkspaces {
         )
     }
 
+    /// The real worktree manager, whose trash renames folders with `mover` and whose blocks of ports
+    /// come from `ports`, behind a spy.
+    private static func removalSpy(
+        trash mover: @escaping WorktreeTrash.Mover,
+        ports: PortLedger,
+        runner: any ProcessRunner,
+        home: URL
+    ) -> RemovalSpy {
+        RemovalSpy(
+            GitWorktreeManager(
+                git: CLIGitClient(runner: runner),
+                runner: runner,
+                shell: "/bin/sh",
+                home: home,
+                trash: WorktreeTrash(move: mover),
+                ports: ports
+            )
+        )
+    }
+
     private static func reviewCenter() -> ReviewCenter {
         ReviewCenter(
             services: ReviewServices(
@@ -193,6 +216,13 @@ final class DiskWorkspaces {
     /// Starts a new app store on what the current one saved, as a relaunch does.
     func relaunch() async {
         appState.saved.withLock { $0 = app.snapshot() }
+        // A new run's ledger remembers nothing: only the markers say which blocks are held.
+        removals = Self.removalSpy(
+            trash: mover,
+            ports: PortLedger(probe: portProbe, allocator: portAllocator),
+            runner: serviceRunner,
+            home: base
+        )
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -203,13 +233,7 @@ final class DiskWorkspaces {
             )
             .watching(with: fileWatcher)
             .following(flows)
-            // A new run's ledger remembers nothing: only the markers say which blocks are held.
-            .worktrees(
-                trash: mover,
-                ports: PortLedger(probe: portProbe, allocator: portAllocator),
-                runner: serviceRunner,
-                home: base
-            )
+            .worktrees(removals)
             .locating(with: locator)
         )
         center = Self.reviewCenter()
@@ -421,23 +445,10 @@ extension StoreServices {
         return services
     }
 
-    /// The services with a worktree manager whose trash renames folders with `trash` and whose blocks
-    /// of ports come from `ports`.
-    fileprivate func worktrees(
-        trash mover: @escaping WorktreeTrash.Mover,
-        ports: PortLedger,
-        runner: any ProcessRunner,
-        home: URL
-    ) -> StoreServices {
+    /// The services with `worktrees` in place of theirs.
+    fileprivate func worktrees(_ worktrees: any WorktreeManager) -> StoreServices {
         var services = self
-        services.worktrees = GitWorktreeManager(
-            git: git,
-            runner: runner,
-            shell: "/bin/sh",
-            home: home,
-            trash: WorktreeTrash(move: mover),
-            ports: ports
-        )
+        services.worktrees = worktrees
         return services
     }
 

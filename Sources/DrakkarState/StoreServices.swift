@@ -369,9 +369,8 @@ package enum ProjectNotice: Sendable, Hashable {
     /// Something done that has no place of its own.
     case done(title: String, detail: String)
     /// Drakkar removed an agent's child workspace merged into its parent: `login-form merged into
-    /// login-redirect · removed`, with Undo while its folders are in the trash; `detail` names the half
-    /// of a linked child that stayed.
-    case removedMerged(title: String, detail: String?, undo: DeleteUndo)
+    /// login-redirect · removed`, with Undo while its folders are in the trash.
+    case removedMerged(title: String, undo: DeleteUndo)
     /// Clean up moved an agent row's clean copies to the trash: `Deleted 28 clean agent worktrees`,
     /// with the copies that changed since the confirmation and stayed, and Undo while they are there.
     case removedCopies(title: String, detail: String?, undo: DeleteUndo)

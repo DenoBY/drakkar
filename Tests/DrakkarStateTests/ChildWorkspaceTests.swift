@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -445,7 +446,7 @@ struct ChildWorkspaceTests {
         disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
         // Either half's check may get there first; the other then finds the child claimed and leaves it.
         #expect(await eventuallyOnDisk { (backend.notice ?? frontend.notice) != nil })
-        guard case .removedMerged(let title, _, _) = backend.notice ?? frontend.notice else {
+        guard case .removedMerged(let title, _) = backend.notice ?? frontend.notice else {
             Issue.record("expected the removal notice, got \(String(describing: backend.notice ?? frontend.notice))")
             return
         }
@@ -456,15 +457,73 @@ struct ChildWorkspaceTests {
         #expect(disk.app.links.isEmpty || disk.app.link(of: child.workspace) == nil)
     }
 
-    @Test("A merged child whose second half stopped reads removed in part with Undo; none gone reads not removed")
-    func mergedRemovalNotice() {
-        let undo = DeleteUndo(batch: UUID(), name: "form")
-        let stays = "Its copy in frontend stays: it changed. Delete it from Review."
-        let all = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 2, stayed: nil, undo: undo)
-        #expect(all == .removedMerged(title: "form merged into login · removed", detail: nil, undo: undo))
-        let part = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 1, stayed: stays, undo: undo)
-        #expect(part == .removedMerged(title: "form merged into login · removed in part", detail: stays, undo: undo))
-        let none = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 0, stayed: "x", undo: undo)
-        #expect(none == .failure(title: "form merged into login · not removed", detail: "Delete it from Review."))
+    /// Which removal of a merged linked child stops: the first or the second half's.
+    private enum StoppingHalf: Int {
+        case first = 1
+        case second = 2
+    }
+
+    @Test("A merged linked child whose second half stops gets the first back, stays linked and reads not removed")
+    func linkedMergedChildSecondHalfStops() async throws {
+        try await linkedMergedChildStops(at: .second)
+    }
+
+    @Test("A merged linked child whose first half stops stays whole and linked and reads not removed")
+    func linkedMergedChildFirstHalfStops() async throws {
+        try await linkedMergedChildStops(at: .first)
+    }
+
+    /// Merges a linked child and lets its removal stop at `stopping`: a file shows up in that half
+    /// right before its plan runs, as an agent's late write would.
+    private func linkedMergedChildStops(at stopping: StoppingHalf) async throws {
+        let fixture = try await linkedParentOnDisk()
+        let (disk, backend, frontend, parent) = (fixture.disk, fixture.backend, fixture.frontend, fixture.parent)
+        let results = await backend.newChildWorkspaces(
+            parent: parent,
+            requests: [ChildWorkspaceRequest(task: "Form", name: "form", type: "feature")]
+        )
+        let child = try #require(try? results[0].get())
+        let childPath = child.workspace.path
+        let otherHalf = try #require(child.linkedPaths.first)
+        await frontend.refreshGit()
+        let link = try #require(disk.app.link(of: child.workspace))
+        try disk.write("api.txt", "api\n", in: childPath)
+        try await disk.commitAll("api", in: childPath)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "feature/form", in: parent.path)
+        let removals = Mutex(0)
+        disk.removals.beforeRemove.withLock {
+            $0 = { project in
+                let count = removals.withLock { count in
+                    count += 1
+                    return count
+                }
+                guard count == stopping.rawValue else { return }
+                let half = project.lastPathComponent == "backend" ? childPath : otherHalf
+                try? "late\n".write(to: half.appending(path: "late.txt"), atomically: true, encoding: .utf8)
+            }
+        }
+        let pane = try #require(backend.tabs(for: child.workspace).first?.agentPane)
+        disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventuallyOnDisk { (backend.notice ?? frontend.notice) != nil })
+        let notRemoved = ProjectNotice.failure(
+            title: "form merged into login · not removed",
+            detail: "Delete it from Review."
+        )
+        #expect((backend.notice ?? frontend.notice) == notRemoved)
+        #expect(removals.withLock { $0 } == stopping.rawValue)
+        #expect(disk.exists(childPath))
+        #expect(disk.exists(otherHalf))
+        // The parent's link and the child's again.
+        #expect(disk.app.links.count == 2)
+        #expect(disk.app.links.contains { $0.id == link.id })
+        let markers = WorktreeMarkerStore(git: disk.client)
+        #expect(try await markers.read(in: childPath)?.linkID == link.id)
+        #expect(try await markers.read(in: otherHalf)?.linkID == link.id)
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let keys = Set([childPath, otherHalf].map(PathKey.normalized))
+        let halves = [backend, frontend].flatMap { $0.workspaces.filter { keys.contains(PathKey.normalized($0.path)) } }
+        #expect(halves.count == 2)
+        #expect(halves.allSatisfy { $0.linkID == link.id })
     }
 }
