@@ -1,0 +1,52 @@
+Third-party software inside GhosttyKit
+======================================
+
+Drakkar links libghostty (GhosttyKit, see ../Ghostty-MIT.txt) statically. The
+Ghostty build compiles these libraries, Zig packages and fonts into it; their
+licence texts are in this folder. The list matches the macOS build of the
+Ghostty commit pinned in Scripts/build_ghosttykit.sh and is checked against
+the objects in libghostty-internal.a when the pin moves.
+
+Portions of this software are copyright (c) 2023 The FreeType Project
+(www.freetype.org). All rights reserved.
+
+C and C++ libraries
+  FreeType 2.13.2 ............ FreeType-FTL.txt (FreeType License, chosen of FTL / GPLv2)
+  zlib ....................... zlib-LICENSE.txt
+  libpng 1.6.43 .............. libpng-LICENSE.txt
+  Oniguruma .................. Oniguruma-BSD-2-Clause.txt
+  glslang 14.2.0 ............. glslang-LICENSE.txt
+  SPIRV-Cross ................ SPIRV-Cross-Apache-2.0.txt
+  Highway 1.2.0 .............. Highway-Apache-2.0.txt (Apache-2.0, chosen of Apache-2.0 / BSD-3-Clause)
+  simdutf .................... simdutf-MIT.txt (MIT, chosen of Apache-2.0 / MIT)
+  Wuffs ...................... Wuffs-MIT.txt (MIT, chosen of Apache-2.0 / MIT)
+  stb_image .................. stb-MIT-or-Public-Domain.txt
+  Dear ImGui 1.92.5 .......... Dear-ImGui-MIT.txt
+  Dear Bindings 0.17 ......... Dear-Bindings-MIT.txt
+  sentry-native 0.7.8 ........ sentry-native-MIT.txt
+  MPack (in sentry-native) ... MPack-MIT.txt
+  Breakpad ................... Breakpad-LICENSE.txt
+  GNU libintl (gettext 0.24) . GNU-libintl-LGPL-2.1.txt
+
+  libintl is under the GNU Lesser General Public License 2.1. Its source is
+  https://ftp.gnu.org/gnu/gettext/gettext-0.24.tar.gz; Drakkar's own source,
+  build scripts and the pinned Ghostty commit are public, so the application
+  can be rebuilt against a modified libintl.
+
+Zig code
+  Zig standard library and compiler-rt ... Zig-MIT.txt
+  libxev ................................. libxev-MIT.txt
+  libvaxis ............................... libvaxis-MIT.txt
+  zig-objc ............................... zig-objc-MIT.txt
+  uucode ................................. uucode-LICENSE.md
+  zf ..................................... zf-MIT.txt
+  zigimg ................................. zigimg-MIT.txt
+  z2d 0.12.1 ............................. z2d-MPL-2.0.txt
+
+  z2d is under the Mozilla Public License 2.0, unmodified. Its source:
+  https://github.com/vancluever/z2d
+
+Fonts and data embedded in libghostty or shipped with its resources
+  JetBrains Mono ............. JetBrains-Mono-OFL.txt
+  Symbols Nerd Font .......... Nerd-Fonts-Symbols-LICENSE.txt, Nerd-Fonts-LICENSE.md
+  iTerm2 Color Schemes ....... iTerm2-Color-Schemes-MIT.txt (Contents/Resources/ghostty/themes)

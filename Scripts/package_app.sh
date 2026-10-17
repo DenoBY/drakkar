@@ -20,19 +20,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
-# Fonts from Resources/Fonts (OFL texts included); third-party licences next to them.
+# Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
+# Licenses/GhosttyKit for what libghostty links in statically.
 if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$APP/Contents/Resources/"; fi
 cp -R Licenses "$APP/Contents/Resources/Licenses"
 
-ICONSET=build/Drakkar.iconset
-rm -rf "$ICONSET"
-mkdir -p "$ICONSET"
-for size in 16 32 128 256 512; do
-  rsvg-convert -w "$size" -h "$size" assets/logo.svg -o "$ICONSET/icon_${size}x${size}.png"
-  rsvg-convert -w $((size * 2)) -h $((size * 2)) assets/logo.svg -o "$ICONSET/icon_${size}x${size}@2x.png"
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Drakkar.icns"
-rm -rf "$ICONSET"
+# Rendered from assets/logo.svg by Scripts/render_icon.sh and committed.
+cp assets/Drakkar.icns "$APP/Contents/Resources/Drakkar.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
