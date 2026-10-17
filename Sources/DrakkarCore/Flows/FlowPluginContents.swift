@@ -450,8 +450,10 @@ package enum FlowPluginError: Error, Sendable, Hashable {
     /// A symlink in the plugin, by path, leads to nothing, around in a loop, or out of a plugin
     /// from git.
     case linksOut(String)
-    /// A copy with what its links lead to holds more files or megabytes than these.
+    /// A plugin from git holds more files or megabytes than these.
     case tooBig(files: Int, megabytes: Int)
+    /// What the links out of a plugin from a folder lead to holds more files or megabytes than these.
+    case linksTooBig(files: Int, megabytes: Int)
     case exportExists(String)
     case writeFailed(String)
 
@@ -471,7 +473,9 @@ package enum FlowPluginError: Error, Sendable, Hashable {
         case .linksOut(let path):
             "Not imported: the link \(path) leads nowhere, around in a loop, or out of a plugin from git."
         case .tooBig(let files, let megabytes):
-            "Not imported: with what its links lead to, it holds over \(files) files or \(megabytes) MB."
+            "Not imported: it holds over \(files) files or \(megabytes) MB."
+        case .linksTooBig(let files, let megabytes):
+            "Not imported: what its links lead to holds over \(files) files or \(megabytes) MB."
         case .exportExists(let path): "\(path) is there already; pick another name."
         case .writeFailed(let reason): "Couldn’t write it: \(reason)"
         }

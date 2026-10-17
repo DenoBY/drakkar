@@ -866,7 +866,7 @@ private struct FlowDetail: View {
         if case .plugin = line.kind {
             // A plugin is allowed after the question that shows what it runs.
             if let plugin = flows.pluginStatuses(of: flow)[line.id]?.plugin {
-                state.ask(FlowPluginQuestion(flow: flow.slug, plugin: plugin))
+                model.allowPlugin(plugin, in: flow.slug)
             }
             return
         }

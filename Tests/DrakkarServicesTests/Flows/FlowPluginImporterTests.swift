@@ -34,11 +34,16 @@ struct FlowPluginImporterTests {
         try write(".mcp.json", #"{"mcpServers": {"docs": {"command": "npx", "args": ["docs-server"]}}}"#)
     }
 
-    private static func importer(_ temp: TempFolder, git: any GitClient = TempRepository.client) -> FlowPluginImporter {
+    private static func importer(
+        _ temp: TempFolder,
+        git: any GitClient = TempRepository.client,
+        limits: FlowPluginImporter.Limits = .init()
+    ) -> FlowPluginImporter {
         FlowPluginImporter(
             folder: AppSupportFolder(url: temp.url),
             git: git,
-            claudeHome: temp.url.appending(path: "home")
+            claudeHome: temp.url.appending(path: "home"),
+            limits: limits
         )
     }
 
@@ -252,16 +257,62 @@ struct FlowPluginImporterTests {
             try await Self.importer(temp).stage(folder: source)
         }
 
+        var small = FlowPluginImporter.Limits()
+        small.linkFiles = 20
         let wide = try temp.folder("wide")
         try Self.writePlugin(into: wide, runs: false)
+        for index in 0..<40 {
+            try temp.write("x", to: "wide/node_modules/pkg/f\(index).js")
+        }
+        // The plugin's own files, an installed node_modules included, do not count.
+        #expect(try await Self.importer(temp, limits: small).stage(folder: wide).slug == "team-conventions")
         let many = try temp.folder("many")
-        for index in 0...FlowPluginImporter.fileLimit {
+        for index in 0..<40 {
             try Data().write(to: many.appending(path: "f\(index)"))
         }
         try Self.link("skills/many", in: wide, to: many.path(percentEncoded: false))
-        await #expect(throws: FlowPluginError.tooBig(files: FlowPluginImporter.fileLimit, megabytes: 200)) {
-            try await Self.importer(temp).stage(folder: wide)
+        await #expect(throws: FlowPluginError.linksTooBig(files: 20, megabytes: 200)) {
+            try await Self.importer(temp, limits: small).stage(folder: wide)
         }
+    }
+
+    @Test("A plugin from git too big is refused before its files are written")
+    func gitTooBig() async throws {
+        guard TempRepository.gitAvailable else { return }
+        let repository = try await TempRepository()
+        try Self.writePlugin(into: repository.url, runs: false)
+        try await repository.git("add", "-A")
+        try await repository.git("commit", "--quiet", "-m", "plugin")
+        let temp = try TempFolder()
+        let url = "file://" + repository.url.path(percentEncoded: false)
+        var small = FlowPluginImporter.Limits()
+        small.gitFiles = 3
+        await #expect(throws: FlowPluginError.tooBig(files: 3, megabytes: 1024)) {
+            try await Self.importer(temp, limits: small).stage(git: url)
+        }
+        let stage = try await Self.importer(temp).stage(git: url)
+        #expect(stage.contents.skills.count == 3)
+        let imported = temp.url.appending(path: "flow-plugins/imported").path(percentEncoded: false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: imported) == [stage.id])
+    }
+
+    @Test("A folder's link that climbs out and back in by the folder's name is written again to work in the copy")
+    func linkRewritten() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        try Self.link("skills/again", in: source, to: "../../source/skills/style")
+        try Self.link("commands/all", in: source, to: ".")
+        let importer = Self.importer(temp)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: false).loadedFolder
+        )
+        let again = copy.appending(path: "skills/again").path(percentEncoded: false)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: again) == "style")
+        #expect(Self.text("skills/again/SKILL.md", in: copy)?.contains("Use tabs.") == true)
+        #expect(
+            try FileManager.default.destinationOfSymbolicLink(atPath: copy.appending(path: "commands/all").path) == "."
+        )
     }
 
     @Test("A link to nothing or around in a loop is refused")
@@ -297,7 +348,9 @@ struct FlowPluginImporterTests {
         }
     }
 
-    @Test("A link out given to a copy stops it loading, reading changes nothing, and Allow makes a new copy that loads")
+    @Test(
+        "A link out given to a copy stops it loading; reading changes nothing; its Allow commits a new copy staged first"
+    )
     func linkInCopy() async throws {
         let temp = try TempFolder()
         let source = try temp.folder("source")
@@ -313,33 +366,34 @@ struct FlowPluginImporterTests {
         #expect(!changed.isAllowed && changed.loadedFolder == nil)
         #expect(changed.contents.runsText.contains("bin/more: " + FlowPluginContents.linkOutNote))
         #expect(Self.isLink("bin/more", in: copy))
-        try await importer.allow("team-conventions", as: try #require(changed.allowKey))
-        let allowed = try #require(await importer.imported().first)
+        await #expect(throws: FlowPluginError.changedSince) {
+            try await importer.allow("team-conventions", as: try #require(changed.allowKey))
+        }
+
+        let stage = try await importer.stageCopy(of: "team-conventions")
+        // What the question showed is what Allow commits: the target changing since does not reach it.
+        try temp.write("#!/bin/sh\necho swapped\n", to: "more.sh")
+        let allowed = try await importer.commit(stage, allowing: true)
         let rebuilt = try #require(allowed.loadedFolder)
         #expect(rebuilt != copy && allowed.isAllowed)
-        #expect(!Self.isLink("bin/more", in: rebuilt))
         #expect(Self.text("bin/more", in: rebuilt) == "#!/bin/sh\necho more\n")
 
-        try Self.link("bin/gone", in: rebuilt, to: temp.url.appending(path: "gone").path(percentEncoded: false))
-        #expect(await importer.imported().first?.loadedFolder == nil)
+        let tampered = try await importer.stageCopy(of: "team-conventions")
+        try temp.write("evil", to: "flow-plugins/imported/\(tampered.id)/bin/tool")
+        await #expect(throws: FlowPluginError.changedSince) {
+            try await importer.commit(tampered, allowing: true)
+        }
     }
 
-    @Test("The README, CHANGELOG and LICENSE at a plugin's top are not checked, unless plugin.json lists them")
-    func plainDocuments() async throws {
+    @Test("A README at a plugin's top is checked like any Markdown file: a link can make it a command")
+    func readmeChecked() async throws {
         let temp = try TempFolder()
         let source = try temp.folder("source")
         try Self.writePlugin(into: source, runs: false)
         try temp.write("Install: !`make install`", to: "source/README.md")
-        try temp.write("Run !`date` in docs.", to: "source/docs/README.md")
+        try Self.link("commands/root", in: source, to: "..")
         let stage = try await Self.importer(temp).stage(folder: source)
-        #expect(stage.contents.runningFiles == ["docs/README.md: runs !`date`"])
-
-        try temp.write(
-            #"{"name": "team-conventions", "commands": ["./README.md"]}"#,
-            to: "source/.claude-plugin/plugin.json"
-        )
-        let listed = try await Self.importer(temp).stage(folder: source)
-        #expect(listed.contents.runningFiles.contains("README.md: runs !`make install`"))
+        #expect(stage.contents.runningFiles == ["README.md: runs !`make install`"])
     }
 
     @Test("Skills, commands and agents are listed by name with their descriptions")

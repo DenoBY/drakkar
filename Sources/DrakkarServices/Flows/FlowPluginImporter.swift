@@ -36,6 +36,12 @@ package protocol FlowPluginImports: Sendable {
     /// Deletes a staged plugin.
     func discard(_ stage: FlowPluginStage) async
 
+    /// Copies the imported plugin `slug` again, with what its links out lead to copied in, for the
+    /// Allow question to show; nothing changes until the stage is committed.
+    ///
+    /// - Throws: `FlowPluginError`.
+    func stageCopy(of slug: String) async throws(FlowPluginError) -> FlowPluginStage
+
     /// Allows what the imported plugin `slug` runs, if it still runs what `shownKey` stands for.
     ///
     /// - Throws: `FlowPluginError.changedSince`, `notImported`, `writeFailed`.
@@ -69,9 +75,9 @@ package protocol FlowPluginImports: Sendable {
 /// nothing), so an Update waiting for Allow never reaches a running project. The Allow key is that
 /// same hash: any changed file, a script a hook runs or a skill's `` !`command` `` included, asks
 /// again. A link that stays in the plugin stays a link; one out of it is copied in from a folder and
-/// refused from git; a copy holds at most ``fileLimit`` files and ``byteLimit`` bytes. A copy loads
-/// only as it is on disk now: one changed in place since its Allow, or given a link out, waits
-/// until Allow or Update makes a new copy; reading never writes.
+/// refused from git, within ``Limits``. A copy loads only as it is on disk now: one changed in place
+/// since its Allow, or given a link out, waits until the Allow of a new copy (``stageCopy(of:)``)
+/// or an Update; reading never writes.
 /// Nothing in `~/.claude` is written.
 package actor FlowPluginImporter: FlowPluginImports {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
@@ -89,6 +95,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     private let support: AppSupportFolder
     private let git: any GitClient
     private let claudeHome: URL
+    private let limits: Limits
     private var approvals: FlowApprovals?
     private var records: [String: Record]?
     private var cleaned = false
@@ -102,13 +109,30 @@ package actor FlowPluginImporter: FlowPluginImports {
     ///   - folder: Drakkar's Application Support folder.
     ///   - git: Clones plugins from git.
     ///   - claudeHome: Claude Code's folder, `~/.claude`, read only.
-    package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL) {
+    ///   - limits: How much a copy may hold; smaller in tests.
+    package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL, limits: Limits = Limits()) {
         let plugins = folder.url.appending(path: FlowPluginWriter.folderName, directoryHint: .isDirectory)
         root = plugins.appending(path: Self.folderName, directoryHint: .isDirectory)
         sourcesFile = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
         support = folder
         self.git = git
         self.claudeHome = claudeHome
+        self.limits = limits
+    }
+
+    /// How much a copy of a plugin may hold.
+    package struct Limits: Sendable {
+        /// Files and folders the links out of a plugin from a folder may bring in.
+        ///
+        /// A skill folder's limit, larger. The plugin's own files are the user's folder and are not
+        /// counted, so an installed `node_modules` does not stop it.
+        package var linkFiles = 5000
+        package var linkBytes = 200 << 20
+        /// Entries of a plugin from git, all of it, counted before its files are written.
+        package var gitFiles = 50_000
+        package var gitBytes = 1 << 30
+
+        package init() {}
     }
 
     /// Where an unreadable `imported.json` is moved.
@@ -179,7 +203,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         do {
             // A link out of the user's folder is followed where it is: the copy holds what it points
             // to, and the Allow key covers it.
-            try Self.copyPlugin(source, to: staging, mayLeave: true)
+            try Self.copyPlugin(source, to: staging, mayLeave: true, limits: limits)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw error
@@ -203,7 +227,16 @@ package actor FlowPluginImporter: FlowPluginImports {
     private func clone(_ url: String, slug: String?) async throws(FlowPluginError) -> FlowPluginStage {
         let staging = try newStage()
         do {
-            try await git.clone(url, into: staging)
+            // Its size is read from the tree before a file is written, so a huge tree is never checked out.
+            try await git.cloneWithoutCheckout(url, into: staging)
+            let size = try await git.treeSize(in: staging)
+            guard size.files <= limits.gitFiles, size.bytes <= limits.gitBytes else {
+                throw FlowPluginError.tooBig(files: limits.gitFiles, megabytes: limits.gitBytes >> 20)
+            }
+            try await git.checkoutHead(in: staging)
+        } catch let error as FlowPluginError {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw .cloneFailed(Self.reason(error))
@@ -213,13 +246,22 @@ package actor FlowPluginImporter: FlowPluginImports {
             try? FileManager.default.removeItem(at: staging)
             throw .noManifest
         }
+        return try finish(staging, source: .git(url), slug: slug)
+    }
+
+    package func stageCopy(of slug: String) throws(FlowPluginError) -> FlowPluginStage {
+        guard let record = loadedRecords()[slug] else { throw .notImported(slug) }
+        let current = folder(record.currentName(slug))
+        guard exists(current) else { throw .notImported(slug) }
+        let staging = try newStage()
         do {
-            try Self.checkSize(of: staging)
+            let mayLeave = if case .folder = record.source { true } else { false }
+            try Self.copyPlugin(current, to: staging, mayLeave: mayLeave, limits: limits)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw error
         }
-        return try finish(staging, source: .git(url), slug: slug)
+        return try finish(staging, source: record.source, slug: slug)
     }
 
     private func newStage() throws(FlowPluginError) -> URL {
@@ -305,47 +347,13 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard var record = loadedRecords()[slug] else { throw .notImported(slug) }
         let current = try plugin(slug, record: record)
         guard current.allowKey == shownKey else { throw .changedSince }
-        let copy = folder(record.currentName(slug))
-        guard !Self.outsideLinks(in: copy).isEmpty else {
-            try approve(shownKey)
-            record.current = record.currentName(slug)
-            record.loaded = record.current
-            try save(slug, record)
-            removeUnusedCopies(of: slug)
-            return
-        }
-        // A link out of the copy: a new copy holds what it leads to, and is allowed only if it runs
-        // what the question showed.
-        let staging = try newStage()
-        let rebuilt: FlowPluginContents
-        do {
-            let mayLeave = if case .folder = record.source { true } else { false }
-            try Self.copyPlugin(copy, to: staging, mayLeave: mayLeave)
-            rebuilt = try Self.contents(of: staging)
-        } catch {
-            try? FileManager.default.removeItem(at: staging)
-            throw error
-        }
-        let hash = Self.allowKey(of: staging)
-        let name = "\(slug)@\(hash.prefix(Self.versionLength))"
-        do {
-            if exists(folder(name)) {
-                try FileManager.default.removeItem(at: staging)
-            } else {
-                try FileManager.default.moveItem(at: staging, to: folder(name))
-            }
-        } catch {
-            throw .writeFailed(error.localizedDescription)
-        }
-        record.current = name
-        let same = rebuilt == current.contents.withoutLinkNotes
-        if same {
-            if rebuilt.needsAllow { try approve(hash) }
-            record.loaded = name
-        }
+        // A copy with a link out never loads; its Allow goes through ``stageCopy(of:)`` and commit.
+        guard Self.outsideLinks(in: folder(record.currentName(slug))).isEmpty else { throw .changedSince }
+        try approve(shownKey)
+        record.current = record.currentName(slug)
+        record.loaded = record.current
         try save(slug, record)
         removeUnusedCopies(of: slug)
-        guard same else { throw .changedSince }
     }
 
     package func remove(_ slug: String) {
@@ -521,20 +529,14 @@ package actor FlowPluginImporter: FlowPluginImports {
     /// that run commands, links out of it, and a `plugin.json` that adds files Drakkar cannot read.
     private static func runningFiles(in folder: URL, manifest: Data) -> [String] {
         var running: [String] = []
-        var listed: Set<String> = []
-        for key in ["skills", "commands", "agents"] {
-            guard let paths = FlowPluginContents.componentPaths(key, inManifest: manifest) else {
-                running.append("plugin.json: \(key), written in a way Drakkar does not read")
-                continue
-            }
-            listed.formUnion(paths.map { $0.lowercased() })
+        for key in ["skills", "commands", "agents"]
+        where FlowPluginContents.componentPaths(key, inManifest: manifest) == nil {
+            running.append("plugin.json: \(key), written in a way Drakkar does not read")
         }
-        // Claude Code loads these from the standard folders and from any path plugin.json adds,
-        // and the disk ignores case (`Commands/`): every Markdown file of the plugin is checked, but
-        // the README, CHANGELOG and LICENSE at its top, unless plugin.json names them.
+        // Claude Code loads these from the standard folders, from any path plugin.json adds and
+        // through links (`commands -> .`), and the disk ignores case (`Commands/`): every Markdown
+        // file of the plugin is checked, a README too.
         for path in files(in: folder) where path.lowercased().hasSuffix(".md") {
-            let lowered = path.lowercased()
-            if plainDocuments.contains(lowered), !listed.contains(lowered), !listed.contains("") { continue }
             guard let data = data(folder, path), let text = String(data: data, encoding: .utf8),
                 let runs = FlowPluginContents.runs(markdown: text)
             else { continue }
@@ -545,9 +547,6 @@ package actor FlowPluginImporter: FlowPluginImports {
         }
         return running
     }
-
-    /// Files at a plugin's top Claude Code does not load as commands.
-    private static let plainDocuments: Set<String> = ["readme.md", "changelog.md", "license.md"]
 
     /// The JSON of one component: the standard file, and what `plugin.json` adds inline or by path.
     private static func componentFiles(_ key: String, manifest: Data, folder: URL, standard: String) -> [Data] {
@@ -589,57 +588,49 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     // MARK: - Links and size
 
-    /// Most files and folders in one copy of a plugin, what its links lead to included: a skill
-    /// folder's limit, larger, as a plugin holds many skills.
-    static let fileLimit = 5000
-    /// Most bytes in one copy of a plugin, what its links lead to included.
-    static let byteLimit = 200 << 20
     /// How many links deep a copy follows links out of the plugin.
     private static let linkDepth = 8
 
-    /// One copy of a plugin being made, with what it has taken of ``fileLimit`` and ``byteLimit``.
+    /// One copy of a plugin being made, with what its links out have brought in so far.
     private struct PluginCopy {
         /// The real path of the plugin copied; a link that stays in it stays a link.
         var base: String
         /// Whether a link may lead out: a plugin from the user's folder, not from git.
         var mayLeave: Bool
+        var limits: Limits
         var files = 0
         var bytes = 0
 
-        /// Counts one file or folder of `size` bytes.
+        /// Counts one file or folder of `size` bytes a link out brought in.
         ///
-        /// - Throws: `FlowPluginError.tooBig` past a limit.
+        /// - Throws: `FlowPluginError.linksTooBig` past a limit.
         mutating func take(_ size: Int) throws(FlowPluginError) {
             files += 1
             bytes += size
-            guard files <= FlowPluginImporter.fileLimit, bytes <= FlowPluginImporter.byteLimit else {
-                throw .tooBig(files: FlowPluginImporter.fileLimit, megabytes: FlowPluginImporter.byteLimit >> 20)
+            guard files <= limits.linkFiles, bytes <= limits.linkBytes else {
+                throw .linksTooBig(files: limits.linkFiles, megabytes: limits.linkBytes >> 20)
             }
         }
 
-        /// Copies the item at `path` of the plugin, shown as `shown`, to `destination`.
+        /// Copies the item at `path` of the plugin, `shown` inside it, to `destination`.
         mutating func copyTree(_ path: String, shown: String, to destination: URL) throws(FlowPluginError) {
             let manager = FileManager.default
             do {
                 let attributes = try manager.attributesOfItem(atPath: path)
                 switch attributes[.type] as? FileAttributeType {
                 case .typeSymbolicLink:
-                    try take(0)
-                    if FlowPluginImporter.staysInside(path, base: base) {
-                        let written = try manager.destinationOfSymbolicLink(atPath: path)
+                    if let target = FlowPluginImporter.insideTarget(path, base: base) {
                         try manager.createSymbolicLink(
                             atPath: destination.path(percentEncoded: false),
-                            withDestinationPath: written
+                            withDestinationPath: FlowPluginImporter.keptLink(path, at: shown, to: target)
                         )
                     } else {
                         guard mayLeave else { throw FlowPluginError.linksOut(shown) }
                         try copyFollowing(path, shown: shown, to: destination, depth: 1, chain: [])
                     }
                 case .typeRegular:
-                    try take(attributes[.size] as? Int ?? 0)
                     try manager.copyItem(atPath: path, toPath: destination.path(percentEncoded: false))
                 case .typeDirectory:
-                    try take(0)
                     try manager.createDirectory(at: destination, withIntermediateDirectories: false)
                     for name in try manager.contentsOfDirectory(atPath: path).sorted()
                     where !(shown.isEmpty && name == ".git") {
@@ -703,22 +694,56 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     /// The links of `folder` that lead out of it, by relative path.
     ///
-    /// Such a link is written absolute, leads to nothing or somewhere else. A link that stays in is
-    /// kept: what it leads to is in the copy, and in the key.
+    /// Such a link is written absolute, leads to nothing or somewhere else, or climbs out of the
+    /// folder in its own words, which breaks once the copy moves. A link that stays in is kept: what
+    /// it leads to is in the copy, and in the key.
     private static func outsideLinks(in folder: URL) -> [String] {
         guard let base = realPath(folder) else { return links(in: folder) }
-        return links(in: folder).filter {
-            !staysInside(folder.appending(path: $0).path(percentEncoded: false), base: base)
+        return links(in: folder).filter { relative in
+            let path = folder.appending(path: relative).path(percentEncoded: false)
+            guard insideTarget(path, base: base) != nil,
+                let written = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
+            else { return true }
+            return !climbsIn(written, at: relative)
         }
     }
 
-    /// Whether the link at `path` stays in the folder whose real path is `base`: written relative,
-    /// and what it leads to is there.
-    private static func staysInside(_ path: String, base: String) -> Bool {
-        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: path),
-            !destination.hasPrefix("/"), let target = realPath(URL(filePath: path))
-        else { return false }
-        return target == base || target.hasPrefix(base + "/")
+    /// Where the link at `path` leads inside the folder whose real path is `base`, relative to it
+    /// (`""` for the folder itself); `nil` for a link written absolute or leading anywhere else.
+    private static func insideTarget(_ path: String, base: String) -> String? {
+        guard let written = try? FileManager.default.destinationOfSymbolicLink(atPath: path),
+            !written.hasPrefix("/"), let target = realPath(URL(filePath: path))
+        else { return nil }
+        if target == base { return "" }
+        return target.hasPrefix(base + "/") ? String(target.dropFirst(base.count + 1)) : nil
+    }
+
+    /// Whether the link text `written` of a link at `link` (a path in the plugin) stays in the
+    /// plugin by its own words: its `..` never climb above the plugin's top.
+    private static func climbsIn(_ written: String, at link: String) -> Bool {
+        var parts = link.split(separator: "/").dropLast().map(String.init)
+        for part in written.split(separator: "/") where part != "." {
+            if part == ".." {
+                guard !parts.isEmpty else { return false }
+                parts.removeLast()
+            } else {
+                parts.append(String(part))
+            }
+        }
+        return true
+    }
+
+    /// The text for the copy of the link at `path`, at `link` in the plugin and leading to `target`
+    /// in it: as written when it stays in by its own words, else written again from the link's
+    /// folder (`../../<folder>/x` → `../x`), so it still leads there once the copy moves.
+    private static func keptLink(_ path: String, at link: String, to target: String) throws -> String {
+        let written = try FileManager.default.destinationOfSymbolicLink(atPath: path)
+        guard !climbsIn(written, at: link) else { return written }
+        let from = link.split(separator: "/").dropLast().map(String.init)
+        let to = target.split(separator: "/").map(String.init)
+        let common = zip(from, to).prefix { $0 == $1 }.count
+        let parts = Array(repeating: "..", count: from.count - common) + to.dropFirst(common)
+        return parts.isEmpty ? "." : parts.joined(separator: "/")
     }
 
     /// Copies the plugin at `source` into the new folder `destination`, as Claude Code does when it
@@ -729,27 +754,17 @@ package actor FlowPluginImporter: FlowPluginImports {
     ///   - source: The plugin's folder.
     ///   - destination: Where the copy goes; it does not exist yet.
     ///   - mayLeave: Whether a link may lead out: a plugin from the user's folder, not from git.
-    /// - Throws: `FlowPluginError.linksOut`, `tooBig`, `writeFailed`.
-    private static func copyPlugin(_ source: URL, to destination: URL, mayLeave: Bool) throws(FlowPluginError) {
+    ///   - limits: What links out may bring in.
+    /// - Throws: `FlowPluginError.linksOut`, `linksTooBig`, `writeFailed`.
+    private static func copyPlugin(
+        _ source: URL,
+        to destination: URL,
+        mayLeave: Bool,
+        limits: Limits
+    ) throws(FlowPluginError) {
         guard let base = realPath(source) else { throw .writeFailed(source.lastPathComponent) }
-        var copy = PluginCopy(base: base, mayLeave: mayLeave)
+        var copy = PluginCopy(base: base, mayLeave: mayLeave, limits: limits)
         try copy.copyTree(base, shown: "", to: destination)
-    }
-
-    /// Counts the files of `folder` against the limits, links not followed: a clone, which git made.
-    ///
-    /// - Throws: `FlowPluginError.tooBig`.
-    private static func checkSize(of folder: URL) throws(FlowPluginError) {
-        var budget = PluginCopy(base: "", mayLeave: false)
-        let base = folder.path(percentEncoded: false)
-        guard let enumerator = FileManager.default.enumerator(atPath: base) else { return }
-        while let path = enumerator.nextObject() as? String {
-            if path == ".git" {
-                enumerator.skipDescendants()
-                continue
-            }
-            try budget.take(enumerator.fileAttributes?[.size] as? Int ?? 0)
-        }
     }
 
     /// The path of `url` with every symlink resolved, `nil` when it leads to nothing.

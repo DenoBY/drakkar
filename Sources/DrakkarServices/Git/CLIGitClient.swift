@@ -439,15 +439,23 @@ package struct CLIGitClient: GitClient {
         )
     }
 
-    package func clone(_ url: String, into folder: URL) async throws {
+    package func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {
         try await git(
             [
-                "clone", "--depth", "1", "--no-recurse-submodules", "--quiet", "--", url,
+                "clone", "--depth", "1", "--no-checkout", "--no-recurse-submodules", "--quiet", "--", url,
                 folder.path(percentEncoded: false),
             ],
             in: folder.deletingLastPathComponent(),
             timeout: Self.networkTimeout
         )
+    }
+
+    package func treeSize(in repository: URL) async throws -> GitTreeSize {
+        GitParser.treeSize(try await git(GitParser.treeSizeArguments, in: repository).stdoutText)
+    }
+
+    package func checkoutHead(in repository: URL) async throws {
+        try await git(["checkout", "--quiet", "--force", "HEAD"], in: repository)
     }
 
     package func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws
