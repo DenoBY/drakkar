@@ -92,6 +92,8 @@ package final class DialogView: Surface {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         frame = frameIn(host)
+        // Without a mask AppKit does not tell the card about resizes; it places itself in `resize`.
+        autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         host.present(self, scrim: true, dismissOnOutsideClick: nil, focus: focus ?? self)
     }
 
@@ -104,6 +106,13 @@ package final class DialogView: Surface {
     /// Re-measures after the body changed its height.
     package func bodyDidResize() {
         guard let host else { return }
+        frame = frameIn(host)
+        needsLayout = true
+    }
+
+    // The card stays centred and narrows with the window as it is resized.
+    override package func resize(withOldSuperviewSize oldSize: NSSize) {
+        guard let host else { return super.resize(withOldSuperviewSize: oldSize) }
         frame = frameIn(host)
         needsLayout = true
     }

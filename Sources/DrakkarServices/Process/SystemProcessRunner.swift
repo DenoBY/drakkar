@@ -14,13 +14,19 @@ package struct SystemProcessRunner: ProcessRunner {
     private static let drainAfterExit: Duration = .milliseconds(500)
 
     private let baseEnvironment: [String: String]?
+    private let drainAfterExit: Duration
 
     /// Creates a runner whose processes inherit `environment`.
     ///
     /// - Parameter environment: The base environment, `nil` for the app's own, read at each start:
     ///   runners made before `ShellEnvironment.load()` still see the user's shell variables.
     package init(environment: [String: String]? = nil) {
+        self.init(environment: environment, drainAfterExit: Self.drainAfterExit)
+    }
+
+    init(environment: [String: String]?, drainAfterExit: Duration) {
         self.baseEnvironment = environment
+        self.drainAfterExit = drainAfterExit
     }
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
@@ -55,8 +61,9 @@ package struct SystemProcessRunner: ProcessRunner {
             )
             stdout.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stdout) }
             stderr.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stderr) }
+            let drain = drainAfterExit
             process.terminationHandler = { process in
-                run.exited(process.terminationStatus, drainFor: Self.drainAfterExit)
+                run.exited(process.terminationStatus, drainFor: drain)
             }
             continuation.onTermination = { termination in
                 if case .cancelled = termination {
@@ -120,7 +127,8 @@ package struct SystemProcessRunner: ProcessRunner {
 /// Book-keeping of one launched process: open pipes, exit status, termination.
 private final class RunningProcess: Sendable {
     private struct State {
-        var openPipes: Int
+        /// Descriptors of the pipes that have not reached their end yet.
+        var openPipes: Set<Int32>
         var status: Int32?
         var timedOut = false
         var finished = false
@@ -134,6 +142,10 @@ private final class RunningProcess: Sendable {
     private let name: String
     private let state: Mutex<State>
 
+    /// The longest a run waits after the exit for pipes that keep bringing data: a grandchild
+    /// writing all the time would otherwise keep it open forever.
+    private static let drainLimit: Duration = .seconds(5)
+
     init(
         process: Process,
         pipes: [FileHandle],
@@ -144,7 +156,7 @@ private final class RunningProcess: Sendable {
         self.pipes = pipes
         self.continuation = continuation
         self.name = name
-        self.state = Mutex(State(openPipes: pipes.count))
+        self.state = Mutex(State(openPipes: Set(pipes.map(\.fileDescriptor))))
     }
 
     /// Makes the launched process the leader of its own process group, so its children can be
@@ -168,8 +180,8 @@ private final class RunningProcess: Sendable {
         }
         handle.readabilityHandler = nil
         let done = state.withLock { state in
-            state.openPipes -= 1
-            return state.openPipes == 0 && state.status != nil
+            state.openPipes.remove(handle.fileDescriptor)
+            return state.openPipes.isEmpty && state.status != nil
         }
         if done { finish() }
     }
@@ -177,18 +189,37 @@ private final class RunningProcess: Sendable {
     func exited(_ status: Int32, drainFor drain: Duration) {
         let done = state.withLock { state in
             state.status = status
-            return state.openPipes == 0
+            return state.openPipes.isEmpty
         }
         if done {
             finish()
             return
         }
+        endDrain(after: drain, deadline: .now + Self.drainLimit)
+    }
+
+    /// Ends the run `drain` from now unless an open pipe still holds unread bytes.
+    ///
+    /// What the process wrote before it exited is still in its pipes, and a busy machine may read
+    /// them late; a pipe a grandchild keeps open and quiet has nothing to read and is cut.
+    private func endDrain(after drain: Duration, deadline: ContinuousClock.Instant) {
         DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + drain.timeInterval) { [self] in
+            let open = state.withLock { $0.openPipes }
+            if ContinuousClock.now < deadline, open.contains(where: Self.hasUnread) {
+                endDrain(after: drain, deadline: deadline)
+                return
+            }
             for pipe in pipes {
                 pipe.readabilityHandler = nil
             }
             finish()
         }
+    }
+
+    /// Whether `descriptor` has bytes or its end waiting to be read.
+    private static func hasUnread(_ descriptor: Int32) -> Bool {
+        var entry = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+        return poll(&entry, 1, 0) > 0
     }
 
     func failedToLaunch(_ error: any Error) {

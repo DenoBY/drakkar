@@ -19,6 +19,31 @@ func svgCompactFlags() {
     #expect(abs(box.width - 6) < 0.1 && abs(box.height - 6) < 0.1)
 }
 
+@Test("Numbers after a closepath end the path instead of looping")
+func svgNumbersAfterClose() {
+    let box = SVGPath.path("M3 3h4v4z 9 9").boundingBoxOfPath
+    #expect(abs(box.width - 4) < 0.01 && abs(box.height - 4) < 0.01)
+}
+
+@MainActor
+@Test("Accessibility presses a button only while it is enabled, and toggles a checkbox")
+func accessibilityPress() {
+    var presses = 0
+    let button = ChromeButton("Run", style: .secondary)
+    button.onPress = { presses += 1 }
+    #expect(button.accessibilityPerformPress())
+    button.isEnabled = false
+    #expect(!button.accessibilityPerformPress())
+    #expect(presses == 1)
+
+    var changes: [Bool] = []
+    let checkbox = Checkbox("Ask first", isOn: false)
+    checkbox.onChange = { changes.append($0) }
+    #expect(checkbox.accessibilityPerformPress())
+    #expect(checkbox.isOn)
+    #expect(changes == [true])
+}
+
 @Test("Every icon parses to a path inside the 24-point grid")
 func iconsParse() {
     for icon in Icon.allCases {
@@ -59,6 +84,26 @@ func oneScrim() {
     #expect(dimmed() == [2])
     host.dismiss(second)
     #expect(dimmed() == [0])
+}
+
+@MainActor
+@Test("A dialog stays centred and fits the window as the window is resized")
+func dialogFollowsResize() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: true
+    )
+    window.isReleasedWhenClosed = false
+    let host = try #require(OverlayHost.of(window))
+    let dialog = DialogView(title: "Delete?", width: 400, body: TextDialogBody([]), hint: "", buttons: [])
+    dialog.show(in: window)
+    #expect(abs(dialog.frame.midX - host.bounds.midX) <= 1)
+    window.setContentSize(NSSize(width: 300, height: 400))
+    #expect(dialog.frame.width < 300)
+    #expect(abs(dialog.frame.midX - host.bounds.midX) <= 1)
+    #expect(abs(dialog.frame.midY - host.bounds.midY) <= 1)
 }
 
 @MainActor

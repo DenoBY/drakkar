@@ -17,6 +17,8 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []
     private var openMenuRow: NSView?
     private var loop: ObservationLoop?
+    /// The rows changed while the window was off screen; they are built when it shows again.
+    private var isStale = false
 
     init(welcome: WelcomeStore) {
         self.welcome = welcome
@@ -40,13 +42,25 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Puts the cursor in the search field (⌘F).
+    /// Puts the cursor in the search field (⌘F); the first run shows no list to search.
     func focusSearch() {
+        guard !isHidden else { return }
         window?.makeFirstResponder(search.field)
+    }
+
+    /// Builds the rows that changed while the window was off screen.
+    func showLatest() {
+        if isStale { render() }
     }
 
     private func render() {
         let wanted = welcome.rows
+        // Every agent's status reaches the rows; a window nobody sees does not rebuild them.
+        guard window?.isVisible == true else {
+            isStale = true
+            return
+        }
+        isStale = false
         rows.forEach { $0.view.removeFromSuperview() }
         openMenuRow = nil
         rows = wanted.map { row in
@@ -253,11 +267,13 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     }
 
     private func deleteGroup(_ row: WelcomeGroupRow) {
-        guard row.projects > 0, let window else {
+        // The row counts only what a search shows; all of the group's projects move.
+        let projects = welcome.projectCount(inGroup: row.name)
+        guard projects > 0, let window else {
             welcome.app.deleteGroup(row.name)
             return
         }
-        let count = row.projects == 1 ? "Its project moves" : "Its \(row.projects) projects move"
+        let count = projects == 1 ? "Its project moves" : "Its \(projects) projects move"
         let body = TextDialogBody([
             TextLabel(
                 "\(count) to the top level of the list. Files and sessions stay where they are.",

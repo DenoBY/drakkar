@@ -29,6 +29,26 @@ struct ProcessRunnerTests {
         #expect(result.stderr.count == 300_000)
     }
 
+    @Test("Output still in the pipes when the process exits is read whole, however short the drain")
+    func readsOutputLeftAtExit() async throws {
+        let runner = SystemProcessRunner(environment: nil, drainAfterExit: .zero)
+        for _ in 0..<20 {
+            let result = try await runner.run(shell("head -c 60000 /dev/zero; head -c 60000 /dev/zero >&2"))
+            #expect(result.stdout.count == 60000)
+            #expect(result.stderr.count == 60000)
+        }
+    }
+
+    @Test("A grandchild holding stdout open and quiet does not keep the run open")
+    func cutsQuietGrandchild() async throws {
+        let start = ContinuousClock.now
+        let result = try await runner.run(shell("sleep 20 & echo $!", timeout: .seconds(30)))
+        let pid = try #require(Int32(result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)))
+        kill(pid, SIGKILL)
+        #expect(result.succeeded)
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
     @Test("Writes input to stdin and closes it")
     func writesInput() async throws {
         var request = ProcessRequest(executable: "cat")

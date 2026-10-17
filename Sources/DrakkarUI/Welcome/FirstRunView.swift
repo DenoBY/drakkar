@@ -86,6 +86,7 @@ package final class FirstRunView: FlippedView {
 
     private func render() {
         warning.isHidden = !welcome.claudeMissing
+        warning.show(chosenIsWrong: welcome.chosenClaudeIsWrong)
         let found = welcome.firstRunFound
         rows.forEach { $0.removeFromSuperview() }
         rows = found.map { project in
@@ -179,7 +180,8 @@ package final class FirstRunView: FlippedView {
     }
 }
 
-/// `claude not found in your PATH · How to install · Choose…` over the Open folder button.
+/// `claude not found in your PATH · How to install · Choose…` over the Open folder button; after
+/// Choose… picked something that is not a program, `claude not found at the path you chose`.
 private final class ClaudeWarning: Surface {
     var onChoose: (() -> Void)?
     private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
@@ -193,20 +195,7 @@ private final class ClaudeWarning: Surface {
             border: Theme.Color.promptBorder,
             cornerRadius: DesignTokens.Radius.sm
         )
-        let text = NSMutableAttributedString(
-            string: "claude",
-            attributes: [
-                .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
-                .foregroundColor: Theme.Color.textPrimary.nsColor,
-            ]
-        )
-        text.append(
-            NSAttributedString(
-                string: " not found in your PATH",
-                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
-            )
-        )
-        message.attributedStringValue = text
+        show(chosenIsWrong: false)
         install.textFont = DesignTokens.Text.small.nsFont
         choose.textFont = DesignTokens.Text.small.nsFont
         choose.toolTip = "Opens a file picker to point Drakkar at the claude binary"
@@ -220,6 +209,26 @@ private final class ClaudeWarning: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Says where `claude` was not found: on `PATH`, or at the path the user chose.
+    func show(chosenIsWrong: Bool) {
+        let text = NSMutableAttributedString(
+            string: "claude",
+            attributes: [
+                .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                .foregroundColor: Theme.Color.textPrimary.nsColor,
+            ]
+        )
+        text.append(
+            NSAttributedString(
+                string: chosenIsWrong ? " not found at the path you chose" : " not found in your PATH",
+                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
+            )
+        )
+        guard message.attributedStringValue != text else { return }
+        message.attributedStringValue = text
+        needsLayout = true
     }
 
     var width: CGFloat {

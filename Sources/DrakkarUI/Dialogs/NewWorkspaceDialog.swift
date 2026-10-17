@@ -52,7 +52,6 @@ final class NewWorkspaceDialog {
         dialog.onCancel = { [weak self] in self?.close() }
         dialog.onDefault = { [weak self] in self?.submit() }
         body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
-        body.onSubmit = { [weak self] in self?.submit() }
         body.onValidity = { [weak self] canCreate in self?.create.isEnabled = canCreate }
         body.onOpenWorkspaceSettings = { [weak self] in
             self?.close()
@@ -86,7 +85,6 @@ final class NewWorkspaceDialog {
 /// The fields of the New workspace form.
 private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onResize: (() -> Void)?
-    var onSubmit: (() -> Void)?
     var onValidity: ((Bool) -> Void)?
     var onOpenWorkspaceSettings: (() -> Void)?
     var onEditBranchTypes: (() -> Void)?
@@ -712,10 +710,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        if selector == #selector(NSResponder.insertNewline(_:)) {
-            onSubmit?()
-            return true
-        }
-        return false
+        // ↵ alone creates nothing: the dialog creates on ⌘↵, as its hint says.
+        selector == #selector(NSResponder.insertNewline(_:))
     }
 }
