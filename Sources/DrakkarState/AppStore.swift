@@ -102,6 +102,8 @@ package final class AppStore {
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
+    /// Processes of agents whose panes Drakkar closed, while the registry still lists them.
+    @ObservationIgnored private(set) var stoppedAgentPIDs: Set<Int32> = []
     @ObservationIgnored let sleepKeeper: SleepKeeper
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
@@ -508,9 +510,28 @@ package final class AppStore {
     /// processes run says nothing about either.
     func adoptRegistry(_ live: [LiveSession]) {
         let bySession = Dictionary(grouping: live, by: \.sessionID)
-        for pane in projects.flatMap(\.tabs).flatMap(\.orderedPanes) {
-            guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else { continue }
-            pane.adopt(entries[0])
+        // A pid gone from the registry can come back as another process.
+        stoppedAgentPIDs.formIntersection(live.map(\.pid))
+        for project in projects {
+            for tab in project.tabs {
+                for pane in tab.orderedPanes {
+                    guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else {
+                        continue
+                    }
+                    let before = pane.displayStatus
+                    pane.processID = entries[0].pid
+                    pane.adopt(entries[0])
+                    statusChanged(of: pane, in: tab, of: project, from: before)
+                }
+            }
+        }
+    }
+
+    /// Remembers the processes of agents whose panes closed: until they are gone, their registry
+    /// entries do not count as the session running elsewhere.
+    func agentsStopped(_ panes: [PaneModel]) {
+        for pane in panes where pane.kind == .claude && pane.exit == nil {
+            if let pid = pane.processID { stoppedAgentPIDs.insert(pid) }
         }
     }
 
@@ -528,11 +549,17 @@ package final class AppStore {
         if event.name == .sessionStart, !event.sessionID.isEmpty {
             recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
         }
-        let after = pane.displayStatus
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
+        statusChanged(of: pane, in: tab, of: project, from: before)
+    }
+
+    /// Notifies a status that needs it, after a hook or the registry changed the pane's.
+    private func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
+    {
+        let after = pane.displayStatus
         guard before != after else { return }
         if after == .needsYou, settings.notifyWhenNeedsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)
@@ -915,7 +942,7 @@ extension PaneModel {
         isStarting = false
         if let status = event.agentStatus {
             self.status = status
-            hookStatusDate = Date()
+            hookStatusDate = event.receivedAt ?? Date()
             if status == .working { isQuietAfterRestore = false }
         }
         switch event.name {

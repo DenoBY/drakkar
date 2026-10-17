@@ -56,6 +56,9 @@ package struct LiveSession: Sendable, Hashable {
     package var updatedAt: Date?
     /// When ``status`` last changed; older Claude Code versions do not write it.
     package var statusUpdatedAt: Date?
+    /// When the process started, from `procStart` (`ps -o lstart=` in UTC); tells the process
+    /// that wrote the file from a later one that got its pid.
+    package var processStart: Date?
 
     package init(
         pid: Int32,
@@ -69,7 +72,8 @@ package struct LiveSession: Sendable, Hashable {
         jobID: String? = nil,
         startedAt: Date? = nil,
         updatedAt: Date? = nil,
-        statusUpdatedAt: Date? = nil
+        statusUpdatedAt: Date? = nil,
+        processStart: Date? = nil
     ) {
         self.pid = pid
         self.sessionID = sessionID
@@ -83,6 +87,7 @@ package struct LiveSession: Sendable, Hashable {
         self.startedAt = startedAt
         self.updatedAt = updatedAt
         self.statusUpdatedAt = statusUpdatedAt
+        self.processStart = processStart
     }
 
     /// Decodes a registry file.
@@ -103,8 +108,18 @@ package struct LiveSession: Sendable, Hashable {
             jobID: raw.jobID,
             startedAt: raw.startedAt.map(Self.date),
             updatedAt: raw.updatedAt.map(Self.date),
-            statusUpdatedAt: raw.statusUpdatedAt.map(Self.date)
+            statusUpdatedAt: raw.statusUpdatedAt.map(Self.date),
+            processStart: raw.procStart.flatMap(Self.processStart)
         )
+    }
+
+    /// Reads `Fri Oct 16 23:25:00 2026`, the day of the month padded with a space below 10.
+    private static func processStart(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return formatter.date(from: text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
     }
 
     private static func date(milliseconds: Double) -> Date {
@@ -124,6 +139,7 @@ package struct LiveSession: Sendable, Hashable {
         var startedAt: Double?
         var updatedAt: Double?
         var statusUpdatedAt: Double?
+        var procStart: String?
 
         init(from decoder: any Decoder) throws {
             let file = try decoder.container(keyedBy: AnyKey.self)
@@ -139,6 +155,7 @@ package struct LiveSession: Sendable, Hashable {
             startedAt = file.lenient(Double.self, "startedAt")
             updatedAt = file.lenient(Double.self, "updatedAt")
             statusUpdatedAt = file.lenient(Double.self, "statusUpdatedAt")
+            procStart = file.lenient(String.self, "procStart")
         }
     }
 }

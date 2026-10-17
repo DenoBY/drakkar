@@ -84,7 +84,7 @@ package actor ClaudeSessionStore: SessionStore {
 
     private let home: ClaudeHome
     private let watcher: any FileWatcher
-    private let isAlive: @Sendable (Int32) -> Bool
+    private let isRunning: @Sendable (LiveSession) -> Bool
     private var cache: [URL: IndexEntry] = [:]
 
     /// Creates a store.
@@ -92,15 +92,15 @@ package actor ClaudeSessionStore: SessionStore {
     /// - Parameters:
     ///   - home: Claude Code's folder.
     ///   - watcher: Watches transcripts and the registry.
-    ///   - isAlive: Tells whether a process id is running; replaced in tests.
+    ///   - isRunning: Tells whether the process of a registry file still runs; replaced in tests.
     package init(
         home: ClaudeHome,
         watcher: any FileWatcher,
-        isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive
+        isRunning: @escaping @Sendable (LiveSession) -> Bool = ClaudeSessionStore.isRunning
     ) {
         self.home = home
         self.watcher = watcher
-        self.isAlive = isAlive
+        self.isRunning = isRunning
     }
 
     // MARK: - Index
@@ -418,7 +418,7 @@ package actor ClaudeSessionStore: SessionStore {
         return files.filter { $0.pathExtension == "json" }.compactMap { file in
             do {
                 let session = try LiveSession(json: Data(contentsOf: file))
-                return isAlive(session.pid) ? session : nil
+                return isRunning(session) ? session : nil
             } catch {
                 // A file being rewritten or left by an old version; the next change reads it again.
                 return nil
@@ -429,24 +429,67 @@ package actor ClaudeSessionStore: SessionStore {
 
     package nonisolated func liveSessionUpdates() -> AsyncStream<[LiveSession]> {
         let folder = home.sessions
-        let root = Self.existingFolder(folder) ?? home.root
         let watcher = self.watcher
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let updates = Task {
                 continuation.yield(await self.liveSessions())
-                for await batch in watcher.changes(under: root, latency: Self.watchLatency) {
-                    let touchesRegistry = batch.contains {
-                        $0.flags.contains(.mustRescan)
-                            || URL(filePath: $0.path).deletingLastPathComponent().lastPathComponent
-                                == folder.lastPathComponent
+                let home = self.home
+                while !Task.isCancelled {
+                    if Self.existingFolder(folder) != nil {
+                        for await batch in watcher.changes(under: folder, latency: Self.watchLatency) {
+                            guard batch.contains(where: { Self.touchesRegistry($0, folder: folder) }) else { continue }
+                            continuation.yield(await self.liveSessions())
+                        }
+                        break
                     }
-                    guard touchesRegistry else { continue }
+                    // Until the registry exists, the closest folder above it is watched only for it to
+                    // appear, not for the whole run.
+                    guard let above = Self.closestExistingFolder(in: home) else { break }
+                    var appeared = false
+                    for await _ in watcher.changes(under: above, latency: Self.watchLatency)
+                    where Self.closestExistingFolder(in: home) != above
+                        || Self.existingFolder(folder) != nil
+                    {
+                        appeared = true
+                        break
+                    }
+                    guard appeared else { break }
                     continuation.yield(await self.liveSessions())
                 }
                 continuation.finish()
             }
             continuation.onTermination = { _ in updates.cancel() }
         }
+    }
+
+    /// The closest folder above the registry that exists: Claude Code's folder, or its parent.
+    private static func closestExistingFolder(in home: ClaudeHome) -> URL? {
+        [home.root, home.root.deletingLastPathComponent()].lazy.compactMap(existingFolder).first
+    }
+
+    private static func touchesRegistry(_ event: FileEvent, folder: URL) -> Bool {
+        event.flags.contains(.mustRescan)
+            || URL(filePath: event.path).deletingLastPathComponent().lastPathComponent == folder.lastPathComponent
+    }
+
+    /// True when the process of `session` runs and is the one that wrote the file.
+    ///
+    /// `kill` answering EPERM is someone else's process: claude runs as this user, so its pid was
+    /// reused. A process that started at another time than `procStart` got the pid of one that ended.
+    package static func isRunning(_ session: LiveSession) -> Bool {
+        guard session.pid > 0, kill(session.pid, 0) == 0 else { return false }
+        guard let written = session.processStart else { return true }
+        guard let started = processStart(of: session.pid) else { return false }
+        // `procStart` has whole seconds.
+        return abs(started.timeIntervalSince(written)) < 1.5
+    }
+
+    /// When the process `pid` started, from the kernel; `nil` when it is gone.
+    static func processStart(of pid: Int32) -> Date? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
     }
 
     /// True when a process with `pid` exists, ours or not.

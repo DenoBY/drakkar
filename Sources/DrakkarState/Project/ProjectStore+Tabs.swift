@@ -108,6 +108,7 @@ extension ProjectStore {
         pane.claudeMissing = nil
         pane.claudeStatus = nil
         pane.isInShell = false
+        pane.processID = nil
         switch pane.kind {
         case .shell:
             pane.isStarting = false
@@ -129,7 +130,11 @@ extension ProjectStore {
         case .claude:
             pane.isStarting = true
             pane.status = .idle
-            if case .resume = start { pane.hasTranscript = true }
+            if case .resume(let session) = start {
+                pane.hasTranscript = true
+                // Known before the await below, so a second resume of it started meanwhile sees this one.
+                pane.sessionID = session
+            }
             let start = start ?? .new(sessionID: UUID())
             Task { [weak self] in
                 guard let self else { return }
@@ -151,10 +156,16 @@ extension ProjectStore {
             other !== pane && other.kind == .claude && other.sessionID == session && other.exit == nil
                 && (other.command != nil || other.isStarting)
         }
-        guard inPane || live.contains(where: { $0.sessionID == session }) else { return start }
-        // As for any fork: the new session has a transcript once claude reports it.
+        // A claude of a pane Drakkar just closed may still be on its way out.
+        let stopped = app?.stoppedAgentPIDs ?? []
+        let elsewhere = live.contains { $0.sessionID == session && !stopped.contains($0.pid) }
+        guard inPane || elsewhere else { return start }
+        let fork = UUID()
+        // As for any fork: the new session has a transcript once claude reports it. The new id is
+        // the pane's at once, so a resume of the same session started meanwhile does not fork too.
         pane.hasTranscript = false
-        return .fork(sessionID: session, newSessionID: UUID())
+        pane.sessionID = fork.uuidString.lowercased()
+        return .fork(sessionID: session, newSessionID: fork)
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
@@ -202,9 +213,7 @@ extension ProjectStore {
             requestClose(tab)
             return
         }
-        // A pane cannot keep running without its tab, so "Don't ask again", which keeps tabs running,
-        // must not stop a busy agent here without a word.
-        if pane.kind == .claude, pane.displayStatus.isBusy {
+        if pane.kind == .claude, pane.displayStatus.isBusy, app?.settings.askBeforeClosingRunningPane ?? true {
             dialog = .close(CloseRequest(tabIDs: [tab.id], paneID: pane.id))
         } else {
             removePane(pane, from: tab)
@@ -285,6 +294,7 @@ extension ProjectStore {
 
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
+        app?.agentsStopped(tab.orderedPanes)
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
@@ -294,6 +304,7 @@ extension ProjectStore {
     }
 
     func removePane(_ pane: PaneModel, from tab: TabModel) {
+        app?.agentsStopped([pane])
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil

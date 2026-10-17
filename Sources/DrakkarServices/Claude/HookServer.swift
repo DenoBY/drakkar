@@ -388,7 +388,8 @@ struct RequestHandler: Sendable {
             return .statusLine(agentID: agent, status: status)
         }
         do {
-            let event = try HookEvent(json: request.body, agentID: agent)
+            var event = try HookEvent(json: request.body, agentID: agent)
+            event.receivedAt = Date()
             continuation.yield(event)
             if let agent, contexts.isSet {
                 switch event.name {

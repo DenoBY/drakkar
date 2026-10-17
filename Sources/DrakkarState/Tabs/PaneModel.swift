@@ -88,6 +88,8 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var focusOrder = 0
     /// When a hook last set ``status``; the registry of Claude Code only overrides what is older.
     @ObservationIgnored var hookStatusDate: Date?
+    /// The pid of the pane's claude, once the registry of Claude Code lists its session.
+    @ObservationIgnored var processID: Int32?
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -178,7 +180,10 @@ package final class PaneModel: Identifiable {
             case .idle: .idle
             case .other: nil
             }
-        if let reported, reported != status { status = reported }
+        guard let reported, reported != status else { return }
+        status = reported
+        // What it worked on or waited for is over.
+        if reported == .idle { statusDetail = nil }
     }
 }
 

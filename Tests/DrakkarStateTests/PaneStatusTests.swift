@@ -49,6 +49,21 @@ struct PaneStatusTests {
         #expect(pane.displayStatus == .working)
     }
 
+    @Test("An agent the registry finds waiting while hidden is notified; one it finds idle loses its tool")
+    func registryNotifiesAndClears() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.store.isActive = false
+        let pane = try #require(await agent(harness, in: project, after: .preToolUse, tool: "Bash"))
+        harness.store.adoptRegistry([registry(.waiting, changedIn: 1)])
+        #expect(pane.displayStatus == .needsYou)
+        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
+        #expect(harness.notifier.posted.withLock { $0.first?.kind } == .needsYou)
+        harness.store.adoptRegistry([registry(.idle, changedIn: 2)])
+        #expect(pane.displayStatus == .idle)
+        #expect(pane.statusDetail == nil)
+    }
+
     @Test("The registry leaves finished agents, unknown states and doubled sessions alone")
     func registryLeavesOthers() async throws {
         let harness = Harness()
@@ -88,6 +103,50 @@ struct PaneStatusTests {
         #expect(exited.sessionID != running.sessionID)
     }
 
+    @Test("Restart forks a session a claude outside Drakkar runs")
+    func restartForksForeignSession() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project))
+        project.paneExited(pane, code: 0)
+        harness.sessions.live.withLock { $0 = [LiveSession(pid: 99, sessionID: "s")] }
+        project.restart(pane)
+        #expect(await eventually { pane.command?.command?.contains("--fork-session") == true })
+    }
+
+    @Test("⇧⌘T right after Stop resumes the session while the closed claude is still on its way out")
+    func reopenAfterStopResumes() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project))
+        let tab = try #require(project.tab(of: pane))
+        let dying = LiveSession(pid: 4242, sessionID: "s")
+        harness.store.adoptRegistry([dying])
+        harness.sessions.live.withLock { $0 = [dying] }
+        project.close(tab, answer: .stop)
+        project.reopenClosedTab()
+        let reopened = try #require(project.activeTab?.agentPane)
+        #expect(reopened !== pane)
+        #expect(await eventually { reopened.command?.command?.contains("--resume s") == true })
+        #expect(reopened.command?.command?.contains("--fork-session") == false)
+    }
+
+    @Test("Two resumes of one session started together: one resumes, the other forks")
+    func concurrentResumes() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let one = try #require(await agent(harness, in: project))
+        let other = try #require(await agent(harness, in: project))
+        project.paneExited(one, code: 0)
+        project.paneExited(other, code: 0)
+        let generations = (one.generation, other.generation)
+        project.restart(one)
+        project.restart(other)
+        #expect(await eventually { one.generation > generations.0 && other.generation > generations.1 })
+        let forks = [one, other].filter { $0.command?.command?.contains("--fork-session") == true }
+        #expect(forks.count == 1)
+    }
+
     @Test("Restart resumes the session when nothing else runs it")
     func restartResumesFreeSession() async throws {
         let harness = Harness()
@@ -118,19 +177,22 @@ struct TabCloseStatusTests {
         #expect(project.activeTabID == last.id)
     }
 
-    @Test("⌘W on a busy agent in a split asks even after Don't ask again")
-    func busySplitAsks() async throws {
+    @Test("⌘W on a busy agent in a split asks, unless Settings say not to")
+    func busySplitFollowsSetting() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.shell)
         let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
+        project.requestCloseFocusedPane()
+        #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
+        project.answerClose(.cancel)
         harness.store.stopAskingBeforeClose()
         #expect(await eventually { !harness.store.settings.askBeforeClosingRunningPane })
         project.requestCloseFocusedPane()
-        #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
-        #expect(tab.panes[agent.id] != nil)
+        #expect(project.dialog == nil)
+        #expect(tab.panes[agent.id] == nil)
     }
 
     @Test("The row of a workspace speaks of its agent that matters most, not of the first")
