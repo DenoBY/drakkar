@@ -1,0 +1,202 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("CLIGitClient safety", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+struct GitSafetyTests {
+    let git = TempRepository.client
+
+    /// A repository on `main` pushed to a bare remote, and a second clone of that remote that pushes too.
+    ///
+    /// Both live in the repository's temporary folder, so they go away with it.
+    private func clones() async throws -> (mine: TempRepository, theirs: URL) {
+        let mine = try await TempRepository()
+        let remote = mine.sibling("remote.git")
+        try await TempRepository.git(
+            ["init", "--quiet", "--bare", "--initial-branch=main", remote.path()],
+            in: mine.url
+        )
+        try mine.write("a.txt", "a\n")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.path())
+        try await git.push(PushRequest(branch: "main", setUpstream: true), in: mine.url)
+        let theirs = mine.sibling("theirs")
+        try await TempRepository.git(["clone", "--quiet", remote.path(), theirs.path()], in: mine.url)
+        return (mine, theirs)
+    }
+
+    /// Commits `content` into `path` in the other clone and pushes it to the remote's `main`.
+    private func theyPush(_ path: String, _ content: String, mine: TempRepository, theirs: URL) async throws {
+        try await mine.git("pull", "--quiet", "--ff-only", in: theirs)
+        try mine.write(path, content, in: theirs)
+        try await mine.commitAll("theirs", in: theirs)
+        try await mine.git("push", "--quiet", "origin", "main", in: theirs)
+    }
+
+    // MARK: - Branches
+
+    @Test("A branch or workspace started from origin/main gets no upstream")
+    func noUpstreamFromRemoteBase() async throws {
+        let (mine, _) = try await clones()
+        // git's default; set so that no config on the Mac hides what it does.
+        try await mine.git("config", "branch.autoSetupMerge", "true")
+        try await git.createBranch("feature", at: "origin/main", checkout: true, in: mine.url)
+        #expect(try await git.status(in: mine.url).branch == "feature")
+        #expect(try await git.status(in: mine.url).upstream == nil)
+        try await git.createBranch("later", at: "origin/main", checkout: false, in: mine.url)
+        #expect(try await git.upstream(of: "later", in: mine.url) == nil)
+        let worktree = mine.sibling("ws-1")
+        try await git.addWorktree(at: worktree, newBranch: "ws-1", base: "origin/main", in: mine.url)
+        #expect(try await git.status(in: worktree).upstream == nil)
+    }
+
+    // MARK: - Paths
+
+    @Test("Paths are literal: a bracket in a file name is no pattern")
+    func literalPaths() async throws {
+        let repo = try await TempRepository()
+        try repo.write("routes/[id].ts", "one\n")
+        try repo.write("routes/d.ts", "one\n")
+        try await repo.commitAll("init")
+        try repo.write("routes/[id].ts", "two\n")
+        try repo.write("routes/d.ts", "two\n")
+
+        _ = try await git.commit(message: "id only", paths: ["routes/[id].ts"], amend: false, in: repo.url)
+        #expect(try await repo.git("show", "--name-only", "--format=", "HEAD") == "routes/[id].ts")
+        let diff = try await git.diff(.workingTree, paths: ["routes/[id].ts"], contextLines: 0, in: repo.url)
+        #expect(diff.isEmpty)
+
+        try repo.write("routes/[id].ts", "three\n")
+        try await git.rollback(paths: ["routes/[id].ts"], to: "HEAD", deletingAdded: false, in: repo.url)
+        #expect(repo.read("routes/[id].ts") == "two\n")
+        #expect(repo.read("routes/d.ts") == "two\n")
+        #expect(try await git.status(in: repo.url).changes.map(\.path) == ["routes/d.ts"])
+    }
+
+    // MARK: - Push
+
+    @Test("A forced push refuses a remote commit that a fetch brought but the branch never took in")
+    func forceNeedsWhatWasFetched() async throws {
+        let (mine, theirs) = try await clones()
+        try mine.write("a.txt", "mine\n")
+        try await mine.commitAll("mine")
+        try await git.push(PushRequest(branch: "main"), in: mine.url)
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        // A background fetch: the lease alone would now expect their commit and overwrite it.
+        try await git.fetch(in: mine.url)
+        try await mine.git("commit", "--quiet", "--amend", "-m", "mine, amended")
+
+        await #expect(throws: GitError.pushRejected(.staleLease)) {
+            try await git.push(PushRequest(branch: "main", forceWithLease: true), in: mine.url)
+        }
+        let remote = mine.sibling("remote.git")
+        #expect(try await TempRepository.git(["log", "-1", "--format=%s", "main"], in: remote) == "theirs")
+
+        _ = try await git.pull(.merge, from: nil, in: mine.url)
+        try await git.push(PushRequest(branch: "main", forceWithLease: true), in: mine.url)
+        #expect(try await TempRepository.git(["log", "--format=%s", "main"], in: remote).contains("theirs"))
+    }
+
+    // MARK: - Pull
+
+    @Test("Pull reports changes that clash with what came in as kept in the stash")
+    func pullKeepsClashInStash() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("a.txt", "theirs\n", mine: mine, theirs: theirs)
+        try mine.write("a.txt", "uncommitted\n")
+
+        let restore = try await git.pull(.merge, from: nil, in: mine.url)
+        let stash = try await mine.git("rev-parse", "refs/stash")
+        #expect(restore == .keptInStash(commit: stash))
+        #expect(try await mine.git("log", "-1", "--format=%s") == "theirs")
+    }
+
+    @Test("Pull puts changes back and says so; a clean copy has nothing to restore")
+    func pullRestores() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        #expect(try await git.pull(.merge, from: nil, in: mine.url) == .nothingToRestore)
+        try await theyPush("c.txt", "theirs\n", mine: mine, theirs: theirs)
+        try mine.write("a.txt", "uncommitted\n")
+        #expect(try await git.pull(.rebase, from: nil, in: mine.url) == .restored)
+        #expect(mine.read("a.txt") == "uncommitted\n")
+    }
+
+    @Test("A pull that stops on conflicts is undone and the changes put back", arguments: [PullMode.merge, .rebase])
+    func stoppedPullIsUndone(mode: PullMode) async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("a.txt", "theirs\n", mine: mine, theirs: theirs)
+        try mine.write("a.txt", "mine\n")
+        let head = try await mine.commitAll("mine")
+        try mine.write("other.txt", "untracked\n")
+        try mine.write("a.txt", "mine, uncommitted\n")
+
+        await #expect(throws: GitError.updateConflicted(paths: ["a.txt"])) {
+            try await git.pull(mode, from: nil, in: mine.url)
+        }
+        #expect(try await mine.git("rev-parse", "HEAD") == head)
+        #expect(try await git.isMerging(in: mine.url) == false)
+        #expect(try await git.isRebasing(in: mine.url) == false)
+        #expect(mine.read("a.txt") == "mine, uncommitted\n")
+        #expect(mine.read("other.txt") == "untracked\n")
+        #expect(try await mine.git("stash", "list").isEmpty)
+    }
+
+    @Test("Pull brings in a named remote branch when the branch has no upstream")
+    func pullFromNamedBranch() async throws {
+        let (mine, theirs) = try await clones()
+        try await mine.git("branch", "--unset-upstream")
+        try await theyPush("c.txt", "theirs\n", mine: mine, theirs: theirs)
+        let source = UpstreamRef(remote: "origin", branch: "main")
+        #expect(try await git.pull(.merge, from: source, in: mine.url) == .nothingToRestore)
+        #expect(mine.read("c.txt") == "theirs\n")
+    }
+
+    @Test("An upstream deleted on the remote and pruned is gone")
+    func goneUpstream() async throws {
+        let (mine, _) = try await clones()
+        try await git.push(PushRequest(branch: "main", remoteBranch: "topic", setUpstream: true), in: mine.url)
+        try await TempRepository.git(["push", "--quiet", "origin", ":topic"], in: mine.url)
+        try await git.fetch(in: mine.url)
+        let status = try await git.status(in: mine.url)
+        #expect(status.upstream == "origin/topic")
+        #expect(status.isUpstreamGone)
+        #expect(status.existingUpstream == nil)
+    }
+
+    // MARK: - Commit during a merge
+
+    @Test("Commit refuses conflict markers, refuses part of a merge, and concludes a whole one")
+    func commitDuringMerge() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "topic")
+        try repo.write("a.txt", "topic\n")
+        try repo.write("c.txt", "topic\n")
+        try await repo.commitAll("topic")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("a.txt", "main\n")
+        try await repo.commitAll("main")
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+
+        await #expect(throws: GitError.unresolvedConflicts(paths: ["a.txt"])) {
+            try await git.commit(message: "merge", paths: ["a.txt", "c.txt"], amend: false, in: repo.url)
+        }
+        #expect(try await git.status(in: repo.url).changes.contains(FileChange(path: "a.txt", kind: .conflicted)))
+        // Undoing a stopped pull must not undo the user's own merge.
+        await #expect(throws: GitError.mergeInProgress) { try await git.pull(.merge, from: nil, in: repo.url) }
+        #expect(try await git.isMerging(in: repo.url))
+
+        try repo.write("a.txt", "resolved\n")
+        await #expect(throws: GitError.mergeInProgress) {
+            try await git.commit(message: "merge", paths: ["a.txt"], amend: false, in: repo.url)
+        }
+        _ = try await git.commit(message: "Merge topic", paths: ["a.txt", "c.txt"], amend: false, in: repo.url)
+        #expect(try await repo.git("rev-list", "--parents", "-1", "HEAD").split(separator: " ").count == 3)
+        #expect(try await repo.git("show", "HEAD:a.txt") == "resolved")
+        #expect(try await git.isMerging(in: repo.url) == false)
+    }
+}

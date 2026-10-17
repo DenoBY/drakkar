@@ -135,7 +135,7 @@ extension CLIGitClient {
     }
 
     /// Returns the commit of `stash@{0}`, `nil` when the stash is empty.
-    private func stashTop(in repository: URL) async throws -> String? {
+    func stashTop(in repository: URL) async throws -> String? {
         let top = try await git(["rev-parse", "--verify", "--quiet", "refs/stash"], in: repository, accepting: [0, 1])
         return top.succeeded ? Self.trimmed(top) : nil
     }

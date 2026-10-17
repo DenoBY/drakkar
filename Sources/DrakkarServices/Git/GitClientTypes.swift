@@ -13,6 +13,14 @@ package enum GitError: Error, Sendable, Hashable {
     case pushRejected(PushRejection)
     /// A network operation took too long and was stopped.
     case timedOut(command: String)
+    /// A merge stopped halfway (`MERGE_HEAD`): only a commit of everything it staged can finish it.
+    case mergeInProgress
+    /// A rebase stopped halfway in the folder.
+    case rebaseInProgress
+    /// Bringing the upstream in stopped on conflicts in `paths`; it was undone, nothing changed.
+    case updateConflicted(paths: [String])
+    /// `paths` still hold conflict markers, so they cannot be marked resolved or committed.
+    case unresolvedConflicts(paths: [String])
     /// Git exited with an error; `message` is its first line of stderr.
     case commandFailed(command: String, status: Int32, message: String)
 }
@@ -85,7 +93,8 @@ package struct PushRequest: Sendable, Hashable {
     package var remoteBranch: String?
     /// Records the remote branch as upstream (`-u`).
     package var setUpstream: Bool
-    /// Overwrites the remote branch if it has not moved since the last fetch.
+    /// Overwrites the remote branch if it has not moved since the last fetch and the local branch took in
+    /// what that fetch brought (`--force-if-includes`).
     package var forceWithLease: Bool
 
     package init(
@@ -122,7 +131,7 @@ package enum MergeStrategy: Sendable, Hashable {
     case rebase(branchWorktree: URL)
 }
 
-/// What became of the uncommitted changes put aside for a merge.
+/// What became of the uncommitted changes put aside for a merge or a pull.
 package enum UncommittedRestore: Sendable, Hashable {
     /// The working tree was clean.
     case nothingToRestore

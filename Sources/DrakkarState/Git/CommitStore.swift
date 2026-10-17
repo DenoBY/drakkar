@@ -162,11 +162,13 @@ package final class CommitStore {
         guard copy === self.copy else { return }
         let known = Set((changes + unversioned).map(\.path))
         let paths = (read.changes + read.unversioned).map(\.path)
+        // A conflicted file is never checked for the user: committing it marks it resolved, markers and all.
+        let conflicted = Set(read.changes.filter { $0.kind == .conflicted }.map(\.path))
         checked = FileChecks.carried(
             checked,
             known: known,
             into: paths,
-            defaults: Set(checkEverything ? paths : read.changes.map(\.path))
+            defaults: Set(checkEverything ? paths : read.changes.map(\.path)).subtracting(conflicted)
         )
         // A kept untracked file under a closed UNVERSIONED group gives way to the first tracked one.
         let hidden = !isUnversionedOpen && !read.changes.isEmpty ? Set(read.unversioned.map(\.path)) : []
@@ -218,7 +220,8 @@ package final class CommitStore {
         read.changes = split.tracked
         read.unversioned = await counted(split.untracked, in: root)
         read.isFirstCommit = status.head == nil
-        read.upstream = status.upstream
+        // A gone upstream has no commits, so the last commit is not on it and Amend needs no forced push.
+        read.upstream = status.existingUpstream
         read.ahead = status.ahead
         if let head = status.head {
             read.lastCommit = try await git.log(LogQuery(scope: .head, limit: 1), in: root).first

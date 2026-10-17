@@ -120,6 +120,13 @@ package enum GitText {
         ProjectStore.message(of: error)
     }
 
+    /// Why an update that went through is still not reported as done: the uncommitted changes did not
+    /// go back on top of it.
+    static func keptInStash(_ commit: String, after update: String) -> String {
+        "\(update), but your uncommitted changes clash with it: they stay in stash \(short(commit)), "
+            + "and the clashing files have conflict markers."
+    }
+
     /// The remote and branch of a remote branch such as `origin/feature/x`, split by the known
     /// remotes; a name no remote matches keeps it whole as the branch.
     package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef {

@@ -370,7 +370,7 @@ struct GitClientTests {
         }
 
         try mine.write("a.txt", "uncommitted")
-        try await git.pull(.rebase, in: mine.url)
+        #expect(try await git.pull(.rebase, from: nil, in: mine.url) == .restored)
         #expect(try await mine.git("log", "--format=%s") == "my change\ntheir change\ninit")
         #expect(mine.read("a.txt") == "uncommitted")
         try await git.push(PushRequest(branch: "main"), in: mine.url)
@@ -421,7 +421,8 @@ struct GitClientTests {
         )
         #expect(
             CLIGitClient.pushArguments(request) == [
-                "push", "--porcelain", "--set-upstream", "--force-with-lease", "origin",
+                "push", "--porcelain", "--set-upstream", "--force-with-lease=refs/heads/fix-login",
+                "--force-if-includes", "origin",
                 "refs/heads/worktree-ws-1:refs/heads/fix-login",
             ]
         )

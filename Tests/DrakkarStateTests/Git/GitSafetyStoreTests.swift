@@ -1,0 +1,270 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The repository of a ``DiskWorkspaces`` pushed to a bare remote, opened in the app, and a second clone
+/// of that remote that pushes too.
+@MainActor
+private struct Pushed {
+    let disk: DiskWorkspaces
+    let project: ProjectStore
+    let remote: URL
+    let theirs: URL
+
+    var repo: URL { disk.repo() }
+
+    init() async throws {
+        disk = try await DiskWorkspaces()
+        remote = disk.base.appending(path: "remote.git", directoryHint: .isDirectory)
+        theirs = disk.base.appending(path: "theirs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
+        try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: remote)
+        try await disk.git("remote", "add", "origin", remote.path(percentEncoded: false), in: disk.repo())
+        try await disk.git("push", "--quiet", "--set-upstream", "origin", "main", in: disk.repo())
+        try await disk.git(
+            "clone",
+            "--quiet",
+            remote.path(percentEncoded: false),
+            theirs.path(percentEncoded: false),
+            in: disk.base
+        )
+        await disk.app.start(launchDirectory: nil)
+        project = await disk.open(disk.repo())
+    }
+
+    /// Commits `content` into `path` in the other clone and pushes it to the remote's `branch`.
+    func theyPush(_ path: String, _ content: String, to branch: String = "main") async throws {
+        try await disk.git("fetch", "--quiet", in: theirs)
+        try await disk.git("switch", "--quiet", "-C", branch, "origin/\(branch)", in: theirs)
+        try disk.write(path, content, in: theirs)
+        try await disk.commitAll("theirs", in: theirs)
+        try await disk.git("push", "--quiet", "origin", branch, in: theirs)
+    }
+
+    /// The subject of the last commit of `branch` on the remote.
+    func remoteSubject(_ branch: String = "main") async throws -> String {
+        try await disk.git("log", "-1", "--format=%s", branch, in: remote)
+    }
+
+    func pushStore(force: Bool = false) -> PushStore {
+        PushStore(project: project, details: disk.client, force: force)
+    }
+}
+
+@Suite("Git safety", .serialized)
+@MainActor
+struct GitSafetyStoreTests {
+    // MARK: - Push
+
+    @Test("Push sends a branch whose upstream is origin/main to its own name, not into main")
+    func pushKeepsTheBranchName() async throws {
+        let pushed = try await Pushed()
+        let mainTip = try await pushed.disk.git("rev-parse", "main", in: pushed.remote)
+        // What `switch --create feature origin/main` did before --no-track.
+        try await pushed.disk.git("switch", "--quiet", "--track", "-c", "feature", "origin/main", in: pushed.repo)
+        try pushed.disk.write("feature.txt", "feature\n", in: pushed.repo)
+        try await pushed.disk.commitAll("feature work", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.target == "origin/feature")
+        #expect(store.outgoing.map(\.subject) == ["feature work"])
+        #expect(await store.push() != nil)
+        #expect(try await pushed.disk.git("rev-parse", "main", in: pushed.remote) == mainTip)
+        #expect(try await pushed.remoteSubject("feature") == "feature work")
+        #expect(
+            try await pushed.disk.git("rev-parse", "--abbrev-ref", "feature@{upstream}", in: pushed.repo)
+                == "origin/feature"
+        )
+    }
+
+    @Test("A forced push after an amend stops at a commit a fetch brought, and Update then pushes")
+    func forcedPushAfterFetch() async throws {
+        let pushed = try await Pushed()
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.theyPush("theirs.txt", "theirs\n")
+        // A background fetch before the window opens: the lease alone would overwrite their commit.
+        try await pushed.disk.git("fetch", "--quiet", in: pushed.repo)
+        try await pushed.disk.git("commit", "--quiet", "--amend", "-m", "mine, amended", in: pushed.repo)
+
+        let store = pushed.pushStore(force: true)
+        await store.load()
+        #expect(await store.push() == nil)
+        #expect(store.phase == .rejected)
+        #expect(store.error?.contains("never took in") == true)
+        #expect(store.incoming.map(\.subject).contains("theirs"))
+        #expect(try await pushed.remoteSubject() == "theirs")
+
+        #expect(await store.update(andPush: true) != nil)
+        let history = try await pushed.disk.git("log", "--format=%s", "main", in: pushed.remote)
+        #expect(history.contains("theirs") && history.contains("mine, amended"))
+    }
+
+    @Test("A forced push stops when the remote moved after the window listed it")
+    func forcedPushAfterLoad() async throws {
+        let pushed = try await Pushed()
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.disk.git("commit", "--quiet", "--amend", "-m", "mine, amended", in: pushed.repo)
+        let store = pushed.pushStore(force: true)
+        await store.load()
+
+        try await pushed.theyPush("theirs.txt", "theirs\n")
+        // A fetch while the window is open, and main's reflog made to hold their commit, so that
+        // `--force-if-includes` lets it pass: only the tip the window listed tells the remote moved.
+        try await pushed.disk.git("fetch", "--quiet", in: pushed.repo)
+        let theirs = try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo)
+        let amended = try await pushed.disk.git("rev-parse", "main", in: pushed.repo)
+        try await pushed.disk.git("update-ref", "-m", "seen", "refs/heads/main", theirs, in: pushed.repo)
+        try await pushed.disk.git("update-ref", "-m", "back", "refs/heads/main", amended, in: pushed.repo)
+        #expect(await store.push() == nil)
+        #expect(store.phase == .rejected)
+        #expect(try await pushed.remoteSubject() == "theirs")
+    }
+
+    @Test("Update after a rejected push of a branch without upstream pulls the remote branch of its name")
+    func updateWithoutUpstream() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", in: pushed.repo)
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+        try await pushed.disk.git("fetch", "--quiet", in: pushed.theirs)
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", "origin/main", in: pushed.theirs)
+        try pushed.disk.write("theirs.txt", "theirs\n", in: pushed.theirs)
+        try await pushed.disk.commitAll("theirs", in: pushed.theirs)
+        try await pushed.disk.git("push", "--quiet", "origin", "feature", in: pushed.theirs)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.target == "origin/feature")
+        #expect(await store.push() == nil)
+        #expect(store.phase == .rejected)
+        #expect(store.incoming.map(\.subject) == ["theirs"])
+        #expect(await store.update(andPush: true) != nil)
+        let history = try await pushed.disk.git("log", "--format=%s", "feature", in: pushed.remote)
+        #expect(history.contains("theirs") && history.contains("mine"))
+    }
+
+    @Test("Update and push keeps clashing changes in the stash and does not push")
+    func updateAndPushStopsAtStash() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+        try pushed.disk.write("shared.txt", "uncommitted\n", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(await store.push() == nil)
+        #expect(store.phase == .rejected)
+        #expect(await store.update(andPush: true) == nil)
+        #expect(store.phase == .rejected)
+        #expect(store.error?.contains("stay in stash") == true)
+        #expect(try await pushed.remoteSubject() == "theirs")
+    }
+
+    // MARK: - Gone upstream
+
+    @Test("A branch whose upstream was deleted and pruned pushes, commits and updates as one without")
+    func goneUpstream() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", in: pushed.repo)
+        try pushed.disk.write("feature.txt", "feature\n", in: pushed.repo)
+        try await pushed.disk.commitAll("feature work", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "--set-upstream", "origin", "feature", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "origin", ":feature", in: pushed.theirs)
+        try await pushed.disk.git("fetch", "--quiet", "--prune", in: pushed.repo)
+        await pushed.project.refreshGit()
+
+        let commit = CommitStore(
+            project: pushed.project,
+            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            allFiles: false,
+            message: nil
+        )
+        await commit.load()
+        #expect(commit.upstream == nil)
+        #expect(commit.lastCommitIsPushed == false)
+
+        let update = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await update.load()
+        #expect(update.canUpdate == false)
+        #expect(update.error == "origin/feature, the upstream of feature, is gone from the remote.")
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.error == nil)
+        #expect(store.target == "origin/feature")
+        #expect(store.outgoing.map(\.subject) == ["feature work"])
+        #expect(await store.push() != nil)
+        #expect(try await pushed.remoteSubject("feature") == "feature work")
+    }
+
+    // MARK: - Update project
+
+    @Test("Update keeps clashing uncommitted changes in the stash and does not report Updated")
+    func updateStopsAtStash() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("shared.txt", "uncommitted\n", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await store.load()
+        #expect(store.behind == 1)
+        #expect(await store.update() == nil)
+        #expect(store.error?.hasPrefix("Merged origin/main, but your uncommitted changes clash with it") == true)
+        #expect(store.behind == 0)
+        #expect(try await pushed.disk.git("stash", "list", in: pushed.repo).isEmpty == false)
+    }
+
+    @Test("An update that conflicts is undone and says so")
+    func conflictingUpdateIsUndone() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("shared.txt", "mine\n", in: pushed.repo)
+        let head = try await pushed.disk.commitAll("mine", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client, mode: .rebase)
+        await store.load()
+        #expect(await store.update() == nil)
+        #expect(store.error == "The update conflicts in shared.txt; it was undone and nothing changed.")
+        #expect(try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo) == head)
+        #expect(try await pushed.disk.git("status", "--porcelain", in: pushed.repo).isEmpty)
+    }
+
+    // MARK: - Commit
+
+    @Test("Commit leaves a conflicted file unchecked and refuses it while it has conflict markers")
+    func conflictedFileInCommit() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "topic", in: pushed.repo)
+        try pushed.disk.write("shared.txt", "topic\n", in: pushed.repo)
+        try await pushed.disk.commitAll("topic", in: pushed.repo)
+        try await pushed.disk.git("switch", "--quiet", "main", in: pushed.repo)
+        try pushed.disk.write("shared.txt", "main\n", in: pushed.repo)
+        try await pushed.disk.commitAll("main", in: pushed.repo)
+        await #expect(throws: GitError.self) {
+            try await pushed.disk.git("merge", "--quiet", "topic", in: pushed.repo)
+        }
+
+        let store = CommitStore(
+            project: pushed.project,
+            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            allFiles: false,
+            message: "Merge topic"
+        )
+        await store.load()
+        #expect(store.changes.map(\.kind) == [.conflicted])
+        #expect(store.checked.isEmpty)
+        store.toggle(["shared.txt"])
+        #expect(await store.commit() == false)
+        #expect(store.error == "Conflict markers are still in shared.txt: resolve them before committing.")
+        #expect(try await pushed.disk.git("status", "--porcelain", in: pushed.repo) == "UU shared.txt")
+    }
+}

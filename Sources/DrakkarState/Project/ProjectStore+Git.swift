@@ -299,9 +299,23 @@ extension ProjectStore {
         case GitError.commandFailed(_, _, let message): message
         case GitError.gitNotFound: "git is not installed"
         case GitError.noCommits: "The repository has no commits yet"
+        case GitError.mergeInProgress:
+            "A merge is in progress: commit all of its files together, or undo it with git merge --abort."
+        case GitError.rebaseInProgress:
+            "A rebase is in progress: finish it with git rebase --continue or undo it with git rebase --abort."
+        case GitError.updateConflicted(let paths):
+            "The update conflicts in \(listed(paths)); it was undone and nothing changed."
+        case GitError.unresolvedConflicts(let paths):
+            "Conflict markers are still in \(listed(paths)): resolve them before committing."
         case WorktreeError.git(let gitError): message(of: gitError)
         default: String(describing: error)
         }
+    }
+
+    /// Up to three paths, then how many more.
+    private static func listed(_ paths: [String]) -> String {
+        let shown = paths.prefix(3).joined(separator: ", ")
+        return paths.count > 3 ? "\(shown) and \(paths.count - 3) more" : shown
     }
 }
 

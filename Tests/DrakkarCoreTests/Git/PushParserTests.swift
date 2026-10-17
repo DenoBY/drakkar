@@ -13,9 +13,13 @@ struct PushParserTests {
         #expect(rejection("!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)") == .needsUpdate)
     }
 
-    @Test("Stale lease and a remote hook refusal")
+    @Test("Stale lease, a fetched tip never taken in, and a remote hook refusal")
     func otherRejections() {
         #expect(rejection("!\tHEAD:refs/heads/main\t[rejected] (stale info)") == .staleLease)
+        #expect(
+            rejection("!\trefs/heads/main:refs/heads/main\t[rejected] (remote ref updated since checkout)")
+                == .staleLease
+        )
         #expect(
             rejection("!\tHEAD:refs/heads/main\t[remote rejected] (protected branch)")
                 == .remote(reason: "protected branch")
