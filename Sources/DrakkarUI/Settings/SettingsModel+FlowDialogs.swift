@@ -148,7 +148,10 @@ extension SettingsModel {
 
     /// Runs a change of a whole flow; a failure says why in the note line under the head of flow
     /// `slug`, as a failed export does.
-    func performFlowChange(_ action: String, noteIn slug: String, _ work: @escaping () async throws -> Void) {
+    ///
+    /// With no flow shown (`slug` is nil) there is no head to carry the note, so a failure is only
+    /// logged; New flow still has to work then, as it is the way out of an empty list.
+    func performFlowChange(_ action: String, noteIn slug: String?, _ work: @escaping () async throws -> Void) {
         let state = flowsPage
         Task {
             do {
@@ -158,6 +161,7 @@ extension SettingsModel {
                 Self.flowsLog.error(
                     "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
                 )
+                guard let slug else { return }
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: action),

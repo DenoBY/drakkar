@@ -187,8 +187,7 @@ struct SettingsFlowsPage: View {
 
     private func newFlow() {
         let name = FlowsPage.unusedName("New flow", among: flows.flows)
-        guard let shown = shownFlow?.slug else { return }
-        model.performFlowChange("create", noteIn: shown) { [state, flows] in
+        model.performFlowChange("create", noteIn: shownFlow?.slug) { [state, flows] in
             let slug = try await flows.createFlow(named: name)
             state.flow = slug
             state.open(nil)

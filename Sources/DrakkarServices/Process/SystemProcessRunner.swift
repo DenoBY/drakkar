@@ -7,10 +7,11 @@ package struct SystemProcessRunner: ProcessRunner {
     // where git and gh usually live.
     private static let fallbackSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
 
-    /// Time a process gets to close its pipes after it exits.
+    /// How long after the exit a pipe may stay open with nothing to read before the run is cut.
     ///
     /// A grandchild that inherited stdout (ssh under git, a daemon from a setup
-    /// script) would otherwise keep the run open forever.
+    /// script) would otherwise keep the run open forever; pipes still holding data are read
+    /// until `RunningProcess.drainLimit`.
     private static let drainAfterExit: Duration = .milliseconds(500)
 
     private let baseEnvironment: [String: String]?
