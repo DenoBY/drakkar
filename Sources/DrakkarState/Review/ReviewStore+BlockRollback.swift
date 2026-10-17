@@ -61,7 +61,7 @@ extension ReviewStore {
                 notice = .changedOnDisk(path: file.path)
             }
         } catch BlockRollbackError.indexNotUpdated(_, let reason) {
-            notice = .failure(title: "Rolled back on disk; the index was not updated", detail: reason)
+            notice = .failure(title: "Index not updated", detail: "Rolled back on disk only: \(reason)")
         } catch {
             notice = .failure(title: "Rollback failed", detail: Self.rollbackFailure(error))
         }
