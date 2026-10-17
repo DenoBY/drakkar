@@ -710,4 +710,89 @@ struct FlowStoreLayoutTests {
         #expect(FlowLayout.isSymlink(fixture.url("default/planning")))
         #expect(await store.history(of: "gate", in: "default").count == 1)
     }
+
+    @Test(
+        "Ungrouping a set whose folder holds a symlinked skill or a name taken at the root is refused; nothing changes"
+    )
+    func ungroupRefusesWhatCannotLeave() async throws {
+        let fixture = try LayoutFixture()
+        let dotfiles = try fixture.temp.folder("dotfiles")
+        try fixture.temp.write(Example.plan, to: "dotfiles/skills/plan/SKILL.md")
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
+        try fixture.write(FlowFile.serialize(command("gate", set: "planning")), "default/planning/gate.md")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.url("default/planning/plan"),
+            withDestinationURL: dotfiles.appending(path: "skills/plan")
+        )
+        let store = fixture.store()
+        let before = await store.load()
+        #expect(before.flow("default")?.lines.map(\.id) == ["gate", "plan"])
+        let manifest = fixture.text("default/flow.json")
+        let gate = fixture.text("default/planning/gate.md")
+
+        await #expect(throws: FlowStoreError.self) {
+            try await store.deleteSet("planning", in: "default", keepLines: true)
+        }
+        #expect(fixture.text("default/flow.json") == manifest)
+        #expect(fixture.text("default/planning/gate.md") == gate && !fixture.exists("default/gate.md"))
+        #expect(FlowLayout.isSymlink(fixture.url("default/planning/plan")))
+        #expect(await store.load().flow("default")?.lines.map(\.id) == ["gate", "plan"])
+
+        // A name the root already has, in any case, keeps a line in too.
+        try FileManager.default.removeItem(atPath: FlowLayout.plainPath(fixture.url("default/planning/plan")))
+        try fixture.write("notes", "default/GATE.md")
+        await #expect(throws: FlowStoreError.self) {
+            try await store.deleteSet("planning", in: "default", keepLines: true)
+        }
+        #expect(fixture.text("default/flow.json") == manifest)
+        #expect(fixture.text("default/planning/gate.md") == gate)
+    }
+
+    @Test("Deleting a set moves a line of another set or of none out of its folder, so none is hidden")
+    func deleteSetMovesOthersOut() async throws {
+        let fixture = try LayoutFixture()
+        let sets = [FlowSet(id: "planning", name: "Planning"), FlowSet(id: "review", name: "Review")]
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: sets))
+        try fixture.write(FlowFile.serialize(command("gate", set: "planning")), "default/planning/gate.md")
+        try fixture.write(FlowFile.serialize(command("lint", set: "review")), "default/planning/lint.md")
+        try fixture.write(FlowFile.serialize(command("free")), "default/planning/free.md")
+        let store = fixture.store()
+        _ = await store.load()
+        #expect(fixture.exists("default/review/lint.md") && fixture.exists("default/free.md"))
+
+        // Hand moves back after the launch tidied them.
+        try FileManager.default.moveItem(
+            at: fixture.url("default/review/lint.md"),
+            to: fixture.url("default/planning/lint.md")
+        )
+        try FileManager.default.moveItem(
+            at: fixture.url("default/free.md"),
+            to: fixture.url("default/planning/free.md")
+        )
+        try await store.deleteSet("planning", in: "default", keepLines: false)
+        let flow = try #require(await store.load().flow("default"))
+        #expect(flow.lines.map(\.id) == ["free", "lint"])
+        #expect(fixture.exists("default/review/lint.md") && fixture.exists("default/free.md"))
+        #expect(!fixture.exists("default/planning"))
+    }
+
+    @Test("A line never moves inside a skill folder, even when the skill took the set's name in the same pass")
+    func neverIntoSkill() async throws {
+        let fixture = try LayoutFixture()
+        let sets = [FlowSet(id: "plan", name: "Plan"), FlowSet(id: "other", name: "Other")]
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["plan", "gate"], sets: sets))
+        var skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        skill.set = nil
+        try fixture.write(FlowFile.serialize(skill), "default/other/plan/SKILL.md")
+        try fixture.write(FlowFile.serialize(command("gate", set: "plan")), "default/gate.md")
+        let flow = try #require(await fixture.store().load().flow("default"))
+        #expect(fixture.exists("default/plan/SKILL.md") && fixture.exists("default/gate.md"))
+        #expect(!fixture.exists("default/plan/gate.md"))
+        #expect(flow.lines.map(\.id) == ["plan", "gate"])
+        guard case .skill(let read) = flow.line("plan")?.kind else {
+            Issue.record("Not a skill")
+            return
+        }
+        #expect(read.files.isEmpty)
+    }
 }

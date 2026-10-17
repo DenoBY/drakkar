@@ -771,8 +771,11 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// Refuses to remove the skill folder `item` when its set folder is a symlink; a line file there
-    /// is removed as the file, a link's own files are the user's to delete.
+    /// Refuses to remove `item` when it is a skill folder inside a symlinked set folder: moving it
+    /// into the history would take it out of the link's target, the user's own folder.
+    ///
+    /// Only skill folders are refused: a line file there is deleted as the file, and its text stays
+    /// in the history.
     private func refuseInsideLink(_ item: FlowLayout.Item) throws(FlowStoreError) {
         let parent = item.url.deletingLastPathComponent()
         guard item.isSkillFolder, item.folder != nil, FlowLayout.isSymlink(parent) else { return }
@@ -819,21 +822,26 @@ package actor FileFlowStore: FlowStore {
         guard let set = manifest.sets.first(where: { $0.id == id }) else { throw .noSuchLine(flow: flow, line: id) }
         let base = known[flow] ?? current
         let members = base.lines.filter { base.setOf($0) == id }
-        try checkLinkedSetFolder(id, of: members, in: flow, manifest: manifest, keepLines: keepLines)
+        // Off on disk or as last read: either way its lines did not work, and must not start.
+        let wasOn = set.enabled && base.set(id)?.enabled == true
+        let ungrouped = members.map { member in
+            var line = member
+            line.set = nil
+            line.enabled = line.enabled && wasOn
+            return line
+        }
+        var after = base
+        after.sets.removeAll { $0.id == id }
+        if keepLines {
+            ungrouped.forEach { after.put($0) }
+        } else {
+            after.lines.removeAll { line in members.contains { $0.id == line.id } }
+        }
+        let removal = SetRemoval(id: id, members: Set(members.map(\.id)), keepLines: keepLines)
+        let leftovers = try checkSetFolderCanEmpty(removal, in: flow, sets: manifest, after: after)
         // Also when a write fails after lines moved: the snapshot shows where they are.
         defer { refresh() }
         if keepLines {
-            // Off on disk or as last read: either way its lines did not work, and must not start.
-            let wasOn = set.enabled && base.set(id)?.enabled == true
-            var after = base
-            after.sets.removeAll { $0.id == id }
-            let ungrouped = members.map { member in
-                var line = member
-                line.set = nil
-                line.enabled = line.enabled && wasOn
-                return line
-            }
-            ungrouped.forEach { after.put($0) }
             for line in ungrouped {
                 let place = try storage(of: line, in: flow, as: after, manifest: manifest)
                 let stored = try asStored(line, at: place)
@@ -853,37 +861,70 @@ package actor FileFlowStore: FlowStore {
             manifest.lines.removeAll(where: removed.contains)
             known[flow]?.lines.removeAll { removed.contains($0.id) }
         }
+        // Lines of other sets or of none, and files that did not read, leave the folder too.
+        for (item, target) in leftovers {
+            _ = move(item, to: target, in: flow)
+        }
         manifest.sets.removeAll { $0.id == id }
         try writeManifest(manifest, flow: flow)
         known[flow]?.sets.removeAll { $0.id == id }
         FlowLayout.removeIfEmpty(flowFolder(flow).appending(path: id, directoryHint: .isDirectory))
     }
 
-    /// Refuses, before anything changes, to take set `id` out of `flow` when its folder is a
-    /// symlink with lines of `members` in it: nothing moves out of a link's target, so ungrouped
-    /// lines would stay in a folder that is then no set and is not read, and a skill folder there
-    /// is the user's to delete.
-    private func checkLinkedSetFolder(
-        _ id: String,
-        of members: [FlowLine],
+    /// A set being taken out of a flow.
+    private struct SetRemoval {
+        var id: String
+        /// Ids of the set's lines.
+        var members: Set<String>
+        /// Ungroup rather than delete.
+        var keepLines: Bool
+    }
+
+    /// Checks, before anything changes, that every line item in the folder of the set `removal`
+    /// takes out can leave it: once the set is out of `flow.json` the folder is no set and nothing
+    /// left in it is read.
+    ///
+    /// Lines of the set are deleted, or when they are kept move to where they belong in `after`;
+    /// every other item moves to the folder its line belongs in, the root for a file that did not
+    /// read. A skill folder of the set inside a symlinked set folder is refused as
+    /// ``refuseInsideLink(_:)`` says.
+    ///
+    /// - Parameters:
+    ///   - removal: The set and what happens to its lines.
+    ///   - flow: The flow's slug.
+    ///   - manifest: The manifest with the set, to find its folder.
+    ///   - after: The flow once the set is gone.
+    /// - Returns: The items that are not the set's, with the folder each moves to.
+    /// - Throws: `FlowStoreError.writeFailed` naming the first item that cannot leave, such as
+    ///   `planning/plan is a symlink; move it out first`.
+    private func checkSetFolderCanEmpty(
+        _ removal: SetRemoval,
         in flow: String,
-        manifest: FlowManifest,
-        keepLines: Bool
-    ) throws(FlowStoreError) {
-        let folder = flowFolder(flow).appending(path: id, directoryHint: .notDirectory)
-        guard FlowLayout.isSymlink(folder) else { return }
-        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
-        let inside = members.compactMap { layout.item($0.id) }.filter { $0.folder == id }
-        guard !inside.isEmpty else { return }
-        if keepLines {
-            throw .writeFailed(
-                path: FlowLayout.plainPath(folder),
-                reason: "\(id)/ is a symlink; move its lines out first"
-            )
+        sets manifest: FlowManifest,
+        after: Flow
+    ) throws(FlowStoreError) -> [(FlowLayout.Item, String?)] {
+        let root = flowFolder(flow)
+        let names = rootNames(of: flow)
+        var left = manifest
+        left.sets.removeAll { $0.id == removal.id }
+        var leftovers: [(FlowLayout.Item, String?)] = []
+        for item in FlowLayout(folder: root, sets: manifest.sets.map(\.id)).items where item.folder == removal.id {
+            let isMember = removal.members.contains(item.id)
+            if isMember, !removal.keepLines {
+                try refuseInsideLink(item)
+                continue
+            }
+            let target = after.line(item.id).flatMap {
+                targetFolder(of: $0, in: flow, as: after, manifest: left, names: names)
+            }
+            if let problem = FlowLayout.moveProblem(item, to: target, in: root) {
+                throw .writeFailed(path: FlowLayout.plainPath(item.url), reason: "\(problem); move it out first")
+            }
+            if !isMember {
+                leftovers.append((item, target))
+            }
         }
-        for item in inside {
-            try refuseInsideLink(item)
-        }
+        return leftovers
     }
 
     package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {

@@ -231,19 +231,19 @@ struct FlowLayout {
     /// A symlink stays where it is, and so does a line in or for a set folder that is a symlink: a
     /// relative link would point elsewhere from another folder, and a linked set folder (kept in
     /// dotfiles) is the user's to arrange.
+    /// ``moveProblem(_:to:in:)`` says what else keeps a line where it is.
     ///
     /// - Returns: The item where it is now.
     /// - Throws: `MoveError` when it cannot move; it is then where it was.
     static func move(_ item: Item, to folder: String?, in flowFolder: URL) throws(MoveError) -> Item {
         guard item.folder != folder else { return item }
+        if let reason = moveProblem(item, to: folder, in: flowFolder) {
+            throw MoveError(reason: reason)
+        }
         let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
         let source = plainPath(item.url)
-        guard !isSymlink(item.url) else { throw MoveError(reason: "\(item.path) is a symlink") }
         let from = item.url.deletingLastPathComponent()
         let parent = moved.url.deletingLastPathComponent()
-        for set in [from, parent] where set.standardizedFileURL != flowFolder.standardizedFileURL && isSymlink(set) {
-            throw MoveError(reason: "\(set.lastPathComponent)/ is a symlink")
-        }
         let created = !FileManager.default.fileExists(atPath: plainPath(parent))
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -260,6 +260,33 @@ struct FlowLayout {
             removeIfEmpty(from)
         }
         return moved
+    }
+
+    /// Why `item` cannot move into `folder` of the flow folder `flowFolder` (`nil` for its root),
+    /// `nil` when it can: `planning/plan is a symlink`.
+    ///
+    /// It refuses a symlink, a move into or out of a symlinked set folder, a destination that is a
+    /// skill folder (whatever a caller read before, a line never lands inside a skill), and a name
+    /// already taken there, in any case, as a case-insensitive disk sees it.
+    static func moveProblem(_ item: Item, to folder: String?, in flowFolder: URL) -> String? {
+        guard item.folder != folder else { return nil }
+        guard !isSymlink(item.url) else { return "\(item.path) is a symlink" }
+        let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
+        let from = item.url.deletingLastPathComponent()
+        let parent = moved.url.deletingLastPathComponent()
+        let root = flowFolder.standardizedFileURL
+        for set in [from, parent] where set.standardizedFileURL != root && isSymlink(set) {
+            return "\(item.path) is in or for a symlinked folder, \(set.lastPathComponent)/"
+        }
+        if parent.standardizedFileURL != root, isSkillFolder(parent) {
+            return "\(parent.lastPathComponent)/ is a skill folder"
+        }
+        let name = moved.url.lastPathComponent.lowercased()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: plainPath(parent))) ?? []
+        if let taken = names.first(where: { $0.lowercased() == name }) {
+            return "\(moved.folder.map { "\($0)/" } ?? "")\(taken) is already there"
+        }
+        return nil
     }
 
     /// The path of `url` without a trailing `/`, so it names a symlink itself, not its target.
