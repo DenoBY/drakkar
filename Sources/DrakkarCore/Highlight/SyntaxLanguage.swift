@@ -18,12 +18,21 @@ package struct SyntaxLanguage: Sendable, Hashable {
         /// Backslash escapes the next character.
         var escapes: Bool
         var multiline: Bool
+        /// Opens code inside the string up to the matching `)`, Swift's `\(`; its quotes do not end the string.
+        var interpolation: [UInt16]?
 
-        package init(_ open: String, _ close: String? = nil, escapes: Bool = true, multiline: Bool = false) {
+        package init(
+            _ open: String,
+            _ close: String? = nil,
+            escapes: Bool = true,
+            multiline: Bool = false,
+            interpolation: String? = nil
+        ) {
             self.open = Array(open.utf16)
             self.close = Array((close ?? open).utf16)
             self.escapes = escapes
             self.multiline = multiline
+            self.interpolation = interpolation.map { Array($0.utf16) }
         }
     }
 
@@ -52,6 +61,8 @@ package struct SyntaxLanguage: Sendable, Hashable {
     var hashCommentNeedsSpace = false
     var singleQuoteCharacters = false
     var receiverBeforeFunctionName = false
+    /// `#[` opens an attribute, not a `#` comment: PHP 8's `#[Route('/')]`.
+    var hashBracketIsAttribute = false
 
     package static func == (lhs: SyntaxLanguage, rhs: SyntaxLanguage) -> Bool {
         lhs.name == rhs.name
@@ -131,7 +142,9 @@ extension SyntaxLanguage {
         lineComments: cStyleComments.line,
         blockComments: cStyleComments.block,
         nestedBlockComments: true,
-        strings: [StringRule("\"\"\"", multiline: true), StringRule("\"")],
+        strings: [
+            StringRule("\"\"\"", multiline: true, interpolation: "\\("), StringRule("\"", interpolation: "\\("),
+        ],
         keywords: words(
             """
             associatedtype actor async await break case catch class continue default defer deinit do else enum
@@ -249,7 +262,8 @@ extension SyntaxLanguage {
         functionKeywords: ["function"],
         selfWords: ["$this"],
         magic: .doubleUnderscorePrefix,
-        identifierPrefixes: [UInt16(ascii: "$")]
+        identifierPrefixes: [UInt16(ascii: "$")],
+        hashBracketIsAttribute: true
     )
 
     private static let ruby = SyntaxLanguage(

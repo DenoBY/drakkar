@@ -41,18 +41,14 @@ extension DiffView {
     /// - Parameter point: The mouse in the rows' coordinates; `nil` when it left them. Without it the
     ///   mouse is looked up, for a scroll or rows that changed under a still mouse.
     func updateRollbackHover(at point: NSPoint? = nil) {
-        guard rollsBackBlocks, mode != .final, let window, let document else {
+        guard rollsBackBlocks, mode != .final, let window, document != nil else {
             hideRollbackButton()
             return
         }
         let mouse = point ?? content.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         guard content.visibleRect.contains(mouse), let rows = blockRows(at: mouse.y),
             let first = self.rows[rows.lowerBound].line,
-            let block = document.diff.changeBlock(
-                of: first.kind,
-                oldNumber: first.oldNumber,
-                newNumber: first.newNumber
-            )
+            let block = changeBlocks.block(of: first.kind, oldNumber: first.oldNumber, newNumber: first.newNumber)
         else {
             hideRollbackButton()
             return
@@ -88,10 +84,9 @@ extension DiffView {
     }
 
     private func uniqueBlocks(_ lines: [DiffRowLine]) -> [ChangeBlock] {
-        guard let diff = document?.diff else { return [] }
         var blocks: [ChangeBlock] = []
         for line in lines {
-            guard let block = diff.changeBlock(of: line.kind, oldNumber: line.oldNumber, newNumber: line.newNumber),
+            guard let block = changeBlocks.block(of: line.kind, oldNumber: line.oldNumber, newNumber: line.newNumber),
                 !blocks.contains(block)
             else { continue }
             blocks.append(block)

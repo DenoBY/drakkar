@@ -4,9 +4,9 @@ import DrakkarCore
 /// the file's path.
 ///
 /// Core's lexer reads whole texts so block comments and multi-line strings colour right: the
-/// new file is lexed as one text, removed lines (and new ones when the full text is unknown)
-/// with the rest of their hunk's side. Building it is linear in the file and runs off the
-/// main actor; drawing only looks tokens up.
+/// new file is lexed as one text and so is the old one rebuilt from it; when the full text is
+/// unknown, or does not fit the diff, lines are lexed with the rest of their hunk's side.
+/// Building it is linear in the file and runs off the main actor; drawing only looks tokens up.
 package nonisolated struct DiffSyntaxColors: Sendable {
     /// Tokens of each line, ranges relative to the line.
     private let tokensByLine: [DiffLineID: [SyntaxToken]]
@@ -34,14 +34,28 @@ package nonisolated struct DiffSyntaxColors: Sendable {
             return
         }
         var tokens: [DiffLineID: [SyntaxToken]] = [:]
+        var isOldLexed = false
         if let lines = document.newFileLines {
             let perLine = Self.lex(lines, language: language)
             for (offset, lineTokens) in perLine.enumerated() where !lineTokens.isEmpty {
                 tokens[.new(offset + 1)] = lineTokens
             }
+            // The old file lexed whole: a removed line inside a comment opened above its hunk is a comment
+            // too, as the new side shows it. A cancelled lexing (another document came) stops between
+            // texts; its colours are never shown.
+            if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks) {
+                let diffLines = document.diff.hunks.flatMap(\.lines)
+                let removed = Set(diffLines.filter { $0.kind == .removed }.compactMap(\.oldNumber))
+                for (offset, lineTokens) in Self.lex(old, language: language).enumerated()
+                where removed.contains(offset + 1) {
+                    tokens[.old(offset + 1)] = lineTokens
+                }
+                isOldLexed = true
+            }
         }
         let sides: [DiffLine.Kind] = document.newFileLines == nil ? [.removed, .added] : [.removed]
-        for hunk in document.diff.hunks {
+        for hunk in document.diff.hunks where !isOldLexed {
+            guard !Task.isCancelled else { break }
             for side in sides {
                 let sideLines = hunk.lines.filter { $0.kind == .context || $0.kind == side }
                 let perLine = Self.lex(sideLines.map(\.text), language: language)
@@ -58,6 +72,33 @@ package nonisolated struct DiffSyntaxColors: Sendable {
     /// Returns the tokens of a line; empty for plain text or a line not in the document.
     package func tokens(for line: DiffLineID) -> [SyntaxToken] {
         tokensByLine[line] ?? []
+    }
+
+    /// The old file rebuilt from the new one, each hunk's new side put back to its old side; `nil` when
+    /// the hunks do not fit the new text (it was read at another moment than the diff).
+    static func oldLines(_ newLines: [String], hunks: [Hunk]) -> [String]? {
+        var old: [String] = []
+        var next = 0
+        for hunk in hunks {
+            // Git numbers an empty side by the line before it.
+            let start = hunk.newCount == 0 ? hunk.newStart : hunk.newStart - 1
+            let oldStart = hunk.oldCount == 0 ? hunk.oldStart : hunk.oldStart - 1
+            guard start >= next, start + hunk.newCount <= newLines.count else { return nil }
+            old += newLines[next..<start]
+            guard old.count == oldStart else { return nil }
+            for line in hunk.lines {
+                if line.kind == .removed {
+                    old.append(line.text)
+                    continue
+                }
+                guard let number = line.newNumber, newLines.indices.contains(number - 1),
+                    newLines[number - 1] == line.text
+                else { return nil }
+                if line.kind == .context { old.append(line.text) }
+            }
+            next = start + hunk.newCount
+        }
+        return old + newLines[next...]
     }
 
     private static func lex(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {

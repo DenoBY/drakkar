@@ -17,6 +17,28 @@ package struct ChangeBlock: Sendable, Hashable {
     }
 }
 
+extension [ChangeBlock] {
+    /// Returns the block of these, a file's ``FileDiff/changeBlocks``, that a changed line belongs to.
+    ///
+    /// - Parameters:
+    ///   - kind: The line's kind: a removed line is found by its old number, an added one by its new.
+    ///   - oldNumber: One-based number in the old file.
+    ///   - newNumber: One-based number in the new file.
+    /// - Returns: The block, `nil` for a context line or a number outside every block.
+    package func block(of kind: DiffLine.Kind, oldNumber: Int?, newNumber: Int?) -> ChangeBlock? {
+        switch kind {
+        case .context:
+            return nil
+        case .removed:
+            guard let oldNumber else { return nil }
+            return first { $0.old.contains(oldNumber - 1) }
+        case .added:
+            guard let newNumber else { return nil }
+            return first { $0.new.contains(newNumber - 1) }
+        }
+    }
+}
+
 extension Hunk {
     /// The blocks of changes inside the hunk, top to bottom.
     package var changeBlocks: [ChangeBlock] {
@@ -60,16 +82,7 @@ extension FileDiff {
     ///   - newNumber: One-based number in the new file.
     /// - Returns: The block, `nil` for a context line or a number outside every block.
     package func changeBlock(of kind: DiffLine.Kind, oldNumber: Int?, newNumber: Int?) -> ChangeBlock? {
-        switch kind {
-        case .context:
-            return nil
-        case .removed:
-            guard let oldNumber else { return nil }
-            return changeBlocks.first { $0.old.contains(oldNumber - 1) }
-        case .added:
-            guard let newNumber else { return nil }
-            return changeBlocks.first { $0.new.contains(newNumber - 1) }
-        }
+        changeBlocks.block(of: kind, oldNumber: oldNumber, newNumber: newNumber)
     }
 
     /// The unchanged and removed lines of the hunks by zero-based index in the old file: what the old

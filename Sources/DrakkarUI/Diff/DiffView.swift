@@ -124,8 +124,10 @@ package final class DiffView: NSView {
                 accessories.values.forEach { $0.removeFromSuperview() }
                 accessories = [:]
             }
-            scopes = Self.scopes(of: document)
+            // Every line of the file goes through a regex on main: only the sticky header needs it.
+            scopes = options.showsStickyHeader ? Self.scopes(of: document) : DiffScopes(lines: [])
             cutAnchors = document?.diff.cutAnchors ?? [:]
+            changeBlocks = document?.diff.changeBlocks ?? []
             startColouring(keepingCurrent: isSameFile)
             switchCursor(from: oldValue?.diff.change.path, to: document?.diff.change.path)
             reloadRows()
@@ -199,6 +201,8 @@ package final class DiffView: NSView {
     let rollbackButton = DiffRollbackButton()
     /// The block ↶ rolls back.
     var hoveredBlock: ChangeBlock?
+    /// The document's blocks of changes, found once per document: every mouse move looks one up.
+    var changeBlocks: [ChangeBlock] = []
     private var accessories: [DiffLineID: NSView] = [:]
     private var findMatches: [DiffTextMatch] = []
     private var currentFindMatch: Int?
@@ -603,6 +607,10 @@ package final class DiffView: NSView {
         }
         if mode == .final, document.diff.change.kind == .deleted {
             return "The file is deleted"
+        }
+        // Final shows the file as it is: all of its lines removed leave nothing to show, not no change.
+        if mode == .final, document.newFileLines?.isEmpty == true {
+            return "The file is empty"
         }
         // Git lists an untracked folder with its own repository as one entry with a trailing slash.
         if document.diff.change.kind == .untracked, document.diff.change.path.hasSuffix("/") {

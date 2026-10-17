@@ -157,11 +157,15 @@ package struct DiffColumns: Sendable, Equatable {
         gutterEnd = signX
     }
 
-    /// Columns `text` takes as ``DiffLineRenderer`` draws it: a tab goes on to the next multiple of four.
+    /// Columns `text` takes as ``DiffLineRenderer`` draws it: a tab goes on to the next multiple of four,
+    /// a wide character (CJK, an emoji) takes two, a combining mark none.
+    ///
+    /// Wide characters come from a fallback font about twice as wide as a column; counted as one, the
+    /// end of such a line would be out of reach of the scroll.
     package static func columns(of text: String) -> Int {
         var count = 0
-        for unit in text.utf16 {
-            count += unit == 0x09 ? 4 - count % 4 : 1
+        for scalar in text.unicodeScalars {
+            count += scalar == "\t" ? 4 - count % 4 : TranscriptWrap.columns(of: scalar)
         }
         return count
     }
