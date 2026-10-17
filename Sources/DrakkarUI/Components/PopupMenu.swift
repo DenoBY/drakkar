@@ -392,6 +392,8 @@ package final class PopupMenu: Surface, OverlayMenu {
         if origin.y + height > host.bounds.height - DesignTokens.Space.s8 {
             origin.y = max(DesignTokens.Space.s8, host.bounds.height - DesignTokens.Space.s8 - height)
         }
+        // A menu opened from the keyboard at the pointer may start above the window.
+        origin.y = max(DesignTokens.Space.s8, origin.y)
         frame = NSRect(origin: origin, size: NSSize(width: menuWidth, height: height))
         host.present(
             self,

@@ -11,8 +11,13 @@ package enum DrakkarProcesses: Sendable, Hashable {
     /// Those its tabs run, such as an agent's `npm run test:watch` in a subagent's copy, which no tab of
     /// the copy shows; only the commands Drakkar runs itself (git, setup), its direct children, are not.
     case tabProcesses
-    /// Only what quitting Drakkar stops: the processes its tabs run and the Claude locks of a `claude`
-    /// they run. Anyone else's process or lock is left out, since that work goes on without Drakkar.
+    /// Only what quitting Drakkar stops: what its tabs' shells and `claude` run, and the Claude locks
+    /// of a `claude` they run. Anyone else's process or lock is left out, since that work goes on
+    /// without Drakkar.
+    ///
+    /// A tab's `login` is Drakkar's child and its shell or `claude` a grandchild, as is a child of a
+    /// command Drakkar runs itself, such as a language server's `tsserver` or a git hook: none of them
+    /// counts, so an idle shell at its prompt in a copy is not work.
     case stoppedByQuit
 }
 
@@ -68,8 +73,7 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             case .ignored: !Self.descends(process.pid, from: ownPID, parents: snapshot.parents)
             case .tabProcesses: process.pid != ownPID && snapshot.parents[process.pid] != ownPID
             case .stoppedByQuit:
-                process.pid != ownPID && snapshot.parents[process.pid] != ownPID
-                    && Self.descends(process.pid, from: ownPID, parents: snapshot.parents)
+                Self.generation(of: process.pid, below: ownPID, parents: snapshot.parents).map { $0 > 2 } ?? false
             }
         }
         var lockAlive: [ClaudeLockKey: Bool] = [:]
@@ -161,14 +165,20 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     /// A process started by Drakkar stays its descendant while the processes between them live; one that
     /// outlived them belongs to launchd and counts as someone else's.
     static func descends(_ pid: Int32, from ancestor: Int32, parents: [Int32: Int32]) -> Bool {
+        generation(of: pid, below: ancestor, parents: parents) != nil
+    }
+
+    /// How many parents up `ancestor` is from `pid`: 0 for itself, 1 for its child; `nil` when it is
+    /// not on the chain.
+    static func generation(of pid: Int32, below ancestor: Int32, parents: [Int32: Int32]) -> Int? {
         var current = pid
         var seen: Set<Int32> = []
         while current > 0, seen.insert(current).inserted {
-            if current == ancestor { return true }
-            guard let parent = parents[current] else { return false }
+            if current == ancestor { return seen.count - 1 }
+            guard let parent = parents[current] else { return nil }
             current = parent
         }
-        return false
+        return nil
     }
 
     struct ProcessDirectory: Sendable, Hashable {

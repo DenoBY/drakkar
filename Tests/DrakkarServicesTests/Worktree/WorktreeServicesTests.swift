@@ -121,14 +121,16 @@ struct WorktreeServicesTests {
         #expect(counted == [.process(pid: started, name: "sleep")])
     }
 
-    @Test("What quitting stops is only what Drakkar's children started and the locks of its own claude")
+    @Test("What quitting stops is only what a tab's shell runs and the locks of Drakkar's own claude")
     func stoppedByQuit() async throws {
         let fixture = try await WorktreeFixture()
-        // A shell in place of a tab's, with a sleep it started inside the workspace.
+        // A login and a shell in place of a tab's, both inside the workspace, with a sleep the shell started.
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = [
-            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait"#, "sh",
+            "-c",
+            #"cd "$1" || exit 1; /bin/sh -c '/bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait'; :"#,
+            "sh",
             fixture.workspace.path(percentEncoded: false),
         ]
         let output = Pipe()
@@ -152,7 +154,7 @@ struct WorktreeServicesTests {
         let left = String(bytes: leftOutput.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         let outside = try #require(Int32(left.trimmingCharacters(in: .whitespacesAndNewlines)))
         defer { kill(outside, SIGTERM) }
-        // The claude that locked the copy, a child of this test as a pane's claude is of Drakkar.
+        // The claude that locked the copy, a descendant of this test as a pane's claude is of Drakkar.
         let holder = Process()
         holder.executableURL = URL(filePath: "/bin/sleep")
         holder.arguments = ["30"]
@@ -186,7 +188,7 @@ struct WorktreeServicesTests {
         #expect(others[copy] == [])
     }
 
-    @Test("A process descends from itself and its parents' chain; a loop in the chain ends the walk")
+    @Test("A process descends from itself and its parents' chain, so many generations below; a loop ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]
         #expect(SystemWorktreeOccupancy.descends(30, from: 10, parents: parents))
@@ -194,6 +196,9 @@ struct WorktreeServicesTests {
         #expect(!SystemWorktreeOccupancy.descends(40, from: 10, parents: parents))
         #expect(!SystemWorktreeOccupancy.descends(50, from: 10, parents: parents))
         #expect(!SystemWorktreeOccupancy.descends(99, from: 10, parents: parents))
+        #expect(SystemWorktreeOccupancy.generation(of: 30, below: 10, parents: parents) == 2)
+        #expect(SystemWorktreeOccupancy.generation(of: 10, below: 10, parents: parents) == 0)
+        #expect(SystemWorktreeOccupancy.generation(of: 50, below: 10, parents: parents) == nil)
     }
 
     @Test("A Claude lock is alive only while its pid runs with the recorded start time")

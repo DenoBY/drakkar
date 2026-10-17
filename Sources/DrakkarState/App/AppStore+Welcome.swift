@@ -239,10 +239,12 @@ extension AppStore {
     /// Checks which agents' copies hold Drakkar's own work, on a quit request.
     ///
     /// Only a look at the processes tells whose work runs there. Gives up after `timeout` and goes on
-    /// with what is known.
+    /// with the subagents the hooks follow: no process counts then, since an earlier quit's result may
+    /// be old.
     package func refreshWorkingCopies(timeout: Duration) async {
         let checked = projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
         guard !checked.isEmpty else { return }
+        for project in checked { project.copiesStoppedByQuit = [] }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             var answered = false
             let answer = {

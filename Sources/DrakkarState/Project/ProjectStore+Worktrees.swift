@@ -509,8 +509,9 @@ extension ProjectStore {
         guard tabs(for: copy).isEmpty else { return false }
         if copiesStoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
         guard let app else { return false }
-        if let marker = subagentMarker(of: copy), app.subagentActivity.runs(in: marker, at: copy.path) { return true }
-        return app.subagentActivity.runsWorkflowAgent(at: copy.path)
+        let activity = app.subagentActivity
+        let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
+        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
     }
 
     /// Reads the uncommitted files, nested worktrees left out, the unique commits of a copy and, for an

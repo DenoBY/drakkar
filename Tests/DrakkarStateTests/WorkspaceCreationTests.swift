@@ -315,30 +315,91 @@ struct QuitCopiesTests {
         #expect(harness.store.workingCopiesNote == "2 agent worktrees still working")
     }
 
-    @Test("A copy whose subagent runs counts at once, and not after the subagent stops")
-    func runningSubagent() async throws {
-        let harness = Harness()
+    /// An agent's copy with the marker of subagent `id` of session `s1`, and a working claude tab.
+    private func subagentCopy(_ harness: Harness, id: String) async -> (ProjectStore, PaneModel)? {
         let marker = DrakkarWorktreeMarker(
             id: UUID(),
             projectRoot: harness.root.path(percentEncoded: false),
-            name: "agent-s1",
-            branch: "worktree-agent-s1",
+            name: "agent-\(id)",
+            branch: "worktree-agent-\(id)",
             base: "def",
             createdBy: .subagent,
-            agentName: "agent-s1",
+            agentName: "agent-\(id)",
             sessionID: "s1"
         )
-        harness.addAgentCopy("agent-s1", parent: harness.root, marker: marker)
+        harness.addAgentCopy("agent-\(id)", parent: harness.root, marker: marker)
         let project = await harness.open()
-        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        guard let pane = project.newTab(.claude).agentPane, await eventually({ pane.command != nil }) else {
+            return nil
+        }
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        return (project, pane)
+    }
+
+    private func start(_ harness: Harness, _ id: String, in pane: PaneModel) {
+        harness.store.handle(HookEvent(name: .subagentStart, sessionID: "s1", agentID: pane.agentID, subagentID: id))
+    }
+
+    @Test("A copy whose subagent runs counts at once, and not after the subagent stops")
+    func runningSubagent() async throws {
+        let harness = Harness()
+        let (_, pane) = try #require(await subagentCopy(harness, id: "a1"))
         #expect(harness.store.workingCopies.isEmpty)
 
-        harness.store.handle(HookEvent(name: .subagentStart, sessionID: "s1", agentID: pane.agentID, subagentID: "s1"))
-        #expect(harness.store.workingCopies.map(\.name) == ["agent-s1"])
+        start(harness, "a1", in: pane)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a1"])
         #expect(harness.store.shouldConfirmQuit)
 
-        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "s1"))
+        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a1"))
         #expect(harness.store.workingCopies.isEmpty)
+    }
+
+    @Test("A subagent with no SubagentStop stops counting once its claude exits or its session ends")
+    func subagentOfEndedClaude() async throws {
+        let harness = Harness()
+        let (project, pane) = try #require(await subagentCopy(harness, id: "a2"))
+        start(harness, "a2", in: pane)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a2"])
+        project.paneExited(pane, code: 1)
+        #expect(harness.store.workingCopies.isEmpty)
+
+        let other = Harness()
+        let (_, second) = try #require(await subagentCopy(other, id: "a3"))
+        start(other, "a3", in: second)
+        other.store.handle(HookEvent(name: .sessionEnd, sessionID: "s1", agentID: second.agentID, reason: "other"))
+        #expect(other.store.workingCopies.isEmpty)
+    }
+
+    @Test("A subagent Esc stopped no longer counts; a background one counts while its pane waits for a prompt")
+    func interruptedAndBackgroundSubagents() async throws {
+        let harness = Harness()
+        let (_, pane) = try #require(await subagentCopy(harness, id: "a4"))
+        start(harness, "a4", in: pane)
+        // Esc sends no hook; the registry says the claude is idle.
+        harness.store.adoptRegistry([
+            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(!pane.displayStatus.isBusy)
+        #expect(harness.store.workingCopies.isEmpty)
+        // The next prompt ends what Esc left running.
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        #expect(harness.store.workingCopies.isEmpty)
+
+        start(harness, "a4", in: pane)
+        harness.store.handle(
+            HookEvent(
+                name: .postToolUse,
+                sessionID: "s1",
+                agentID: pane.agentID,
+                toolName: "Agent",
+                toolAgentID: "a4",
+                toolStatus: "async_launched"
+            )
+        )
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        #expect(!pane.displayStatus.isBusy)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
 
     @Test("Without the setting there is no question; without copies there is nothing to check")

@@ -30,6 +30,8 @@ struct SubagentActivity {
     private(set) var earlierCopies: Set<String> = []
     /// Workflow agents by the normalized path of the copy they started in.
     private(set) var workflowAgents: [String: String] = [:]
+    /// The `claude` that runs each running subagent, by `agent_id`; dropped when that `claude` ends.
+    private(set) var runners: [String: SubagentRunner] = [:]
 
     /// Takes what one hook event says.
     mutating func record(_ event: HookEvent) {
@@ -38,26 +40,50 @@ struct SubagentActivity {
             if let id = event.subagentID {
                 running.insert(id)
                 stopped.remove(id)
+                runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID)
                 claimWorkflowCopy(at: event.cwd, for: id)
             }
         case .subagentStop:
-            if let id = event.subagentID {
-                running.remove(id)
-                stopped.insert(id)
-            }
+            if let id = event.subagentID { stop(id) }
         case .sessionStart, .sessionEnd:
             recordSession(event)
-        case .postToolUse where event.toolStatus == "completed" && event.toolAgentID != nil:
-            // The `Agent` call returned its subagent's answer: the subagent is done, even when its
-            // `SubagentStop` got lost.
-            if let id = event.toolAgentID {
-                running.remove(id)
-                stopped.insert(id)
-            }
+        case .postToolUse where event.toolAgentID != nil:
+            recordAgentCall(event)
+        case .stop where event.subagentID == nil, .userPromptSubmit where event.subagentID == nil:
+            // The main agent's turn is over, or Esc ended it and a new one starts: no subagent it waited
+            // on still runs.
+            runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
         default:
-            // A late event of a stopped subagent must not bring it back.
-            if let id = event.subagentID, !stopped.contains(id) { running.insert(id) }
+            noteActivity(event)
         }
+    }
+
+    /// Takes an event a subagent fired as a sign that it runs.
+    private mutating func noteActivity(_ event: HookEvent) {
+        // A late event of a stopped subagent must not bring it back.
+        guard let id = event.subagentID, !stopped.contains(id) else { return }
+        running.insert(id)
+        if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID) }
+    }
+
+    /// Takes the `PostToolUse` of an `Agent` call.
+    private mutating func recordAgentCall(_ event: HookEvent) {
+        guard let id = event.toolAgentID else { return }
+        if event.toolStatus == "completed" {
+            // The call returned its subagent's answer: the subagent is done, even when its
+            // `SubagentStop` got lost.
+            stop(id)
+            return
+        }
+        noteActivity(event)
+        // The call returned at once: its subagent goes on while the pane waits for a prompt.
+        if event.toolStatus == "async_launched" { runners[id]?.inBackground = true }
+    }
+
+    private mutating func stop(_ id: String) {
+        running.remove(id)
+        stopped.insert(id)
+        runners[id] = nil
     }
 
     /// Takes a session's start or end; `/clear` and `/resume` end it but the same claude goes on.
@@ -73,6 +99,8 @@ struct SubagentActivity {
             {
                 endedSessions.formUnion(sessions)
             }
+            // Its subagents ended with it, though no `SubagentStop` says so.
+            runners = runners.filter { !endedSessions.contains($0.value.session) }
             return
         }
         if let pane = event.agentID { paneSessions[pane, default: []].insert(session) }
@@ -82,7 +110,10 @@ struct SubagentActivity {
     private mutating func claimWorkflowCopy(at cwd: URL?, for id: String) {
         guard let cwd, SubagentCopy.isWorkflowName(cwd.lastPathComponent) else { return }
         let key = PathKey.normalized(cwd)
-        if workflowAgents[key] == nil { workflowAgents[key] = id }
+        guard workflowAgents[key] == nil else { return }
+        workflowAgents[key] = id
+        // A workflow runs its agents while its pane waits for a prompt.
+        runners[id]?.inBackground = true
     }
 
     /// The subagent the copy at `path` with `marker` was made for, when known.
@@ -122,11 +153,21 @@ struct SubagentActivity {
         return !earlierCopies.contains(PathKey.normalized(path))
     }
 
-    /// Returns whether the agent the copy at `path` with `marker` was made for started and has not stopped.
+    /// The `claude` that runs the agent the copy at `path` with `marker` was made for, while that agent
+    /// has not stopped and that `claude` has not ended.
     ///
-    /// Unlike ``mayWork(in:at:liveSessions:)``, an agent Drakkar has not heard of does not count.
-    func runs(in marker: DrakkarWorktreeMarker, at path: URL) -> Bool {
-        agentID(of: marker, at: path).map(running.contains) ?? false
+    /// Unlike ``mayWork(in:at:liveSessions:)``, an agent Drakkar has not heard of has none.
+    func runner(in marker: DrakkarWorktreeMarker, at path: URL) -> SubagentRunner? {
+        agentID(of: marker, at: path).flatMap(runner(of:))
+    }
+
+    /// The `claude` that runs the workflow agent that started in the copy at `path`, while it runs it.
+    func workflowRunner(at path: URL) -> SubagentRunner? {
+        workflowAgents[PathKey.normalized(path)].flatMap(runner(of:))
+    }
+
+    private func runner(of id: String) -> SubagentRunner? {
+        running.contains(id) ? runners[id] : nil
     }
 
     /// Returns whether a workflow agent started in the copy at `path` and has not stopped.
@@ -137,7 +178,27 @@ struct SubagentActivity {
     }
 }
 
+/// The `claude` that runs a subagent, as its `SubagentStart` told.
+struct SubagentRunner: Hashable {
+    var session: String
+    /// The Drakkar pane of that `claude`; `nil` for one Drakkar does not run.
+    var pane: String?
+    /// True for a background `Agent` call's subagent and a workflow agent: they work while the pane
+    /// waits for a prompt.
+    var inBackground = false
+}
+
 extension AppStore {
+    /// Returns whether the `claude` of `runner` still runs the subagent in a pane of Drakkar's.
+    ///
+    /// Esc stops a subagent without `SubagentStop`, and a pane that exited or closed sends no
+    /// `SessionEnd`: so a subagent not in the background counts only while its pane works or waits.
+    func isAlive(_ runner: SubagentRunner) -> Bool {
+        guard let id = runner.pane, let pane = place(ofAgent: id)?.pane, pane.kind == .claude, pane.exit == nil
+        else { return false }
+        return runner.inBackground || pane.displayStatus.isBusy
+    }
+
     /// Sessions of the `claude` processes running in panes now.
     var liveClaudeSessions: Set<String> {
         var sessions = Set<String>()
