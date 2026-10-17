@@ -25,7 +25,8 @@ enum FlowsSettingsMetrics {
     static let chevron: CGFloat = 10
     static let moreIcon: CGFloat = 14
     static let headGap: CGFloat = 18
-    static let addMenuWidth: CGFloat = 290
+    /// Wide enough for the longest group name on the right, `When claude sees it fits`.
+    static let addMenuWidth: CGFloat = 340
     static let flowMenuWidth: CGFloat = 250
     static let importMenuWidth: CGFloat = 330
     static let projectsWidth: CGFloat = 320
@@ -33,20 +34,34 @@ enum FlowsSettingsMetrics {
     static let linesPadding: CGFloat = 4
     static let switchColumn: CGFloat = 28
     static let rowMinHeight: CGFloat = 34
+    /// A closed line's name and its About under it: 18-point lines `gap: 1px`, the About on 17.
+    static let nameLineHeight: CGFloat = 18
+    static let aboutLineHeight: CGFloat = 17
+    static let aboutGap: CGFloat = 1
+    /// An open line inside a set keeps this off the group name above it.
+    static let openInSetTop: CGFloat = DesignTokens.Space.s4
     static let rowLeading: CGFloat = 10
     /// A switch and the gap after it: a nested line, and an open line's fields, start this further in.
     static let nestStep: CGFloat = switchColumn + DesignTokens.Space.s12
     static let fieldLabelWidth: CGFloat = 96
     static let selectWidth: CGFloat = 220
+    /// The list of a tool check's When, wide enough for what each choice means.
+    static let whenListWidth: CGFloat = 300
+    /// Between the fields of an open line; the line between its two groups has as much again
+    /// around it less this.
+    static let fieldGap: CGFloat = DesignTokens.Space.s8
+    static let fieldGroupRule: CGFloat = DesignTokens.Space.s4
     static let hintWidth: CGFloat = 540
     static let actionHeight: CGFloat = 24
     static let emptyPadding: CGFloat = 18
     static let emptyDash: [CGFloat] = [4, 3]
     static let setRowMinHeight: CGFloat = 36
     static let setIndent: CGFloat = DesignTokens.Space.s24
-    /// Between the dashed line of a set and its lines; the rows' own leading is less by as much, so
-    /// switches and titles stay where they were.
-    static let setRuleGap: CGFloat = DesignTokens.Space.s6
+    /// Between the dashed line of a set and its lines, where an open line's background starts.
+    ///
+    /// That is 10 before the line's switch: the rows' own leading and the group names' are less by
+    /// as much, so switches, titles and group names stay 26 and 50 right of the dashed line.
+    static let setRuleGap: CGFloat = DesignTokens.Space.s16
     /// A set's About under its name: lined up with the name, past the switch and the chevron.
     static let setAboutLeading: CGFloat =
         rowLeading + switchColumn + DesignTokens.Space.s12 + chevron
@@ -1041,7 +1056,7 @@ enum FlowDetailMenus {
                 id: "\(index)",
                 label: addition.label,
                 note: addition.group.name,
-                help: "An empty line in \(addition.group.name), open to fill in",
+                help: "An empty line under “\(addition.group.name)”, open to fill in",
                 startsSection: addition.startsSection
             )
         }

@@ -38,6 +38,16 @@ enum SettingsMetrics {
     static let menuMaxHeight: CGFloat = 320
     /// A narrow dropdown, such as Committed in Workspace settings, still opens a list this wide.
     static let menuMinWidth: CGFloat = 200
+    /// A dropdown choice with what it means under its label: `padding: 6px 10px`, `gap: 1px`, the
+    /// meaning 11.5 points.
+    static let menuDetailRowHeight: CGFloat = 46
+    static let menuDetailSize: Double = 11.5
+    static let menuDetailGap: CGFloat = 1
+    /// The shadow of menus and dropdown lists.
+    ///
+    /// From the board, `0 8px 24px #00000066`. Without it a list over an open flow line, of the
+    /// same colour, looks see-through.
+    static let menuShadow = SettingsShadow(color: RGBA(hex: 0x000000, alpha: 0.4), radius: 12, y: 8)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
     static let pathWidth: CGFloat = 480
@@ -66,6 +76,21 @@ enum SettingsMetrics {
 extension RGBA {
     /// The token as a SwiftUI colour.
     var color: Color { Color(nsColor: nsColor) }
+}
+
+/// A drop shadow under a floating view.
+struct SettingsShadow {
+    var color: RGBA
+    var radius: CGFloat
+    var y: CGFloat
+}
+
+extension View {
+    /// The shadow of a menu or a dropdown list.
+    func settingsMenuShadow() -> some View {
+        let shadow = SettingsMetrics.menuShadow
+        return self.shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+    }
 }
 
 /// Fonts of the Settings window, scaled by Appearance › Interface font size.
@@ -285,6 +310,8 @@ struct SettingsOption: Identifiable {
     var id: String
     var label: String
     var note: String?
+    /// What the choice means, under its label in the list.
+    var detail: String?
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
@@ -293,6 +320,8 @@ struct SettingsSelect: View {
     var selected: String
     var footnote: String?
     var width: CGFloat = SettingsMetrics.selectWidth
+    /// The width of the open list; `nil` for the field's, at least ``SettingsMetrics/menuMinWidth``.
+    var listWidth: CGFloat?
     var height: CGFloat = DesignTokens.Size.control
     /// 12.5-point text, as in the fields of a flow line.
     var compact = false
@@ -354,9 +383,22 @@ struct SettingsSelect: View {
                                         color: isOn ? Theme.Color.accentText.color : .clear,
                                         lineWidth: Icon.chevronDown.strokeWidth
                                     )
-                                Text(option.label).font(compact ? fonts.field : fonts.body)
-                                    .foregroundStyle(Theme.Color.textPrimary.color)
-                                    .lineLimit(1)
+                                VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
+                                    Text(option.label).font(compact ? fonts.field : fonts.body)
+                                        .foregroundStyle(Theme.Color.textPrimary.color)
+                                        .lineLimit(1)
+                                    if let detail = option.detail {
+                                        Text(detail)
+                                            .font(
+                                                fonts.font(
+                                                    DesignTokens.Text.caption,
+                                                    size: SettingsMetrics.menuDetailSize
+                                                )
+                                            )
+                                            .foregroundStyle(Theme.Color.textMuted.color)
+                                            .lineLimit(1)
+                                    }
+                                }
                                 Spacer(minLength: 0)
                                 if let note = option.note {
                                     Text(note)
@@ -365,7 +407,7 @@ struct SettingsSelect: View {
                                 }
                             }
                             .padding(.horizontal, DesignTokens.Space.s8)
-                            .frame(height: Metrics.menuRowHeight)
+                            .frame(height: Self.rowHeight(option))
                             .background(
                                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                                     .fill(isOn ? Theme.Color.surfaceSelected.color : Color.clear)
@@ -376,7 +418,7 @@ struct SettingsSelect: View {
                     }
                 }
             }
-            .frame(height: min(SettingsMetrics.menuMaxHeight, Metrics.menuRowHeight * CGFloat(options.count)))
+            .frame(height: min(SettingsMetrics.menuMaxHeight, options.map(Self.rowHeight).reduce(0, +)))
             if let footnote {
                 Text(footnote)
                     .font(fonts.small)
@@ -392,10 +434,15 @@ struct SettingsSelect: View {
             }
         }
         .padding(DesignTokens.Space.s6)
-        .frame(width: max(width, SettingsMetrics.menuMinWidth), alignment: .leading)
+        .frame(width: listWidth ?? max(width, SettingsMetrics.menuMinWidth), alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+        .settingsMenuShadow()
+    }
+
+    private static func rowHeight(_ option: SettingsOption) -> CGFloat {
+        option.detail == nil ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
     }
 }
 

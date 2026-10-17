@@ -16,7 +16,8 @@ import Foundation
 /// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
 /// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
 /// (its PreCompact hook open), settings-flows-skill (its release-notes skill folder open),
-/// settings-flows-command (its Worker's "when it finishes" command open),
+/// settings-flows-command (its Worker's "when it finishes" command open), settings-flows-check (its
+/// plan check before approving a plan open), settings-flows-when (that check's When menu shown),
 /// settings-flows-sets (Strict review with its Swift set expanded), settings-flows-set-open (that set
 /// open, its ⋯ menu shown), settings-flows-plugin (its team-conventions plugin expanded),
 /// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
@@ -283,14 +284,18 @@ final class AppScreensHarness {
         screens.openSettings(page: "flows")
         switch state {
         case "settings-flows-strict", "settings-flows-open", "settings-flows-hook", "settings-flows-skill",
-            "settings-flows-command":
+            "settings-flows-command", "settings-flows-check", "settings-flows-when":
             model.flowsPage.flow = "strict-review"
             let opened = [
                 "settings-flows-open": "reviewer", "settings-flows-hook": "precompact",
-                "settings-flows-command": "worker-done",
+                "settings-flows-command": "worker-done", "settings-flows-check": "plan-gate",
+                "settings-flows-when": "plan-gate",
             ]
             if let line = opened[state] ?? (state == "settings-flows-skill" ? "release-notes" : nil) {
                 model.flowsPage.open(line)
+            }
+            if state == "settings-flows-when" {
+                model.openMenu = "flows.select.When"
             }
         case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin":
             model.flowsPage.flow = "strict-review"

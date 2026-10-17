@@ -26,7 +26,7 @@ package enum FlowMCPTools {
     /// takes them.
     package static let lineFieldKeys = [
         "when", "name", "call-it-for", "model", "access", "role", "timing", "tools", "action", "condition",
-        "event", "matcher", "time-limit", "set",
+        "event", "matcher", "time-limit", "set", "about",
     ]
 
     private static let onlyWhenAsked =
@@ -74,8 +74,10 @@ package enum FlowMCPTools {
                     + "(condition always|files-changed, action command|reminder|hand-to, role for hand-to; "
                     + "text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
                     + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "
-                    + "role's set. Updating a line changes only the fields given; a new kind keeps the title, "
-                    + "switch and set." + setsNote + allowNote + onlyWhenAsked,
+                    + "role's set. `about`: one line on what the line does, shown under its name; required "
+                    + "when the line runs a command or a check (role-done, message-command, tool-check, "
+                    + "finish-check, raw-hook), \"\" to clear it. Updating a line changes only the fields given; "
+                    + "a new kind keeps the title, switch, set and about." + setsNote + allowNote + onlyWhenAsked,
                 inputSchema: lineSchema
             ),
             MCPTool(
@@ -176,6 +178,13 @@ package enum FlowMCPTools {
         properties["set"] = [
             "type": "string",
             "description": "The id of a set of the flow, as flow_get shows it; \"\" for none.",
+        ]
+        properties["about"] = [
+            "type": "string",
+            "description": .string(
+                "One line on what the line does, shown under its name. Required when the line runs a command "
+                    + "or a check: role-done, message-command, tool-check, finish-check, raw-hook."
+            ),
         ]
         return ["type": "object", "properties": .object(properties), "additionalProperties": false]
     }

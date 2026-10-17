@@ -13,13 +13,25 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     package var enabled: Bool
     /// The id of the ``FlowSet`` the line is in, `nil` for none; see ``Flow/setOf(_:)``.
     package var set: String?
+    /// One line on what the line does, shown under its name; empty for none.
+    ///
+    /// Not part of ``approvalText(inFlow:)``: like the title, it changes what the user reads, not what runs.
+    package var about: String
     package var kind: Kind
 
-    package init(id: String, title: String, enabled: Bool = true, set: String? = nil, kind: Kind) {
+    package init(
+        id: String,
+        title: String,
+        enabled: Bool = true,
+        set: String? = nil,
+        about: String = "",
+        kind: Kind
+    ) {
         self.id = id
         self.title = title
         self.enabled = enabled
         self.set = set
+        self.about = about
         self.kind = kind
     }
 

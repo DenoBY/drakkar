@@ -936,7 +936,8 @@ struct LiveClaudeTests {
         #expect(texts.contains { $0.contains("kind: rule") && $0.lowercased().contains("tabs") })
 
         let check = try await claude(
-            "Add a check to my Drakkar flow that runs `echo hi` before you finish each reply.",
+            "Add a check to my Drakkar flow that runs `echo hi` before you finish each reply; "
+                + "its about: Says hi before each reply.",
             in: fixture.parent.path,
             agent: fixture.agent,
             fixture: fixture
@@ -948,6 +949,7 @@ struct LiveClaudeTests {
         LiveClaude.report("20: check line \(line.map { FlowFile.serialize($0) } ?? "none")")
         LiveClaude.report("20: notices \(flows.notices.map(\.title))")
         let id = try #require(line?.id)
+        #expect(line?.about.isEmpty == false)
         #expect(flows.isAwaitingApproval(id, in: "default"))
         #expect(flows.notices.contains { $0.awaitsAllow && $0.line == id })
     }

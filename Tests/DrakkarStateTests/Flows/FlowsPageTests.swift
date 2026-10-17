@@ -34,7 +34,7 @@ struct FlowsPageTests {
         let roles = sections[1].rows
         #expect(roles.map(\.id) == ["reviewer", "worker", "worker-done", "orphan"])
         #expect(roles.map(\.isNested) == [false, false, true, false])
-        #expect(FlowsPage.title(of: roles[2]) == "↳ When it finishes: swift build")
+        #expect(FlowsPage.title(of: roles[2]) == "↳ When it finishes")
         #expect(FlowsPage.detail(of: roles[2].line, in: flow) == "if it fails, the Worker fixes it")
     }
 
@@ -54,8 +54,107 @@ struct FlowsPageTests {
             detail(.finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("t"))))
                 == "when files changed"
         )
-        #expect(detail(.toolCheck(FlowToolCheck(timing: .after, tools: "", action: .command("x")))) == "every tool")
-        #expect(detail(.messageCommand(FlowCommand(command: "git status --short"))) == "git status --short")
+        #expect(detail(.messageCommand(FlowCommand(command: "git status --short"))) == "")
+        #expect(detail(.skill(FlowSkill(name: "a", when: "Writing Swift", body: ""))) == "")
+        #expect(detail(.rule(text: "Be brief.")) == "")
+        #expect(detail(.rawHook(FlowRawHook(event: "PreCompact", handler: "{}"))) == "PreCompact")
+        #expect(
+            detail(.rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))) == "PreToolUse · Bash"
+        )
+    }
+
+    @Test("A tool check says when it acts in words, never its tools' code")
+    func toolMoments() {
+        let flow = Flow(slug: "f", name: "F")
+        func detail(_ timing: FlowToolCheck.Timing, _ tools: String) -> String {
+            let check = FlowToolCheck(timing: timing, tools: tools, action: .command("x"))
+            return FlowsPage.detail(of: FlowLine(id: "a", title: "A", kind: .toolCheck(check)), in: flow)
+        }
+        #expect(detail(.before, "ExitPlanMode") == "before approving a plan")
+        #expect(detail(.after, "Edit, Write") == "after editing files")
+        #expect(detail(.after, "Edit|Write") == "after editing files")
+        #expect(detail(.before, "Bash: git commit*") == "before running git commit*")
+        #expect(detail(.before, "Bash(git commit*)") == "before running git commit*")
+        #expect(detail(.before, "") == "before any tool")
+        #expect(detail(.afterFailure, "Bash") == "when running a command fails")
+        #expect(
+            FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x")
+                == "reading a file, searching files, editing files src/*, Custom x, mcp__x"
+        )
+    }
+
+    @Test("Under a line's name: its own About, a skill's first sentence of when, a role's of call-it-for, else nothing")
+    func abouts() {
+        var rule = FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief."))
+        #expect(FlowsPage.about(of: rule).isEmpty)
+        rule.about = "Keeps replies short"
+        #expect(FlowsPage.about(of: rule) == "Keeps replies short")
+        let skill = FlowLine(
+            id: "s",
+            title: "S",
+            kind: .skill(FlowSkill(name: "s", when: "Planning big work. Not for typos.", body: ""))
+        )
+        #expect(FlowsPage.about(of: skill) == "Planning big work")
+        let role = FlowLine(
+            id: "w",
+            title: "W",
+            kind: .role(FlowRole(callItFor: "Reviewing the diff.\nAlways.", instructions: ""))
+        )
+        #expect(FlowsPage.about(of: role) == "Reviewing the diff")
+        let command = FlowLine(id: "c", title: "C", kind: .messageCommand(FlowCommand(command: "date")))
+        #expect(FlowsPage.about(of: command).isEmpty)
+    }
+
+    @Test("Groups are named for the moment of claude's work")
+    func groupNames() {
+        #expect(
+            FlowGroup.allCases.map(\.title) == [
+                "AT SESSION START", "WHEN YOU SEND A MESSAGE", "WHEN CLAUDE SEES IT FITS", "CLAUDE HANDS WORK TO",
+                "WHEN CLAUDE USES A TOOL", "BEFORE CLAUDE SAYS DONE", "OTHER HOOKS",
+            ]
+        )
+    }
+
+    @Test("An open line's field words: one line under the field, the rest in its tooltip")
+    func fieldWords() {
+        let flow = Flow(slug: "f", name: "F", lines: [Self.role("worker", "Worker")])
+        func check(_ timing: FlowToolCheck.Timing, _ tools: String, _ action: FlowCheckAction = .command("x"))
+            -> FlowLine
+        {
+            FlowLine(id: "a", title: "A", kind: .toolCheck(FlowToolCheck(timing: timing, tools: tools, action: action)))
+        }
+        #expect(
+            FlowsPage.words(for: .tools, of: check(.before, "ExitPlanMode"), in: flow).hint
+                == "Approving a plan · empty — every tool"
+        )
+        #expect(FlowsPage.words(for: .tools, of: check(.before, ""), in: flow).hint == "Every tool")
+        #expect(
+            FlowsPage.words(for: .command, of: check(.after, "Edit"), in: flow).hint
+                == "$FILE is the edited file. If it fails, claude sees what it printed."
+        )
+        #expect(
+            FlowsPage.words(for: .reminder, of: check(.before, "Bash", .reminder("r")), in: flow).hint
+                == "Claude gets this before using the tool; nothing is stopped."
+        )
+        let done = Self.done("worker-done", role: "worker")
+        #expect(
+            FlowsPage.words(for: .command, of: done, in: flow).hint
+                == "If it fails, the Worker gets the output and keeps working."
+        )
+        #expect(FlowsPage.words(for: .timeLimit, of: done, in: flow).hint == "Stopped after this; counts as a failure.")
+        let message = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "date")))
+        #expect(
+            FlowsPage.words(for: .timeLimit, of: message, in: flow).hint
+                == "Stopped after this; claude is told it timed out."
+        )
+        #expect(FlowsPage.words(for: .set, of: message, in: flow).hint == nil)
+        #expect(FlowsPage.timingChoices(for: .command("x")).map(\.label) == ["Before", "After", "After a failure"])
+        #expect(
+            FlowsPage.timingChoices(for: .reminder("x")).map(\.detail) == [
+                "claude gets it before using the tool", "claude gets it once the tool is done",
+                "claude gets it when the tool failed",
+            ]
+        )
     }
 
     @Test("+ Add opens an empty line in its group; saving names its file after the title, unique in the flow")
