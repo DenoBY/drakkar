@@ -135,12 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updates = updates
         coordinator.start()
         followDockBadge(store)
-        // Before the store loads Settings: the terminals restored with the windows must start with
-        // the user's cursor and fonts, and the shell features they launch with stay with them.
-        screens.start()
         let launchDirectory = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
         Task {
-            await store.start(launchDirectory: launchDirectory)
+            // The terminals restored with the windows must start with the user's cursor and fonts,
+            // and the shell features they launch with stay with them; `start()` applies them at once.
+            await store.start(launchDirectory: launchDirectory, settingsLoaded: { screens.start() })
             updates.start()
         }
         NSApp.activate()

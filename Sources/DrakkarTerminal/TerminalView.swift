@@ -27,6 +27,7 @@ package final class TerminalView: NSView {
     private var pendingText: [(text: String, submit: Bool)] = []
     /// Set when libghostty refused the surface; the view tries once more when it is put in a window again.
     private var surfaceFailed = false
+    private static let pendingTextLimit = 16
     private var eventMonitor: Any?
     private var cursor = NSCursor.iBeam
     private var reportedVisible: Bool?
@@ -106,8 +107,13 @@ package final class TerminalView: NSView {
     ///   - submit: Press Return after the text, e.g. to send a prompt to claude.
     package func sendText(_ text: String, submit: Bool = false) {
         guard let surface else {
-            // Nothing would ever deliver it to a surface that failed.
-            if !surfaceFailed { pendingText.append((text, submit)) }
+            // Kept across a refused surface, which is tried again in the next window; the cap keeps a
+            // pane that never gets one from collecting every prompt sent to it.
+            if pendingText.count < Self.pendingTextLimit {
+                pendingText.append((text, submit))
+            } else {
+                Self.log.error("Text for a terminal without a surface dropped")
+            }
             return
         }
         if !text.isEmpty {
@@ -215,7 +221,6 @@ package final class TerminalView: NSView {
             // Retrying on every resize would only repeat the failure.
             Self.log.error("ghostty_surface_new failed")
             surfaceFailed = true
-            pendingText = []
             return
         }
         self.surface = surface
@@ -273,6 +278,8 @@ package final class TerminalView: NSView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
         center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
+        center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
     }
 
     override package func viewDidMoveToWindow() {
@@ -292,6 +299,9 @@ package final class TerminalView: NSView {
                 name: NSWindow.didChangeScreenNotification,
                 object: window
             )
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                center.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: window)
+            }
         }
         updateSurfaceSize()
         updateDisplay()
@@ -329,6 +339,10 @@ package final class TerminalView: NSView {
         updateDisplay()
         // The new screen may have another scale factor.
         viewDidChangeBackingProperties()
+    }
+
+    @objc private func windowKeyChanged() {
+        updateSecureInput()
     }
 
     override package func becomeFirstResponder() -> Bool {
@@ -382,8 +396,10 @@ package final class TerminalView: NSView {
         }
     }
 
+    // `focused` is first responder in its own window, which may not be the one typed into.
     private func updateSecureInput() {
-        app.secureInput.update(ObjectIdentifier(self), prompting: passwordPrompt, focused: focused)
+        let typedInto = focused && window?.isKeyWindow == true
+        app.secureInput.update(ObjectIdentifier(self), prompting: passwordPrompt, focused: typedInto)
     }
 
     private func remember(_ event: TerminalEvent) {

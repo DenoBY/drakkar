@@ -147,10 +147,14 @@ package final class AppStore {
 
     /// Loads settings, starts the hook server, restores the saved windows.
     ///
-    /// - Parameter launchDirectory: The working directory the app was started in; on a first launch
-    ///   a repository there opens as the first project.
-    package func start(launchDirectory: URL?) async {
+    /// - Parameters:
+    ///   - launchDirectory: The working directory the app was started in; on a first launch a
+    ///     repository there opens as the first project.
+    ///   - settingsLoaded: Runs as soon as ``settings`` holds the saved ones, before any window is
+    ///     restored, e.g. so restored terminals start with them.
+    package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
         settings = await services.settings.load()
+        settingsLoaded()
         launcher = Task { [services, flows] in await Self.makeLauncher(services, flows: flows) }
         await flows.start()
         await services.hookServer.provideSessionContext { [weak self] agentID, event in

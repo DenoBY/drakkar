@@ -6,7 +6,8 @@ package protocol FileReader: Sendable {
     func read(_ file: URL, limit: Int) async -> Data?
 }
 
-/// `FileReader` on `FileHandle`, off the caller's actor.
+/// `FileReader` on `FileHandle`, off the caller's actor; it also reads whole files for the
+/// composition root.
 package struct SystemFileReader: FileReader {
     package init() {}
 
@@ -21,6 +22,7 @@ package struct SystemFileReader: FileReader {
             return nil
         }
     }
+
     /// Returns the whole of `file`, `nil` when there is none.
     ///
     /// - Throws: The read error of a file that is there but cannot be read.

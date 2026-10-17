@@ -87,7 +87,9 @@ package struct TerminalConfiguration: Sendable, Hashable {
             // key to close the window" text; the app reports the exit itself instead.
             "abnormal-command-exit-runtime = 0",
             // No approved dialog exists for clipboard prompts: programs may write the
-            // clipboard but never read it, and multi-line pastes are not confirmed.
+            // clipboard but never read it, and multi-line pastes are not confirmed. This is Ghostty's
+            // default minus paste protection, and an open risk until a confirmation is designed: text
+            // a program wrote with OSC 52 runs its lines when pasted where bracketed paste is off.
             "clipboard-read = deny",
             "clipboard-write = allow",
             "clipboard-paste-protection = false",
