@@ -89,6 +89,14 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         await current?.stop()
         sink.yield(.state(Self.key, .failed(reason: "exited")))
     }
+
+    /// Kills the running server, which reports the exit twice with different reasons, as its
+    /// readiness watch and its connection can.
+    func crashTwice() async {
+        await current?.stop()
+        sink.yield(.state(Self.key, .failed(reason: "exited")))
+        sink.yield(.state(Self.key, .failed(reason: "language server exited\nTraceback")))
+    }
 }
 
 @MainActor
@@ -205,6 +213,40 @@ struct StoppedServerTests {
         await servers.crash()
         #expect(await eventually { servers.sessions.withLock { $0.count } == ServerCrashes.limit + 2 })
         #expect(await eventually { document.languageStatus == .ready("pyright") })
+    }
+
+    @Test("Typing, showing a tab or Go to definition do not cut the pause after a crash short")
+    func requestsWaitForThePause() async throws {
+        let (store, first) = await openReady(restartPause: .seconds(1))
+        let project = try #require(store.project)
+        files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
+        let second = store.open("b.py", in: project.main.path)
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        await servers.crash()
+        #expect(await eventually { second.languageStatus == .starting("pyright") })
+        store.edited(second, text: "y = 2\n")
+        store.activate(first)
+        await store.goToDefinition(in: first, at: BufferPosition(line: 0, column: 0), quietly: true)
+        try await Task.sleep(for: FilesStore.syncDelay * 3)
+        #expect(servers.sessions.withLock { $0.count } == 1)
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
+        #expect(await eventually { first.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(servers.sessions.withLock { $0.count } == 2)
+    }
+
+    @Test("A server that reports its exit twice counts one crash")
+    func oneCrashPerProcess() async {
+        let (store, document) = await openReady()
+        // Twice the reports of three crashes would pass the limit of five; three crashes do not.
+        for crash in 1...3 {
+            #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
+            #expect(await eventually { document.languageStatus == .ready("pyright") })
+            await servers.crashTwice()
+        }
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 4 })
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        withExtendedLifetime(store) {}
     }
 
     @Test("No restart once the project's servers stop")

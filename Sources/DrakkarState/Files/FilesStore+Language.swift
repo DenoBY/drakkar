@@ -31,6 +31,12 @@ extension FilesStore {
     /// Pause in typing before the server hears about the new text.
     static let syncDelay = Duration.milliseconds(150)
 
+    /// Language servers a project runs at once; the status bar names it for a server the pool stopped.
+    package static var maximumServers: Int { LanguageServerPool.maximumServers }
+
+    /// Crashes within three minutes after which a server is no longer started by itself.
+    package static var crashLimit: Int { ServerCrashes.limit }
+
     private var servers: any LanguageServerProvider {
         if let languageServers { return languageServers }
         let root = project?.project.root ?? copyPath
@@ -114,13 +120,14 @@ extension FilesStore {
     ///
     /// The pool stops the least recently used server when it starts a fifth, and a stopped server
     /// stays bound to its tabs until they ask again: the file is then opened on a new server. A
-    /// crash is followed by a restart of its own (``serverCrashed(_:reason:)``); a server that
-    /// failed to start starts again only on `restartingFailed`, from the user's own action
-    /// (showing the tab, Go to definition): restarting it on typing would respawn a failing
-    /// server on every key.
+    /// crash is followed by a restart of its own after a pause (``serverCrashed(_:reason:)``), which
+    /// no request cuts short; a server that failed to start starts again only on
+    /// `restartingFailed`, from the user's own action (showing the tab, Go to definition):
+    /// restarting it on typing would respawn a failing server on every key.
     func liveServer(of document: EditorDocument, restartingFailed: Bool = false) async -> DocumentServer? {
         // Only the user's click on the status starts a server that crashed too often.
         if case .crashedRepeatedly = document.languageStatus { return nil }
+        if let key = document.server?.key, serverRestarts[key] != nil { return nil }
         let failed: Bool
         if case .failed = document.languageStatus { failed = true } else { failed = false }
         guard let server = document.server else {
@@ -225,6 +232,7 @@ extension FilesStore {
         languageEventsTask?.cancel()
         serverRestarts.values.forEach { $0.cancel() }
         serverRestarts = [:]
+        crashedSessions = [:]
         await languageServers?.stopAll()
     }
 
@@ -422,7 +430,11 @@ extension FilesStore {
     /// starts it (`Editor.dc.html`, "перезапуск после падения").
     private func serverCrashed(_ key: LanguageServerKey, reason: String) {
         let documents = tabs.filter { $0.server?.key == key }
-        guard let name = documents.first?.server?.name else { return }
+        guard let server = documents.first?.server else { return }
+        let name = server.name
+        let session = server.session as AnyObject
+        guard crashedSessions[key] !== session else { return }
+        crashedSessions[key] = session
         guard let pause = serverCrashes.record(key, at: .now, firstPause: filesServices.serverRestartPause) else {
             serverRestarts.removeValue(forKey: key)?.cancel()
             let line = Self.lastLine(of: reason)

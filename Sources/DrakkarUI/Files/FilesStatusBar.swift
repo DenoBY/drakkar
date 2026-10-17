@@ -318,11 +318,11 @@ private final class ServerStatus: FlippedView {
         case .stoppedByPool(let name):
             dot.color = Theme.Color.textFaint
             label.stringValue = "\(name) · stopped"
-            hint = "Stopped to save memory: at most 4 servers run. Click to start."
+            hint = "Stopped to save memory: at most \(FilesStore.maximumServers) servers run. Click to start."
         case .crashedRepeatedly(let name, let reason):
             dot.color = Theme.Color.statusError
             label.color = Theme.Color.statusError
-            label.stringValue = "\(name) crashed 5 times · Click to restart"
+            label.stringValue = "\(name) crashed \(FilesStore.crashLimit) times · Click to restart"
             hint = reason + " · click to start it again"
         }
         updateToolTip()
