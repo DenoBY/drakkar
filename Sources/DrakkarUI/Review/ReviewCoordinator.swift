@@ -326,15 +326,27 @@ private final class Presenter {
                 detail: (isDraft ? "Draft · " : "") + "\(remote) → \(base)",
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
-        case .merged(let name, let target, let commits, let files, let deleted, let stash):
+        case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo):
             width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
+            // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
+            // "Undo после Merge с удалением"); the merge stays.
+            let undoLink = undo.map { undo in
+                NoticeLink("Undo") { [weak store] in
+                    Task { await store?.undoDelete(undo) }
+                }
+            }
+            let gitLog = NoticeLink("View in Git log") { [weak project] in
+                project?.isGitLogOpen = true
+            }
             view = NoticeView(
                 dot: .done,
                 title: "Merged \(name) into \(target)",
                 detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, stash: stash),
-                actionTitle: "View in Git log"
-            ) { [weak project] in
-                project?.isGitLogOpen = true
+                links: (undoLink.map { [$0] } ?? []) + [gitLog]
+            )
+            if undo != nil {
+                view.pausesOnHover = true
+                lifetime = ReviewMetrics.undoNoticeLifetime
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)

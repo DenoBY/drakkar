@@ -331,13 +331,17 @@ extension ReviewStore {
             notice = .deleted(title: title, detail: detail + kept, teardownFailed: teardownFailed, undo: undo)
             return
         }
+        // The folders went to the trash as with Delete: its Undo moves over to the merged notice.
+        var undo: DeleteUndo?
+        if deleted, case .deleted(_, _, _, let trashed)? = notice { undo = trashed }
         notice = .merged(
             name: facts.workspace.name,
             target: facts.into.name,
             commits: facts.commits.count,
             files: facts.fileCount,
             workspaceDeleted: deleted,
-            stash: stash
+            stash: stash,
+            undo: undo
         )
     }
 
