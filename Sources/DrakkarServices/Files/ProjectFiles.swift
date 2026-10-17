@@ -70,6 +70,11 @@ package struct TextSearchRequest: Sendable, Hashable {
 package enum DiskSnapshot: Sendable, Hashable {
     case missing
     case bytes(Data)
+    /// The file is larger than the reader takes: only its size was looked at, its bytes were not read.
+    case tooLarge(bytes: Int)
+
+    /// Bytes a snapshot reads at most by default: the editor opens nothing larger.
+    package static let largestRead = 8 * 1024 * 1024
 }
 
 /// How a conditional write ended.
@@ -114,15 +119,17 @@ package protocol ProjectFiles: Sendable {
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but its size cannot be read.
     func size(of file: URL) async throws -> Int?
-    /// Reads what is on disk now: the bytes, or that the file is missing.
+    /// Reads what is on disk now: the bytes, that the file is missing, or only its size when it is
+    /// larger than `limit`, as a dump of gigabytes would be.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but cannot be read.
-    func snapshot(_ file: URL) async throws -> DiskSnapshot
+    func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot
     /// Replaces a file's bytes atomically if the disk still holds what the caller last saw.
     ///
     /// Reading, comparing and replacing run together, so another program's write between the
     /// caller's read and this call is reported instead of overwritten. A symlink is followed:
-    /// its target is replaced and keeps its permissions.
+    /// its target is replaced and keeps its permissions. A file grown past what was expected and
+    /// past ``DiskSnapshot/largestRead`` is reported by its size, never read and never replaced.
     /// - Parameters:
     ///   - data: The new bytes.
     ///   - file: The file.
@@ -300,8 +307,8 @@ package struct SystemProjectFiles: ProjectFiles {
     }
 
     @concurrent
-    package func snapshot(_ file: URL) async throws -> DiskSnapshot {
-        try Self.snapshot(Self.target(of: file))
+    package func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
+        try Self.snapshot(Self.target(of: file), readingAtMost: limit)
     }
 
     @concurrent
@@ -310,7 +317,10 @@ package struct SystemProjectFiles: ProjectFiles {
     {
         // Writing to the link's own path would replace the link with a regular file.
         let target = try Self.target(of: file)
-        let current = try Self.snapshot(target)
+        let expectedBytes = if case .bytes(let data) = expected { data.count } else { 0 }
+        let current = try Self.snapshot(target, readingAtMost: max(DiskSnapshot.largestRead, expectedBytes))
+        // A file only measured cannot be compared, so it is never written over.
+        if case .tooLarge = current { return .changed(current) }
         guard current == expected else { return .changed(current) }
         let path = target.path(percentEncoded: false)
         let permissions = try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
@@ -375,10 +385,14 @@ package struct SystemProjectFiles: ProjectFiles {
         throw ProjectFilesError.failed("\(file.lastPathComponent) is a loop of symbolic links")
     }
 
-    private static func snapshot(_ file: URL) throws -> DiskSnapshot {
+    private static func snapshot(_ file: URL, readingAtMost limit: Int) throws -> DiskSnapshot {
         do {
-            return .bytes(try Data(contentsOf: file))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+            if let size = (attributes[.size] as? NSNumber)?.intValue, size > limit { return .tooLarge(bytes: size) }
+            let data = try Data(contentsOf: file)
+            // The file may have grown between the look at its size and the read.
+            return data.count > limit ? .tooLarge(bytes: data.count) : .bytes(data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return .missing
         } catch {
             throw ProjectFilesError.failed(error.localizedDescription)

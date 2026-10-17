@@ -110,10 +110,11 @@ package final class EditorDocument: Identifiable {
         if self.reveal == reveal { self.reveal = nil }
     }
 
-    func replace(with text: String) {
+    /// Puts `text` in the editor; only the user's own Take and Apply are `undoable`.
+    func replace(with text: String, undoable: Bool = false) {
         replacementCount += 1
         buffer = text
-        replacement = TextReplacement(id: replacementCount, text: text)
+        replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
     }
 
     func show(_ place: TextReveal.Place) {
@@ -126,6 +127,9 @@ package final class EditorDocument: Identifiable {
 package struct TextReplacement: Sendable, Hashable {
     package var id: Int
     package var text: String
+    /// True for the user's Take and Apply, one undo step; a reload from disk is none, as undoing it
+    /// would put the old text back and autosave would write it over the agent's edit.
+    package var isUndoable = false
 }
 
 /// A place the editor selects and scrolls to.

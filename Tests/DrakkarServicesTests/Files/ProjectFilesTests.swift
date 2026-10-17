@@ -113,6 +113,25 @@ struct ProjectFilesTests {
         #expect(SystemProjectFiles.pathspecs(folder: "a[1]*", mask: "*.md") == [#":(top,glob)a\[1\]\*/**/*.md"#])
     }
 
+    @Test("A file past the limit is measured, not read, and a write never replaces it")
+    func tooLarge() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("a.txt", "twelve bytes")
+        let file = folder.url.appending(path: "a.txt")
+        #expect(try await files.snapshot(file, readingAtMost: 4) == .tooLarge(bytes: 12))
+        #expect(try await files.snapshot(file, readingAtMost: 12) == .bytes(Data("twelve bytes".utf8)))
+        try folder.write("a.txt", String(repeating: "x", count: DiskSnapshot.largestRead + 1))
+        let outcome = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("x".utf8)))
+        #expect(outcome == .changed(.tooLarge(bytes: DiskSnapshot.largestRead + 1)))
+        let again = try await files.write(
+            Data("mine\n".utf8),
+            to: file,
+            ifUnchangedFrom: .tooLarge(bytes: DiskSnapshot.largestRead + 1)
+        )
+        #expect(again == .changed(.tooLarge(bytes: DiskSnapshot.largestRead + 1)))
+        #expect(folder.read("a.txt")?.count == DiskSnapshot.largestRead + 1)
+    }
+
     @Test("A write refuses when the disk changed or the file is gone, and says what is there")
     func conditionalWrite() async throws {
         let folder = try await TempRepository(initialise: false)
@@ -122,7 +141,7 @@ struct ProjectFilesTests {
         #expect(refused == .changed(.bytes(Data("agent\n".utf8))))
         #expect(folder.read("a.txt") == "agent\n")
         try FileManager.default.removeItem(at: file)
-        #expect(try await files.snapshot(file) == .missing)
+        #expect(try await files.snapshot(file, readingAtMost: DiskSnapshot.largestRead) == .missing)
         let gone = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("agent\n".utf8)))
         #expect(gone == .changed(.missing))
         #expect(!folder.exists("a.txt"))
@@ -166,7 +185,7 @@ struct ProjectFilesTests {
             atPath: link.path(percentEncoded: false),
             withDestinationPath: "real/config.txt"
         )
-        #expect(try await files.snapshot(link) == .missing)
+        #expect(try await files.snapshot(link, readingAtMost: DiskSnapshot.largestRead) == .missing)
         let outcome = try await files.write(Data("mine\n".utf8), to: link, ifUnchangedFrom: .missing)
         #expect(outcome == .written)
         let type = try FileManager.default.attributesOfItem(atPath: link.path(percentEncoded: false))[.type]

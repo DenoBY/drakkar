@@ -87,7 +87,8 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
 
     /// Sizes reported instead of the bytes held, by absolute path.
     let reportedSizes = Mutex<[String: Int]>([:])
-    let snapshots = Mutex(0)
+    /// Snapshots that came back with bytes.
+    let bytesRead = Mutex(0)
 
     func size(of file: URL) async throws -> Int? {
         let path = file.path(percentEncoded: false)
@@ -95,9 +96,12 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return contents.withLock { $0[path]?.count }
     }
 
-    func snapshot(_ file: URL) async throws -> DiskSnapshot {
-        snapshots.withLock { $0 += 1 }
-        return contents.withLock { $0[file.path(percentEncoded: false)] }.map(DiskSnapshot.bytes) ?? .missing
+    func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
+        let path = file.path(percentEncoded: false)
+        if let size = reportedSizes.withLock({ $0[path] }), size > limit { return .tooLarge(bytes: size) }
+        guard let data = contents.withLock({ $0[path] }) else { return .missing }
+        bytesRead.withLock { $0 += 1 }
+        return .bytes(data)
     }
 
     func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
@@ -218,7 +222,25 @@ struct FilesStoreTests {
             return
         }
         #expect(reason.hasPrefix("dump.sql is too large to edit"))
-        #expect(files.snapshots.withLock { $0 } == 0)
+        #expect(files.bytesRead.withLock { $0 } == 0)
+    }
+
+    @Test("An open file grown too large raises the banner once, by its size, without its bytes")
+    func grownTooLarge() async {
+        let (store, project) = await makeStore()
+        let file = url(project, "dump.sql")
+        files.put(file, "x\n")
+        let document = store.open("dump.sql", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        files.reportedSizes.withLock { $0[file.path(percentEncoded: false)] = 4 << 30 }
+        let reads = files.bytesRead.withLock { $0 }
+        await store.checkDisk(document)
+        let conflict = document.conflict
+        #expect(conflict?.snapshot == .tooLarge(bytes: 4 << 30))
+        #expect(conflict?.kind.isUnreadable == true)
+        await store.checkDisk(document)
+        #expect(document.conflict == conflict)
+        #expect(files.bytesRead.withLock { $0 } == reads)
     }
 
     @Test("A change on disk reloads a clean tab and raises the banner over unsaved edits")
@@ -527,7 +549,7 @@ struct FilesStoreTests {
         #expect(document.buffer == "base\n")
         store.edited(document, text: "mine\n")
         await store.save(document)
-        #expect(try await files.snapshot(url(project, "a.py")) == .bytes(binary))
+        #expect(try await files.snapshot(url(project, "a.py"), readingAtMost: .max) == .bytes(binary))
     }
 
     @Test("Closing a dirty tab saves first; a tab at the banner or with a failed save stays open")

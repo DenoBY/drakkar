@@ -1,3 +1,4 @@
+import DrakkarServices
 import Foundation
 
 /// How a text file is stored, so it is written back the way it was read.
@@ -39,7 +40,7 @@ package nonisolated struct TextFormat: Sendable, Hashable {
     }
 
     /// Files above this size are not opened: the editor and highlighter are not built for them.
-    package static let maximumBytes = 8 * 1024 * 1024
+    package static let maximumBytes = DiskSnapshot.largestRead
 
     /// Decodes file bytes for the editor: line feeds only, without the byte order mark.
     ///

@@ -128,6 +128,20 @@ struct StoppedServerTests {
         #expect(document.languageStatus == .ready("pyright"))
     }
 
+    @Test("A reload from disk does not bring back a stopped server; typing does")
+    func reloadLeavesStoppedServer() async {
+        let (store, document) = await openReady()
+        await servers.evict()
+        #expect(await eventually { document.languageStatus == .none })
+        files.put(document.url, "x = 2\n")
+        await store.checkDisk(document)
+        #expect(document.buffer == "x = 2\n")
+        try? await Task.sleep(for: FilesStore.syncDelay * 3)
+        #expect(servers.sessions.withLock { $0.count } == 1)
+        store.edited(document, text: "x = 3\n")
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
+    }
+
     @Test("Requests count as use of the server")
     func requestsMarkUse() async {
         let (store, document) = await openReady()

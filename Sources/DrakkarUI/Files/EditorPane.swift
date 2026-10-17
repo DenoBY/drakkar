@@ -128,11 +128,13 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
                 storage.replaceCharacters(in: whole, with: replacement.text)
                 codeView.didChangeText()
             }
-            // A reload from disk, Take and Apply are not undo steps: undoing one would put the old
-            // text back and the next autosave would write it over the agent's edit. The steps
-            // before it point into the old text, so they go too.
-            codeView.breakUndoCoalescing()
-            undo.removeAllActions()
+            // Take and Apply are one undo step. A reload of a clean buffer is none:
+            // undoing it would put the old text back and the next autosave would write it over the
+            // agent's edit. The steps before it point into the old text, so they go too.
+            if !replacement.isUndoable {
+                codeView.breakUndoCoalescing()
+                undo.removeAllActions()
+            }
         } else if !loaded {
             storage.setAttributedString(
                 NSAttributedString(string: replacement.text, attributes: CodeTextView.baseAttributes)

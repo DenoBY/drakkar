@@ -133,14 +133,28 @@ extension FilesStore {
         return document.server
     }
 
-    func textChanged(_ document: EditorDocument) {
+    /// The file's server while it runs, never a new one.
+    func runningServer(of document: EditorDocument) async -> DocumentServer? {
+        guard let server = document.server, await server.session.isAlive() else { return nil }
+        return server
+    }
+
+    /// Sends the new text to the file's server after a pause.
+    ///
+    /// - Parameters:
+    ///   - document: The tab whose text changed.
+    ///   - startingServer: True for typing, which brings back a server the pool stopped; false for
+    ///     text from disk, Take and Apply, which only reach a running one: a reload in a tab of
+    ///     every language would start and stop servers around the pool.
+    func textChanged(_ document: EditorDocument, startingServer: Bool = true) {
         guard document.server != nil else { return }
         document.syncTask?.cancel()
         document.syncTask = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.syncDelay)
-            guard !Task.isCancelled, let self, let document,
-                let server = await self.liveServer(of: document)
-            else { return }
+            guard !Task.isCancelled, let self, let document else { return }
+            let server =
+                startingServer ? await self.liveServer(of: document) : await self.runningServer(of: document)
+            guard let server else { return }
             do {
                 try await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
             } catch {
@@ -150,7 +164,7 @@ extension FilesStore {
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
-        guard let server = await liveServer(of: document) else { return }
+        guard let server = await runningServer(of: document) else { return }
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
         // text it saved.
@@ -369,14 +383,22 @@ extension FilesStore {
     }
 
     /// Takes Ready off the tabs of a stopped server; the next request takes a new server.
+    ///
+    /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
     private func serverStopped(_ key: LanguageServerKey) {
         for document in tabs where document.server?.key == key {
             guard let server = document.server else { continue }
+            let status = document.languageStatus
+            switch status {
+            case .failed, .starting: continue
+            default: break
+            }
             Task {
-                // Re-check after await: a request may have bound a new server with the same key.
-                guard await !server.session.isAlive(), document.server?.id == server.id else { return }
-                // A failure keeps its reason.
-                if case .failed = document.languageStatus { return }
+                // Re-check after await: a request may have bound a new server with the same key, and
+                // its start may have moved the status on.
+                guard await !server.session.isAlive(), document.server?.id == server.id,
+                    document.languageStatus == status
+                else { return }
                 document.languageStatus = .none
             }
         }
