@@ -8,8 +8,6 @@ package struct BranchNameCheck: Sendable, Hashable {
     /// How the message is coloured and whether Create works.
     package enum Tone: Sendable, Hashable {
         case fine
-        /// Create works, but the name is unusual.
-        case warning
         /// Create is off.
         case error
     }
@@ -20,27 +18,20 @@ package struct BranchNameCheck: Sendable, Hashable {
     /// What a plain branch is for, shown under a usable name.
     static let plainBranch = "Plain branch in your main checkout. For an agent, use New workspace."
 
-    /// Checks `name` the way `git check-ref-format --branch` does, against existing branches and
-    /// the workspaces' branch prefix.
+    /// Checks `name` the way `git check-ref-format --branch` does and against existing branches.
+    ///
+    /// No prefix is reserved: base lists tell busy branches by where they are checked out.
     ///
     /// - Parameters:
     ///   - name: The typed name, trimmed.
     ///   - existing: Local branch names.
-    ///   - workspacePrefix: Prefix of workspace branches, `worktree-` by default.
     /// - Returns: The tone and the sentence under the field.
-    package static func check(_ name: String, existing: Set<String>, workspacePrefix: String) -> BranchNameCheck {
+    package static func check(_ name: String, existing: Set<String>) -> BranchNameCheck {
         if name.isEmpty { return BranchNameCheck(tone: .fine, message: plainBranch) }
         if !isValid(name) {
             return BranchNameCheck(tone: .error, message: "Not a valid branch name: no spaces, ~ ^ : ? * [ \\ or “..”.")
         }
         if existing.contains(name) { return BranchNameCheck(tone: .error, message: "Branch \(name) already exists.") }
-        if !workspacePrefix.isEmpty, name.hasPrefix(workspacePrefix) {
-            return BranchNameCheck(
-                tone: .warning,
-                message:
-                    "\(workspacePrefix)* names belong to workspaces. This one is a plain branch here, with no workspace."
-            )
-        }
         return BranchNameCheck(tone: .fine, message: plainBranch)
     }
 
@@ -142,8 +133,7 @@ package final class NewBranchStore {
     }
 
     private func recheck() {
-        let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
-        check = BranchNameCheck.check(name, existing: existing, workspacePrefix: prefix)
+        check = BranchNameCheck.check(name, existing: existing)
     }
 
     /// Creates the branch and switches to it when ``checkout`` is on.
