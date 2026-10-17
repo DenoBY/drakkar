@@ -41,6 +41,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var notes: [DiffLineID: LineNote] = [:]
     private var noteViews: [DiffLineID: NSView] = [:]
     private var editing: Editing?
+    /// The file clicked in CHANGED FILES: its draft takes the keyboard when it opens again.
+    private var draftKeyboardPath: String?
 
     /// The note being written in the file at `path` and where it is: its line, its saved note, the text
     /// of the row clicked and the picked rows of a new note on a range.
@@ -74,7 +76,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.onSelect = { [weak self] path in
             guard let self else { return }
             // Picking the file shown again keeps the note being written.
-            if path != shownSelection?.file.path { closeEditor() }
+            let isOtherFile = path != shownSelection?.file.path
+            if isOtherFile { closeEditor() }
+            draftKeyboardPath = isOtherFile && fileList.selectedByClick ? path : nil
             store.select(path)
         }
         fileList.onEnterDiff = { [weak self] in
@@ -550,8 +554,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         Set(store.notes(inFile: path).filter { $0.id != edited?.id }.map(lineID))
     }
 
-    /// Opens the draft of a file shown again on its line with its text; the keyboard stays where it is.
+    /// Opens the draft of a file shown again on its line with its text.
+    ///
+    /// The draft takes the keyboard, caret at the end, when the file was clicked or the diff had the
+    /// keyboard: the user came back to write. Arrows in CHANGED FILES only pass by, so the keyboard
+    /// stays in the list.
     private func reopenDraft(inFile path: String) {
+        let takesKeyboard = draftKeyboardPath == path || diffView.hasKeyboard
+        draftKeyboardPath = nil
         guard let draft = store.draft(inFile: path), let document = diffView.document else { return }
         let noted = notedLines(inFile: path, besides: draft.place.note)
         let editing = Editing(path: path, place: document.settle(draft.place, notedLines: noted))
@@ -559,6 +569,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         // The file comes back with its folds closed and maybe in Final: the editor must show.
         _ = showLine(editing.line, leavingFinal: true)
         keepDraft()
+        // After the click is done: the list takes the keyboard once it has reported the file.
+        if takesKeyboard { DispatchQueue.main.async { [weak self] in _ = self?.focusDraft() } }
     }
 
     /// Keeps the note being written on its code after the file was read again (``DiffDocument/settle(_:notedLines:)``).

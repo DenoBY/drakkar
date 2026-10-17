@@ -20,7 +20,7 @@ import os
 /// ReviewNavigation board: linetree
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), drafts (a note draft left in
-/// tests/test_daemon.py), draftback (that file shown again, its editor back); the Review mode itself:
+/// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
 /// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
@@ -393,7 +393,12 @@ final class ReviewHarness {
         let place = NoteDraft.Place(line: 10, onRemovedLine: false, rowText: row)
         let text = "Check the session id too, not only that reattach returned"
         reviewStore.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
-        if state == "draftback" { reviewStore.select("tests/test_daemon.py") }
+        guard state == "draftback" else { return }
+        // Coming back from the diff, as with a click on the file: the editor takes the keyboard.
+        if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+            views(of: DiffView.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }?.takeKeyboard()
+        }
+        reviewStore.select("tests/test_daemon.py")
     }
 
     /// The board's notes on fix-reattach.
