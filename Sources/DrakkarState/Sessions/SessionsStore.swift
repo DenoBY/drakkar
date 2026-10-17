@@ -250,6 +250,10 @@ package final class SessionsStore {
     /// A session missing from a list is no proof by itself: the folders of another scope, as after
     /// a move of the workspaces' location, do not hold it. An empty list is none either: an
     /// unreadable `~/.claude` lists nothing, and would erase every star.
+    ///
+    /// A star whose transcript went while Drakkar was closed, as Claude Code's `cleanupPeriodDays`
+    /// deletes old ones, is never listed and so stays saved. It shows nowhere: stars and their count
+    /// come from the listed sessions.
     private func pruneFavourites(gone before: [SessionSummary], keeping list: [SessionSummary]) {
         guard !favourites.isEmpty, !list.isEmpty else { return }
         let gone = Set(before.map(\.id)).subtracting(list.map(\.id))

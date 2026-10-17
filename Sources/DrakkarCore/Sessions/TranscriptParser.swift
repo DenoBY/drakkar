@@ -10,7 +10,9 @@ import Foundation
 /// is ignored without failing the rest.
 ///
 /// - Complexity: `items()` after an append builds only the new records while they carry the
-///   active branch on; a new branch, such as an edited prompt, builds everything again.
+///   active branch on; a new branch, such as an edited prompt, builds everything again. So do the
+///   results of parallel tool calls read one per append: each hangs under its own call, off the
+///   tip the record before it left.
 package struct TranscriptParser: Sendable {
     private var records: [TranscriptRecord] = []
     private var splitter = JSONLineSplitter()
@@ -81,7 +83,14 @@ package struct TranscriptParser: Sendable {
 
     /// The transcript of the active branch, in file order.
     package mutating func items() -> [TranscriptItem] {
-        var next = (needsRebuild ? nil : built).flatMap(carriedOn) ?? Built(chain: activeChain(), leaf: leaf)
+        var next: Built
+        // Taken, not copied: while `built` shares its storage, the first change copies every item.
+        if !needsRebuild, let previous = built.take(), let carried = carriedOn(consume previous) {
+            next = carried
+        } else {
+            built = nil
+            next = Built(chain: activeChain(), leaf: leaf)
+        }
         needsRebuild = false
         for record in records[next.count...] where next.chain.isEmpty || isShown(record, chain: next.chain) {
             next.builder.add(record)
@@ -93,20 +102,19 @@ package struct TranscriptParser: Sendable {
 
     /// `built` with its branch carried on to the current leaf through new records only; `nil` when
     /// the branch turned off before its old tip, and records built as hidden may now be shown.
-    private func carriedOn(_ built: Built) -> Built? {
+    private func carriedOn(_ built: consuming Built) -> Built? {
         guard leaf != built.leaf else { return built }
         // Records without a uuid were all shown while no record had one.
         guard let tip = built.leaf, !built.chain.isEmpty else { return nil }
-        var carried = built
         var uuid = leaf
         while let current = uuid, current != tip {
-            guard let position = positions[current], position >= built.count, carried.chain.insert(current).inserted
+            guard let position = positions[current], position >= built.count, built.chain.insert(current).inserted
             else { return nil }
             uuid = parents[current]
         }
         guard uuid == tip else { return nil }
-        carried.leaf = leaf
-        return carried
+        built.leaf = leaf
+        return built
     }
 
     /// True for records on the active branch and for results of parallel tool calls.

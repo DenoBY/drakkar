@@ -476,8 +476,10 @@ package actor ClaudeSessionStore: SessionStore {
     ///
     /// `kill` answering EPERM is someone else's process: claude runs as this user, so its pid was
     /// reused. A process that started at another time than `procStart` got the pid of one that ended.
-    /// Without `procStart`, one that started after the session did got the pid later: the session's
-    /// own process starts before it.
+    /// Without `procStart`, one that started after the session did got the pid later: Claude Code
+    /// (2.1.302) writes `startedAt` as the time its process registers, and a `/resume` or `/clear`
+    /// in that process changes the session id of the file, not that time, so it is never before
+    /// the process's own start.
     package static func isRunning(_ session: LiveSession) -> Bool {
         guard session.pid > 0, kill(session.pid, 0) == 0 else { return false }
         guard session.processStart != nil || session.startedAt != nil else { return true }
