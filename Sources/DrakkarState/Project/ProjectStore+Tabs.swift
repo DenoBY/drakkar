@@ -207,14 +207,57 @@ extension ProjectStore {
     // MARK: - Closing
 
     /// Closes the focused pane (⌘W); the last pane closes its tab.
-    package func requestCloseFocusedPane() {
-        guard let tab = activeTab else { return }
-        guard let pane = tab.focusedPane, tab.orderedPanes.count > 1 else {
+    ///
+    /// A working agent asks with the close dialog; a shell pane with a program in front of the
+    /// shell asks "Close the pane?". While a question is open, ⌘W does nothing: the key that raised
+    /// it does not answer it.
+    ///
+    /// - Parameter foreground: What runs in the focused pane's terminal.
+    package func requestCloseFocusedPane(_ foreground: PaneForeground) {
+        guard dialog == nil, let tab = activeTab else { return }
+        guard let pane = tab.focusedPane else {
             requestClose(tab)
             return
         }
-        if pane.kind == .claude, pane.displayStatus.isBusy, app?.settings.askBeforeClosingRunningPane ?? true {
-            dialog = .close(CloseRequest(tabIDs: [tab.id], paneID: pane.id))
+        let isAlone = tab.orderedPanes.count == 1
+        if pane.kind == .claude, pane.displayStatus.isBusy {
+            if isAlone {
+                requestClose(tab)
+            } else if askBeforeClosingWorkingAgent {
+                dialog = .close(CloseRequest(tabIDs: [tab.id], paneID: pane.id))
+            } else {
+                removePane(pane, from: tab)
+            }
+            return
+        }
+        let isShell = pane.kind == .shell || pane.isInShell
+        if isShell, case .program(let pid) = foreground, app?.settings.askBeforeClosingRunningPane ?? true {
+            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: programName(pid)))
+            return
+        }
+        if isAlone { requestClose(tab) } else { removePane(pane, from: tab) }
+    }
+
+    /// The command line "Close the pane?" names; `nil` for the generic sentence: the pid is
+    /// unknown, unreadable, or the shell itself runs a builtin, a loop or a function.
+    private func programName(_ pid: Int32?) -> String? {
+        guard let pid, !services.commandLines.isSessionShell(pid) else { return nil }
+        return services.commandLines.arguments(of: pid).flatMap { ProcessArguments.commandLine($0) }
+    }
+
+    /// Applies the answer of "Close the pane?": closes the pane and stops its program, or keeps it.
+    ///
+    /// - Parameters:
+    ///   - close: True for Close, false for Cancel.
+    ///   - dontAskAgain: From now on ⌘W closes such panes without asking.
+    package func answerClosePane(close: Bool, dontAskAgain: Bool = false) {
+        guard case .closePane(let request) = dialog else { return }
+        dialog = nil
+        guard close else { return }
+        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        guard let tab = tab(id: request.tabID), let pane = tab.panes[request.paneID] else { return }
+        if tab.orderedPanes.count == 1 {
+            self.close(tab, answer: .stop)
         } else {
             removePane(pane, from: tab)
         }
@@ -226,17 +269,22 @@ extension ProjectStore {
             close(tab, answer: .stop)
             return
         }
-        if app?.settings.askBeforeClosingRunningPane ?? true {
+        if askBeforeClosingWorkingAgent {
             dialog = .close(CloseRequest(tabIDs: [tab.id]))
         } else {
             close(tab, answer: .keepRunning)
         }
     }
 
+    /// Whether closing a tab with a working agent asks first (Settings › General › Close tab).
+    var askBeforeClosingWorkingAgent: Bool {
+        app?.settings.askBeforeClosingWorkingAgent ?? true
+    }
+
     /// Closes every open tab but `tab`: idle ones at once, busy ones after the close dialog.
     package func closeOtherTabs(than tab: TabModel) {
         let others = openTabs.filter { $0 !== tab }
-        let ask = app?.settings.askBeforeClosingRunningPane ?? true
+        let ask = askBeforeClosingWorkingAgent
         let busy = others.filter(\.isBusy)
         for other in others where !other.isBusy || !ask {
             close(other, answer: other.isBusy ? .keepRunning : .stop)
@@ -256,7 +304,7 @@ extension ProjectStore {
         guard case .close(let request) = dialog else { return }
         dialog = nil
         guard answer != .cancel else { return }
-        if dontAskAgain { app?.stopAskingBeforeClose() }
+        if dontAskAgain { app?.stopAskingBeforeClosingTab() }
         if let path = request.forgetting {
             if let copy = workspace(at: path) { forgetMissing(copy) }
             return
@@ -294,6 +342,7 @@ extension ProjectStore {
 
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
+        if case .closePane(let request) = dialog, request.tabID == tab.id { dialog = nil }
         app?.agentsStopped(tab.orderedPanes)
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
@@ -304,6 +353,8 @@ extension ProjectStore {
     }
 
     func removePane(_ pane: PaneModel, from tab: TabModel) {
+        // Its shell exited while "Close the pane?" was open: nothing is left to ask about.
+        if case .closePane(let request) = dialog, request.paneID == pane.id { dialog = nil }
         app?.agentsStopped([pane])
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {

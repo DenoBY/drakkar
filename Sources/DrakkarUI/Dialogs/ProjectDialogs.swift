@@ -2,10 +2,13 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the project dialogs: the close dialog of `Main.dc.html` (640 wide) and the first-commit
-/// dialog of `NoGit.dc.html` (520 wide).
+/// Sizes of the project dialogs from their boards.
+///
+/// The close dialog of `Main.dc.html` is 640 wide, Close the pane of `AppDialogs.dc.html` 480 and the
+/// first-commit dialog of `NoGit.dc.html` 520.
 private enum ProjectDialogMetrics {
     static let closeWidth: CGFloat = 640
+    static let closePaneWidth: CGFloat = 480
     static let firstCommitWidth: CGFloat = 520
     /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
     static let lineHeight: CGFloat = 18
@@ -45,7 +48,11 @@ enum ProjectDialogs {
             + (others > 0 ? " The same goes for \(others) more busy tab\(others == 1 ? "" : "s")." : "")
         let hint = TextLabel(keepHint, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
-        let settingsNote = SettingsNote(hooks: hooks)
+        let settingsNote = SettingsNote(
+            lead: "Keeps running in the background from then on. Change it in",
+            link: "Settings › General › Close tab.",
+            hooks: hooks
+        )
 
         // Forget removes the row, so an agent kept running would have nowhere to show.
         let canKeep = request.paneID == nil && request.forgetting == nil
@@ -79,6 +86,56 @@ enum ProjectDialogs {
             project?.answerClose(canKeep ? .keepRunning : .stop, dontAskAgain: dontAsk?.isOn ?? false)
         }
         return dialog
+    }
+
+    /// "Close the pane?": a program runs in a shell pane, and closing stops it.
+    static func closePane(_ request: PaneCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView {
+        let running = TextLabel().wraps()
+        running.attributedStringValue = runningText(request.program)
+        let dontAsk = Checkbox("Don’t ask again", isOn: false)
+        let settingsNote = SettingsNote(
+            lead: "Turns off",
+            link: "Settings › General › Close pane.",
+            tail: "Panes at the shell prompt never ask.",
+            hooks: hooks
+        )
+        let body = TextDialogBody([running, dontAsk, settingsNote], spacing: DesignTokens.Space.s12)
+
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let close = ChromeButton("Close", style: .destructive)
+        close.toolTip = "Closes the pane and stops what runs in it"
+        let dialog = DialogView(
+            title: "Close the pane?",
+            width: ProjectDialogMetrics.closePaneWidth,
+            body: body,
+            hint: "↵ close · Esc cancel",
+            buttons: [cancel, close]
+        )
+        let confirm: () -> Void = { [weak project, weak dontAsk] in
+            project?.answerClosePane(close: true, dontAskAgain: dontAsk?.isOn ?? false)
+        }
+        cancel.onPress = { [weak project] in project?.answerClosePane(close: false) }
+        close.onPress = confirm
+        dialog.onCancel = { [weak project] in project?.answerClosePane(close: false) }
+        dialog.onDefault = confirm
+        return dialog
+    }
+
+    /// `nvim src/main.py is running in it; closing stops it.`, the command in mono.
+    private static func runningText(_ program: String?) -> NSAttributedString {
+        let body: [NSAttributedString.Key: Any] = [
+            .font: DesignTokens.Text.body.nsFont,
+            .foregroundColor: Theme.Color.textBody.nsColor,
+        ]
+        guard let program else {
+            return NSAttributedString(string: "A program is running in it; closing stops it.", attributes: body)
+        }
+        let text = NSMutableAttributedString(
+            string: program,
+            attributes: [.font: DesignTokens.Text.code.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
+        )
+        text.append(NSAttributedString(string: " is running in it; closing stops it.", attributes: body))
+        return text
     }
 
     /// "New workspace needs a first commit": commit all files, then the workspace is created.
@@ -157,21 +214,24 @@ private final class StatusLine: FlippedView {
     }
 }
 
-/// "Keeps running in the background from then on. Change it in Settings › General › Close pane."
-private final class SettingsNote: FlippedView {
-    private let text = TextLabel(
-        "Keeps running in the background from then on. Change it in",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
-    private let link = ChromeButton("Settings › General › Close pane.", style: .link)
+/// The note under "Don't ask again": a lead, a link to Settings › General, and optional text after it.
+///
+/// The text after the link goes to a second line when the line is too narrow for it.
+private final class SettingsNote: FlippedView, DialogBody {
+    private let lead: TextLabel
+    private let link: ChromeButton
+    private let tail: TextLabel?
 
-    init(hooks: WindowHooks) {
+    init(lead: String, link: String, tail: String? = nil, hooks: WindowHooks) {
+        self.lead = TextLabel(lead, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+        self.link = ChromeButton(link, style: .link)
+        self.tail = tail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         super.init(frame: .zero)
-        link.textFont = DesignTokens.Text.small.nsFont
-        link.onPress = { hooks.openSettings?("general") }
-        addSubview(text)
-        addSubview(link)
+        self.link.textFont = DesignTokens.Text.small.nsFont
+        self.link.onPress = { hooks.openSettings?("general") }
+        addSubview(self.lead)
+        addSubview(self.link)
+        if let tail = self.tail { addSubview(tail) }
     }
 
     @available(*, unavailable)
@@ -183,17 +243,32 @@ private final class SettingsNote: FlippedView {
         NSSize(width: ProjectDialogMetrics.lineWidth, height: ProjectDialogMetrics.lineHeight)
     }
 
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let lines: CGFloat = tailFits(width: width) ? 1 : 2
+        return ProjectDialogMetrics.lineHeight * lines
+    }
+
     override func layout() {
         super.layout()
         typealias Dims = ProjectDialogMetrics
-        let width = text.fittingWidth
-        place(text, x: Dims.noteIndent, height: Dims.lineHeight, width: width)
-        link.frame = NSRect(
-            x: Dims.noteIndent + width,
-            y: 0,
-            width: link.intrinsicContentSize.width,
-            height: Dims.lineHeight
-        )
+        let width = lead.fittingWidth
+        place(lead, x: Dims.noteIndent, height: Dims.lineHeight, width: width)
+        let linkWidth = link.intrinsicContentSize.width
+        link.frame = NSRect(x: Dims.noteIndent + width, y: 0, width: linkWidth, height: Dims.lineHeight)
+        guard let tail else { return }
+        if tailFits(width: bounds.width) {
+            let x = link.frame.maxX
+            place(tail, x: x, height: Dims.lineHeight, width: max(0, bounds.width - x))
+        } else {
+            let lineWidth = max(0, bounds.width - Dims.noteIndent)
+            place(tail, x: Dims.noteIndent, top: Dims.lineHeight, height: Dims.lineHeight, width: lineWidth)
+        }
+    }
+
+    private func tailFits(width: CGFloat) -> Bool {
+        guard let tail else { return true }
+        let line = ProjectDialogMetrics.noteIndent + lead.fittingWidth + link.intrinsicContentSize.width
+        return line + tail.fittingWidth <= width
     }
 }
 

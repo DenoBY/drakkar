@@ -79,7 +79,10 @@ package struct TerminalConfiguration: Sendable, Hashable {
             "window-padding-x = \(Int(DesignTokens.Space.s12))",
             "window-padding-y = \(Int(DesignTokens.Space.s8))",
             "window-padding-balance = true",
-            "confirm-close-surface = false",
+            // Only makes `ghostty_surface_needs_confirm_quit` tell whether a program runs in front
+            // of the shell, for "Close the pane?"; Ghostty itself shows no dialog, and the app
+            // ignores the flag it passes when it asks to close a surface.
+            "confirm-close-surface = true",
             // A command that exits fast would get Ghostty's "failed to launch … Press any
             // key to close the window" text; the app reports the exit itself instead.
             "abnormal-command-exit-runtime = 0",

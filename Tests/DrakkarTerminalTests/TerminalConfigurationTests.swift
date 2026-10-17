@@ -84,10 +84,10 @@ func keyPosition() {
     #expect(lines(settings).contains("keybind = super+0=reset_font_size"))
 }
 
-@Test("Ghostty never prompts or reads the clipboard on its own")
+@Test("Ghostty never prompts or reads the clipboard on its own; it tells whether a program runs")
 func appOwnedBehavior() {
     let config = lines()
-    #expect(config.contains("confirm-close-surface = false"))
+    #expect(config.contains("confirm-close-surface = true"))
     #expect(config.contains("clipboard-read = deny"))
     #expect(config.contains("clipboard-paste-protection = false"))
     #expect(!config.contains { $0.hasPrefix("config-file") })

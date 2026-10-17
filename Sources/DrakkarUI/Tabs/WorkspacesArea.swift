@@ -9,7 +9,7 @@ import DrakkarTerminal
 /// keep running and keep their size: tabs in the background, and tabs not opened since launch.
 package final class WorkspacesArea: FlippedView {
     private(set) weak var project: ProjectStore?
-    private let pool: TerminalPool
+    let pool: TerminalPool
     private let hooks: WindowHooks
     private let strip: TabStripView
     private let content = FlippedView()

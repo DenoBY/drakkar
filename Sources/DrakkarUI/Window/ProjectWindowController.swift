@@ -135,6 +135,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let dialog: DialogView? =
             switch wanted {
             case .close(let request): ProjectDialogs.close(request, project: project, hooks: hooks)
+            case .closePane(let request): ProjectDialogs.closePane(request, project: project, hooks: hooks)
             case .firstCommit: ProjectDialogs.firstCommit(project: project, hooks: hooks)
             }
         guard let dialog else { return }
@@ -338,8 +339,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
-        guard project?.mode == .workspaces else { return }
-        project?.requestCloseFocusedPane()
+        guard let project, project.mode == .workspaces else { return }
+        project.requestCloseFocusedPane(pool.foregroundOfFocusedPane(in: project))
     }
 
     /// Opens the last closed tab again (⇧⌘T).

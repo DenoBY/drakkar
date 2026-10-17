@@ -79,9 +79,19 @@ package final class TerminalView: NSView {
     }
 
     /// Whether closing the pane would interrupt a running program.
+    ///
+    /// True while the cursor is away from the prompt the shell marks (OSC 133, with
+    /// `confirm-close-surface = true`); a shell that marks no prompt always counts as running.
     package var needsConfirmQuit: Bool {
         guard let surface else { return false }
         return ghostty_surface_needs_confirm_quit(surface)
+    }
+
+    /// The pid of the program in front of the terminal's shell; `nil` when libghostty does not know it.
+    package var foregroundProcessID: Int32? {
+        guard let surface else { return nil }
+        let pid = ghostty_surface_foreground_pid(surface)
+        return pid > 0 && pid <= UInt64(Int32.max) ? Int32(pid) : nil
     }
 
     /// Sends text as a paste: bracketed when the program asked for bracketed paste.

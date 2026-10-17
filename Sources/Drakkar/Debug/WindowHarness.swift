@@ -10,7 +10,8 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
-/// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
+/// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
+/// on real shells, see `closeLivePanes`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
@@ -34,6 +35,7 @@ final class WindowHarness {
     /// True for the states with thirty copies under docs-update.
     private let manyCopies: Bool
     private let root: URL
+    private let pool: TerminalPool
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -46,12 +48,13 @@ final class WindowHarness {
             claude: claude,
             withCopies: state.hasPrefix("worktrees"),
             manyCopies: manyCopies,
-            withSessions: state.hasPrefix("rowmenu")
+            withSessions: state.hasPrefix("rowmenu"),
+            realCommandLines: state == "closepane-live"
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
-        let pool = TerminalPool(app: terminalApp, store: store)
+        pool = TerminalPool(app: terminalApp, store: store)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks(), projectList: welcome)
     }
 
@@ -225,6 +228,15 @@ final class WindowHarness {
         }
         if state == "tabdrag" {
             await dragTab(project)
+            return
+        }
+        if state == "closepane-live" {
+            await closeLivePanes(project)
+            return
+        }
+        if state == "closepane" {
+            project.newTab(.shell)
+            project.requestCloseFocusedPane(.program(pid: 1))
             return
         }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
@@ -596,6 +608,29 @@ final class WindowHarness {
     private func settle(_ seconds: Double = 1.2) async {
         try? await Task.sleep(for: .seconds(seconds))
     }
+
+    /// Presses ⌘W on real shells: at the prompt, running the builtin `read`, running `sleep 300`.
+    ///
+    /// What each press did goes to `closepane-live.txt` in the demo folder; the last question stays open.
+    private func closeLivePanes(_ project: ProjectStore) async {
+        var report: [String] = []
+        for command in [nil, "read line", "sleep 300"] {
+            let tab = project.newTab(.shell)
+            await settle(3)
+            if let command, let pane = tab.focusedPane {
+                pool.existingTerminal(for: pane.id)?.sendText(command, submit: true)
+                await settle(1.5)
+            }
+            let foreground = pool.foregroundOfFocusedPane(in: project)
+            project.requestCloseFocusedPane(foreground)
+            let closed = project.tab(id: tab.id) == nil
+            let dialog = String(describing: project.dialog)
+            report.append("\(command ?? "prompt"): \(foreground) → closed: \(closed), dialog: \(dialog)")
+            if command == "read line" { project.answerClosePane(close: true) }
+        }
+        let file = root.appending(path: "closepane-live.txt")
+        try? (report.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
 }
 
 /// Made-up services for the harness: three workspaces, statuses, numbers like the boards.
@@ -605,7 +640,14 @@ private final class DemoServices: Sendable {
     private let locator: DemoLocator
     private let worktrees: DemoWorktrees
 
-    init(root: URL, claude: URL, withCopies: Bool, manyCopies: Bool = false, withSessions: Bool) {
+    init(
+        root: URL,
+        claude: URL,
+        withCopies: Bool,
+        manyCopies: Bool = false,
+        withSessions: Bool,
+        realCommandLines: Bool = false
+    ) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
@@ -624,7 +666,8 @@ private final class DemoServices: Sendable {
             files: SystemFileProbe(),
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: worktrees,
-            occupancy: DemoOccupancy()
+            occupancy: DemoOccupancy(),
+            commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines()
         )
     }
 
@@ -1091,4 +1134,10 @@ private struct DemoWatcher: FileWatcher {
     func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
         AsyncThrowingStream { _ in }
     }
+}
+
+/// Every demo process runs `npm run dev`, as on the board of Close the pane?.
+nonisolated private struct DemoCommandLines: ProcessCommandLines {
+    func arguments(of pid: Int32) -> [String]? { ["/usr/local/bin/npm", "run", "dev"] }
+    func isSessionShell(_ pid: Int32) -> Bool { false }
 }

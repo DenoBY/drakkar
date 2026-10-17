@@ -1,0 +1,54 @@
+import Foundation
+
+/// The arguments a process was started with, and the command line a dialog names it by.
+package enum ProcessArguments {
+    /// Longest command line a dialog shows; a longer one ends in `…`.
+    package static let displayLimit = 60
+
+    /// Reads `argv` from the kernel's `KERN_PROCARGS2` record of a process.
+    ///
+    /// The record is `argc` (a 32-bit integer in host order), the executable path, NUL padding,
+    /// `argc` NUL-terminated arguments and then the environment, which is left out.
+    ///
+    /// - Returns: The arguments, `nil` when the record is cut short or holds none.
+    package static func parse(_ record: [UInt8]) -> [String]? {
+        let countSize = MemoryLayout<Int32>.size
+        guard record.count > countSize else { return nil }
+        let count = record.prefix(countSize).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard count > 0 else { return nil }
+        var index = countSize
+        // The executable path, then the padding after it.
+        while index < record.count, record[index] != 0 { index += 1 }
+        while index < record.count, record[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        while arguments.count < Int(count), index < record.count {
+            let start = index
+            while index < record.count, record[index] != 0 { index += 1 }
+            // An argument that runs to the end of the record was cut short.
+            guard index < record.count else { return nil }
+            guard let argument = String(bytes: record[start..<index], encoding: .utf8) else { return nil }
+            arguments.append(argument)
+            index += 1
+        }
+        return arguments.count == Int(count) ? arguments : nil
+    }
+
+    /// The command line a dialog names a program by: `argv[0]` without its folder, then the other
+    /// arguments, such as `nvim src/main.py`.
+    ///
+    /// - Parameters:
+    ///   - arguments: `argv` of the process.
+    ///   - limit: Characters kept before the rest becomes `…`.
+    /// - Returns: The command line, `nil` when there is no program name.
+    package static func commandLine(_ arguments: [String], limit: Int = displayLimit) -> String? {
+        guard let first = arguments.first else { return nil }
+        let program = first.split(separator: "/").last.map(String.init) ?? ""
+        guard !program.isEmpty else { return nil }
+        let line = ([program] + arguments.dropFirst())
+            .joined(separator: " ")
+            .split(whereSeparator: \.isNewline)
+            .joined(separator: " ")
+        guard line.count > limit else { return line }
+        return line.prefix(max(1, limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}

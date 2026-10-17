@@ -95,6 +95,43 @@ struct SettingsDecodingTests {
         #expect(trimmed.branchTypes == ["feature", "fix"])
     }
 
+    @Test("An older file's one closing switch goes to Close tab; Close pane starts on once")
+    func closingSwitchesFromOldFile() throws {
+        let off = try decode(#"{"askBeforeClosingRunningPane": false}"#)
+        #expect(off.askBeforeClosingRunningPane)
+        #expect(!off.askBeforeClosingWorkingAgent)
+        #expect(off.closingSwitchesSplit)
+        let on = try decode(#"{"askBeforeClosingRunningPane": true}"#)
+        #expect(on.askBeforeClosingRunningPane && on.askBeforeClosingWorkingAgent)
+        let none = try decode("{}")
+        #expect(none.askBeforeClosingRunningPane && none.askBeforeClosingWorkingAgent)
+        let badMarker = try decode(#"{"askBeforeClosingRunningPane": false, "closingSwitchesSplit": "yes"}"#)
+        #expect(badMarker.askBeforeClosingRunningPane)
+        #expect(!badMarker.askBeforeClosingWorkingAgent)
+    }
+
+    @Test("Once the closing switches are apart, each keeps what the user chose")
+    func closingSwitchesApart() throws {
+        let paneOff = try decode(
+            #"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": true, "closingSwitchesSplit": true}"#
+        )
+        #expect(!paneOff.askBeforeClosingRunningPane)
+        #expect(paneOff.askBeforeClosingWorkingAgent)
+        let brokenTab = try decode(
+            #"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": 3, "closingSwitchesSplit": true}"#
+        )
+        #expect(!brokenTab.askBeforeClosingRunningPane)
+        #expect(brokenTab.askBeforeClosingWorkingAgent)
+
+        // The migrated file is saved with the marker: a later "Don't ask again" sticks.
+        var migrated = try decode(#"{"askBeforeClosingRunningPane": false}"#)
+        migrated.askBeforeClosingRunningPane = false
+        let saved = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated))
+        #expect(!saved.askBeforeClosingRunningPane)
+        #expect(!saved.askBeforeClosingWorkingAgent)
+        #expect(saved == migrated)
+    }
+
     @Test("Data that is not an object fails")
     func notAnObject() {
         #expect(throws: DecodingError.self) { try decode("[1, 2]") }
