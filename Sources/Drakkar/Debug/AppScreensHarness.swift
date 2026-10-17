@@ -23,6 +23,7 @@ import os
 /// open, its ⋯ menu shown), settings-flows-plugin (its team-conventions plugin expanded),
 /// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
+/// settings-flows-delete, -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
 /// real support folder or projects is read or written.
@@ -341,6 +342,37 @@ final class AppScreensHarness {
             model.openMenu = state == "settings-flows-add" ? "flows.add" : "flows.import"
         case "settings-flows-projects":
             model.openMenu = "flows.projects"
+        default:
+            showFlowsDialog()
+        }
+    }
+
+    /// A Flows dialog over Strict review, for the dialog states.
+    private func showFlowsDialog() {
+        let dialogs = ["delete", "delete-set", "rename", "git", "allow"].map { "settings-flows-" + $0 }
+        guard dialogs.contains(state) else { return }
+        let model = screens.settingsModel
+        model.flowsPage.flow = "strict-review"
+        switch state {
+        case "settings-flows-delete":
+            model.flowsPage.deletingFlow = "strict-review"
+        case "settings-flows-delete-set":
+            model.flowsPage.deletingSet = FlowSetRef(flow: "strict-review", set: "swift")
+        case "settings-flows-rename":
+            model.flowsPage.newName = "Strict review"
+            model.flowsPage.renamingFlow = "strict-review"
+        case "settings-flows-git":
+            model.flowsPage.gitImportFlow = "strict-review"
+        case "settings-flows-allow":
+            // The plugin copy is read once the flows are up.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                let flows = self.store.flows
+                guard let flow = flows.flow("strict-review"),
+                    let plugin = flows.pluginStatuses(of: flow)["team"]?.plugin
+                else { return }
+                model.flowsPage.pluginQuestion = FlowPluginQuestion(flow: flow.slug, plugin: plugin)
+            }
         default:
             break
         }
