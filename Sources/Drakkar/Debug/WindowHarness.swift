@@ -748,6 +748,7 @@ private final class DemoServices: Sendable {
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: worktrees,
             occupancy: DemoOccupancy(),
+            ownStatusLine: SandboxHomes(root: root).ownStatusLine,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines()
         )
     }

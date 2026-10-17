@@ -46,9 +46,11 @@ final class SessionsHarness {
             realRoot == nil
             ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root)
             : ClaudeSessionStore(home: ClaudeHome(), watcher: watcher)
+        // Even with the real sessions, the trash and the copies' registry stay out of the user's folders.
+        let homes = SandboxHomes(root: base)
         let services = StoreServices(
             git: git,
-            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             claudeLocator: LoginShellClaudeLocator(runner: runner),
             hookServer: LocalHookServer(),
             sessions: sessions,
@@ -57,7 +59,9 @@ final class SessionsHarness {
             notifier: QuietNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) }
+            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) },
+            inventory: homes.inventory(git: git),
+            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         hooks.sessions = mode
