@@ -177,12 +177,13 @@ enum RunSetupDialog {
         let close = ChromeButton("Close", style: .primary)
         let accessory = TextLabel(workspace, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        let lineCount = failure.output.split(separator: "\n").count
         let dialog = DialogView(
             title: "Setup output",
             accessory: accessory,
             width: RunSetupMetrics.outputWidth,
             body: SetupDialogBody([OutputView(text)]),
-            hint: "↵ close · last \(failure.output.split(separator: "\n").count) lines",
+            hint: lineCount == 1 ? "↵ close · last line" : "↵ close · last \(lineCount) lines",
             buttons: [close]
         )
         let dismiss: () -> Void = { [weak dialog] in dialog?.close() }
