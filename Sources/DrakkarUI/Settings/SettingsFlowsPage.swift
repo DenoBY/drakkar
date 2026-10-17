@@ -85,12 +85,16 @@ struct SettingsFlowsPage: View {
                 FlowDetail(model: model, flow: flow)
             }
         }
-        .alert("Rename flow", isPresented: Bindable(state).isRenaming) {
+        .alert(
+            "Rename flow",
+            isPresented: Binding(get: { state.renamingFlow != nil }, set: { if !$0 { state.renamingFlow = nil } })
+        ) {
             TextField("Name", text: Bindable(state).newName)
             Button("Rename") { rename() }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Delete the flow “\(shownFlow?.name ?? "")”?", isPresented: Bindable(state).isDeleting) {
+        .alert("Delete the flow “\(shownFlow?.name ?? "")”?", isPresented: Binding(get: { state.deletingFlow != nil }, set: { if !$0 { state.deletingFlow = nil } })
+        ) {
             Button("Delete", role: .destructive) { deleteShown() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -303,7 +307,8 @@ private struct FlowDetail: View {
         } message: {
             Text("Their texts stay in the history. Ungroup keeps the lines instead.")
         }
-        .alert("Import a Claude plugin from git", isPresented: Bindable(state).isAskingGit) {
+        .alert("Import a Claude plugin from git", isPresented: Binding(get: { state.gitImportFlow != nil }, set: { if !$0 { state.gitImportFlow = nil } })
+        ) {
             TextField("URL or owner/repo", text: Bindable(state).gitSource)
             Button("Import") { importFromGit() }
             Button("Cancel", role: .cancel) {}
@@ -321,7 +326,7 @@ private struct FlowDetail: View {
             Button("Allow") { answer(question, allowing: true) }
             Button("Cancel", role: .cancel) { answer(question, allowing: false) }
         } message: { question in
-            Text(question.message)
+            Text(question.runs + "\n\n" + question.note)
         }
         .sheet(
             isPresented: Binding(
@@ -365,7 +370,7 @@ private struct FlowDetail: View {
         let setActions = FlowSetActions(
             save: saveSet,
             ungroup: ungroupSet,
-            delete: { state.deletingSet = $0.id },
+            delete: { state.deletingSet = FlowSetRef(flow: flow.slug, set: $0.id) },
             export: exportSet
         )
         let lines = layout.sets.flatMap(\.lines).map(\.id)
@@ -406,7 +411,7 @@ private struct FlowDetail: View {
     }
 
     private var deletingSet: FlowSet? {
-        state.deletingSet.flatMap(flow.set)
+        state.deletingSet.flatMap { flow.set($0.set) }
     }
 
     // MARK: - Head
@@ -657,7 +662,7 @@ private struct FlowDetail: View {
         switch id {
         case "rename":
             state.newName = flow.name
-            state.isRenaming = true
+            state.renamingFlow = flow.slug
         case "duplicate":
             let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
             perform("duplicate") { [state, flows] in
@@ -667,7 +672,7 @@ private struct FlowDetail: View {
         case "default":
             Task { [flows] in await flows.setDefaultFlow(flow.slug) }
         case "delete":
-            state.isDeleting = true
+            state.deletingFlow = flow.slug
         case "export":
             exportFlow()
         default:
@@ -716,7 +721,7 @@ private struct FlowDetail: View {
             stage(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
         case "git":
             state.gitSource = ""
-            state.isAskingGit = true
+            state.gitImportFlow = flow.slug
         case "home":
             let slug = flow.slug
             Task { [state, flows] in
@@ -876,7 +881,7 @@ private struct FlowDetail: View {
     }
 
     private func deleteSet() {
-        guard let id = state.deletingSet else { return }
+        guard let id = state.deletingSet?.set else { return }
         state.deletingSet = nil
         state.removeSet(id, in: flow.slug)
         guard flow.set(id) != nil else { return }
