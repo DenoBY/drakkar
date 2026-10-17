@@ -6,17 +6,31 @@ import DrakkarState
 /// disk, rows aligned, each difference under a strip with a button over each side.
 ///
 /// Colour is the result: yellow still to choose, green goes into the file, red is dropped.
+///
+/// The same view shows a conflicted file's HEAD and incoming versions read-only (`Commit.dc.html`, block
+/// "Compare HEAD and incoming"): only the conflicts get strips, all yellow, without buttons or the map.
 final class MergeView: FlippedView {
+    /// Which comparison of the document the view shows.
+    enum Kind {
+        /// Your buffer against the agent's version on disk (``EditorDocument/merge``).
+        case agent
+        /// HEAD's version of a conflicted file against the incoming one (``EditorDocument/conflictComparison``).
+        case conflicts
+    }
+
+    private let kind: Kind
     private let document: EditorDocument
     private let store: FilesStore
     private let header = MergeHeader()
+    private let sides = ConflictSidesHeader()
     private let scroll = ChromeScrollView()
     private let canvas = MergeCanvas()
     private let map = MergeMap()
     private var loop: ObservationLoop?
     private var shownCurrent: Int?
 
-    init(document: EditorDocument, store: FilesStore) {
+    init(_ kind: Kind, document: EditorDocument, store: FilesStore) {
+        self.kind = kind
         self.document = document
         self.store = store
         super.init(frame: .zero)
@@ -31,9 +45,15 @@ final class MergeView: FlippedView {
         }
         canvas.onFocus = { [weak self] index in
             guard let self else { return }
-            self.store.focusDifference(index, in: self.document)
+            switch self.kind {
+            case .agent: self.store.focusDifference(index, in: self.document)
+            case .conflicts: self.store.focusConflict(index, in: self.document)
+            }
         }
-        [header, scroll, map].forEach(addSubview)
+        switch kind {
+        case .agent: [header, scroll, map].forEach(addSubview)
+        case .conflicts: [sides, scroll].forEach(addSubview)
+        }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -50,13 +70,23 @@ final class MergeView: FlippedView {
     }
 
     private func render() {
-        guard let session = document.merge else { return }
-        header.show(agent: session.agent, date: session.date)
-        canvas.show(session, path: document.path)
-        map.show(canvas.marks, total: canvas.contentHeight)
-        if shownCurrent != session.current {
-            shownCurrent = session.current
-            if let top = canvas.stripTop(of: session.current) {
+        let current: Int
+        switch kind {
+        case .agent:
+            guard let session = document.merge else { return }
+            header.show(agent: session.agent, date: session.date)
+            canvas.show(MergeCanvas.Content(session), path: document.path)
+            map.show(canvas.marks, total: canvas.contentHeight)
+            current = session.current
+        case .conflicts:
+            guard let comparison = document.conflictComparison else { return }
+            sides.show(comparison.operation)
+            canvas.show(MergeCanvas.Content(comparison), path: document.path)
+            current = comparison.current
+        }
+        if shownCurrent != current {
+            shownCurrent = current
+            if let top = canvas.stripTop(of: current) {
                 let visible = scroll.contentView.bounds
                 if top < visible.minY || top > visible.maxY - FilesMetrics.mergeStrip * 3 {
                     scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, top - visible.height / 4)))
@@ -70,8 +100,9 @@ final class MergeView: FlippedView {
     override func layout() {
         super.layout()
         typealias Dims = FilesMetrics
-        let mapWidth = Dims.changeMapWidth
+        let mapWidth = kind == .agent ? Dims.changeMapWidth : 0
         header.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: Dims.mergeHeader)
+        sides.frame = header.frame
         scroll.frame = NSRect(
             x: 0,
             y: Dims.mergeHeader,
@@ -89,13 +120,88 @@ final class MergeView: FlippedView {
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-        switch Int(event.keyCode) {
-        case FilesKeyCode.f7:
-            store.moveDifference(by: flags == .shift ? -1 : 1, in: document)
-        case FilesKeyCode.escape:
+        let offset = flags == .shift ? -1 : 1
+        switch (Int(event.keyCode), kind) {
+        case (FilesKeyCode.f7, .agent):
+            store.moveDifference(by: offset, in: document)
+        case (FilesKeyCode.escape, .agent):
             store.cancelComparison(document)
+        case (FilesKeyCode.f7, .conflicts):
+            store.moveConflict(by: offset, in: document)
+        case (FilesKeyCode.escape, .conflicts):
+            store.closeConflictComparison(document)
         default:
             super.keyDown(with: event)
+        }
+    }
+}
+
+/// `HEAD (origin/main + commit 1) read-only` over the left side of the conflict comparison,
+/// `Incoming a1b2c3d (commit 2 of 5: …) read-only` over the right.
+private final class ConflictSidesHeader: Surface {
+    private let head = TextLabel("HEAD", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let headNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let headReadOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let incoming = TextLabel("Incoming", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let commitHash = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+    private let incomingNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let incomingReadOnly = TextLabel(
+        "read-only",
+        style: DesignTokens.Text.caption,
+        color: Theme.Color.textMuted
+    )
+    private let divider = Surface(background: Theme.Color.borderDivider)
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.bottom]
+        head.font = FilesFonts.sideTitle
+        incoming.font = FilesFonts.sideTitle
+        [head, headNote, headReadOnly, incoming, commitHash, incomingNote, incomingReadOnly, divider].forEach(
+            addSubview
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ operation: GitOperation) {
+        let left = OperationText.compareHead(operation)
+        let right = OperationText.compareIncoming(operation)
+        head.stringValue = left.title
+        headNote.stringValue = left.note
+        incoming.stringValue = right.title
+        commitHash.stringValue = right.hash
+        commitHash.isHidden = right.hash.isEmpty
+        incomingNote.stringValue = right.note
+        incomingNote.toolTip = right.note
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        let half = (bounds.width / 2).rounded()
+        divider.frame = NSRect(x: half, y: 0, width: 1, height: height)
+        lay([head, headNote], readOnly: headReadOnly, from: 0, to: half)
+        lay([incoming, commitHash, incomingNote], readOnly: incomingReadOnly, from: half, to: bounds.width)
+    }
+
+    /// Puts one side's labels left to right from `start` and `read-only` at its right edge; the last label
+    /// gives way when the side is narrow.
+    private func lay(_ labels: [TextLabel], readOnly: TextLabel, from start: CGFloat, to end: CGFloat) {
+        let height = bounds.height
+        let gap = DesignTokens.Space.s8
+        let readOnlyWidth = readOnly.fittingWidth
+        let readOnlyX = end - DesignTokens.Space.s12 - readOnlyWidth
+        place(readOnly, x: readOnlyX, height: height, width: readOnlyWidth)
+        var x = start + DesignTokens.Space.s16
+        for label in labels where !label.isHidden {
+            let width = min(label.fittingWidth, max(0, readOnlyX - gap - x))
+            place(label, x: x, height: height, width: width)
+            x += width + gap - DesignTokens.Space.s4
         }
     }
 }
@@ -173,6 +279,43 @@ private final class MergeHeader: Surface {
 
 /// The aligned rows and strips, drawn; the strip buttons are subviews.
 private final class MergeCanvas: FlippedView {
+    /// What the canvas shows: two versions, and which of their differences are blocks under a strip.
+    struct Content: Equatable {
+        var merge: ThreeWayMerge
+        /// True for the read-only conflict comparison: only places both sides changed are blocks.
+        var conflictsOnly: Bool
+        /// Side chosen for each block; empty when nothing is chosen.
+        var choices: [ThreeWayMerge.Side?]
+        /// The block in focus.
+        var current: Int
+        var agent: String?
+
+        init(_ session: MergeSession) {
+            merge = session.merge
+            conflictsOnly = false
+            choices = session.choices
+            current = session.current
+            agent = session.agent
+        }
+
+        init(_ comparison: ConflictComparison) {
+            merge = comparison.merge
+            conflictsOnly = true
+            choices = []
+            current = comparison.current
+            agent = nil
+        }
+
+        /// True when `difference` gets a strip of its own.
+        func isBlock(_ difference: ThreeWayMerge.Difference) -> Bool {
+            !conflictsOnly || difference.origin == .both
+        }
+
+        func choice(of block: Int) -> ThreeWayMerge.Side? {
+            choices.indices.contains(block) ? choices[block] : nil
+        }
+    }
+
     var onChoose: ((Int, ThreeWayMerge.Side) -> Void)?
     var onFocus: ((Int) -> Void)?
     private(set) var contentHeight: CGFloat = 0
@@ -185,8 +328,11 @@ private final class MergeCanvas: FlippedView {
     }
 
     private var rows: [(row: Row, top: CGFloat)] = []
-    private var session: MergeSession?
+    private var content: Content?
+    /// The difference of each block, in order.
+    private var blocks: [ThreeWayMerge.Difference] = []
     private var strips: [StripControls] = []
+    private var conflictStrips: [ConflictStrip] = []
     private var colors = (mine: [Int: [SyntaxToken]](), theirs: [Int: [SyntaxToken]]())
     /// Changed words of paired lines, by row index; worked out once per comparison.
     private var words: [Int: (mine: [Range<Int>], theirs: [Range<Int>])] = [:]
@@ -215,28 +361,29 @@ private final class MergeCanvas: FlippedView {
         }?.top
     }
 
-    func show(_ session: MergeSession, path: String) {
-        let structureChanged = self.session?.merge != session.merge
-        self.session = session
+    func show(_ content: Content, path: String) {
+        let structureChanged =
+            self.content?.merge != content.merge || self.content?.conflictsOnly != content.conflictsOnly
+        self.content = content
         if structureChanged {
             language = SyntaxLanguage.forPath(path)
-            build(session)
+            build(content)
         }
-        updateStrips(session)
-        prepare(session)
+        updateStrips(content)
+        prepare(content)
         needsDisplay = true
     }
 
-    private func build(_ session: MergeSession) {
+    private func build(_ content: Content) {
         rows = []
+        blocks = []
         var y = DesignTokens.Space.s4
         var mineNumber = 1
         var theirsNumber = 1
         var mineLines: [String] = []
         var theirLines: [String] = []
-        var block = 0
         let lineHeight = DesignTokens.Text.code.lineHeight
-        for segment in session.merge.segments {
+        for segment in content.merge.segments {
             switch segment {
             case .same(let lines):
                 for line in lines {
@@ -248,8 +395,13 @@ private final class MergeCanvas: FlippedView {
                     y += lineHeight
                 }
             case .difference(let difference):
-                rows.append((.strip(block), y))
-                y += FilesMetrics.mergeStrip
+                let block = content.isBlock(difference) ? blocks.count : nil
+                if let block {
+                    rows.append((.strip(block), y))
+                    y += FilesMetrics.mergeStrip
+                    contexts[block] = Self.context(above: mineLines, at: mineNumber)
+                    blocks.append(difference)
+                }
                 for index in 0..<max(difference.mine.count, difference.theirs.count) {
                     let mine = index < difference.mine.count ? (mineNumber + index, difference.mine[index]) : nil
                     let theirs =
@@ -257,12 +409,10 @@ private final class MergeCanvas: FlippedView {
                     rows.append((.line(mine: mine, theirs: theirs, block: block), y))
                     y += lineHeight
                 }
-                contexts[block] = Self.context(above: mineLines, at: mineNumber)
                 mineNumber += difference.mine.count
                 theirsNumber += difference.theirs.count
                 mineLines += difference.mine
                 theirLines += difference.theirs
-                block += 1
             }
         }
         contentHeight = y + DesignTokens.Space.s4
@@ -276,41 +426,67 @@ private final class MergeCanvas: FlippedView {
             colors.mine = Self.colors(mineLines, language: language)
             colors.theirs = Self.colors(theirLines, language: language)
         }
+        makeStrips(conflictsOnly: content.conflictsOnly)
+    }
+
+    /// One strip per block: buttons to choose a side, or in the read-only comparison only the conflict's
+    /// number and place.
+    private func makeStrips(conflictsOnly: Bool) {
         strips.forEach { $0.removeFromSuperview() }
-        strips = (0..<block).map { index in
+        conflictStrips.forEach { $0.removeFromSuperview() }
+        strips = []
+        conflictStrips = []
+        for index in blocks.indices {
+            if conflictsOnly {
+                let strip = ConflictStrip()
+                addSubview(strip)
+                conflictStrips.append(strip)
+                continue
+            }
             let controls = StripControls()
             controls.onMine = { [weak self] in self?.onChoose?(index, .mine) }
             controls.onTheirs = { [weak self] in self?.onChoose?(index, .theirs) }
             addSubview(controls)
-            return controls
+            strips.append(controls)
         }
     }
 
-    private func updateStrips(_ session: MergeSession) {
+    private func updateStrips(_ content: Content) {
         marks = []
-        let differences = session.merge.differences
-        for (index, controls) in strips.enumerated() {
-            guard let top = stripTop(of: index), index < differences.count else { continue }
-            controls.frame = NSRect(x: 0, y: top, width: bounds.width, height: FilesMetrics.mergeStrip)
-            controls.show(
-                index: index,
-                total: differences.count,
-                context: contexts[index] ?? "",
-                difference: differences[index],
-                choice: session.choices[index],
-                isCurrent: index == session.current,
-                agent: session.agent ?? "disk"
-            )
-            let rowCount = max(differences[index].mine.count, differences[index].theirs.count)
+        for (index, difference) in blocks.enumerated() {
+            guard let top = stripTop(of: index) else { continue }
+            let frame = NSRect(x: 0, y: top, width: bounds.width, height: FilesMetrics.mergeStrip)
+            let isCurrent = index == content.current
+            if index < conflictStrips.count {
+                conflictStrips[index].frame = frame
+                conflictStrips[index].show(
+                    index: index,
+                    total: blocks.count,
+                    context: contexts[index] ?? "",
+                    isCurrent: isCurrent
+                )
+            } else if index < strips.count {
+                strips[index].frame = frame
+                strips[index].show(
+                    index: index,
+                    total: blocks.count,
+                    context: contexts[index] ?? "",
+                    difference: difference,
+                    choice: content.choice(of: index),
+                    isCurrent: isCurrent,
+                    agent: content.agent ?? "disk"
+                )
+            }
+            let rowCount = max(difference.mine.count, difference.theirs.count)
             let height = FilesMetrics.mergeStrip + CGFloat(rowCount) * DesignTokens.Text.code.lineHeight
-            let color = session.choices[index] == nil ? Theme.Color.statusWaiting : Theme.Color.statusDone
+            let color = content.choice(of: index) == nil ? Theme.Color.statusWaiting : Theme.Color.statusDone
             marks.append(MapMark(top: top, height: height, color: color))
         }
     }
 
     override func layout() {
         super.layout()
-        if let session { updateStrips(session) }
+        if let content { updateStrips(content) }
     }
 
     /// The function or class a difference sits in: `attach()`.
@@ -344,11 +520,11 @@ private final class MergeCanvas: FlippedView {
     }
 
     /// Lays out every line once per change of the choices, so drawing only paints.
-    private func prepare(_ session: MergeSession) {
+    private func prepare(_ content: Content) {
         prepared = [:]
         for (index, entry) in rows.enumerated() {
             guard case .line(let mine, let theirs, let block) = entry.row else { continue }
-            let choice = block.flatMap { session.choices.indices.contains($0) ? session.choices[$0] : nil }
+            let choice = block.flatMap(content.choice(of:))
             let mineMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .mine ? .keep : .drop))
             let theirsMode: Mode? = block == nil ? nil : (choice == nil ? .open : (choice == .theirs ? .keep : .drop))
             let ranges = words[index]
@@ -573,6 +749,63 @@ private final class StripControls: Surface {
             width: theirsWidth,
             height: Dims.mergeStripButton
         )
+        let statusWidth = status.fittingWidth
+        place(status, x: bounds.width - DesignTokens.Space.s16 - statusWidth, height: height, width: statusWidth)
+        let dot = Metrics.dotMedium
+        statusDot.frame = NSRect(
+            x: status.frame.minX - DesignTokens.Space.s6 - dot,
+            y: (height - dot) / 2,
+            width: dot,
+            height: dot
+        )
+    }
+}
+
+/// The strip over one conflict of the read-only comparison: `1 of 2 open() conflict` over the left side,
+/// `● Both changed` at the right; nothing to choose.
+private final class ConflictStrip: Surface {
+    private let number = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let context = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let word = TextLabel("conflict", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let statusDot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
+    private let status = TextLabel("Both changed", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
+    private let accentEdge = Surface(background: Theme.Color.accent)
+    private let middle = Surface(background: Theme.Color.borderDivider)
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.top, .bottom]
+        [number, context, word, statusDot, status, accentEdge, middle].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(index: Int, total: Int, context text: String, isCurrent: Bool) {
+        number.stringValue = "\(index + 1) of \(total)"
+        number.color = isCurrent ? Theme.Color.textPrimary : Theme.Color.textMuted
+        context.stringValue = text
+        context.color = isCurrent ? Theme.Color.syntaxFunction : Theme.Color.textMuted
+        background = isCurrent ? Theme.Color.surfaceChrome : Theme.Color.surfaceSidebar
+        accentEdge.isHidden = !isCurrent
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        let half = (bounds.width / 2).rounded()
+        let gap = DesignTokens.Space.s8
+        accentEdge.frame = NSRect(x: 0, y: 0, width: Metrics.activeTabLine, height: height)
+        middle.frame = NSRect(x: half, y: 0, width: 1, height: height)
+        var x = DesignTokens.Space.s16
+        for label in [number, context, word] where !label.stringValue.isEmpty {
+            let width = min(label.fittingWidth, max(0, half - gap - x))
+            place(label, x: x, height: height, width: width)
+            x += width + gap - DesignTokens.Space.s4
+        }
         let statusWidth = status.fittingWidth
         place(status, x: bounds.width - DesignTokens.Space.s16 - statusWidth, height: height, width: statusWidth)
         let dot = Metrics.dotMedium

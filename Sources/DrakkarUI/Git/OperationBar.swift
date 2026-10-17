@@ -5,27 +5,31 @@ import DrakkarState
 /// Sizes of the bar and the question of a merge or rebase in progress, from `Commit.dc.html`, block
 /// "Merge or rebase in progress": the bar `min-height: 40px; padding: 4px 16px`, its text 12 with the
 /// ref in mono 12, buttons 26 tall 10 apart; the question 440 wide, its lines 10 apart.
+///
+/// Block "Rebase skip": the text wraps and the bar grows; Skip's question is 460 wide.
 private enum OperationMetrics {
     static let barHeight: CGFloat = 40
+    static let barPadding: CGFloat = 4
     static let buttonHeight: CGFloat = 26
     static let gap: CGFloat = 10
     static let refFont: Double = 12
     static let questionWidth: CGFloat = 440
+    static let skipQuestionWidth: CGFloat = 460
     static let questionGap: CGFloat = 10
 }
 
-/// The yellow bar of a merge or rebase stopped halfway: what goes on, Abort and Continue.
+/// The yellow bar of a merge or rebase stopped halfway: what goes on, Abort, Skip (a rebase only) and
+/// Continue.
 ///
 /// The Commit window shows it above its files, the Git log under its header; Continue stays grey while
-/// a file still holds conflict markers.
+/// a file still holds conflict markers, Skip while git stopped on no commit.
 final class OperationBar: Surface {
-    /// Height of the bar.
-    static let height = OperationMetrics.barHeight
-
     var onAbort: (() -> Void)?
+    var onSkip: (() -> Void)?
     var onContinue: (() -> Void)?
-    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
+    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary).wraps()
     private let abort = ChromeButton("Abort merge", style: .outline)
+    private let skip = ChromeButton("Skip", style: .outline)
     private let proceed = ChromeButton("Continue", style: .outline)
 
     init() {
@@ -33,9 +37,28 @@ final class OperationBar: Surface {
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
         abort.onPress = { [weak self] in self?.onAbort?() }
+        skip.onPress = { [weak self] in self?.onSkip?() }
         proceed.onPress = { [weak self] in self?.onContinue?() }
-        [message, abort, proceed].forEach(addSubview)
+        [message, abort, skip, proceed].forEach(addSubview)
         setAccessibilityRole(.group)
+    }
+
+    /// The height of the bar at `width`: 40, more once its text wraps.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let text = message.fittingHeight(width: max(0, buttonsLeft(width: width) - DesignTokens.Space.s16))
+        return max(OperationMetrics.barHeight, text + OperationMetrics.barPadding * 2)
+    }
+
+    /// The buttons shown, right to left.
+    private var buttons: [ChromeButton] {
+        [proceed, skip, abort].filter { !$0.isHidden }
+    }
+
+    /// Where the buttons start at `width`, the text's right edge plus the gap.
+    private func buttonsLeft(width: CGFloat) -> CGFloat {
+        buttons.reduce(width - DesignTokens.Space.s16) { right, button in
+            right - button.intrinsicContentSize.width - OperationMetrics.gap
+        }
     }
 
     @available(*, unavailable)
@@ -43,7 +66,7 @@ final class OperationBar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `operation`; `isBusy` greys both buttons while one of them runs.
+    /// Shows `operation`; `isBusy` greys the buttons while one of them runs.
     func show(_ operation: GitOperation, isBusy: Bool) {
         let parts = OperationText.summary(operation)
         let small = DesignTokens.Text.small.nsFont
@@ -59,6 +82,10 @@ final class OperationBar: Surface {
         abort.title = OperationText.abortTitle(operation)
         abort.toolTip = OperationText.abortHint(operation)
         abort.isEnabled = !isBusy
+        // Skip needs no resolved conflict: the commit it leaves out takes its conflicts with it.
+        skip.isHidden = operation.isMerge
+        skip.isEnabled = !isBusy && operation.canSkip
+        skip.toolTip = OperationText.skipHint(operation)
         proceed.isEnabled = !isBusy && !operation.hasConflicts
         proceed.toolTip = OperationText.continueHint(operation)
         needsLayout = true
@@ -68,7 +95,7 @@ final class OperationBar: Surface {
         super.layout()
         let height = bounds.height
         var right = bounds.width - DesignTokens.Space.s16
-        for button in [proceed, abort] {
+        for button in buttons {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(
                 x: right - width,
@@ -79,7 +106,61 @@ final class OperationBar: Surface {
             right -= width + OperationMetrics.gap
         }
         let x = DesignTokens.Space.s16
-        place(message, x: x, height: height, width: max(0, right - x))
+        let width = max(0, right - x)
+        let textHeight = min(height, message.fittingHeight(width: width))
+        message.frame = NSRect(x: x, y: (height - textHeight) / 2, width: width, height: textHeight)
+    }
+}
+
+/// The two ways out of a stop that ask first: both lose the changes since it.
+enum OperationExit {
+    case abort
+    case skip
+}
+
+/// The question Skip asks before the commit a rebase stopped on is left out, naming it and what is lost.
+@MainActor
+enum OperationSkipQuestion {
+    /// Shows the question over `window`; `onSkip` runs when the user confirms.
+    ///
+    /// - Parameters:
+    ///   - operation: The rebase stopped on the commit to leave out.
+    ///   - changes: Files changed since the stop beyond its own, counted as for Abort.
+    ///   - window: The window to show it over.
+    ///   - onSkip: Runs when the user confirms.
+    static func ask(_ operation: GitOperation, changes: Int, in window: NSWindow, onSkip: @escaping () -> Void) {
+        let effect = OperationText.skipEffect(operation)
+        let sentence = NSMutableAttributedString(
+            attributedString: GitFormat.text(effect.hash, Typography.monoRow, Theme.Color.textPrimary)
+        )
+        sentence.append(GitFormat.text(effect.sentence, DesignTokens.Text.body.nsFont, Theme.Color.textBody))
+        let commit = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+        commit.attributedStringValue = sentence
+        let lost = TextLabel(
+            OperationText.skipLoss(operation, changes: changes),
+            style: DesignTokens.Text.small,
+            color: Theme.Color.textMuted
+        )
+        .wraps()
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let skip = FilledButton("Skip commit", fill: Theme.Color.statusError)
+        let dialog = DialogView(
+            title: OperationText.skipTitle(operation),
+            width: OperationMetrics.skipQuestionWidth,
+            body: TextDialogBody([commit, lost], spacing: OperationMetrics.questionGap),
+            hint: "↵ skip · Esc cancel",
+            buttons: [cancel, skip]
+        )
+        let close: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak dialog] in
+            dialog?.close()
+            onSkip()
+        }
+        cancel.onPress = close
+        dialog.onCancel = close
+        skip.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
     }
 }
 

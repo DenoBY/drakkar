@@ -421,4 +421,65 @@ struct GitOperationTests {
         #expect(try await repo.git("rev-parse", "--abbrev-ref", "HEAD") == "feature")
         #expect(try await repo.git("rev-parse", "HEAD") == tip)
     }
+
+    @Test("A stopped rebase names the commit it replays, which Skip leaves out on the way to the next stop")
+    func skipRebase() async throws {
+        let repo = try await rebasing()
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        let replayed = try #require(operation.replayed)
+        #expect(replayed.hash == (try await repo.git("rev-parse", "feature~3")))
+        #expect(replayed.subject == "two")
+        try repo.write("a.txt", "half resolved\n")
+
+        let next = try #require(try await git.skip(operation, in: repo.url))
+        #expect(next.kind == .rebase(step: 4, total: 5))
+        #expect(next.replayed?.subject == "four")
+        #expect(next.conflictedPaths == ["b.txt"])
+        #expect(repo.read("a.txt") == "main\n")
+
+        #expect(try await git.skip(next, in: repo.url) == nil)
+        #expect(try await repo.git("rev-parse", "--abbrev-ref", "HEAD") == "feature")
+        #expect(try await repo.git("log", "--format=%s", "main..feature") == "five\nthree\none")
+    }
+
+    @Test("Skip refuses a merge, another replayed commit and a stop on an exec line")
+    func skipRefused() async throws {
+        let rebase = try await rebasing()
+        let operation = try #require(try await git.operationInProgress(in: rebase.url))
+        var other = operation
+        other.replayed = ReplayedCommit(hash: "0000000000000000000000000000000000000000", subject: "x")
+        await #expect(throws: GitError.operationChanged(isMerge: false)) { try await git.skip(other, in: rebase.url) }
+        #expect(try await git.operationInProgress(in: rebase.url) == operation)
+
+        let merging = try await forked()
+        await #expect(throws: GitError.self) { try await merging.git("merge", "--quiet", "topic") }
+        let merge = try #require(try await git.operationInProgress(in: merging.url))
+        #expect(merge.replayed == nil)
+        await #expect(throws: GitError.operationChanged(isMerge: true)) { try await git.skip(merge, in: merging.url) }
+
+        let branch = try await replaying(conflicting: false)
+        await #expect(throws: GitError.self) {
+            try await self.rebase(branch.repo, todo: "exec false\npick \(branch.replayed)\n")
+        }
+        let exec = try #require(try await git.operationInProgress(in: branch.repo.url))
+        #expect(exec.replayed == nil)
+        await #expect(throws: GitError.operationChanged(isMerge: false)) {
+            try await git.skip(exec, in: branch.repo.url)
+        }
+    }
+
+    @Test("The sides of a conflicted file are read from the index stages")
+    func conflictStages() async throws {
+        let repo = try await forked()
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+        let read: (Int) async throws -> String? = { stage in
+            try await git.fileContents("./a.txt", at: .stage(stage), in: repo.url).flatMap {
+                String(bytes: $0, encoding: .utf8)
+            }
+        }
+        #expect(try await read(1) == "base\n")
+        #expect(try await read(2) == "main\n")
+        #expect(try await read(3) == "topic\n")
+        #expect(try await git.fileContents("c.txt", at: .stage(2), in: repo.url) == nil)
+    }
 }

@@ -12,14 +12,43 @@ package enum ConflictMarkers {
         return scanner.found
     }
 
+    /// Returns the zero-based lines of `text` that open a conflict region: a `<<<<<<<` line with a
+    /// `>>>>>>>` line after it, before the next `<<<<<<<`.
+    ///
+    /// The editor's buffer is scanned this way after each edit, so its bytes are read in place.
+    package static func regionStarts(in text: String) -> [Int] {
+        var starts: [Int] = []
+        var open: Int?
+        var line = 0
+        var lineStart: [UInt8] = []
+        lineStart.reserveCapacity(Scanner.markerLength)
+        for byte in text.utf8 {
+            if byte == UInt8(ascii: "\n") {
+                line += 1
+                lineStart.removeAll(keepingCapacity: true)
+                continue
+            }
+            guard lineStart.count < Scanner.markerLength else { continue }
+            lineStart.append(byte)
+            guard lineStart.count == Scanner.markerLength else { continue }
+            if lineStart == Scanner.open {
+                open = line
+            } else if let start = open, lineStart == Scanner.close {
+                starts.append(start)
+                open = nil
+            }
+        }
+        return starts
+    }
+
     /// Looks for a conflict region in a file read piece by piece, so a file of any size is read in
     /// bounded memory.
     ///
     /// Works on bytes: the markers are ASCII, so a file in any ASCII-compatible encoding shows them.
     package struct Scanner: Sendable {
-        private static let open = Array("<<<<<<<".utf8)
-        private static let close = Array(">>>>>>>".utf8)
-        private static let markerLength = 7
+        static let open = Array("<<<<<<<".utf8)
+        static let close = Array(">>>>>>>".utf8)
+        static let markerLength = 7
         /// The start of the current line, up to a marker's length; a line spans pieces.
         private var lineStart: [UInt8] = []
         private var opened = false

@@ -14,7 +14,8 @@ import Foundation
 /// `reconnect`: the definition link), quick, quickignored (Include
 /// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
-/// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview).
+/// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview), markers,
+/// markers-compare (the worktree stopped in a rebase with conflicts in conn.py: the bar over it, the comparison).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -139,8 +140,20 @@ final class FilesHarness {
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }
         default:
-            showMarkdown(files: files)
+            await showMarkdownOrMarkers(files: files)
         }
+    }
+
+    /// README.md in Split or Preview; for `markers`, the bar over conn.py with its conflict markers, and for
+    /// `markers-compare` the comparison it opens.
+    private func showMarkdownOrMarkers(files: FilesStore) async {
+        guard state.hasPrefix("markers"), let active = files.active else {
+            showMarkdown(files: files)
+            return
+        }
+        // The demo worktree is a rebase stopped on conn.py: its status is read before the bar shows.
+        await files.refresh(active.copy)
+        if state == "markers-compare" { await files.compareConflicts(active) }
     }
 
     /// README.md in Split or Preview for the `mdsplit` and `mdpreview` states.

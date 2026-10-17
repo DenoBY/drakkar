@@ -15,7 +15,8 @@ import Foundation
 /// firstcommit, firstcommit-run, push, push-run, push-update, update, update-run, branch, branch-warn,
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-dates, log-paths (each filter's
 /// popover open), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
-/// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one.
+/// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
+/// commit-skip and log-skip press Skip there.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -83,7 +84,7 @@ final class GitHarness {
     /// Buttons pressed after a state's screen opened, in order.
     private static let presses: [String: [String]] = [
         "push-run": ["Push "], "push-update": ["Push ", "Update and push"], "update-run": ["Update"],
-        "commit-abort": ["Abort"], "log-abort": ["Abort"],
+        "commit-abort": ["Abort"], "log-abort": ["Abort"], "commit-skip": ["Skip"], "log-skip": ["Skip"],
     ]
 
     private func apply(_ state: String, to project: ProjectStore) async {

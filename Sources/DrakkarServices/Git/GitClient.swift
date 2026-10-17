@@ -244,6 +244,15 @@ package protocol GitClient: Sendable {
     ///   `GitError.operationChanged` when another stop took its place meanwhile; or another `GitError`.
     func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation?
 
+    /// Leaves out the commit a stopped rebase is replaying and replays the rest (`git rebase --skip`).
+    ///
+    /// The commit's changes, the resolutions and every other change since the stop are dropped, as git
+    /// resets to HEAD; conflicts are no reason to refuse.
+    /// - Returns: What is still in progress: `nil` once finished, the rebase when it stopped again.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or when it stopped
+    ///   on no commit (a merge, an `exec` or `break` line); or another `GitError`.
+    func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation?
+
     // MARK: - Worktrees
 
     /// Returns the working copies of the repository, the main checkout first.

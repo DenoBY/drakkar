@@ -20,6 +20,9 @@ package struct GitOperation: Sendable, Hashable {
     /// Where a rebase started from (`orig-head`) and the ref it rebases (`head-name`); `nil` for a merge.
     package var origHead: String?
     package var headName: String?
+    /// The commit a rebase stopped on (`REBASE_HEAD`), the one Skip leaves out; `nil` for a merge and at a
+    /// rebase's `exec` or `break` line, where no commit is being replayed.
+    package var replayed: ReplayedCommit?
     /// Files git could not merge, whether resolved in the work tree or not: an abort loses their resolutions.
     package var unmergedPaths: [String]
     /// The ones of ``unmergedPaths`` not resolved yet: Continue waits for them.
@@ -38,6 +41,7 @@ package struct GitOperation: Sendable, Hashable {
         incomingCommit: String,
         origHead: String? = nil,
         headName: String? = nil,
+        replayed: ReplayedCommit? = nil,
         unmergedPaths: [String],
         conflictedPaths: [String],
         terminalPaths: [String] = []
@@ -48,6 +52,7 @@ package struct GitOperation: Sendable, Hashable {
         self.incomingCommit = incomingCommit
         self.origHead = origHead
         self.headName = headName
+        self.replayed = replayed
         self.unmergedPaths = unmergedPaths
         self.conflictedPaths = conflictedPaths
         self.terminalPaths = terminalPaths
@@ -60,17 +65,20 @@ package struct GitOperation: Sendable, Hashable {
             case .merge: "merge"
             case .rebase(let step, let total): "rebase \(step)/\(total)"
             }
-        return [step, incomingCommit, origHead ?? "", headName ?? ""].joined(separator: " ")
+        return [step, incomingCommit, origHead ?? "", headName ?? "", replayed?.hash ?? ""].joined(separator: " ")
     }
 
     /// Returns true when `other` is the same stop: the same kind and step, the same commit coming in, and
-    /// for a rebase the same start and branch.
+    /// for a rebase the same start, branch and replayed commit.
     ///
-    /// Abort and Continue act only on the stop the user looked at; files resolved since do not count.
+    /// Abort, Skip and Continue act only on the stop the user looked at; files resolved since do not count.
     package func isSameStop(as other: GitOperation) -> Bool {
         kind == other.kind && incomingCommit == other.incomingCommit && origHead == other.origHead
-            && headName == other.headName
+            && headName == other.headName && replayed?.hash == other.replayed?.hash
     }
+
+    /// True for a rebase stopped on a commit: Skip can leave that commit out.
+    package var canSkip: Bool { !isMerge && replayed != nil }
 
     /// True for a merge, false for a rebase.
     package var isMerge: Bool { kind == .merge }
@@ -98,5 +106,18 @@ package struct GitOperation: Sendable, Hashable {
             if let ref = pointing.first(where: { $0.kind == kind }) { return ref.name }
         }
         return String(commit.prefix(shortHash))
+    }
+}
+
+/// The commit a stopped rebase is replaying: what Skip names and leaves out.
+package struct ReplayedCommit: Sendable, Hashable {
+    /// The full hash.
+    package var hash: String
+    /// The first line of its message.
+    package var subject: String
+
+    package init(hash: String, subject: String) {
+        self.hash = hash
+        self.subject = subject
     }
 }

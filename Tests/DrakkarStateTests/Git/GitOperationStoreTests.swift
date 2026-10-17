@@ -95,6 +95,63 @@ struct GitOperationStoreTests {
         #expect(store.error == nil)
     }
 
+    @Test("Skip leaves the commit out: the window shows the next stop, then nothing once the rebase ended")
+    func commitWindowSkips() async {
+        let first = GitOperation(
+            kind: .rebase(step: 2, total: 5),
+            branch: "main",
+            incoming: "origin/main",
+            incomingCommit: "abc",
+            origHead: "def",
+            headName: "refs/heads/main",
+            replayed: ReplayedCommit(hash: "two", subject: "Two"),
+            unmergedPaths: ["a.py"],
+            conflictedPaths: ["a.py"]
+        )
+        var next = first
+        next.kind = .rebase(step: 3, total: 5)
+        next.replayed = ReplayedCommit(hash: "three", subject: "Three")
+        let harness = Harness(repository: FakeRepository(operation: first, operationAfterSkip: next))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+
+        await store.skipOperation(first)
+        #expect(store.operation == next)
+        #expect(project.inProgress == next)
+        #expect(store.error == nil)
+
+        harness.git.repository.withLock { $0.operationAfterSkip = nil }
+        // The window showed the first stop: skipping it again is refused, nothing changes.
+        await store.skipOperation(first)
+        #expect(store.error == "The rebase changed since you looked; open it again.")
+        await store.skipOperation(next)
+        #expect(store.operation == nil)
+        #expect(harness.git.repository.withLock { $0.operationCalls } == ["skip", "skip", "skip"])
+    }
+
+    @Test("A refused Skip in the Git log shows as the project's notice")
+    func logReportsRefusedSkip() async {
+        var stop = GitOperation(
+            kind: .rebase(step: 2, total: 3),
+            branch: "main",
+            incoming: "origin/main",
+            incomingCommit: "abc",
+            replayed: nil,
+            unmergedPaths: [],
+            conflictedPaths: []
+        )
+        let harness = Harness(repository: FakeRepository(operation: stop))
+        let project = await harness.open()
+        stop.replayed = ReplayedCommit(hash: "gone", subject: "Gone")
+        await GitLogStore(project: project, services: .fake).skipOperation(stop)
+        guard case .failure(let title, _) = project.notice else {
+            Issue.record("No failure notice")
+            return
+        }
+        #expect(title == "Rebase not skipped")
+    }
+
     @Test("Abort in the Git log undoes the merge and the project follows")
     func logAborts() async {
         let harness = Harness(repository: FakeRepository(operation: merge))
@@ -248,5 +305,35 @@ struct OperationTextTests {
         let binary = operation(.merge, unmerged: ["a", "logo.bin"], conflicted: ["a", "logo.bin"])
         #expect(OperationText.resolveHint("a", of: binary) == "Opens the file in Files with its conflict markers")
         #expect(OperationText.resolveHint("logo.bin", of: binary) == "Resolve it in a terminal: git add or git rm")
+    }
+
+    @Test("Skip names the commit it leaves out, what is lost and what comes next, as the board writes it")
+    func skip() {
+        var rebase = operation(.rebase(step: 2, total: 5), unmerged: ["a"], conflicted: ["a"])
+        rebase.replayed = ReplayedCommit(hash: "a1b2c3d4e5f6", subject: "Retry attach after a lost link")
+        #expect(OperationText.skipHint(rebase) == "Leaves commit 2 of 5 out and goes on: git rebase --skip")
+        #expect(OperationText.skipTitle(rebase) == "Skip commit 2 of 5?")
+        let effect = OperationText.skipEffect(rebase)
+        #expect(effect.hash == "a1b2c3d")
+        #expect(
+            effect.sentence
+                == " Retry attach after a lost link is left out of main; the rebase goes on with commit 3."
+        )
+        #expect(
+            OperationText.skipLoss(rebase, changes: 2)
+                == "Its changes and the resolutions in 1 file are lost. Changes to 2 files since the stop are lost "
+                + "too. Abort still puts main back as before the rebase."
+        )
+
+        var last = rebase
+        last.kind = .rebase(step: 5, total: 5)
+        last.unmergedPaths = []
+        #expect(OperationText.skipEffect(last).sentence.hasSuffix("is left out of main; the rebase finishes."))
+        #expect(OperationText.skipLoss(last, changes: 0) == "Its changes are lost.")
+
+        rebase.replayed = nil
+        #expect(
+            OperationText.skipHint(rebase) == "Nothing to skip: git stopped at an exec or break line, not on a commit"
+        )
     }
 }

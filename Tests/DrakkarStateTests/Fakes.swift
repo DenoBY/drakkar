@@ -35,7 +35,11 @@ struct FakeRepository: Sendable {
     var operation: GitOperation?
     /// What a Continue leaves in progress, such as the rebase stopped on its next commit.
     var operationAfterContinue: GitOperation?
-    /// `abort` and `continue`, in the order they ran.
+    /// What a Skip leaves in progress.
+    var operationAfterSkip: GitOperation?
+    /// The sides of unmerged files in the index, by stage and then path.
+    var stageBlobs: [Int: [String: String]] = [:]
+    /// `abort`, `continue` and `skip`, in the order they ran.
     var operationCalls: [String] = []
     /// What `changesSinceStop` answers.
     var changesSinceStop: [String] = []
@@ -89,7 +93,8 @@ final class FakeGit: GitClient, Sendable {
             branch: state.branch,
             head: state.hasCommits ? state.heads[repository.lastPathComponent] ?? state.head : nil,
             ahead: 1,
-            changes: changes
+            changes: changes,
+            unmerged: state.unmerged.map { UnmergedEntry(path: $0, code: "UU") }
         )
     }
 
@@ -117,6 +122,7 @@ final class FakeGit: GitClient, Sendable {
         let relative = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
         return self.repository.withLock {
             $0.blobReads += 1
+            if case .stage(let stage) = revision { return $0.stageBlobs[stage]?[relative].map { Data($0.utf8) } }
             return $0.blobs[relative].map { Data($0.utf8) }
         }
     }
@@ -189,6 +195,17 @@ final class FakeGit: GitClient, Sendable {
                 throw GitError.unresolvedConflicts(paths: current.conflictedPaths)
             }
             state.operation = state.operationAfterContinue
+            return state.operation
+        }
+    }
+
+    func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        try self.repository.withLock { state throws(GitError) in
+            state.operationCalls.append("skip")
+            if let current = state.operation, !current.isSameStop(as: operation) || !current.canSkip {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
+            state.operation = state.operationAfterSkip
             return state.operation
         }
     }

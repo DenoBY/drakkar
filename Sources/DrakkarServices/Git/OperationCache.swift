@@ -31,6 +31,8 @@ final class OperationCache: Sendable {
     private let stopFiles = Mutex<[String: Keyed<Set<String>>]>([:])
     /// The snapshot of a stop's files, taken once per stop in its own task.
     private let snapshots = Mutex<[String: Keyed<Task<Snapshot?, Never>>]>([:])
+    /// The subject of the commit a rebase replays, by its hash.
+    private let subjects = Mutex<[String: Keyed<String>]>([:])
 
     private static func slot(_ repository: URL) -> String {
         repository.path(percentEncoded: false)
@@ -75,6 +77,14 @@ final class OperationCache: Sendable {
 
     func setStopFiles(_ paths: Set<String>, of repository: URL, key: String) {
         stopFiles.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: paths) }
+    }
+
+    func subject(of repository: URL, commit: String) -> String? {
+        Self.value(subjects, repository, commit)
+    }
+
+    func setSubject(_ subject: String, of repository: URL, commit: String) {
+        subjects.withLock { $0[Self.slot(repository)] = Keyed(key: commit, value: subject) }
     }
 
     /// Starts the snapshot of a stop with `take` unless one was started for it already.

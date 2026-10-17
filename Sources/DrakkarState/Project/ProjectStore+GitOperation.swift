@@ -51,4 +51,23 @@ extension ProjectStore {
         await refreshGit()
         return failure
     }
+
+    /// Leaves out the commit the rebase stopped in `copy` is replaying and replays the rest, after the user
+    /// confirmed what is lost.
+    ///
+    /// - Parameters:
+    ///   - operation: The stop the user saw; another stop meanwhile is left alone.
+    ///   - copy: The main checkout or a workspace.
+    /// - Returns: Why git refused, `nil` when it went through: finished, or stopped on a later commit.
+    package func skipOperation(_ operation: GitOperation, in copy: WorkspaceModel) async -> String? {
+        let failure: String?
+        do {
+            _ = try await services.git.skip(operation, in: copy.path)
+            failure = nil
+        } catch {
+            failure = Self.message(of: error)
+        }
+        await refreshGit()
+        return failure
+    }
 }

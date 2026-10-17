@@ -107,6 +107,119 @@ package enum OperationText {
         files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
     }
 
+    // MARK: - Skip
+
+    /// The tooltip of the bar's Skip: what it leaves out, or why there is nothing to leave out.
+    package static func skipHint(_ operation: GitOperation) -> String {
+        guard operation.canSkip else {
+            return "Nothing to skip: git stopped at an exec or break line, not on a commit"
+        }
+        return "Leaves \(commit(operation)) out and goes on: git rebase --skip"
+    }
+
+    /// The title of the question Skip asks: `Skip commit 2 of 5?`.
+    package static func skipTitle(_ operation: GitOperation) -> String {
+        "Skip \(commit(operation))?"
+    }
+
+    /// Returns what Skip does, the short hash of its commit apart so it can be set in mono.
+    ///
+    /// `a1b2c3d` and ` Retry attach after a lost link is left out of main; the rebase goes on with commit 3.`
+    package static func skipEffect(_ operation: GitOperation) -> (hash: String, sentence: String) {
+        let hash = operation.replayed.map { GitText.short($0.hash) } ?? ""
+        let subject = operation.replayed.map { " " + $0.subject } ?? ""
+        let next =
+            switch operation.kind {
+            case .rebase(let step, let total) where step < total: "the rebase goes on with commit \(step + 1)"
+            default: "the rebase finishes"
+            }
+        return (hash, "\(subject) is left out of \(branch(operation)); \(next).")
+    }
+
+    /// What Skip loses: the commit's changes, the resolutions, the edits since the stop (counted as for
+    /// Abort); and, while commits are left to replay, that Abort still brings everything back.
+    package static func skipLoss(_ operation: GitOperation, changes: Int) -> String {
+        let files = operation.unmergedPaths.count
+        let resolutions = files == 0 ? "" : " and the resolutions in \(GitText.count(files, "file"))"
+        var parts = ["Its changes\(resolutions) are lost."]
+        if let changed = confirmChanged(changes) { parts.append(changed) }
+        if case .rebase(let step, let total) = operation.kind, step < total {
+            parts.append("Abort still puts \(branch(operation)) back as before the rebase.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    // MARK: - Compare HEAD | incoming
+
+    /// The bar over a file with conflict markers: `Rebase stopped at commit 2 of 5 · 2 conflicts in this file`.
+    package static func fileBar(_ operation: GitOperation, conflicts: Int) -> String {
+        let lead =
+            switch operation.kind {
+            case .merge: "Merge in progress"
+            case .rebase(_, let total) where total > 0: "Rebase stopped at \(commit(operation))"
+            case .rebase: "Rebase stopped"
+            }
+        return lead + " · " + conflictCount(conflicts)
+    }
+
+    /// The bar over the comparison: the bar's sentence with the conflicts of this file in place of the
+    /// files with conflicts.
+    package static func compareBar(_ operation: GitOperation, conflicts: Int) -> Summary {
+        var stop = operation
+        stop.unmergedPaths = []
+        stop.conflictedPaths = []
+        var parts = summary(stop)
+        parts.tail += " · " + conflictCount(conflicts)
+        return parts
+    }
+
+    /// What stands over one side of the comparison: `Incoming` `a1b2c3d` `(commit 2 of 5: Retry attach…)`.
+    package struct SideTitle: Sendable, Hashable {
+        package var title: String
+        /// A short hash set in mono; empty when the side names no single commit.
+        package var hash = ""
+        package var note: String
+    }
+
+    /// The left side's title: `HEAD (origin/main + commit 1)` for a rebase, `HEAD (main)` for a merge.
+    package static func compareHead(_ operation: GitOperation) -> SideTitle {
+        switch operation.kind {
+        case .merge:
+            return SideTitle(title: "HEAD", note: operation.branch.map { "(\($0))" } ?? "")
+        case .rebase(let step, _):
+            let replayed =
+                switch step {
+                case ...1: ""
+                case 2: " + commit 1"
+                default: " + commits 1–\(step - 1)"
+                }
+            return SideTitle(title: "HEAD", note: "(\(operation.incoming)\(replayed))")
+        }
+    }
+
+    /// The right side's title: the replayed commit of a rebase, `Incoming (origin/main)` for a merge.
+    package static func compareIncoming(_ operation: GitOperation) -> SideTitle {
+        guard !operation.isMerge, let replayed = operation.replayed else {
+            return SideTitle(title: "Incoming", note: "(\(operation.incoming))")
+        }
+        return SideTitle(
+            title: "Incoming",
+            hash: GitText.short(replayed.hash),
+            note: "(\(commit(operation)): \(replayed.subject))"
+        )
+    }
+
+    /// `1 conflict in this file`, `2 conflicts in this file`.
+    private static func conflictCount(_ count: Int) -> String {
+        "\(GitText.count(count, "conflict")) in this file"
+    }
+
+    /// `commit 2 of 5`, or `this commit` when git did not say how many there are.
+    private static func commit(_ operation: GitOperation) -> String {
+        if case .rebase(let step, let total) = operation.kind, total > 0 { return "commit \(step) of \(total)" }
+        return "this commit"
+    }
+
     /// The note of Update project while one waits.
     package static func updateNote(_ operation: GitOperation) -> String {
         operation.isMerge ? "Finish or abort the merge first." : "Finish or abort the rebase first."

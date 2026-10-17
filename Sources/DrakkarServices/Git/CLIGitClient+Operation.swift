@@ -36,6 +36,7 @@ extension CLIGitClient {
             conflictedPaths: []
         )
         operation.incoming = try await incomingName(of: operation, in: repository)
+        if !operation.isMerge { operation.replayed = try await replayedCommit(in: repository) }
         let attributes = try await mergeAttributes(
             of: entries.filter(\.isContentConflict),
             stop: operation,
@@ -245,6 +246,37 @@ extension CLIGitClient {
             )
         }
         return after
+    }
+
+    package func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        guard let current = try await operationInProgress(in: repository) else { return nil }
+        try Self.requireSameStop(current, as: operation)
+        guard current.canSkip else { throw GitError.operationChanged(isMerge: current.isMerge) }
+        let result = try await git(["rebase", "--skip"], in: repository, accepting: [0, 1])
+        let after = try await operationInProgress(in: repository)
+        // As with Continue, exit status 1 is also a stop on the conflicts of a later commit.
+        if !result.succeeded, after?.unmergedPaths.isEmpty ?? true {
+            throw GitError.commandFailed(
+                command: "rebase",
+                status: result.status,
+                message: Self.firstLine(result.stderrText)
+            )
+        }
+        return after
+    }
+
+    /// The commit a stopped rebase replays, its subject read once per commit; `nil` at a step on no commit.
+    ///
+    /// `REBASE_HEAD` names it at every stop on a commit and never an earlier step's (``replayedFiles(in:)``).
+    private func replayedCommit(in repository: URL) async throws -> ReplayedCommit? {
+        guard let hash = try await revision("REBASE_HEAD", in: repository) else { return nil }
+        if let subject = operationCache.subject(of: repository, commit: hash) {
+            return ReplayedCommit(hash: hash, subject: subject)
+        }
+        let printed = try await git(["log", "-1", "-z", "--format=%s", hash, "--"], in: repository)
+        let subject = printed.stdoutText.trimmingCharacters(in: CharacterSet(charactersIn: "\u{0}\n"))
+        operationCache.setSubject(subject, of: repository, commit: hash)
+        return ReplayedCommit(hash: hash, subject: subject)
     }
 
     /// Throws when what stopped is no longer what the user looked at.

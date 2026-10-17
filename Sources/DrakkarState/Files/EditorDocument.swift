@@ -42,6 +42,11 @@ package final class EditorDocument: Identifiable {
     package internal(set) var conflict: ExternalChange?
     /// The comparison with the version on disk, while it is open.
     package internal(set) var merge: MergeSession?
+    /// Zero-based lines that open a conflict region (`<<<<<<<`) while the file is one a stopped merge or
+    /// rebase could not merge; empty otherwise.
+    package internal(set) var conflictStarts: [Int] = []
+    /// The read-only comparison of HEAD's and the incoming version of a conflicted file, while it is open.
+    package internal(set) var conflictComparison: ConflictComparison?
     /// Text the editor must load in place of what it shows: a reload or a resolved conflict.
     package internal(set) var replacement: TextReplacement?
     /// A place to select and scroll to, such as a search hit or a definition.

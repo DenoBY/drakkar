@@ -76,7 +76,7 @@ final class GitLogPanel: FlippedView {
     private var gitSignature: String?
     /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
     private let operationBar = OperationBar()
-    /// True while the bar's Abort or Continue runs.
+    /// True while the bar's Abort, Skip or Continue runs.
     private var isFinishingOperation = false
     private weak var project: ProjectStore?
     private let treeHandle = DividerHandle(.horizontal)
@@ -163,7 +163,8 @@ final class GitLogPanel: FlippedView {
         noMatch.addSubview(noMatchText)
         noMatch.addSubview(clearFilters)
         [treeScroll, bar, tableScroll, noMatch, detailsScroll, empty, operationBar].forEach(addSubview)
-        operationBar.onAbort = { [weak self] in self?.askAbort() }
+        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
+        operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak self] in
             guard let self, let operation = project?.inProgress else { return }
             finishOperation { await $0.continueOperation(operation) }
@@ -215,7 +216,8 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Merge or rebase in progress
 
-    private func askAbort() {
+    /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
+    private func countChangesThenAsk(_ exit: OperationExit) {
         guard let operation = project?.inProgress, !isFinishingOperation else { return }
         // The bar's buttons wait while the changes since the stop are counted.
         isFinishingOperation = true
@@ -228,13 +230,20 @@ final class GitLogPanel: FlippedView {
             isFinishingOperation = false
             render()
             guard let window, project?.inProgress?.isSameStop(as: operation) == true else { return }
-            OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                self?.finishOperation { await $0.abortOperation(operation) }
+            switch exit {
+            case .abort:
+                OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
+                    self?.finishOperation { await $0.abortOperation(operation) }
+                }
+            case .skip:
+                OperationSkipQuestion.ask(operation, changes: changes, in: window) { [weak self] in
+                    self?.finishOperation { await $0.skipOperation(operation) }
+                }
             }
         }
     }
 
-    /// Runs the bar's Abort or Continue with its buttons grey meanwhile.
+    /// Runs the bar's Abort, Skip or Continue with its buttons grey meanwhile.
     private func finishOperation(_ run: @escaping (GitLogStore) async -> Void) {
         guard !isFinishingOperation else { return }
         isFinishingOperation = true
@@ -249,7 +258,7 @@ final class GitLogPanel: FlippedView {
 
     /// Room the bar takes under the panel's header.
     private var operationBarHeight: CGFloat {
-        operationBar.isHidden ? 0 : OperationBar.height
+        operationBar.isHidden ? 0 : operationBar.height(forWidth: bounds.width)
     }
 
     private var columnWidths: (tree: CGFloat, details: CGFloat) {

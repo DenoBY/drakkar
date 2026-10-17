@@ -42,3 +42,37 @@ struct GitOperationNameTests {
         #expect(GitOperation.incomingName(of: "abc123456789", branch: "main", refs: []) == "abc1234")
     }
 }
+
+struct GitOperationStopTests {
+    private func rebase(replaying hash: String?) -> GitOperation {
+        GitOperation(
+            kind: .rebase(step: 2, total: 5),
+            branch: "feature",
+            incoming: "main",
+            incomingCommit: "onto",
+            origHead: "start",
+            headName: "refs/heads/feature",
+            replayed: hash.map { ReplayedCommit(hash: $0, subject: "Two") },
+            unmergedPaths: [],
+            conflictedPaths: []
+        )
+    }
+
+    @Test("A stop on another replayed commit is another stop, with its own key")
+    func replayedCommitCounts() {
+        let stop = rebase(replaying: "aaa")
+        #expect(stop.isSameStop(as: rebase(replaying: "aaa")))
+        #expect(stop.isSameStop(as: rebase(replaying: "bbb")) == false)
+        #expect(stop.isSameStop(as: rebase(replaying: nil)) == false)
+        #expect(stop.stopKey != rebase(replaying: "bbb").stopKey)
+    }
+
+    @Test("Only a rebase stopped on a commit can skip it")
+    func canSkip() {
+        #expect(rebase(replaying: "aaa").canSkip)
+        #expect(rebase(replaying: nil).canSkip == false)
+        var merge = rebase(replaying: "aaa")
+        merge.kind = .merge
+        #expect(merge.canSkip == false)
+    }
+}
