@@ -12,8 +12,9 @@ package struct NoteDraft: Sendable, Hashable {
         /// The text of that line, to find it again after the file is read again; `nil` while a saved
         /// note is edited, which stays on its own line.
         package var rowText: String?
-        /// The saved note being edited, `nil` for a new note.
-        package var noteID: UUID?
+        /// The saved note being edited as it was when the edit began, `nil` for a new note; it is saved
+        /// again from it when it was sent or cleared meanwhile.
+        package var note: LineNote?
         /// The picked rows of a new note on a range.
         package var range: NoteRange?
 
@@ -21,13 +22,13 @@ package struct NoteDraft: Sendable, Hashable {
             line: Int,
             onRemovedLine: Bool,
             rowText: String? = nil,
-            noteID: UUID? = nil,
+            note: LineNote? = nil,
             range: NoteRange? = nil
         ) {
             self.line = line
             self.onRemovedLine = onRemovedLine
             self.rowText = rowText
-            self.noteID = noteID
+            self.note = note
             self.range = range
         }
     }
@@ -72,7 +73,7 @@ extension ReviewStore {
     package func keepDraft(_ draft: NoteDraft, inFile path: String) {
         guard let target else { return }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let saved = draft.place.noteID.flatMap { id in notes.first { $0.id == id }?.note.text }
+        let saved = draft.place.note.flatMap { edited in notes.first { $0.id == edited.id }?.note.text }
         guard !trimmed.isEmpty, trimmed != saved else {
             discardDraft(inFile: path)
             return

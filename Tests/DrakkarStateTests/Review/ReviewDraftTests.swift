@@ -28,8 +28,8 @@ struct ReviewDraftTests {
         return Reviewed(harness: harness, project: project, review: review, workspace: workspace)
     }
 
-    private func draft(_ text: String, line: Int = 2, noteID: UUID? = nil) -> NoteDraft {
-        NoteDraft(place: NoteDraft.Place(line: line, onRemovedLine: false, rowText: "new", noteID: noteID), text: text)
+    private func draft(_ text: String, line: Int = 2, note: LineNote? = nil) -> NoteDraft {
+        NoteDraft(place: NoteDraft.Place(line: line, onRemovedLine: false, rowText: "new", note: note), text: text)
     }
 
     @Test("A draft is kept per copy and file until it is discarded")
@@ -61,11 +61,11 @@ struct ReviewDraftTests {
             review.keepDraft(draft("  \n"), inFile: "a.py")
             #expect(review.draft(inFile: "a.py") == nil)
             let note = review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why?")
-            review.keepDraft(draft("Why?", noteID: note?.id), inFile: "a.py")
+            review.keepDraft(draft("Why?", note: note), inFile: "a.py")
             #expect(review.draft(inFile: "a.py") == nil)
-            review.keepDraft(draft("Why not?", noteID: note?.id), inFile: "a.py")
+            review.keepDraft(draft("Why not?", note: note), inFile: "a.py")
             #expect(review.draft(inFile: "a.py")?.text == "Why not?")
-            review.keepDraft(draft("", noteID: note?.id), inFile: "a.py")
+            review.keepDraft(draft("", note: note), inFile: "a.py")
             #expect(review.drafts.isEmpty)
         }
     }
@@ -103,6 +103,37 @@ struct ReviewDraftTests {
             #expect(review.draft(inFile: "a.py")?.text == "Check")
             review.keepDraft(draft("Check", line: 1), inFile: "a.py")
             #expect(changes.value.withLock { $0 } == 1)
+        }
+    }
+
+    @Test("A note sent while it was edited comes back as it was, with the new text and a new id")
+    func restoredNote() async throws {
+        let setup = try await reviewed()
+        let (harness, review) = (setup.harness, setup.review)
+        try withExtendedLifetime(harness) {
+            let sent = LineNote(
+                note: ReviewNote(
+                    path: "a.py",
+                    line: 4,
+                    code: "",
+                    text: "Why?",
+                    endLine: 6,
+                    block: "```py\nold\n```"
+                ),
+                onRemovedLine: true,
+                rowLine: 5
+            )
+            #expect(review.restoreNote(sent, text: "  ") == nil)
+            let restored = try #require(review.restoreNote(sent, text: " Why not? \n"))
+            #expect(restored.id != sent.id)
+            #expect(restored.note.text == "Why not?")
+            #expect(review.notes == [restored])
+            let kept = try #require(review.notes.first)
+            #expect(kept.note.line == 4)
+            #expect(kept.note.endLine == 6)
+            #expect(kept.note.block == "```py\nold\n```")
+            #expect(kept.onRemovedLine)
+            #expect(kept.rowLine == 5)
         }
     }
 

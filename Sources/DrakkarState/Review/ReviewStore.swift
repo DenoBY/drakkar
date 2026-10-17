@@ -560,6 +560,25 @@ package final class ReviewStore {
         return note
     }
 
+    /// Adds back a note that was sent or cleared while it was being edited, with the new text.
+    ///
+    /// It keeps its rows, quoted code and block, and gets a new id: the note sent was another one.
+    ///
+    /// - Parameters:
+    ///   - note: The note as it was when the edit began, on the row it shows under now.
+    ///   - text: The edited text.
+    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
+    @discardableResult
+    package func restoreNote(_ note: LineNote, text: String) -> LineNote? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let target, !trimmed.isEmpty else { return nil }
+        var restored = note
+        restored.note.id = UUID()
+        restored.note.text = trimmed
+        notesByCopy[Self.key(target), default: []].append(restored)
+        return restored
+    }
+
     /// Changes the text of a note; empty text removes it.
     package func updateNote(_ id: UUID, text: String) {
         guard let target else { return }
