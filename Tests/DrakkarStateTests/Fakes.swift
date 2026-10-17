@@ -36,6 +36,8 @@ final class FakeGit: GitClient, Sendable {
     let trees = Mutex<[String: String]>([:])
     /// How long `worktreeTree` takes; it stops early when cancelled.
     let treeDelay = Mutex<Duration?>(nil)
+    /// Makes the repository check fail, as git does without an accepted Xcode license.
+    let failsRepositoryCheck = Mutex(false)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -43,7 +45,8 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func repositoryRoot(containing folder: URL) async throws -> URL? {
-        repository.withLock { $0.isGit } ? root : nil
+        if failsRepositoryCheck.withLock({ $0 }) { throw CocoaError(.fileReadUnknown) }
+        return repository.withLock { $0.isGit } ? root : nil
     }
 
     func initRepository(at folder: URL) async throws {

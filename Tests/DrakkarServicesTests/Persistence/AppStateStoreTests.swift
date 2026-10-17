@@ -315,22 +315,65 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(file: broken).load()?.panels == PanelSizes())
     }
 
-    @Test("A file from a newer Drakkar is refused, not overwritten by defaults")
+    @Test("A file from a newer Drakkar is refused, and saves of this run leave it as it was")
     func newerVersion() async throws {
         let folder = try TempFolder()
-        let file = try folder.write(#"{"version": 99, "somethingNew": []}"#, to: "state.json")
+        let text = #"{"version": 99, "somethingNew": []}"#
+        let file = try folder.write(text, to: "state.json")
+        let store = FileAppStateStore(file: file)
         await #expect(throws: PersistenceError.unsupportedVersion(path: file.path(percentEncoded: false), version: 99))
         {
-            try await FileAppStateStore(file: file).load()
+            try await store.load()
         }
+        try await store.save(Self.state)
+        #expect(try String(contentsOf: file, encoding: .utf8) == text)
     }
 
-    @Test("A broken file is reported as invalid")
+    @Test("A broken file is reported as invalid and moved aside before the next save replaces it")
     func broken() async throws {
         let folder = try TempFolder()
-        let file = try folder.write(#"{"version": 1, "projects": 5}"#, to: "state.json")
-        await #expect(throws: PersistenceError.self) { try await FileAppStateStore(file: file).load() }
+        let text = #"{"version": 1, "projects": 5}"#
+        let file = try folder.write(text, to: "state.json")
+        let store = FileAppStateStore(file: file)
+        await #expect(throws: PersistenceError.self) { try await store.load() }
+        let aside = folder.url.appending(path: "state.broken.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == text)
+        try await store.save(Self.state)
+        #expect(try await FileAppStateStore(file: file).load() == Self.state)
+        #expect(try String(contentsOf: aside, encoding: .utf8) == text)
+
         let notJSON = try folder.write("garbage", to: "other.json")
         await #expect(throws: PersistenceError.self) { try await FileAppStateStore(file: notJSON).load() }
+    }
+
+    @Test("A tab of an agent this Drakkar does not know is dropped, keeping the other tabs and the selection")
+    func unknownAgent() async throws {
+        let folder = try TempFolder()
+        let pane = { (kind: String) in
+            #"{"title": "\#(kind)", "content": {"pane": {"kind": "\#(kind)", "directory": "file:///Users/dev/Projects/sundial/"}}}"#
+        }
+        let text = #"""
+            {"version": 3, "groups": [], "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}, {"root": 7, "name": "x"}],
+             "windows": [{"projects": [{"root": "file:///Users/dev/Projects/sundial/", "workspaces": [
+               {"path": "file:///Users/dev/Projects/sundial/", "selectedTab": 2,
+                "tabs": [\#(pane("codex")), \#(pane("claude")), \#(pane("shell"))]}]}]}]}
+            """#
+        let file = try folder.write(text, to: "state.json")
+        let state = try #require(try await FileAppStateStore(file: file).load())
+        #expect(state.projects.map(\.root) == [Self.root])
+        let workspace = try #require(state.windows.first?.projects.first?.workspaces.first)
+        #expect(workspace.tabs.map(\.title) == ["claude", "shell"])
+        #expect(workspace.selectedTab == 1)
+    }
+
+    @Test("A setup command or workspace names that cannot be read are dropped, keeping the project's other preferences")
+    func unreadablePreferences() throws {
+        let text = #"""
+            {"root": "file:///Users/dev/Projects/sundial/", "setupCommand": 5, "workspaceNames": [1], "flow": "work"}
+            """#
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(text.utf8))
+        #expect(entry.setupCommand == nil)
+        #expect(entry.workspaceNames.isEmpty)
+        #expect(entry.flow == "work")
     }
 }

@@ -88,6 +88,9 @@ package actor FlowPluginImporter: FlowPluginImports {
     private var approvals: FlowApprovals?
     private var records: [String: Record]?
     private var cleaned = false
+    /// `imported.json` could not be read this launch: no copy counts as unused, since no record says
+    /// which ones are kept.
+    private var keepsCopies = false
 
     /// Creates the importer; nothing is read or written until asked.
     ///
@@ -102,6 +105,11 @@ package actor FlowPluginImporter: FlowPluginImports {
         support = folder
         self.git = git
         self.claudeHome = claudeHome
+    }
+
+    /// Where an unreadable `imported.json` is moved.
+    private var brokenSourcesFile: URL {
+        sourcesFile.deletingLastPathComponent().appending(path: "imported.broken.json")
     }
 
     /// The copy `name` (`<slug>@<version>`) in the imported folder.
@@ -291,13 +299,21 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     private func loadedRecords() -> [String: Record] {
         if let records { return records }
+        // Until the broken list is fixed or deleted, the copies it named are not unused: a later
+        // launch reads a newer list without them.
+        if exists(brokenSourcesFile) { keepsCopies = true }
         var read: [String: Record] = [:]
         do {
             if let data = try JSONFile.read(sourcesFile) {
                 read = try JSONDecoder().decode(StoredRecords.self, from: data).plugins
             }
         } catch {
-            Self.log.error("Unreadable list of imported plugins: \(String(describing: error), privacy: .private)")
+            // Moved aside, so the next import does not replace it with its one record.
+            keepsCopies = true
+            let broken = JSONFile.setAside(sourcesFile)
+            Self.log.error(
+                "Unreadable list of imported plugins, moved to \(broken?.path(percentEncoded: false) ?? "nowhere", privacy: .private): \(String(describing: error), privacy: .private)"
+            )
         }
         records = read
         return read
@@ -338,11 +354,12 @@ package actor FlowPluginImporter: FlowPluginImports {
     /// Removes copies no record keeps, of `slug` or, once per launch, of every plugin, and staging
     /// folders a crash or a closed question left behind.
     private func removeUnusedCopies(of slug: String? = nil) {
+        let records = loadedRecords()
+        guard !keepsCopies else { return }
         if slug == nil {
             guard !cleaned else { return }
             cleaned = true
         }
-        let records = loadedRecords()
         var kept: Set<String> = []
         for (name, record) in records {
             kept.insert(record.currentName(name))

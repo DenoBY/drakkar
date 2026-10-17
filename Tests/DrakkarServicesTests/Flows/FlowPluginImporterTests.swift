@@ -66,6 +66,29 @@ struct FlowPluginImporterTests {
         #expect(await importer.imported().first?.source == .folder(temp.url.path(percentEncoded: false) + "source"))
     }
 
+    @Test("An unreadable imported.json removes no copy and is moved aside before the next import replaces it")
+    func unreadableRecords() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        let copy = try #require(
+            try await Self.importer(temp).commit(Self.importer(temp).stage(folder: source), allowing: false)
+                .loadedFolder
+        )
+        let list = copy.deletingLastPathComponent().deletingLastPathComponent().appending(path: "imported.json")
+        try Data("{broken".utf8).write(to: list)
+
+        let importer = Self.importer(temp)
+        #expect(await importer.imported().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+        let aside = list.deletingLastPathComponent().appending(path: "imported.broken.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == "{broken")
+
+        // The next launch reads no list at all; the broken one still keeps the copies.
+        #expect(await Self.importer(temp).imported().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
+
     @Test("Hooks, bin and MCP wait for Allow; Allow takes only the key that was shown")
     func consent() async throws {
         let temp = try TempFolder()

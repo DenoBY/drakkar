@@ -77,6 +77,15 @@ package final class ProjectStore: Identifiable {
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
+    /// The saved layout while the project still loads, kept so a save in the meantime does not lose it.
+    @ObservationIgnored var layoutToRestore: ProjectLayout?
+    /// Saved tabs of copies git did not list when they were restored, such as while git failed or
+    /// an external disk was not mounted: they are saved again as they were and open once the copy
+    /// shows up.
+    @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
+    /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
+    @ObservationIgnored var repositoryRetry: Task<Void, Never>?
+    @ObservationIgnored var repositoryRetryDelay: Duration?
     @ObservationIgnored let services: StoreServices
     /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
     @ObservationIgnored var lastTabIDs: [URL: UUID] = [:]
@@ -367,6 +376,8 @@ package final class ProjectStore: Identifiable {
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         mergeCheckTask?.cancel()
         subagentCheckTask?.cancel()
+        repositoryRetry?.cancel()
+        repositoryRetry = nil
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
@@ -381,6 +392,9 @@ package final class ProjectStore: Identifiable {
     /// Stops every pane: the project is closing.
     func close() {
         stopWatching()
+        // Closed while it loaded: the layout went back to Welcome and must not open here.
+        layoutToRestore = nil
+        unplacedLayouts = []
         tabs.removeAll()
     }
 }

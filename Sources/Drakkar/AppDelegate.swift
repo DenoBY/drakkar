@@ -44,9 +44,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.mainMenu = MainMenu.make()
-        if let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"],
-            Harnesses.show(harness, terminalApp: terminalApp)
-        {
+        if let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"] {
+            // A harness that did not open quits: the app itself would run on the user's real state.
+            guard Harnesses.show(harness, terminalApp: terminalApp) else {
+                NSApp.terminate(nil)
+                return
+            }
             NSApp.activate()
             return
         }

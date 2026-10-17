@@ -54,10 +54,13 @@ private final class DiskRepository {
         root = base.appending(path: "repo", directoryHint: .isDirectory)
         workspaceRoot = root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
+        // Everything under `base`: the trash sweep and the inventory would otherwise reach the
+        // user's own ~/.drakkar and ~/.claude.
+        let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         app = AppStore(
             services: StoreServices(
                 git: client,
-                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh"),
+                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh", home: base),
                 claudeLocator: FakeLocator(),
                 hookServer: FakeHookServer(),
                 sessions: FakeSessions(),
@@ -67,7 +70,9 @@ private final class DiskRepository {
                 fileWatcher: FakeWatcher(),
                 files: DiskFiles(),
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
-                environment: [:]
+                environment: [:],
+                inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
+                occupancy: FakeOccupancy()
             )
         )
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

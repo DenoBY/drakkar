@@ -22,12 +22,31 @@ extension ProjectStore {
                 try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
             }
         } catch {
+            // Not a plain folder: git failed (an unaccepted Xcode license, a timeout). A repository
+            // stays one, an unchecked folder offers no git init, and git is asked again.
             Self.log.error("Repository check failed: \(String(describing: error), privacy: .private)")
-            repository = .plainFolder
+            // Re-check after await: a project closed meanwhile asks git no more.
+            guard !Task.isCancelled, app?.window(of: self) != nil else { return }
+            scheduleRepositoryRetry()
             return
         }
+        repositoryRetryDelay = nil
         await refreshGit()
     }
+
+    private func scheduleRepositoryRetry() {
+        let delay = min((repositoryRetryDelay ?? Self.firstRepositoryRetry / 2) * 2, Self.longestRepositoryRetry)
+        repositoryRetryDelay = delay
+        repositoryRetry?.cancel()
+        repositoryRetry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.refreshRepository()
+        }
+    }
+
+    private static let firstRepositoryRetry = Duration.seconds(5)
+    private static let longestRepositoryRetry = Duration.seconds(300)
 
     /// Reads the branch, worktrees and line counts again; of overlapping calls, the worktree list of the
     /// one started last is shown.

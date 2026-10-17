@@ -59,6 +59,7 @@ extension ProjectStore {
         }
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
+        placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
     }

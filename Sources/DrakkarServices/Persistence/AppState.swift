@@ -51,11 +51,12 @@ package struct AppState: Sendable, Hashable, Codable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
-        projects = try container.decode([Project].self, forKey: .projects)
-        groups = try container.decode([ProjectGroup].self, forKey: .groups)
-        windows = try container.decode([WindowLayout].self, forKey: .windows)
-        projectPreferences = try container.decodeIfPresent([ProjectPreferences].self, forKey: .projectPreferences) ?? []
-        closedProjects = try container.decodeIfPresent([ProjectLayout].self, forKey: .closedProjects) ?? []
+        projects = try container.decodeEach(Project.self, forKey: .projects)
+        groups = try container.decodeEach(ProjectGroup.self, forKey: .groups)
+        windows = try container.decodeEach(WindowLayout.self, forKey: .windows)
+        projectPreferences =
+            try container.decodeEachIfPresent(ProjectPreferences.self, forKey: .projectPreferences) ?? []
+        closedProjects = try container.decodeEachIfPresent(ProjectLayout.self, forKey: .closedProjects) ?? []
         // Only sizes: a value this Drakkar cannot read falls back to the defaults rather than
         // failing the whole file and losing the windows.
         panels = (try? container.decodeIfPresent(PanelSizes.self, forKey: .panels)) ?? PanelSizes()
@@ -174,13 +175,13 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         root = try container.decode(URL.self, forKey: .root)
-        setupCommand = try container.decodeIfPresent(String.self, forKey: .setupCommand)
+        setupCommand = try? container.decodeIfPresent(String.self, forKey: .setupCommand)
         // Workspace settings are easy to enter again: a bad value drops one, not the project's entry.
         teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
         copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
         approvedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .approvedCommands)) ?? []
         skippedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .skippedCommands)) ?? []
-        workspaceNames = try container.decodeIfPresent([String: String].self, forKey: .workspaceNames) ?? [:]
+        workspaceNames = (try? container.decodeIfPresent([String: String].self, forKey: .workspaceNames)) ?? [:]
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
         favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
@@ -233,10 +234,21 @@ package struct WindowLayout: Sendable, Hashable, Codable {
     /// Root of the selected project tab.
     package var selectedProject: URL?
 
+    private enum CodingKeys: String, CodingKey {
+        case frame, projects, selectedProject
+    }
+
     package init(frame: WindowFrame? = nil, projects: [ProjectLayout] = [], selectedProject: URL? = nil) {
         self.frame = frame
         self.projects = projects
         self.selectedProject = selectedProject
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        frame = try? container.decodeIfPresent(WindowFrame.self, forKey: .frame)
+        projects = try container.decodeEach(ProjectLayout.self, forKey: .projects)
+        selectedProject = try? container.decodeIfPresent(URL.self, forKey: .selectedProject)
     }
 }
 
@@ -273,7 +285,7 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         root = try container.decode(URL.self, forKey: .root)
-        workspaces = try container.decode([WorkspaceLayout].self, forKey: .workspaces)
+        workspaces = try container.decodeEach(WorkspaceLayout.self, forKey: .workspaces)
         selectedWorkspace = try container.decodeIfPresent(URL.self, forKey: .selectedWorkspace)
         // Where the window stood is a convenience: a value this Drakkar cannot read opens
         // Workspaces rather than losing the project's tabs.
@@ -302,10 +314,27 @@ package struct WorkspaceLayout: Sendable, Hashable, Codable {
     /// Index of the selected tab in `tabs`.
     package var selectedTab: Int?
 
+    private enum CodingKeys: String, CodingKey {
+        case path, tabs, selectedTab
+    }
+
     package init(path: URL, tabs: [TabLayout] = [], selectedTab: Int? = nil) {
         self.path = path
         self.tabs = tabs
         self.selectedTab = selectedTab
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(URL.self, forKey: .path)
+        let saved = try container.decode([Lossy<TabLayout>].self, forKey: .tabs)
+        tabs = saved.compactMap(\.value)
+        // A dropped tab shifts the ones after it; the selection follows its tab or falls back.
+        let selected = try? container.decodeIfPresent(Int.self, forKey: .selectedTab)
+        selectedTab = selected.flatMap { index in
+            guard saved.indices.contains(index), saved[index].value != nil else { return nil }
+            return saved[..<index].count { $0.value != nil }
+        }
     }
 }
 
@@ -392,5 +421,29 @@ package struct PaneState: Sendable, Hashable, Codable {
         self.kind = kind
         self.directory = directory
         self.sessionID = sessionID
+    }
+}
+
+/// One entry of a saved list, `nil` when this Drakkar cannot read it.
+///
+/// A tab of an agent it does not know or a project with a broken path then costs that entry, not
+/// every window.
+private struct Lossy<Value: Decodable>: Decodable {
+    var value: Value?
+
+    init(from decoder: any Decoder) throws {
+        value = try? Value(from: decoder)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// The list under `key` without the entries that cannot be read.
+    fileprivate func decodeEach<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> [Value] {
+        try decode([Lossy<Value>].self, forKey: key).compactMap(\.value)
+    }
+
+    /// The list under `key`, if present, without the entries that cannot be read.
+    fileprivate func decodeEachIfPresent<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> [Value]? {
+        try decodeIfPresent([Lossy<Value>].self, forKey: key)?.compactMap(\.value)
     }
 }

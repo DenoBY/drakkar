@@ -73,14 +73,26 @@ package actor FileSettingsStore: SettingsStore {
     }
 
     /// The saved settings; defaults when the file is missing or unreadable.
+    ///
+    /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
+    /// erase what may still be fixed by hand.
     private func readFile() -> Settings {
+        let data: Data
         do {
-            guard let data = try JSONFile.read(file) else { return Settings() }
-            return try JSONDecoder().decode(Settings.self, from: data)
+            guard let read = try JSONFile.read(file) else { return Settings() }
+            data = read
         } catch {
-            // The broken file stays until the next save, so it can still be fixed by hand.
             Self.log.error(
                 "Unreadable settings at \(self.file.path(percentEncoded: false), privacy: .private), using defaults: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
+            return Settings()
+        }
+        do {
+            return try JSONDecoder().decode(Settings.self, from: data)
+        } catch {
+            let broken = JSONFile.setAside(file)
+            Self.log.error(
+                "Broken settings at \(self.file.path(percentEncoded: false), privacy: .private) moved to \(broken?.path(percentEncoded: false) ?? "nowhere", privacy: .private), using defaults: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
             return Settings()
         }
