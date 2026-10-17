@@ -54,10 +54,7 @@ struct StatusLineScriptTests {
             try await FileSettingsStore(folder: support).save(settings)
         }
 
-        /// Gives the user a `statusLine` of their own: a command that prints its stdin's model.
-        ///
-        /// Inline, not a script file: a file written while other tests start processes can be held open
-        /// by one of them, and executing it then fails or stalls with "text file busy".
+        /// Gives the user a `statusLine` of their own: an inline command that prints its stdin's model.
         func giveUserLine() throws {
             let command = #"printf 'mine: %s' "$(/usr/bin/plutil -extract model.display_name raw -o - -)""#
             let settings: [String: Any] = ["statusLine": ["type": "command", "command": command], "model": "opus"]
