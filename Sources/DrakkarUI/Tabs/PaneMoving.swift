@@ -2,6 +2,25 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// How the pane menus name a pane: `claude`, or a shell by its folder (`PaneToTab.dc.html`).
+enum PaneNames {
+    /// The last part of the path a pane's header shows: `tests` for `drakkar/.worktrees/fix-reattach/tests`.
+    static func folder(of directory: URL, root: URL, name: String) -> String {
+        let path = StatusBarView.locationPath(of: directory, root: root, name: name)
+        return path.split(separator: "/").last.map(String.init) ?? path
+    }
+
+    /// Names in order; a name two panes share is replaced by the pane's terminal title, when it has
+    /// one that tells it apart.
+    static func distinct(_ panes: [(name: String, title: String?)]) -> [String] {
+        let counts = Dictionary(panes.map { ($0.name, 1) }, uniquingKeysWith: +)
+        return panes.map { pane in
+            let title = pane.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (counts[pane.name] ?? 0) > 1 && !title.isEmpty ? title : pane.name
+        }
+    }
+}
+
 /// Sizes and colours of moving a pane, from `PaneToTab.dc.html`.
 enum PaneDragMetrics {
     /// The mouse moves this far with the button down before a press on the header becomes a drag,
@@ -101,14 +120,14 @@ final class PaneDropMarker: Surface {
 
 /// The copy of a pane header that follows the mouse while it is dragged, with what a drop would do.
 private final class PaneDragGhost: Surface {
-    private let glyph: TextLabel
+    private let glyph: NSView
     private let name: TextLabel
     private let path: TextLabel
     private let rule = Surface(background: PaneDragMetrics.ghostBorder)
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
 
     init(_ parts: PaneHeaderParts) {
-        glyph = TextLabel(parts.glyph, font: DesignTokens.Text.small.nsFont, color: parts.glyphColor)
+        glyph = parts.mark()
         name = TextLabel(parts.name, style: DesignTokens.Text.small, color: Theme.Color.textBody)
         path = TextLabel(parts.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(
@@ -135,7 +154,8 @@ private final class PaneDragGhost: Surface {
     private var parts: [NSView] { [glyph, name, path, rule, hint] }
 
     private func width(of view: NSView) -> CGFloat {
-        (view as? TextLabel)?.fittingWidth ?? 1
+        if view is IconView { return PaneMetrics.shellIconSize }
+        return (view as? TextLabel)?.fittingWidth ?? 1
     }
 
     var fittingWidth: CGFloat {
@@ -148,9 +168,9 @@ private final class PaneDragGhost: Surface {
         var x = PaneDragMetrics.ghostPadding
         for view in parts {
             let width = width(of: view)
-            if view === rule {
-                let height = PaneDragMetrics.ruleHeight
-                rule.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
+            if view === rule || view is IconView {
+                let height = view === rule ? PaneDragMetrics.ruleHeight : width
+                view.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
             } else {
                 place(view, x: x, height: bounds.height, width: width)
             }
@@ -289,7 +309,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         let targets = project.moveTargets(for: pane)
         if !targets.isEmpty { entries.append(.divider) }
         for (index, target) in targets.enumerated() {
-            let names = target.orderedPanes.map { name(of: $0, in: project) }.joined(separator: ", ")
+            let names = names(of: target.orderedPanes, in: project).joined(separator: ", ")
             let key = index < 9 ? String(index + 1) : nil
             let title = "\(project.title(of: target)) · \(names)"
             var item = MenuItem(title, key: key) { [weak project, weak pane, weak target] in
@@ -300,6 +320,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 guard let project, let pane, let target else { return }
                 project.move(pane, to: .tabBottom(target.id))
             }
+            // The terminal icon, as the Move to list of `PaneToTab.dc.html` draws a shell's tab.
             if target.primaryKind == .claude {
                 item.glyph = "✻"
                 item.iconColor = Theme.Color.accent
@@ -342,8 +363,17 @@ extension WorkspacesArea: PaneHeaderDelegate {
             : .header(title, trailingIcon: .terminal, trailing: name)
     }
 
+    /// `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests` on
+    /// `PaneToTab.dc.html`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
-        pane.kind == .claude ? "claude" : PaneView.shellName(project.app?.settings.shell)
+        guard pane.kind == .shell else { return "claude" }
+        return PaneNames.folder(of: pane.directory, root: project.project.root, name: project.project.name)
+    }
+
+    /// The names of a tab's panes in the Move to list, `claude, tests`; shells in one folder go by
+    /// their terminal titles.
+    private func names(of panes: [PaneModel], in project: ProjectStore) -> [String] {
+        PaneNames.distinct(panes.map { (name(of: $0, in: project), $0.kind == .shell ? $0.terminalTitle : nil) })
     }
 
     // MARK: - Dragging

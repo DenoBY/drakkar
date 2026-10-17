@@ -470,7 +470,7 @@ struct LinkedWorkspaceCreationTests {
         #expect(!repos.exists(backendFolder) && !repos.exists(frontendFolder))
         #expect(repos.app.links.isEmpty)
         #expect(!frontend.copies.contains { $0.path.lastPathComponent == "frontend" })
-        guard case .deleted(_, _, _, let undo?) = review.notice else {
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }

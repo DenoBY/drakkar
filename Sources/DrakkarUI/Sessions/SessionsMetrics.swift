@@ -16,8 +16,8 @@ enum SessionListMetrics {
     static let queryIcon: CGFloat = 13
     static let clearSize: CGFloat = 18
     static let clearIcon: CGFloat = 11
-    /// The Branch menu under its chip.
-    static let branchMenuWidth: CGFloat = 320
+    /// The Branch menu under its chip: `width: 300px`.
+    static let branchMenuWidth: CGFloat = 300
     /// Toggles: 28 tall, `padding: 0 10px; gap: 6px`, a 12-point box with 3-point corners.
     static let toggleHeight: CGFloat = 28
     static let togglePadding: CGFloat = 10

@@ -47,14 +47,13 @@ extension WorkspacesSidebar {
         guard !copies.isEmpty else { return }
         let isOpen = openGroups.contains(parent.path)
         let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
-        let rollup = isOpen ? nil : Self.rollup(of: copies)
-        // A closed row keeps telling first who works or what is left; Clean up waits for it to open.
-        let showsClean = isOpen || rollup == .state(.clean) || rollup == .state(.merged)
+        // "N clean · Clean up" shows whenever there are clean copies, open or closed (`Details.dc.html`,
+        // clean copies at once); a closed row keeps telling first who works or what is left.
         group.show(
             count: copies.count,
             isOpen: isOpen,
-            rollup: rollup,
-            clean: showsClean ? project.cleanCopyCount(under: parent.path) : nil
+            rollup: isOpen ? nil : Self.rollup(of: copies),
+            clean: project.cleanCopyCount(under: parent.path)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }

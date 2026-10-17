@@ -37,6 +37,10 @@ private enum MenuMetrics {
     static let footnoteGap: CGFloat = 6
     static let footnoteInset: CGFloat = 8
     static let footnoteBottom: CGFloat = 2
+    /// A submenu opens beside its row: `top: -6px; right: calc(100% + 10px)` of the row
+    /// (`WelcomeMore.dc.html`, Move to group).
+    static let submenuGap: CGFloat = 10
+    static let submenuRise: CGFloat = 6
 }
 
 private enum KeyCode {
@@ -45,6 +49,8 @@ private enum KeyCode {
     static let enter: UInt16 = 36
     static let keypadEnter: UInt16 = 76
     static let escape: UInt16 = 53
+    static let left: UInt16 = 123
+    static let right: UInt16 = 124
 }
 
 /// One choice in a ``PopupMenu``.
@@ -98,6 +104,9 @@ package struct MenuItem {
     package var commandKey: Character?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
+    /// Makes a menu that opens beside the item, to its left, instead of running ``action``; this menu
+    /// stays open with the item highlighted, and a pick in the submenu closes both.
+    package var submenu: (() -> PopupMenu)?
     /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
     /// ⇧ picks as usual.
     package var shiftAction: (() -> Void)?
@@ -181,6 +190,10 @@ package final class PopupMenu: Surface, OverlayMenu {
     private let footnote: TextLabel?
     private let footnoteDivider = Surface(background: Theme.Color.borderDivider)
     private let highlightsFirst: Bool
+    /// The menu this one opened from as its submenu.
+    private weak var parentMenu: PopupMenu?
+    /// The submenu open beside one of this menu's rows.
+    private weak var openSubmenu: PopupMenu?
 
     /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
     ///
@@ -349,18 +362,58 @@ package final class PopupMenu: Surface, OverlayMenu {
         case .at(let point):
             origin = host.convert(point, from: nil)
         }
+        present(in: host, at: origin, height: height) { [weak self] in self?.close() }
+        if highlightsFirst { highlight(rows.firstIndex { $0.item.isEnabled }) }
+    }
+
+    /// Puts the menu at `origin`, kept inside the host, and presents it there.
+    private func present(
+        in host: OverlayHost,
+        at origin: NSPoint,
+        height: CGFloat,
+        onOutsideClick: @escaping () -> Void
+    ) {
+        var origin = origin
         origin.x = max(DesignTokens.Space.s8, min(origin.x, host.bounds.width - menuWidth - DesignTokens.Space.s8))
         if origin.y + height > host.bounds.height - DesignTokens.Space.s8 {
             origin.y = max(DesignTokens.Space.s8, host.bounds.height - DesignTokens.Space.s8 - height)
         }
         frame = NSRect(origin: origin, size: NSSize(width: menuWidth, height: height))
-        host.present(
-            self,
-            scrim: false,
-            dismissOnOutsideClick: { [weak self] in self?.close() },
-            focus: searchField ?? self
-        )
-        if highlightsFirst { highlight(rows.firstIndex { $0.item.isEnabled }) }
+        host.present(self, scrim: false, dismissOnOutsideClick: onOutsideClick, focus: searchField ?? self)
+    }
+
+    /// Opens the submenu of the row at `index` beside it, or closes it when it is open.
+    ///
+    /// - Parameters:
+    ///   - make: Makes the submenu.
+    ///   - index: The row in ``rows``.
+    ///   - byKeyboard: Opened with ↩ or →: its first row is highlighted.
+    private func toggleSubmenu(_ make: () -> PopupMenu, at index: Int, byKeyboard: Bool) {
+        if let openSubmenu {
+            openSubmenu.close()
+            return
+        }
+        guard let host, index < rows.count else { return }
+        highlight(index)
+        let child = make()
+        child.parentMenu = self
+        openSubmenu = child
+        let row = host.convert(rows[index].bounds, from: rows[index])
+        let height = min(child.contentHeight, host.bounds.height - DesignTokens.Space.s16 * 2)
+        // To the left as on the board; to the right when the window has no room there.
+        let left = row.minX - MenuMetrics.submenuGap - child.menuWidth
+        let x = left >= DesignTokens.Space.s8 ? left : row.maxX + MenuMetrics.submenuGap
+        // A click on this menu closes only the submenu; anywhere else closes both, as a click outside
+        // any menu does.
+        let outsideClick: () -> Void = { [weak self, weak child, weak host] in
+            guard let self, let child, let host, let window = self.window else { return }
+            let point = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if self.frame.contains(point) { child.close() } else { self.close() }
+        }
+        child.host = host
+        let origin = NSPoint(x: x, y: row.minY - MenuMetrics.submenuRise)
+        child.present(in: host, at: origin, height: height, onOutsideClick: outsideClick)
+        if byKeyboard { child.highlight(child.rows.firstIndex { $0.item.isEnabled }) }
     }
 
     /// The height that shows every row: the list, the search row and the padding.
@@ -386,11 +439,13 @@ package final class PopupMenu: Surface, OverlayMenu {
         hintLine == nil ? 0 : MenuMetrics.hintsGap + MenuMetrics.hintsHeight - DesignTokens.Space.s6
     }
 
-    /// Closes the menu without choosing.
+    /// Closes the menu without choosing, and its open submenu with it.
     package func close() {
         guard let host else { return }
+        openSubmenu?.close()
         self.host = nil
         host.dismiss(self)
+        parentMenu?.openSubmenu = nil
         onClose?()
         onClose = nil
     }
@@ -470,7 +525,10 @@ package final class PopupMenu: Surface, OverlayMenu {
         row.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.menuRowHeight)
         made[entryIndex] = row
         row.onHover = { [weak self, weak row] in
-            guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
+            // The row of an open submenu stays highlighted while the pointer crosses this menu.
+            guard let self, let row, self.openSubmenu == nil,
+                let index = self.rows.firstIndex(where: { $0 === row })
+            else { return }
             self.highlight(index)
         }
         row.onPick = { [weak self, weak row] shifted in
@@ -584,7 +642,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         }
     }
 
-    private func pick(_ row: MenuRowView, shifted: Bool = false) {
+    private func pick(_ row: MenuRowView, shifted: Bool = false, byKeyboard: Bool = false) {
         let item = row.item
         guard item.isEnabled else { return }
         if item.isCollapsible {
@@ -592,7 +650,13 @@ package final class PopupMenu: Surface, OverlayMenu {
             if query.isEmpty { toggle(row.entryIndex) }
             return
         }
+        if let submenu = item.submenu, let index = rows.firstIndex(where: { $0 === row }) {
+            toggleSubmenu(submenu, at: index, byKeyboard: byKeyboard)
+            return
+        }
+        let parent = parentMenu
         close()
+        parent?.close()
         ((shifted ? item.shiftAction : nil) ?? item.action)?()
     }
 
@@ -613,9 +677,9 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// Picks the highlighted row, or the first one that is enabled.
     private func submit(shifted: Bool) {
         if let highlighted, highlighted < rows.count {
-            pick(rows[highlighted], shifted: shifted)
+            pick(rows[highlighted], shifted: shifted, byKeyboard: true)
         } else if let first = rows.first(where: { $0.item.isEnabled }) {
-            pick(first, shifted: shifted)
+            pick(first, shifted: shifted, byKeyboard: true)
         }
     }
 
@@ -641,6 +705,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         return true
     }
 
+    private var highlightedHasSubmenu: Bool {
+        guard let highlighted, highlighted < rows.count else { return false }
+        return rows[highlighted].item.submenu != nil
+    }
+
     fileprivate func handleKey(_ event: NSEvent) -> Bool {
         switch event.keyCode {
         case KeyCode.down:
@@ -651,11 +720,15 @@ package final class PopupMenu: Surface, OverlayMenu {
             submit(shifted: event.modifierFlags.contains(.shift))
         case KeyCode.escape:
             close()
+        case KeyCode.left where parentMenu != nil:
+            close()
+        case KeyCode.right where highlightedHasSubmenu:
+            submit(shifted: false)
         default:
             guard searchField == nil, let character = event.charactersIgnoringModifiers?.first,
                 let row = rows.first(where: { $0.item.accessKey == character })
             else { return false }
-            pick(row)
+            pick(row, byKeyboard: true)
         }
         return true
     }

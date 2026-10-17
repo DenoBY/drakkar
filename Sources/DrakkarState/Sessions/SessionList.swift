@@ -15,10 +15,13 @@ package nonisolated enum SessionBranchFilter: Sendable, Hashable {
 package nonisolated struct SessionBranchCount: Sendable, Hashable {
     package var name: String
     package var sessions: Int
+    /// True when one of its sessions ran in a workspace: the menu marks it with the workspaces icon.
+    package var inWorkspace: Bool
 
-    package init(name: String, sessions: Int) {
+    package init(name: String, sessions: Int, inWorkspace: Bool = false) {
         self.name = name
         self.sessions = sessions
+        self.inWorkspace = inWorkspace
     }
 }
 
@@ -226,12 +229,16 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     private static func branches(of rows: [SessionRow]) -> [SessionBranchCount] {
         var counts: [String: Int] = [:]
         var order: [String] = []
+        var inWorkspaces: Set<String> = []
         for row in rows {
             guard let name = row.summary.branch, !name.isEmpty else { continue }
             if counts[name] == nil { order.append(name) }
             counts[name, default: 0] += 1
+            if row.place.isWorkspace { inWorkspaces.insert(name) }
         }
-        return order.map { SessionBranchCount(name: $0, sessions: counts[$0] ?? 0) }
+        return order.map {
+            SessionBranchCount(name: $0, sessions: counts[$0] ?? 0, inWorkspace: inWorkspaces.contains($0))
+        }
     }
 }
 

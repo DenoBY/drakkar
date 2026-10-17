@@ -173,13 +173,19 @@ enum RunSetupDialog {
 
     /// Show output on the Setup failed strip: the end of what the setup printed.
     static func output(_ failure: SetupFailure, workspace: String) -> DialogView {
-        let text = failure.output.isEmpty ? "The setup printed nothing." : failure.output
+        output(failure.output, title: "Setup output", emptyText: "The setup printed nothing.", workspace: workspace)
+    }
+
+    /// The end of what a setup or teardown printed, titled `title`, with the workspace on the right;
+    /// `emptyText` stands in when it printed nothing.
+    static func output(_ output: String, title: String, emptyText: String, workspace: String) -> DialogView {
+        let text = output.isEmpty ? emptyText : output
         let close = ChromeButton("Close", style: .primary)
         let accessory = TextLabel(workspace, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
-        let lineCount = failure.output.split(separator: "\n").count
+        let lineCount = output.split(separator: "\n").count
         let dialog = DialogView(
-            title: "Setup output",
+            title: title,
             accessory: accessory,
             width: RunSetupMetrics.outputWidth,
             body: SetupDialogBody([OutputView(text)]),

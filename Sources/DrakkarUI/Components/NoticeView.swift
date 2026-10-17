@@ -32,12 +32,16 @@ private enum NoticeMetrics {
 package struct NoticeLink {
     package var title: String
     package var toolTip: String?
-    /// Runs when the link is clicked; the notice closes first.
+    /// Closes the notice before the link runs; a link that opens something beside the notice, such as
+    /// Show full output, keeps it, with its other links, for when that closes.
+    package var closesNotice: Bool
+    /// Runs when the link is clicked.
     package var run: () -> Void
 
-    package init(_ title: String, toolTip: String? = nil, run: @escaping () -> Void) {
+    package init(_ title: String, toolTip: String? = nil, closesNotice: Bool = true, run: @escaping () -> Void) {
         self.title = title
         self.toolTip = toolTip
+        self.closesNotice = closesNotice
         self.run = run
     }
 }
@@ -87,7 +91,7 @@ package final class NoticeView: Surface {
     ///   - dot: Colour of the dot before the title.
     ///   - title: First line.
     ///   - detail: Muted text under the title; wraps onto up to three lines.
-    ///   - links: Links after the detail, in order; each closes the notice.
+    ///   - links: Links after the detail, in order; each closes the notice unless it says otherwise.
     package convenience init(dot: DotStyle, title: String, detail: String?, links: [NoticeLink]) {
         self.init(mark: .dot(dot), title: title, detail: detail, links: links)
     }
@@ -107,7 +111,7 @@ package final class NoticeView: Surface {
     ///   - mark: The dot or glyph before the title.
     ///   - title: First line.
     ///   - detail: Muted text under the title; wraps onto up to three lines.
-    ///   - links: Links after the detail, in order; each closes the notice.
+    ///   - links: Links after the detail, in order; each closes the notice unless it says otherwise.
     package init(mark: Mark, title: String, detail: String?, links: [NoticeLink]) {
         switch mark {
         case .dot(let style):
@@ -135,7 +139,7 @@ package final class NoticeView: Surface {
         closeButton.onPress = { [weak self] in self?.close() }
         for (button, link) in zip(self.links, links) {
             button.onPress = { [weak self] in
-                self?.close()
+                if link.closesNotice { self?.close() }
                 link.run()
             }
         }

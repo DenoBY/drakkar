@@ -163,6 +163,37 @@ func noticeLinkInside() throws {
 }
 
 @MainActor
+@Test("Show full output keeps its notice, so Undo is still there when the output closes")
+func noticeLinkKeepsNotice() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    var shown = 0
+    var undone = 0
+    let notice = NoticeView(
+        dot: .waiting,
+        title: "Deleted ws-3 · teardown failed",
+        detail: "docker compose down: exit 1",
+        links: [
+            NoticeLink("Show full output", closesNotice: false) { shown += 1 },
+            NoticeLink("Undo") { undone += 1 },
+        ]
+    )
+    notice.show(in: window, width: 380)
+    let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
+    let output = try #require(buttons.first { $0.title == "Show full output" })
+    let undo = try #require(buttons.first { $0.title == "Undo" })
+    output.onPress?()
+    #expect(shown == 1 && notice.superview != nil)
+    undo.onPress?()
+    #expect(undone == 1 && notice.superview == nil)
+}
+
+@MainActor
 @Test("A copied path is cut in the middle on its notice, keeping both ends")
 func copyNoticeDetail() {
     #expect(CopyNotice.detail(for: "@src/") == "@src/ · paste with ⌘V")

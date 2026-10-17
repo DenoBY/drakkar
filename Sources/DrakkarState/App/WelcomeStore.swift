@@ -13,6 +13,8 @@ package struct WelcomeTab: Sendable, Hashable {
     package var panes: Int
     /// What happens in it: `needs you · Bash`, `resumes its session`.
     package var activity: String
+    /// When one of its panes last did something, `nil` when unknown.
+    package var lastActivity: Date?
 }
 
 /// A project row on Welcome.
@@ -301,7 +303,8 @@ package final class WelcomeStore {
                 kind: tab.primaryKind,
                 status: tab.status,
                 panes: panes.count,
-                activity: [word, detail].filter { !$0.isEmpty }.joined(separator: " · ")
+                activity: [word, detail].filter { !$0.isEmpty }.joined(separator: " · "),
+                lastActivity: panes.compactMap(\.lastActivity).max()
             )
         }
     }
@@ -319,7 +322,8 @@ package final class WelcomeStore {
                     kind: kind,
                     status: .idle,
                     panes: panes.count,
-                    activity: resumes ? "claude resumes its session" : (kind == .claude ? "starts claude" : "shell")
+                    activity: resumes ? "claude resumes its session" : (kind == .claude ? "starts claude" : "shell"),
+                    lastActivity: panes.compactMap(\.lastActivity).max()
                 )
             }
         }

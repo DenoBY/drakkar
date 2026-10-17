@@ -37,6 +37,16 @@ struct WordDiffTests {
         #expect(ranges.new.isEmpty)
     }
 
+    @Test("A pair whose added line is mostly new marks neither side")
+    func pairDecidesTogether() {
+        let ranges = WordDiff.changedRanges(
+            old: "total = sum(items)",
+            new: "total = sum(values) + weightedAverageOfEverythingElse(buffer, cache)"
+        )
+        #expect(ranges.old.isEmpty)
+        #expect(ranges.new.isEmpty)
+    }
+
     @Test("Blank lines and identical lines have no ranges")
     func blankAndIdentical() {
         #expect(WordDiff.changedRanges(old: "   ", new: "  x  ").old.isEmpty)

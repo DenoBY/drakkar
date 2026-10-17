@@ -505,7 +505,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let entries = BaseBranchMenu(
             refs: refs,
             mainBranch: project.main.branch,
-            mainNote: "your tab",
+            mainNote: "main folder",
             workspaceBranches: Set(project.workspaces.compactMap(\.branch))
         ).entries(selected: base) { [weak self] name in
             self?.base = name

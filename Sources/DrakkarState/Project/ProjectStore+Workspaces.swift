@@ -499,6 +499,7 @@ extension ProjectStore {
             var panes: [(PaneModel, PaneState)] = []
             tab.tree = PaneTree.restore(tabLayout.content) { state in
                 let pane = PaneModel(kind: state.kind, directory: state.directory)
+                pane.lastActivity = state.lastActivity
                 tab.panes[pane.id] = pane
                 panes.append((pane, state))
                 return pane.id

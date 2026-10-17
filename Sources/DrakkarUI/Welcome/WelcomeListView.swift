@@ -173,13 +173,12 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
 
     func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
         guard let window else { return }
-        let move: () -> Void = { [weak self] in self?.moveMenu(row, at: point, anchor: anchor) }
         let rename: () -> Void = { [weak self] in self?.welcome.beginRename(row.root) }
         let settings: () -> Void = { [weak self] in self?.onWorkspaceSettings?(row.root) }
         let reveal: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([row.root]) }
         let remove: () -> Void = { [weak self] in self?.welcome.app.removeKnownProject(row.root) }
         let entries: [MenuEntry] = [
-            .item(item("Move to group", icon: .folder, more: true, action: move)),
+            .item(moveToGroup(row)),
             .item(
                 item(
                     "Rename…",
@@ -210,8 +209,14 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: point, anchor: anchor)
     }
 
-    private func moveMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
-        guard let window else { return }
+    /// Move to group ›: its groups open in a submenu to the left of the project menu (`WelcomeMore.dc.html`).
+    private func moveToGroup(_ row: WelcomeProjectRow) -> MenuItem {
+        var move = item("Move to group", icon: .folder, more: true) {}
+        move.submenu = { [weak self] in self?.moveMenu(row) ?? PopupMenu([], width: WelcomeMetrics.submenuWidth) }
+        return move
+    }
+
+    private func moveMenu(_ row: WelcomeProjectRow) -> PopupMenu {
         var entries: [MenuEntry] = welcome.app.groupNames.map { name in
             var entry = item(name) { [weak self] in self?.welcome.app.moveKnownProject(row.root, toGroup: name) }
             if row.group == name {
@@ -238,7 +243,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             )
         )
         entries.insert(.header("Move to group"), at: 0)
-        show(PopupMenu(entries, width: WelcomeMetrics.submenuWidth), in: window, at: point, anchor: anchor)
+        return PopupMenu(entries, width: WelcomeMetrics.submenuWidth)
     }
 
     func groupMenu(_ row: WelcomeGroupRow, at point: NSPoint?, anchor: NSView) {

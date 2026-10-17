@@ -33,7 +33,7 @@ struct WorktreeEdgeCaseTests {
         await review.runDelete(choice: facts.defaultChoice)
         #expect(!disk.exists(copy) && !disk.exists(workspace.path))
         #expect(!(try await disk.git("branch", "--list", "worktree-agent-c1", in: repo)).isEmpty)
-        guard case .deleted(let title, let detail, _, _) = review.notice else {
+        guard case .deleted(let title, let detail, _, _, _) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }
@@ -95,7 +95,7 @@ struct WorktreeEdgeCaseTests {
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
-        guard case .deleted(_, let detail, let teardownFailed, _) = review.notice else {
+        guard case .deleted(_, let detail, let teardownFailed, _, _) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }

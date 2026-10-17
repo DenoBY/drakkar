@@ -246,6 +246,22 @@ struct SessionListingTests {
         #expect(branches(SessionFilter(showsSDK: true)).map(\.name) == ["docs", "ring-buffer", "main"])
     }
 
+    @Test("A branch is marked as a workspace's when one of its sessions ran in a workspace")
+    func branchInWorkspace() {
+        let rows = [
+            row(summary("a", branch: "main", hoursAgo: 3)),
+            row(summary("b", branch: "fix", hoursAgo: 2), place: .removedWorkspace(name: "ws-2")),
+            row(summary("c", branch: "fix", hoursAgo: 1)),
+        ]
+        let branches = SessionListing(rows: rows, filter: SessionFilter(), now: now, calendar: utc).branches
+        #expect(
+            branches == [
+                SessionBranchCount(name: "fix", sessions: 2, inWorkspace: true),
+                SessionBranchCount(name: "main", sessions: 1),
+            ]
+        )
+    }
+
     @Test("Times read like the board: now while live, the time, the weekday, the date")
     func dates() {
         let calendar = utc

@@ -112,6 +112,43 @@ struct WelcomeStoreTests {
         #expect(await welcome.projectForSettings(harness.root) === opened)
     }
 
+    @Test("A tab's age is its panes' last activity, not their start, and it stays once the project closes")
+    func tabAge() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.shell)
+        let pane = try #require(tab.orderedPanes.first)
+        pane.terminalTitle = "~/Projects/app"
+        pane.terminalTitle = "~/Projects/app/Sources"
+        #expect(pane.lastActivity == nil)
+        let started = try #require(pane.firstTitle)
+        pane.firstTitle = (started.generation, started.date.addingTimeInterval(-10))
+        pane.terminalTitle = "swift build"
+        let worked = try #require(pane.lastActivity)
+        let window = try #require(harness.store.windows.first)
+        harness.store.closeWindow(window)
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project.project.root)
+        guard case .project(let row) = welcome.rows.first else {
+            Issue.record("expected a project row")
+            return
+        }
+        #expect(row.tabs.map(\.lastActivity) == [worked])
+        let reopened = await harness.store.open(harness.root)
+        #expect(reopened.tabs.flatMap(\.orderedPanes).map(\.lastActivity) == [worked])
+    }
+
+    @Test("A restored claude that retitles itself as its session loads keeps the tab's saved age")
+    func resumedClaudeTitleKeepsAge() {
+        let saved = Date(timeIntervalSinceNow: -3600)
+        let pane = PaneModel(kind: .claude, directory: URL(filePath: "/tmp/app", directoryHint: .isDirectory))
+        pane.lastActivity = saved
+        pane.isQuietAfterRestore = true
+        pane.terminalTitle = "✳ Claude Code"
+        pane.firstTitle = (pane.generation, Date(timeIntervalSinceNow: -10))
+        pane.terminalTitle = "✳ Fix the reattach test"
+        #expect(pane.lastActivity == saved)
+    }
+
     @Test("A project whose tabs were all closed opens with none from Welcome Open and from the picker")
     func allTabsClosedStayClosed() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))

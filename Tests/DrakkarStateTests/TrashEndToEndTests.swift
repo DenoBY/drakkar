@@ -52,7 +52,7 @@ struct TrashEndToEndTests {
         var choice = try review.deleteDialog().defaultChoice
         adjust(&choice)
         await review.runDelete(choice: choice)
-        guard case .deleted(_, _, _, let undo) = review.notice else {
+        guard case .deleted(_, _, _, _, let undo) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return nil
         }
@@ -373,7 +373,7 @@ struct TrashEndToEndTests {
         await review.runLinkedDelete(.deleteBoth, choice: try review.deleteDialog().defaultChoice)
         #expect(records(disk).count == 2)
         #expect(Set(records(disk).map(\.batch)).count == 1)
-        guard case .deleted(_, _, _, .some) = review.notice else {
+        guard case .deleted(_, _, _, _, .some) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }
@@ -404,7 +404,7 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(linkFolder(disk, "backend")))
         #expect(!disk.exists(linkFolder(disk, "frontend")))
         #expect(records(disk).map(\.name) == ["backend"])
-        guard case .deleted(_, _, _, let undo?) = review.notice else {
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }
@@ -526,7 +526,7 @@ struct TrashEndToEndTests {
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(try await tip("feature/far", in: repo, disk: disk) == nil)
-        if case .deleted(_, _, _, .some) = review.notice {
+        if case .deleted(_, _, _, _, .some) = review.notice {
             Issue.record("an erased folder offers no Undo")
         }
         await project.refreshGit()

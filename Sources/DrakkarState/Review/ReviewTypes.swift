@@ -747,6 +747,14 @@ package nonisolated struct DeleteUndo: Sendable, Hashable {
     }
 }
 
+/// What a failed teardown printed, for Show full output on the Deleted notice.
+package nonisolated struct TeardownOutput: Sendable, Hashable {
+    /// The workspace it ran in.
+    package var workspace: String
+    /// The last lines it printed, stdout then stderr.
+    package var text: String
+}
+
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
@@ -767,9 +775,10 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     )
     case failure(title: String, detail: String)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
-    /// `teardownFailed` when the project's teardown failed before the folder went. `undo` is `nil`
-    /// when the folders were erased, not trashed.
-    case deleted(title: String, detail: String, teardownFailed: Bool, undo: DeleteUndo?)
+    /// `teardownFailed` when the project's teardown failed before the folder went, `output` what that
+    /// teardown printed (`nil` when it printed nothing). `undo` is `nil` when the folders were erased,
+    /// not trashed.
+    case deleted(title: String, detail: String, teardownFailed: Bool, output: TeardownOutput?, undo: DeleteUndo?)
     /// Blocks of changes went back: `Change rolled back`, `daemon/conn.py · lines 52–53 as in HEAD`.
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
