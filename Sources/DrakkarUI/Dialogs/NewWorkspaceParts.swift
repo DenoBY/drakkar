@@ -66,6 +66,7 @@ final class FormSelect: Surface {
 
     init(icon: Icon? = nil, iconColor: RGBA = Theme.Color.textMuted) {
         self.icon = icon.map { IconView($0, size: NewWorkspaceMetrics.selectIcon, color: iconColor) }
+        self.iconColor = iconColor
         super.init(
             background: Theme.Color.surfaceTerminal,
             border: Theme.Color.borderControl,
@@ -80,12 +81,31 @@ final class FormSelect: Surface {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Whether a click opens the menu; a disabled select draws its value, icon and chevron in `text-disabled`.
+    var isEnabled = true {
+        didSet {
+            showsPointingHand = isEnabled
+            updateColors()
+        }
+    }
+    private let iconColor: RGBA
+    private var isMuted = false
+
     /// Shows the chosen value; a muted value reads as "nothing chosen".
     func show(name: String, extra: String = "", muted: Bool = false) {
         self.name.stringValue = name
-        self.name.color = muted ? Theme.Color.textMuted : Theme.Color.textPrimary
         self.extra.stringValue = extra
+        isMuted = muted
+        updateColors()
         needsLayout = true
+    }
+
+    private func updateColors() {
+        let disabled = isEnabled ? nil : Theme.Color.textDisabled
+        name.color = disabled ?? (isMuted ? Theme.Color.textMuted : Theme.Color.textPrimary)
+        extra.color = disabled ?? Theme.Color.textMuted
+        chevron.color = disabled ?? Theme.Color.textMuted
+        icon?.color = disabled ?? iconColor
     }
 
     override func layout() {
@@ -113,8 +133,10 @@ final class FormSelect: Surface {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onPress?()
+        if isEnabled { onPress?() }
     }
+
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
 }
 
 /// A mono caption with a small icon: `⎇ feature/login-redirect`.

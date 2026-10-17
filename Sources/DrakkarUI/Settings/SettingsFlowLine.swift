@@ -51,7 +51,7 @@ struct FlowLineRow: View {
                     toggled.enabled.toggle()
                     actions.save(toggled)
                 } label: {
-                    SettingsSwitchTrack(isOn: isOn)
+                    SettingsSwitchTrack(isOn: isOn, isEnabled: !isWaiting)
                         .opacity(isOn && !isLit ? FlowsSettingsMetrics.idleSwitchOpacity : 1)
                         .contentShape(Rectangle())
                 }

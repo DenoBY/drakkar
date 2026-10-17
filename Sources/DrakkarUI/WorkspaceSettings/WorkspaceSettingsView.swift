@@ -379,7 +379,7 @@ struct WorkspaceSettingsView: View {
                 .padding(.horizontal, DesignTokens.Space.s12)
                 .frame(height: WorkspaceSettingsMetrics.buttonHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfacePressed.color)
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.fillDisabled.color)
                 )
                 .contentShape(Rectangle())
         }

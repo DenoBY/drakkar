@@ -3,30 +3,17 @@ import DrakkarCore
 
 /// A button filled with a colour other than the accent: the red Rollback and Delete buttons.
 package final class FilledButton: ChromeButton {
-    private let fill: RGBA
-
-    /// Creates a button with dark semibold text on `fill`; disabled it turns grey.
+    /// Creates a button with dark semibold text on `fill`; disabled it turns grey like a primary button.
     init(_ title: String, fill: RGBA) {
-        self.fill = fill
         super.init(title, style: .plain)
         textFont = Typography.button
         textColor = Theme.Color.backdrop
+        fillColor = fill
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    override package var isEnabled: Bool {
-        didSet { textColor = isEnabled ? Theme.Color.backdrop : Theme.Color.textMuted }
-    }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        let radius = CGFloat(DesignTokens.Radius.sm)
-        (isEnabled ? fill : Theme.Color.surfacePressed).nsColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        super.draw(dirtyRect)
     }
 }
 

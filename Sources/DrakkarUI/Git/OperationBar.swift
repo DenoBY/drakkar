@@ -60,8 +60,6 @@ final class OperationBar: Surface {
         abort.toolTip = OperationText.abortHint(operation)
         abort.isEnabled = !isBusy
         proceed.isEnabled = !isBusy && !operation.hasConflicts
-        // Grey as the board draws it: muted text, which the disabled look dims further.
-        proceed.textColor = proceed.isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted
         proceed.toolTip = OperationText.continueHint(operation)
         needsLayout = true
     }

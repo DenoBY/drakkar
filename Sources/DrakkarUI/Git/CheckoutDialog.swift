@@ -37,7 +37,7 @@ enum CheckoutDialog {
     ) -> (dialog: DialogView, focus: NSView) {
         let body = CheckoutBody(store: store)
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
-        let checkout = DimmablePrimaryButton("Checkout")
+        let checkout = ChromeButton("Checkout", style: .primary)
         checkout.onPress = onCheckout
         let dialog = DialogView(
             title: "Checkout tag or revision",

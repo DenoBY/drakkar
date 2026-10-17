@@ -460,16 +460,16 @@ private struct FlowDetail: View {
                 Text(agent.mark).font(fonts.field)
                 Text(FlowEditor.buttonTitle(agent: agent)).font(fonts.field).fontWeight(.semibold)
             }
-            .foregroundStyle((enabled ? Theme.Color.backdrop : Theme.Color.textFaint).color)
+            .foregroundStyle((enabled ? Theme.Color.backdrop : Theme.Color.textMuted).color)
             .padding(.horizontal, DesignTokens.Space.s12)
             .frame(height: DesignTokens.Size.controlSm)
             .background(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill((enabled ? Theme.Color.accent : Theme.Color.surfaceSelected).color)
+                    .fill((enabled ? Theme.Color.accent : Theme.Color.fillDisabled).color)
             )
             .contentShape(Rectangle())
         }
-        .settingsButtonStyle()
+        .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
         .help(
             enabled

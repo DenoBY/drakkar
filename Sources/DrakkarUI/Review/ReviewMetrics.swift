@@ -184,8 +184,6 @@ enum ReviewMetrics {
     static let rollbackTreeMaxHeight: CGFloat = 320
     /// "Delete local copies of added files": `height: 22px`.
     static let rollbackCheckRow: CGFloat = 22
-    /// A greyed control: `opacity: 0.5`.
-    static let disabledAlpha: CGFloat = 0.5
     /// Delete… of CHANGED FILES: a 440-wide card, rows 24 tall in a box with `padding: 4px 10px`.
     static let trashDialogWidth: CGFloat = 440
     static let trashRow: CGFloat = 24

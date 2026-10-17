@@ -153,7 +153,7 @@ struct LanguagesPage: View {
             } label: {
                 Text("Install in terminal")
                     .font(fonts.small)
-                    .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textFaint).color)
+                    .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
                     .padding(.horizontal, DesignTokens.Space.s10)
                     .frame(height: LanguagesMetrics.installHeight)
                     .background(

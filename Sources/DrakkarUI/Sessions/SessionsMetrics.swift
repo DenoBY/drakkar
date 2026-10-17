@@ -119,8 +119,6 @@ enum SessionScreenMetrics {
     static let continuePadding: CGFloat = 14
     static let buttonIcon: CGFloat = 13
     static let buttonGap: CGFloat = 6
-    /// A button that cannot run now is drawn at half strength.
-    static let disabledAlpha: CGFloat = 0.5
     /// The find field: 300 wide; the match count at least 64 wide; arrows and × 26 square.
     static let findWidth: CGFloat = 300
     static let matchWidth: CGFloat = 64

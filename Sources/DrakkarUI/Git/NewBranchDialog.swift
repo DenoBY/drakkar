@@ -32,7 +32,7 @@ enum NewBranchDialog {
     ) -> (dialog: DialogView, focus: NSView) {
         let body = NewBranchBody(store: store)
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
-        let create = DimmablePrimaryButton("Create")
+        let create = ChromeButton("Create", style: .primary)
         create.onPress = onCreate
         let dialog = DialogView(
             title: "New branch",

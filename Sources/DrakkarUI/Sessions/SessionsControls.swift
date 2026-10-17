@@ -117,7 +117,8 @@ final class SessionButton: NSControl {
     }
 
     private var textColor: RGBA {
-        look == .accent ? Theme.Color.backdrop : Theme.Color.textPrimary
+        if !isEnabled { return look == .accent ? Theme.Color.textMuted : Theme.Color.textDisabled }
+        return look == .accent ? Theme.Color.backdrop : Theme.Color.textPrimary
     }
 
     private var titleSize: NSSize {
@@ -141,10 +142,9 @@ final class SessionButton: NSControl {
     override func draw(_ dirtyRect: NSRect) {
         let radius = DesignTokens.Radius.sm
         let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        let alpha: CGFloat = isEnabled ? 1 : SessionScreenMetrics.disabledAlpha
         switch look {
         case .accent:
-            Theme.Color.accent.nsColor.withAlphaComponent(alpha).setFill()
+            (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor.setFill()
             shape.fill()
         case .bordered, .icon:
             if isOn || (isEnabled && (pressing || hovering)) {
@@ -167,13 +167,13 @@ final class SessionButton: NSControl {
         var x = look == .icon ? (bounds.width - glyphSize) / 2 : (bounds.width - content) / 2
         if let glyph {
             let rect = NSRect(x: x, y: (bounds.height - glyphSize) / 2, width: glyphSize, height: glyphSize)
-            let color = look == .icon ? iconColor : textColor
-            SessionGlyph.draw(glyph, in: rect, color: color.nsColor.withAlphaComponent(alpha))
+            let color = look == .icon && isEnabled ? iconColor : textColor
+            SessionGlyph.draw(glyph, in: rect, color: color.nsColor)
             x += glyphSize + (title.isEmpty ? 0 : gap)
         }
         if !title.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: labelFont, .foregroundColor: textColor.nsColor.withAlphaComponent(alpha),
+                .font: labelFont, .foregroundColor: textColor.nsColor,
             ]
             (title as NSString).draw(
                 at: NSPoint(x: x, y: (bounds.height - titleSize.height) / 2),
@@ -182,9 +182,10 @@ final class SessionButton: NSControl {
             x += ceil(titleSize.width) + gap
         }
         if let keyHint {
-            let color = look == .accent ? Theme.Color.backdrop : (isOn ? Theme.Color.textBody : Theme.Color.textMuted)
+            let quiet = isOn ? Theme.Color.textBody : Theme.Color.textMuted
+            let color = isEnabled && look != .accent ? quiet : textColor
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: color.nsColor.withAlphaComponent(alpha),
+                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: color.nsColor,
             ]
             (keyHint as NSString).draw(
                 at: NSPoint(x: x, y: (bounds.height - hintSize.height) / 2),

@@ -369,14 +369,14 @@ package class ClickableSurface: Surface {
     }
 }
 
-/// Text with an icon before or after it, as `‹ Prev file` and `Next file ›`; muted when off.
+/// Text with an icon before or after it, as `‹ Prev file` and `Next file ›`; text-disabled when off.
 package final class TextIconButton: ClickableSurface {
     private let label: TextLabel
     private let icon: GitIconView
     private let iconFirst: Bool
     var isEnabled = true {
         didSet {
-            label.color = isEnabled ? Theme.Color.textPrimary : Theme.Color.textMuted
+            label.color = isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled
             icon.color = label.color
             window?.invalidateCursorRects(for: self)
         }
@@ -431,4 +431,11 @@ package final class TextIconButton: ClickableSurface {
         guard isEnabled else { return }
         super.mouseUp(with: event)
     }
+
+    override package func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        return super.accessibilityPerformPress()
+    }
+
+    override package func isAccessibilityEnabled() -> Bool { isEnabled }
 }

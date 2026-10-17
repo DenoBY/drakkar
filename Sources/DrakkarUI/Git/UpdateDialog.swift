@@ -25,7 +25,7 @@ enum UpdateDialog {
     static func make(store: UpdateStore, onUpdate: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
         let body = UpdateBody(store: store)
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
-        let update = DimmablePrimaryButton("Update")
+        let update = ChromeButton("Update", style: .primary)
         update.onPress = onUpdate
         let dialog = DialogView(
             title: "Update project",

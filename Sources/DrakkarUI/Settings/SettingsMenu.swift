@@ -82,7 +82,7 @@ struct SettingsMenu: View {
                 if let note = item.note {
                     Text(note)
                         .font(fonts.font(DesignTokens.Text.caption, size: SettingsMenuMetrics.noteSize))
-                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .foregroundStyle(noteColor(item).color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -118,7 +118,7 @@ struct SettingsMenu: View {
                 if let note = item.note {
                     Text(note)
                         .font(item.monoNote ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
-                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .foregroundStyle(noteColor(item).color)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -137,8 +137,12 @@ struct SettingsMenu: View {
     }
 
     private func labelColor(_ item: SettingsMenuItem) -> RGBA {
-        if !item.isEnabled { return Theme.Color.textFaint }
+        if !item.isEnabled { return Theme.Color.textDisabled }
         return item.isDanger ? Theme.Color.statusError : Theme.Color.textPrimary
+    }
+
+    private func noteColor(_ item: SettingsMenuItem) -> RGBA {
+        item.isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled
     }
 }
 

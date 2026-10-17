@@ -54,7 +54,7 @@ enum CommitDialog {
         let cancel = ChromeButton("Cancel", style: .plain)
         let push = ChromeButton("Commit and push…", style: .secondary)
         push.toolTip = "Commit, then push \(store.branch)"
-        let commit = DimmablePrimaryButton("Commit")
+        let commit = ChromeButton("Commit", style: .primary)
         let canPush = store.canPush && !store.isFirstCommit
         let hint = canPush ? "⌘↵ commit · ⌥⌘↵ commit and push · Esc close" : "⌘↵ commit · Esc close"
         let dialog = DialogView(
@@ -497,35 +497,5 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             y += CommitMetrics.errorTop
             error.frame = NSRect(x: x, y: y, width: innerWidth, height: error.fittingHeight(width: innerWidth))
         }
-    }
-}
-
-/// The primary button that turns grey with muted text while it cannot run, as the boards draw it.
-package final class DimmablePrimaryButton: ChromeButton {
-    init(_ title: String) {
-        super.init(title, style: .primary)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        guard !isEnabled else {
-            super.draw(dirtyRect)
-            return
-        }
-        let radius = DesignTokens.Radius.sm
-        Theme.Color.surfacePressed.nsColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: Typography.button, .foregroundColor: Theme.Color.textMuted.nsColor,
-        ]
-        let size = (title as NSString).size(withAttributes: attributes)
-        (title as NSString).draw(
-            at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
-            withAttributes: attributes
-        )
     }
 }
