@@ -840,9 +840,10 @@ enum BranchMenu {
 
         let inWorkspace = project.branchHolders
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
-            var item = MenuItem(title, icon: .branch) { [weak project] in
+            var item = MenuItem(title, icon: .branch)
+            item.menuAction = { [weak project] placement in
                 guard let project else { return }
-                hooks.branchActions?(project, ref)
+                hooks.branchActions?(project, ref, placement)
             }
             item.searchText = ref.name
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent

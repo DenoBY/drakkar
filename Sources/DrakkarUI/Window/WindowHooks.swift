@@ -78,8 +78,8 @@ package final class WindowHooks {
     package var newBranch: ((ProjectStore) -> Void)?
     /// Checkout tag or revision….
     package var checkoutRevision: ((ProjectStore) -> Void)?
-    /// A branch row of the branch menu (its `›` actions).
-    package var branchActions: ((ProjectStore, BranchRef) -> Void)?
+    /// A branch row of the branch menu (its `›` actions), with where their menu goes.
+    package var branchActions: ((ProjectStore, BranchRef, PopupMenu.Placement) -> Void)?
     /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
     package var gitLogPanel: ((ProjectStore) -> NSView)?
     /// Opens the Git log panel, filtered to a branch when one is given.

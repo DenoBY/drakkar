@@ -332,7 +332,9 @@ package final class ProjectStore: Identifiable {
         if !agents.isEmpty {
             let status = AgentStatus.rollup(agents.map(\.displayStatus))
             let starting = status == .working && agents.contains { $0.isStarting && $0.claudeMissing == nil }
-            parts.append(starting ? "starting" : status.word)
+            // The red word is the one of the agent that set it, such as "not started" for a refused terminal.
+            let failed = status.isFailure ? agents.first { $0.displayStatus.rollupRank == status.rollupRank } : nil
+            parts.append(starting ? "starting" : failed?.statusWord ?? status.word)
         }
         if workspace.isMerged { parts.append("merged") }
         parts.append("\(own.count) tabs")
