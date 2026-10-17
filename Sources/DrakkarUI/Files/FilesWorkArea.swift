@@ -140,6 +140,11 @@ final class FilesWorkArea: FlippedView {
         }
         view?.isHidden = false
         if switched, let pane = view as? EditorPane { focusEditor(pane) }
+        if switched, findBar.isOpen {
+            // The bar stays open over another tab: its matches are found there and go from the others.
+            for pane in panes.values where pane !== activePane { clearFind(in: pane) }
+            updateMatches(moveToNearest: false)
+        }
         if case .unreadable(let message)? = active?.content {
             unreadable.stringValue = message
         }
@@ -296,12 +301,16 @@ final class FilesWorkArea: FlippedView {
 
     // MARK: - Find in file
 
+    private func clearFind(in pane: EditorPane) {
+        pane.codeView.matches = []
+        pane.markCurrentMatch(nil)
+        pane.preview?.clearFind()
+    }
+
     private func updateMatches(moveToNearest: Bool) {
         guard let pane = activePane else { return }
         guard findBar.isOpen else {
-            pane.codeView.matches = []
-            pane.markCurrentMatch(nil)
-            pane.preview?.clearFind()
+            clearFind(in: pane)
             return
         }
         findBar.allowsReplace = !pane.searchesPreview

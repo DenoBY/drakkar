@@ -4,6 +4,8 @@ import Foundation
 
 /// The language server of one open file.
 struct DocumentServer {
+    /// Tells a server bound again under the same key from the one before it.
+    let id = UUID()
     var session: any LanguageServerSession
     var key: LanguageServerKey
     /// Short name for the status bar: `pyright`.
@@ -103,23 +105,66 @@ extension FilesStore {
         }
     }
 
-    func textChanged(_ document: EditorDocument) {
-        guard let server = document.server else { return }
+    /// The file's server for a request, counted as use; a new one when the pool stopped the old.
+    ///
+    /// The pool stops the least recently used server when it starts a fifth, and a stopped server
+    /// stays bound to its tabs until they ask again: the file is then opened on a new server. A
+    /// server that failed starts again only on `restartingFailed`, from the user's own action
+    /// (showing the tab, Go to definition): restarting it on typing would respawn a crashing
+    /// server on every key.
+    func liveServer(of document: EditorDocument, restartingFailed: Bool = false) async -> DocumentServer? {
+        let failed: Bool
+        if case .failed = document.languageStatus { failed = true } else { failed = false }
+        guard let server = document.server else {
+            guard restartingFailed, failed else { return nil }
+            await openLanguageServer(for: document)
+            return document.server
+        }
+        if await server.session.isAlive() {
+            await servers.markUsed(server.key)
+            return server
+        }
+        guard !failed || restartingFailed else { return nil }
+        // Re-check after await: another request may have bound a new server already.
+        guard document.server?.id == server.id, tabs.contains(where: { $0 === document }) else {
+            return document.server
+        }
+        await openLanguageServer(for: document)
+        return document.server
+    }
+
+    /// The file's server while it runs, never a new one.
+    func runningServer(of document: EditorDocument) async -> DocumentServer? {
+        guard let server = document.server, await server.session.isAlive() else { return nil }
+        return server
+    }
+
+    /// Sends the new text to the file's server after a pause.
+    ///
+    /// - Parameters:
+    ///   - document: The tab whose text changed.
+    ///   - startingServer: True for typing, which brings back a server the pool stopped; false for
+    ///     text from disk, Take and Apply, which only reach a running one: a reload in a tab of
+    ///     every language would start and stop servers around the pool.
+    func textChanged(_ document: EditorDocument, startingServer: Bool = true) {
+        guard document.server != nil else { return }
         document.syncTask?.cancel()
-        document.syncTask = Task { [weak document] in
+        document.syncTask = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.syncDelay)
-            guard !Task.isCancelled, let document else { return }
+            guard !Task.isCancelled, let self, let document else { return }
+            let server =
+                startingServer ? await self.liveServer(of: document) : await self.runningServer(of: document)
+            guard let server else { return }
             do {
                 try await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
             } catch {
-                // The state event of the server says it stopped; the next request starts it again.
                 Self.log.error("Sync with \(server.name, privacy: .public) failed: \(String(describing: error))")
             }
         }
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
-        guard let server = document.server else { return }
+        guard let server = await runningServer(of: document) else { return }
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
         // text it saved.
@@ -177,7 +222,7 @@ extension FilesStore {
         trigger: CompletionTriggerKind,
         character: String?
     ) async -> CompletionList? {
-        guard let server = document.server, server.capabilities.hasCompletion else { return nil }
+        guard let server = await liveServer(of: document), server.capabilities.hasCompletion else { return nil }
         let path = Self.serverPath(of: document)
         do {
             document.syncTask?.cancel()
@@ -203,7 +248,7 @@ extension FilesStore {
         character: String?,
         isRetrigger: Bool
     ) async -> SignatureHint? {
-        guard let server = document.server, server.capabilities.hasSignatureHelp else { return nil }
+        guard let server = await liveServer(of: document), server.capabilities.hasSignatureHelp else { return nil }
         let path = Self.serverPath(of: document)
         do {
             document.syncTask?.cancel()
@@ -224,8 +269,8 @@ extension FilesStore {
     ///
     /// Only a ready server is asked; failures read as no target and post no notice.
     package func hasDefinition(in document: EditorDocument, at position: BufferPosition) async -> Bool {
-        guard let server = document.server, server.capabilities.hasDefinition,
-            case .ready = document.languageStatus
+        guard case .ready = document.languageStatus, let server = await liveServer(of: document),
+            server.capabilities.hasDefinition, case .ready = document.languageStatus
         else { return false }
         let path = Self.serverPath(of: document)
         do {
@@ -246,7 +291,8 @@ extension FilesStore {
         at position: BufferPosition,
         quietly: Bool = false
     ) async {
-        guard let server = document.server, server.capabilities.hasDefinition else {
+        guard let server = await liveServer(of: document, restartingFailed: !quietly), server.capabilities.hasDefinition
+        else {
             if quietly { return }
             fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
             return
@@ -330,6 +376,30 @@ extension FilesStore {
                     from: text,
                     to: document.buffer
                 )
+            }
+        case .stopped(let key):
+            serverStopped(key)
+        }
+    }
+
+    /// Takes Ready off the tabs of a stopped server; the next request takes a new server.
+    ///
+    /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
+    private func serverStopped(_ key: LanguageServerKey) {
+        for document in tabs where document.server?.key == key {
+            guard let server = document.server else { continue }
+            let status = document.languageStatus
+            switch status {
+            case .failed, .starting: continue
+            default: break
+            }
+            Task {
+                // Re-check after await: a request may have bound a new server with the same key, and
+                // its start may have moved the status on.
+                guard await !server.session.isAlive(), document.server?.id == server.id,
+                    document.languageStatus == status
+                else { return }
+                document.languageStatus = .none
             }
         }
     }

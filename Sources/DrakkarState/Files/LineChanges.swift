@@ -37,13 +37,19 @@ nonisolated enum LineChanges {
     }
 
     /// Diffs off the main actor: a long file takes a while, and typing must not wait for it.
+    ///
+    /// A cancelled run stops early with a summary nobody should show.
     @concurrent
     static func computed(_ base: ChangeBase, buffer: String) async -> FileChangeSummary {
-        summary(base, buffer: buffer)
+        summary(base, buffer: buffer, shouldStop: { Task.isCancelled })
     }
 
     /// The change summary of `buffer` against `base`, in the shape `git diff -U0` gives it.
-    static func summary(_ base: ChangeBase, buffer: String) -> FileChangeSummary {
+    static func summary(
+        _ base: ChangeBase,
+        buffer: String,
+        shouldStop: () -> Bool = { false }
+    ) -> FileChangeSummary {
         let new = lines(buffer)
         guard case .text(let old, let against) = base else {
             return FileChangeSummary(additions: new.count, deletions: 0, against: FileChangeSummary.notInGit, lines: [])
@@ -52,7 +58,7 @@ nonisolated enum LineChanges {
         var nextOld = 0
         var nextNew = 0
         // A sentinel match past both ends closes the last run of changes.
-        for match in LineDiff.matches(old, new) + [(a: old.count, b: new.count)] {
+        for match in LineDiff.matches(old, new, shouldStop: shouldStop) + [(a: old.count, b: new.count)] {
             let removed = match.a - nextOld
             let added = match.b - nextNew
             summary.additions += added

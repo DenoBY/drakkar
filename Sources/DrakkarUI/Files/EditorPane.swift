@@ -31,6 +31,8 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     private var editedRange: NSRange?
     private(set) var loaded = false
     private var applyingReplacement = false
+    /// The pane's own undo history, so a reload clears it without touching other panes and fields.
+    private let undo = UndoManager()
     private var loop: ObservationLoop?
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
@@ -121,17 +123,23 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         defer { applyingReplacement = false }
         let selection = codeView.selectedRange()
         if loaded, storage.string != replacement.text {
-            // A reload after a change on disk is one undo step.
             let whole = NSRange(location: 0, length: storage.length)
             if codeView.shouldChangeText(in: whole, replacementString: replacement.text) {
                 storage.replaceCharacters(in: whole, with: replacement.text)
                 codeView.didChangeText()
             }
+            // Take and Apply are one undo step. A reload of a clean buffer is none:
+            // undoing it would put the old text back and the next autosave would write it over the
+            // agent's edit. The steps before it point into the old text, so they go too.
+            if !replacement.isUndoable {
+                codeView.breakUndoCoalescing()
+                undo.removeAllActions()
+            }
         } else if !loaded {
             storage.setAttributedString(
                 NSAttributedString(string: replacement.text, attributes: CodeTextView.baseAttributes)
             )
-            codeView.undoManager?.removeAllActions(withTarget: storage)
+            undo.removeAllActions()
             codeView.setSelectedRange(NSRange(location: 0, length: 0))
         }
         lines.rebuild(replacement.text)
@@ -269,6 +277,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     }
 
     // MARK: - Text delegate
+
+    func undoManager(for view: NSTextView) -> UndoManager? {
+        undo
+    }
 
     func textDidChange(_ notification: Notification) {
         guard let storage = codeView.textStorage else { return }

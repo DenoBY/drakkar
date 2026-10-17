@@ -266,6 +266,10 @@ package actor LanguageServer: LanguageServerSession {
     package func stop() async {
         guard !stopped else { return }
         stopped = true
+        // A server that already died said so with `.failed`; only a running one reports its stop.
+        if let process, let connection, await !connection.isClosed, await process.isRunning() {
+            report(.stopped(key))
+        }
         for task in tasks { task.cancel() }
         tasks.removeAll()
         if let connection {

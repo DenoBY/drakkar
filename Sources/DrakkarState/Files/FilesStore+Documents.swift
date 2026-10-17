@@ -36,7 +36,7 @@ extension FilesStore {
     func load(_ document: EditorDocument) async {
         let snapshot: DiskSnapshot
         do {
-            snapshot = try await filesServices.files.snapshot(document.url)
+            snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
         } catch {
             document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
             return
@@ -60,7 +60,12 @@ extension FilesStore {
     }
 
     static func version(of snapshot: DiskSnapshot, name: String) -> DiskVersion {
-        guard case .bytes(let data) = snapshot else { return .missing }
+        let data: Data
+        switch snapshot {
+        case .missing: return .missing
+        case .tooLarge(let bytes): return .unreadable(tooLarge(name, bytes: bytes))
+        case .bytes(let read): data = read
+        }
         do {
             let decoded = try TextFormat.decode(data)
             return .text(decoded.text, decoded.format)
@@ -71,10 +76,14 @@ extension FilesStore {
             case .notUTF8:
                 return .unreadable("\(name) is not UTF-8 text")
             case .tooLarge(let bytes):
-                let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-                return .unreadable("\(name) is too large to edit (\(size))")
+                return .unreadable(tooLarge(name, bytes: bytes))
             }
         }
+    }
+
+    private static func tooLarge(_ name: String, bytes: Int) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(name) is too large to edit (\(size))"
     }
 
     // MARK: - Editing and saving
@@ -86,6 +95,9 @@ extension FilesStore {
 
     /// Takes the editor's text after an edit; it is saved after a pause in typing.
     package func edited(_ document: EditorDocument, text: String) {
+        // Text the store put in the editor itself, as a reload from disk: its state is set already and
+        // only a running server was told, which the typing path below would not respect.
+        guard text != document.buffer else { return }
         moveDiagnostics(of: document, to: text)
         document.buffer = text
         let dirty = text != document.savedText
@@ -197,7 +209,7 @@ extension FilesStore {
         guard document.content == .text else { return }
         let snapshot: DiskSnapshot
         do {
-            snapshot = try await filesServices.files.snapshot(document.url)
+            snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
         } catch {
             Self.log.error("Reading \(document.name) after a change failed: \(String(describing: error))")
             return
@@ -216,7 +228,7 @@ extension FilesStore {
         document.format = format
         document.replace(with: text)
         document.saveState = .saved
-        textChanged(document)
+        textChanged(document, startingServer: false)
         await refreshChanges(document)
     }
 
@@ -253,7 +265,7 @@ extension FilesStore {
         if case .text(_, let format) = Self.version(of: conflict.snapshot, name: document.name) {
             document.format = format
         }
-        document.replace(with: text)
+        document.replace(with: text, undoable: true)
         resolve(document)
     }
 
@@ -262,7 +274,7 @@ extension FilesStore {
     /// It also brings back a file the agent deleted. If the disk changed again meanwhile, the
     /// banner stays with the newer version.
     package func keepMyVersion(_ document: EditorDocument) async {
-        guard let conflict = document.conflict else { return }
+        guard let conflict = document.conflict, conflict.canKeepMine else { return }
         document.saveTask?.cancel()
         adoptDiskBase(conflict, in: document)
         document.merge = nil
@@ -320,9 +332,9 @@ extension FilesStore {
         let text = merge.merge.result(merge.choices).joined(separator: "\n")
         adoptDiskBase(conflict, in: document)
         document.merge = nil
-        document.replace(with: text)
+        document.replace(with: text, undoable: true)
         document.isDirty = text != merge.theirs
-        textChanged(document)
+        textChanged(document, startingServer: false)
         bufferChanged(document)
         await serialized(document) { [weak self] in
             await self?.write(document, over: conflict.snapshot)
@@ -346,7 +358,7 @@ extension FilesStore {
         document.merge = nil
         document.isDirty = document.buffer != document.savedText
         document.saveState = document.isDirty ? .unsaved : .saved
-        textChanged(document)
+        textChanged(document, startingServer: false)
         Task { await refreshChanges(document) }
     }
 
@@ -402,8 +414,8 @@ extension FilesStore {
         }
         let run = document.changeRuns.start()
         let summary = await LineChanges.computed(base, buffer: document.buffer)
-        // A later edit or base started its own run; this result is already stale.
-        guard document.changeRuns.isNewest(run) else { return }
+        // A later edit or base started its own run, or this one was cancelled: the result is stale.
+        guard !Task.isCancelled, document.changeRuns.isNewest(run) else { return }
         if document.changes != summary { document.changes = summary }
     }
 

@@ -25,6 +25,7 @@ final class InstallableServer: LanguageServerProvider, Sendable {
         throw LSPError.noServer("test")
     }
     func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
 }
 

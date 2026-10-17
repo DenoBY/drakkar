@@ -32,6 +32,9 @@ package enum LanguageServerEvent: Sendable, Hashable {
     /// The full current diagnostics of one document, with the text of the document their
     /// ranges refer to: the version the server last received, which the editor may have left.
     case diagnostics(LanguageServerKey, PublishDiagnosticsParams, text: String)
+    /// The server was shut down, such as the least recently used one when the pool starts another;
+    /// its documents need a new server.
+    case stopped(LanguageServerKey)
 }
 
 /// Whether a file can get a language server, checked without starting one.

@@ -122,9 +122,13 @@ package final class FilesSidebarView: FlippedView {
             current: currentID(in: rows, active: activePath),
             hasKeyboard: hasKeyboard && !editing
         )
-        if next != items || state != renderState {
+        let editingRow = editing ? EditingRow(renaming: store.renaming, newFileFolder: store.newFileFolder) : nil
+        // Reloading while a name is typed would make its field again and lose the typing, as on
+        // every listing after a change on disk; the table catches up once the edit ends.
+        if next != items || state != renderState, editingRow == nil || editingRow != shownEditing {
             items = next
             renderState = state
+            shownEditing = editingRow
             table.reloadData()
             focusEditingRow()
         }
@@ -152,6 +156,15 @@ package final class FilesSidebarView: FlippedView {
     }
 
     private var renderState = RenderState()
+
+    /// The row whose name is being typed: a file renamed or the New file row of a folder.
+    private struct EditingRow: Equatable {
+        var renaming: String?
+        var newFileFolder: String?
+    }
+
+    /// The edited row when the table was last reloaded.
+    private var shownEditing: EditingRow?
 
     private var hasKeyboard: Bool {
         window?.firstResponder === table

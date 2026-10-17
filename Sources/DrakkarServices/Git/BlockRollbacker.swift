@@ -92,7 +92,7 @@ package struct BlockRollbacker: Sendable {
     package func rollBack(_ request: BlockRollbackRequest) async throws -> BlockRollbackOutcome {
         let file = request.repository.appending(path: request.path)
         // The diff is a snapshot and the file is live: claude or the editor may have written it since.
-        guard case .bytes(let current) = try await files.snapshot(file),
+        guard case .bytes(let current) = try await files.snapshot(file, readingAtMost: .max),
             let text = String(data: current, encoding: .utf8),
             BlockRollback.lines(of: text) == request.expectedLines
         else { return .changedOnDisk }

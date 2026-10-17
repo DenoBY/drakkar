@@ -73,4 +73,17 @@ struct SearchHitColourTests {
     func currentHitIsSelectionColour() {
         #expect(DesignTokens.Color.searchMatchCurrent == DesignTokens.Color.termSelection)
     }
+
+    @Test("Only the matches that meet the drawn text are drawn, touching ones included")
+    func matchesMeetingDrawnText() {
+        let meeting = { (location: Int, length: Int) in
+            Array(CodeTextView.ranges(matches, meeting: NSRange(location: location, length: length)))
+        }
+        #expect(meeting(0, 9) == [])
+        #expect(meeting(15, 30) == [matches[0], matches[1]])
+        #expect(meeting(46, 10) == [])
+        #expect(meeting(60, 100) == [matches[2]])
+        #expect(meeting(0, 1000) == matches)
+        #expect(CodeTextView.ranges([], meeting: NSRange(location: 0, length: 10)).isEmpty)
+    }
 }

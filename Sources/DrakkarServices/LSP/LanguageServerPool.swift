@@ -18,6 +18,9 @@ package protocol LanguageServerProvider: Sendable {
     /// The running server for a file, never starting one: the editor uses it to decide whether a
     /// typed character is a trigger without waiting for a start.
     func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)?
+    /// Counts a request to the running server of `key` as use, so the pool stops the server used
+    /// least recently rather than the one started first.
+    func markUsed(_ key: LanguageServerKey) async
     /// Stops every server.
     func stopAll() async
 }
@@ -199,7 +202,8 @@ package actor LanguageServerPool: LanguageServerProvider {
 
     // MARK: - Usage
 
-    private func markUsed(_ key: LanguageServerKey) {
+    package func markUsed(_ key: LanguageServerKey) {
+        guard live[key] != nil else { return }
         usage.removeAll { $0 == key }
         usage.append(key)
     }
