@@ -214,8 +214,7 @@ private final class StatusLine: FlippedView {
     }
 }
 
-/// The note under "Don't ask again": `Turns off Settings › General › Close pane. Panes at the shell
-/// prompt never ask.`, the Settings place a link to the General page.
+/// The note under "Don't ask again": a lead, a link to Settings › General, and optional text after it.
 ///
 /// The text after the link goes to a second line when the line is too narrow for it.
 private final class SettingsNote: FlippedView, DialogBody {

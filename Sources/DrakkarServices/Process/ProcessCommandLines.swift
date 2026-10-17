@@ -5,9 +5,14 @@ import DrakkarCore
 package protocol ProcessCommandLines: Sendable {
     /// The arguments `pid` was started with; `nil` when the process is gone or not the user's.
     func arguments(of pid: Int32) -> [String]?
+
+    /// Whether `pid` is the terminal's own shell rather than a program it started.
+    ///
+    /// A shell running a builtin, a loop or a function is itself in front of the terminal.
+    func isSessionShell(_ pid: Int32) -> Bool
 }
 
-/// ``ProcessCommandLines`` from the kernel (`KERN_PROCARGS2`): one `sysctl`, no files read.
+/// ``ProcessCommandLines`` from the kernel (`KERN_PROCARGS2`, `proc_pidinfo`): no files read.
 package struct SystemProcessCommandLines: ProcessCommandLines {
     package init() {}
 
@@ -18,6 +23,19 @@ package struct SystemProcessCommandLines: ProcessCommandLines {
         var length = size
         guard sysctl(&mib, UInt32(mib.count), &record, &length, nil, 0) == 0 else { return nil }
         return ProcessArguments.parse(Array(record.prefix(length)))
+    }
+
+    /// The shell leads the terminal's session, or is the child of the `login` that leads it; a
+    /// program the shell started is the shell's child.
+    package func isSessionShell(_ pid: Int32) -> Bool {
+        guard pid > 0 else { return false }
+        let session = getsid(pid)
+        guard session > 0 else { return false }
+        if session == pid { return true }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        return Int32(info.pbi_ppid) == session
     }
 
     /// The largest argument record the kernel hands out (`KERN_ARGMAX`).

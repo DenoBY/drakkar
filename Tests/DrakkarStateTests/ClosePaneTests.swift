@@ -51,6 +51,17 @@ struct ClosePaneTests {
         #expect(project.dialog == .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: nil)))
     }
 
+    @Test("The shell itself in front (a builtin, a loop, a function) is asked about without a name")
+    func shellInFront() async throws {
+        let harness = Harness()
+        harness.commandLines.arguments.withLock { $0[500] = ["-zsh"] }
+        harness.commandLines.shells.withLock { $0 = [500] }
+        let setup = try await split(harness)
+        setup.project.requestCloseFocusedPane(.program(pid: 500))
+        let request = PaneCloseRequest(tabID: setup.tab.id, paneID: setup.pane.id, program: nil)
+        #expect(setup.project.dialog == .closePane(request))
+    }
+
     @Test("A repeated ⌘W while the question is open does nothing; Cancel keeps the pane")
     func repeatedKeyDoesNothing() async throws {
         let harness = Harness()
@@ -98,7 +109,7 @@ struct ClosePaneTests {
         project.answerClosePane(close: true, dontAskAgain: true)
         #expect(await eventually { !harness.store.settings.askBeforeClosingRunningPane })
         #expect(harness.store.settings.askBeforeClosingWorkingAgent)
-        #expect(harness.settings.current.withLock { !$0.askBeforeClosingRunningPane })
+        #expect(await eventually { harness.settings.current.withLock { !$0.askBeforeClosingRunningPane } })
         #expect(tab.panes[pane.id] == nil)
         let other = try #require(project.split(.sideBySide, kind: .shell, in: tab))
         project.requestCloseFocusedPane(.program(pid: nil))

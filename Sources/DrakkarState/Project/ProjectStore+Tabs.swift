@@ -232,11 +232,17 @@ extension ProjectStore {
         }
         let isShell = pane.kind == .shell || pane.isInShell
         if isShell, case .program(let pid) = foreground, app?.settings.askBeforeClosingRunningPane ?? true {
-            let program = pid.flatMap(services.commandLines.arguments(of:)).flatMap { ProcessArguments.commandLine($0) }
-            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: program))
+            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: programName(pid)))
             return
         }
         if isAlone { requestClose(tab) } else { removePane(pane, from: tab) }
+    }
+
+    /// The command line "Close the pane?" names; `nil` for the generic sentence: the pid is
+    /// unknown, unreadable, or the shell itself runs a builtin, a loop or a function.
+    private func programName(_ pid: Int32?) -> String? {
+        guard let pid, !services.commandLines.isSessionShell(pid) else { return nil }
+        return services.commandLines.arguments(of: pid).flatMap { ProcessArguments.commandLine($0) }
     }
 
     /// Applies the answer of "Close the pane?": closes the pane and stops its program, or keeps it.

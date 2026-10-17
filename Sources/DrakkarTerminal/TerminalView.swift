@@ -79,6 +79,9 @@ package final class TerminalView: NSView {
     }
 
     /// Whether closing the pane would interrupt a running program.
+    ///
+    /// True while the cursor is away from the prompt the shell marks (OSC 133, with
+    /// `confirm-close-surface = true`); a shell that marks no prompt always counts as running.
     package var needsConfirmQuit: Bool {
         guard let surface else { return false }
         return ghostty_surface_needs_confirm_quit(surface)

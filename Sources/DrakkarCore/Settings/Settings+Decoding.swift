@@ -3,6 +3,7 @@ import Foundation
 extension Settings {
     enum CodingKeys: String, CodingKey {
         case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, askBeforeClosingWorkingAgent
+        case closingSwitchesSplit
         case checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
@@ -26,9 +27,16 @@ extension Settings {
         values.update(&onStart, .onStart)
         values.update(&askBeforeQuitWhileWorking, .askBeforeQuitWhileWorking)
         values.update(&askBeforeClosingRunningPane, .askBeforeClosingRunningPane)
-        // Older versions had one switch for both questions; the agent's starts from it.
-        askBeforeClosingWorkingAgent = askBeforeClosingRunningPane
-        values.update(&askBeforeClosingWorkingAgent, .askBeforeClosingWorkingAgent)
+        var split = false
+        values.update(&split, .closingSwitchesSplit)
+        if split {
+            values.update(&askBeforeClosingWorkingAgent, .askBeforeClosingWorkingAgent)
+        } else {
+            // Older versions had one switch, and only the agent's question used it: Close tab
+            // keeps its value, and Close pane, whose question never showed, starts on once.
+            askBeforeClosingWorkingAgent = askBeforeClosingRunningPane
+            askBeforeClosingRunningPane = true
+        }
         values.update(&checkForUpdates, .checkForUpdates)
         values.update(&keepAwakeWhileWorking, .keepAwakeWhileWorking)
         values.update(&interfaceFontSize, .interfaceFontSize)

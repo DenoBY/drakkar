@@ -15,6 +15,9 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Closing a tab whose agent works or waits asks first, as does ⌘W on such an agent in a split
     /// (Close tab).
     package var askBeforeClosingWorkingAgent = true
+    /// True in files where Close pane and Close tab are separate switches; a file without it comes
+    /// from a version with one switch for both (see ``init(from:)``).
+    package var closingSwitchesSplit = true
     package var checkForUpdates = true
     /// Pauses idle system sleep while an agent is working; the display can still turn off.
     package var keepAwakeWhileWorking = true
