@@ -1,8 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`
-/// and `.claude/boards/ReviewMode.dc.html`.
+/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`,
+/// `ReviewNavigation.dc.html` and `ReviewRollback.dc.html`.
 enum ReviewMetrics {
     // MARK: - Header
 
@@ -28,7 +28,7 @@ enum ReviewMetrics {
     // MARK: - Files
 
     /// CHANGED FILES in the sidebar: `margin: 0 -4px; padding: 8px` inside the sidebar's 12 puts the
-    /// rows 4 inside the sidebar's content (`ReviewMode.dc.html`).
+    /// rows 4 inside the sidebar's content (`ReviewNavigation.dc.html`).
     static let filesPadding: CGFloat = 4
     static let filesTop: CGFloat = 8
     static let fileRowHeight: CGFloat = 26
@@ -41,7 +41,7 @@ enum ReviewMetrics {
     /// A line icon such as the Rollback dialog's file outline; tree rows use the 16-point `FileIcon.slot`.
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
-    /// The count right after CHANGED FILES, `margin-left: 8px` (`TreeControls.dc.html`).
+    /// The count right after CHANGED FILES, `margin-left: 8px` (`ReviewRollback.dc.html`).
     static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26

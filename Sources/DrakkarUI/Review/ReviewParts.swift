@@ -402,7 +402,7 @@ final class StackBody: FlippedView, DialogBody {
     }
 
     private var items: [Item] = []
-    private let insets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
+    private let insets = DialogMetrics.bodyInsets
 
     init(_ items: [Item] = []) {
         super.init(frame: .zero)

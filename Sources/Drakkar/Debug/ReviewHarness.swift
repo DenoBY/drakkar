@@ -15,11 +15,11 @@ import os
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
 /// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
-/// with an added, an untracked, a deleted and a renamed file); the UnversionedGroup board: unversioned
+/// with an added, an untracked, a deleted and a renamed file); the UNVERSIONED group of the ReviewRollback board: unversioned
 /// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open); the
 /// ReviewNavigation board: linetree
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
-/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the ReviewMode board:
+/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
 /// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's

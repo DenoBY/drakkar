@@ -39,8 +39,6 @@ enum SessionListMetrics {
     static let headingHeight: CGFloat = 30
     static let headingGap: CGFloat = 8
     static let headingCountGap: CGFloat = 8
-    /// Letter spacing of the heading: `.1em` of 11 points.
-    static let headingKern: CGFloat = 1.1
     /// Row: 32 tall, `padding: 0 10px; column-gap: 12px`.
     static let rowHeight: CGFloat = 32
     static let rowPadding: CGFloat = 10
@@ -55,7 +53,7 @@ enum SessionListMetrics {
     static let tagPadding: CGFloat = 5
     static let tagHeight: CGFloat = 16
     static let tagGap: CGFloat = 8
-    /// The star slot after the title (`SessionFavourites.dc.html`): 18 square, 6 after the title,
+    /// The star slot after the title (`AllSessions.dc.html`): 18 square, 6 after the title,
     /// a 13-point star.
     static let starSlot: CGFloat = 18
     static let starGap: CGFloat = 6

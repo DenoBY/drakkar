@@ -5,10 +5,11 @@ import os
 
 /// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
 ///
-/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only. The line runs
-/// only when the pane's project follows that flow and the line is enabled and allowed, checked on
-/// every request and again after its command: turning a line off works at once, without waiting for
-/// the plugins to be rebuilt.
+/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only. The flow is the
+/// one in the session's hook URL, which a running session keeps after its project moves to another
+/// flow. The line runs only while it is enabled and allowed in that flow, checked on every request
+/// and again after its command: turning a line off works at once, without waiting for the plugins to
+/// be rebuilt.
 ///
 /// A command runs as `/bin/sh -c <command>` (one argument, never spliced into another command line)
 /// in the pane's workspace folder, with the hook's JSON input on stdin and without `DRAKKAR_TOKEN`;

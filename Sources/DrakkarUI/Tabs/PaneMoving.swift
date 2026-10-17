@@ -54,7 +54,7 @@ enum PaneDragMetrics {
     static let escapeKey: UInt16 = 53
     /// A lit drop zone: the accent at 16 % (`rgba(204,120,50,.16)`) in an accent border, 6-point
     /// corners; the dragged pane's own place gets the same frame dashed.
-    static let zoneFill = RGBA(hex: 0xCC7832, alpha: 0.16)
+    static let zoneFill = Theme.Color.accent.opacity(0.16)
     static let zoneRadius: CGFloat = 6
     static let dash: [CGFloat] = [3, 3]
     /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.

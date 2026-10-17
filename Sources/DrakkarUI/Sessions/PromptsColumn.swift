@@ -34,14 +34,6 @@ final class PromptsColumn: Panel {
 
     init() {
         super.init(fill: Theme.Color.surfaceSidebar, edges: [.left])
-        title.attributedStringValue = NSAttributedString(
-            string: "PROMPTS",
-            attributes: [
-                .font: DesignTokens.Text.labelCaps.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: SessionListMetrics.headingKern,
-            ]
-        )
         previous.toolTip = "Previous prompt"
         next.toolTip = "Next prompt"
         previous.onPress = { [weak self] in self?.onPrevious?() }

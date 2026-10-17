@@ -12,8 +12,9 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
-/// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
-/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-scrolled, log-diff, log-filemenu, diff;
+/// firstcommit, firstcommit-run, push, push-run, push-update, update, update-run, branch, branch-warn,
+/// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-dates, log-paths (each filter's
+/// popover open), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one.
 @MainActor
 final class GitHarness {

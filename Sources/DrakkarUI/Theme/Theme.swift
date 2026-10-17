@@ -15,6 +15,12 @@ extension RGBA {
     package var nsColor: NSColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
+
+    /// The colour at `alpha`, for the light tints the boards draw over a token colour.
+    func opacity(_ alpha: Double) -> RGBA {
+        let byte = { (value: Double) in UInt32((value * 255).rounded()) }
+        return RGBA(hex: byte(red) << 16 | byte(green) << 8 | byte(blue), alpha: alpha)
+    }
 }
 
 extension TextStyle {
@@ -39,5 +45,10 @@ extension TextStyle {
         return family == DesignTokens.Font.mono
             ? .monospacedSystemFont(ofSize: size, weight: fallbackWeight)
             : .systemFont(ofSize: size, weight: fallbackWeight)
+    }
+
+    /// The letter spacing in points, for `.kern` and SwiftUI's `tracking`.
+    package var kern: CGFloat {
+        size * tracking
     }
 }

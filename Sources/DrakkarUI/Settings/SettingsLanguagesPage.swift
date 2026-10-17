@@ -60,7 +60,7 @@ struct LanguagesPage: View {
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text(group.title)
                         .font(fonts.caps)
-                        .tracking(DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking)
+                        .tracking(DesignTokens.Text.labelCaps.kern)
                     Text("\(rows.count)").font(fonts.monoSmall)
                 }
                 .foregroundStyle(Theme.Color.textMuted.color)

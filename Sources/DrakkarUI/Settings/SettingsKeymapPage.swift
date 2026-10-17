@@ -71,7 +71,7 @@ struct KeymapPage: View {
             ForEach(groups, id: \.self) { group in
                 Text(group)
                     .font(fonts.caps)
-                    .tracking(DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking)
+                    .tracking(DesignTokens.Text.labelCaps.kern)
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .padding(.horizontal, DesignTokens.Space.s10)
                     .frame(height: SettingsMetrics.keyGroupHeight)

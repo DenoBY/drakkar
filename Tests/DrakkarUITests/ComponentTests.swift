@@ -44,6 +44,33 @@ func accessibilityPress() {
     #expect(changes == [true])
 }
 
+@MainActor
+@Test("A label in a spaced token style keeps the letter spacing through new text and colours")
+func labelTracking() {
+    func kern(_ label: TextLabel) -> CGFloat? {
+        label.attributedStringValue.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat
+    }
+    let caps = DesignTokens.Text.labelCaps
+    let label = TextLabel("CHANGED FILES", style: caps, color: Theme.Color.textMuted)
+    #expect(abs((kern(label) ?? 0) - caps.size * caps.tracking) < 0.001)
+    label.stringValue = "WORKSPACES"
+    label.color = Theme.Color.textBody
+    #expect(label.stringValue == "WORKSPACES")
+    #expect(abs((kern(label) ?? 0) - caps.size * caps.tracking) < 0.001)
+    let color = label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+    #expect(color == Theme.Color.textBody.nsColor)
+
+    // Text given with its own attributes keeps them.
+    label.attributedStringValue = NSAttributedString(string: "MINE", attributes: [.font: caps.nsFont])
+    label.color = Theme.Color.textMuted
+    #expect(kern(label) == nil)
+
+    let body = TextLabel("Body", style: DesignTokens.Text.body)
+    #expect(kern(body) == nil)
+    body.use(caps)
+    #expect(abs((kern(body) ?? 0) - caps.size * caps.tracking) < 0.001)
+}
+
 @Test("Every icon parses to a path inside the 24-point grid")
 func iconsParse() {
     for icon in Icon.allCases {

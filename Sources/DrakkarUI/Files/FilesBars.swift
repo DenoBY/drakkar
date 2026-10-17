@@ -389,14 +389,6 @@ private final class AlertIcon: FlippedView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-extension RGBA {
-    /// The colour at `alpha`, for the light tints the boards draw over a token colour.
-    fileprivate func opacity(_ alpha: Double) -> RGBA {
-        let byte = { (value: Double) in UInt32((value * 255).rounded()) }
-        return RGBA(hex: byte(red) << 16 | byte(green) << 8 | byte(blue), alpha: alpha)
-    }
-}
-
 // MARK: - Comparison toolbar
 
 /// The same yellow bar while comparing: one chip per difference, ↑ ↓, Cancel, Apply.

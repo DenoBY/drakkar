@@ -14,7 +14,7 @@ import Foundation
 /// `live` (the waiting session selected), `query` (`ghostty`), `branches` (the Branch menu open),
 /// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
-/// under the list), `stars` (three favourites of `SessionFavourites.dc.html`), `favourites` (the
+/// under the list), `stars` (three favourites, as `AllSessions.dc.html` draws them), `favourites` (the
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
 /// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap).
 ///

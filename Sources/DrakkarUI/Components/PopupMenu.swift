@@ -901,14 +901,6 @@ final class MenuHeaderView: FlippedView {
 
     init(title: String, glyph: String?, glyphColor: RGBA, icon: Icon?, trailing: String?) {
         self.title = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-        self.title.attributedStringValue = NSAttributedString(
-            string: title,
-            attributes: [
-                .font: DesignTokens.Text.labelCaps.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking,
-            ]
-        )
         self.glyph = glyph.map { TextLabel($0, style: DesignTokens.Text.body, color: glyphColor) }
         self.icon = icon.map { IconView($0, size: MenuMetrics.headerIcon, color: Theme.Color.statusRemote) }
         self.trailing = trailing.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody) }

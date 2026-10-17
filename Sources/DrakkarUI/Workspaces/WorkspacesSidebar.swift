@@ -917,15 +917,7 @@ package final class SectionLabel: FlippedView {
     var text: String = "" {
         didSet {
             guard text != oldValue else { return }
-            let style = DesignTokens.Text.labelCaps
-            label.attributedStringValue = NSAttributedString(
-                string: text,
-                attributes: [
-                    .font: style.nsFont,
-                    .foregroundColor: Theme.Color.textMuted.nsColor,
-                    .kern: style.size * style.tracking,
-                ]
-            )
+            label.stringValue = text
             needsLayout = true
         }
     }

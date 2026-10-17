@@ -3,7 +3,7 @@ import DrakkarCore
 
 /// Sizes of dialogs, from the dialogs of `Main.dc.html`, `NewWorkspace.dc.html` and `NoGit.dc.html`:
 /// footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
-private enum DialogMetrics {
+enum DialogMetrics {
     static let footerPadding: CGFloat = 14
     static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
     /// The card keeps this much window around it on each side.
