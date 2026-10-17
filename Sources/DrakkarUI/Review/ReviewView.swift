@@ -40,13 +40,29 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var noteViews: [DiffLineID: NSView] = [:]
     private var editing: Editing?
 
-    /// The line whose note is being written: its saved note, `nil` for a new one, the row clicked,
-    /// and the picked rows of a new note on a range.
+    /// The line whose note is being written in the file at `path`: its saved note, `nil` for a new one,
+    /// the text of the row clicked, and the picked rows of a new note on a range.
     private struct Editing {
         var line: DiffLineID
+        var path: String
         var note: LineNote?
-        var row: DiffRowLine?
-        var range: DiffPick?
+        var rowText: String?
+        var range: NoteRange?
+
+        var place: NoteDraft.Place {
+            let (number, removed): (Int, Bool) =
+                switch line {
+                case .old(let value): (value, true)
+                case .new(let value): (value, false)
+                }
+            return NoteDraft.Place(
+                line: number,
+                onRemovedLine: removed,
+                rowText: rowText,
+                noteID: note?.id,
+                range: range
+            )
+        }
     }
     private var reloadSignature: [Int] = []
     /// True when the copy changed while Review was hidden.
@@ -176,15 +192,22 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.modes.isHidden = selection == nil
         var counts: [String: Int] = [:]
         for note in notes { counts[note.note.path, default: 0] += 1 }
+        let drafts = store.drafts
+        var draftHints: [String: String] = [:]
+        for (path, place) in drafts {
+            let note = place.noteID.flatMap { id in notes.first { $0.id == id } }
+            draftHints[path] = "Unsaved note on " + Self.caption(of: place, note: note)
+        }
         fileList.show(
             files,
             tracked: store.groups.tracked.count,
             selected: selection?.file.path,
             notes: counts,
+            drafts: draftHints,
             unversionedOpen: store.isUnversionedOpen,
             isLoading: store.isLoading
         )
-        footer.show(store: store, project: project, target: target, notes: notes)
+        footer.show(store: store, project: project, target: target, notes: notes, drafts: drafts.count)
         footer.isHidden = !store.showsFooter
         if selection != shownSelection {
             // The same file read again (an agent's write, a rollback, Add to git) keeps its notes and the
@@ -201,6 +224,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 // More lines may widen the number column the kept notes line up with.
                 updateNoteInsets()
                 followEditedLine()
+            } else if let path = selection?.file.path {
+                reopenDraft(inFile: path)
             }
         }
         diffView.rollsBackBlocks = store.rollsBackBlocks
@@ -342,7 +367,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         for line in changed where editing?.line != line {
             guard let note = wanted[line] else { continue }
             let view = SavedNoteView(text: note.note.text, lines: Self.rangeLabel(note.note), inset: noteInset)
-            view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], row: nil) }
+            view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
             view.onDelete = { [weak self] in self?.store.removeNote(note.id) }
             install(view, below: line)
         }
@@ -401,6 +426,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         resizeNotes()
     }
 
+    /// What a note being written is on, as its editor's caption says it: `line 53`, `lines 47–49`.
+    private static func caption(of place: NoteDraft.Place, note: LineNote?) -> String {
+        let lines = place.range?.excerpt.lines ?? note?.note.endLine.map { (note?.note.line ?? $0)...$0 }
+        return lines.map { $0.count > 1 ? "lines \($0.lowerBound)–\($0.upperBound)" : "line \($0.lowerBound)" }
+            ?? "line \(place.line)"
+    }
+
     /// `L47–49` before the text of a range note, `nil` for a one-line note.
     private static func rangeLabel(_ note: ReviewNote) -> String? {
         guard let end = note.endLine else { return nil }
@@ -408,16 +440,17 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     func diffView(_ diffView: DiffView, didClickLineNumberOf line: DiffRowLine) {
-        beginEditing(line.id, note: notes[line.id], row: line)
+        beginEditing(line.id, note: notes[line.id], rowText: line.text)
     }
 
     func diffView(_ diffView: DiffView, didAskNoteOn pick: DiffPick) {
         guard let last = pick.rows.last else { return }
         // One note per row: a range ending on a noted row edits that note.
         if let existing = notes[last.id] {
-            beginEditing(last.id, note: existing, row: last)
+            beginEditing(last.id, note: existing, rowText: last.text)
         } else {
-            beginEditing(last.id, note: nil, row: last, range: pick)
+            let range = NoteRange(excerpt: pick.excerpt, block: pick.block)
+            beginEditing(last.id, note: nil, rowText: last.text, range: range)
         }
     }
 
@@ -447,59 +480,118 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         updateNoteInsets()
     }
 
-    private func beginEditing(_ line: DiffLineID, note: LineNote?, row: DiffRowLine?, range: DiffPick? = nil) {
+    private func beginEditing(_ line: DiffLineID, note: LineNote?, rowText: String?, range: NoteRange? = nil) {
+        // One draft per file: another line takes the keyboard back to it rather than opening a second editor.
+        if focusDraft() { return }
         closeEditor()
-        guard let target = store.target else { return }
-        let number: Int =
-            switch line {
-            case .old(let value), .new(let value): value
-            }
-        let lines =
-            (range?.excerpt.lines ?? note?.note.endLine.map { (note?.note.line ?? $0)...$0 })
-            .map { $0.count > 1 ? "lines \($0.lowerBound)–\($0.upperBound)" : "line \($0.lowerBound)" }
-            ?? "line \(number)"
-        let editor = NoteEditorView(
-            text: note?.note.text ?? "",
-            agent: target.isMain && store.targetAgent == nil ? nil : "claude",
-            lines: lines,
-            inset: noteInset
-        )
-        editing = Editing(line: line, note: note, row: row, range: range)
-        editor.onCancel = { [weak self] in self?.closeEditor() }
-        editor.onSave = { [weak self] text in self?.saveNote(text) }
-        editor.onResize = { [weak self] in self?.resizeNotes() }
-        install(editor, below: line)
-        diffView.noteLines.insert(line)
-        DispatchQueue.main.async { [weak editor] in editor?.focus() }
+        guard let path = shownSelection?.file.path else { return }
+        let editing = Editing(line: line, path: path, note: note, rowText: rowText, range: range)
+        openEditor(editing, text: note?.note.text ?? "", focus: true)
     }
 
-    /// Keeps the note being written on its code after the file was read again.
+    private func openEditor(_ editing: Editing, text: String, focus: Bool) {
+        guard let target = store.target else { return }
+        let editor = NoteEditorView(
+            text: text,
+            agent: target.isMain && store.targetAgent == nil ? nil : "claude",
+            lines: Self.caption(of: editing.place, note: editing.note),
+            inset: noteInset
+        )
+        self.editing = editing
+        editor.onCancel = { [weak self] in self?.discardEditor() }
+        editor.onSave = { [weak self] text in self?.saveNote(text) }
+        editor.onResize = { [weak self] in self?.resizeNotes() }
+        editor.onTextChange = { [weak self] in self?.keepDraft() }
+        install(editor, below: editing.line)
+        diffView.noteLines.insert(editing.line)
+        if focus { DispatchQueue.main.async { [weak editor] in editor?.focus() } }
+    }
+
+    /// Puts the keyboard back in the open draft; false when the editor is empty or unchanged, so no draft.
+    private func focusDraft() -> Bool {
+        guard let editing, store.draft(inFile: editing.path) != nil,
+            let editor = noteViews[editing.line] as? NoteEditorView
+        else { return false }
+        editor.scrollToVisible(editor.bounds)
+        editor.focus()
+        return true
+    }
+
+    /// Hands the editor's text to the review as the file's draft, so it outlives the editor.
+    private func keepDraft() {
+        guard let editing, let editor = noteViews[editing.line] as? NoteEditorView else { return }
+        store.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
+    }
+
+    /// Opens the draft of a file shown again on its line with its text; the keyboard stays where it is.
+    private func reopenDraft(inFile path: String) {
+        guard let draft = store.draft(inFile: path), let document = diffView.document else { return }
+        let place = draft.place
+        var editing = Editing(
+            line: place.onRemovedLine ? .old(place.line) : .new(place.line),
+            path: path,
+            // A note sent or cleared meanwhile leaves its edit a new note.
+            note: place.noteID.flatMap { id in store.notes(inFile: path).first { $0.id == id } },
+            rowText: place.rowText,
+            range: place.range
+        )
+        Self.settle(&editing, in: document)
+        openEditor(editing, text: draft.text, focus: false)
+        keepDraft()
+    }
+
+    /// Finds the line of the note being written in its file read again.
     ///
-    /// A line still there as it was keeps the editor; a line a write above it moved, found once as it
-    /// was, takes the editor with its text along; a line gone or changed closes the editor, as the note
-    /// would no longer say what it is about. A note on a range closes once its last row moved.
-    private func followEditedLine() {
-        guard let editing, let row = editing.row, let document = diffView.document,
-            document.text(of: editing.line) != row.text
-        else { return }
-        let moved = editing.range == nil ? document.onlyLine(withText: row.text, removed: row.kind == .removed) : nil
-        guard let moved, let editor = noteViews[editing.line] else {
-            closeEditor()
+    /// A line still there as it was keeps it; a line a write above it moved, found once as it was, takes
+    /// it along; otherwise it goes to the nearest line left, so its text is never lost. A note on a range
+    /// is not looked for by text: its rows may repeat.
+    private static func settle(_ editing: inout Editing, in document: DiffDocument) {
+        let current = document.text(of: editing.line)
+        if let rowText = editing.rowText {
+            if current == rowText { return }
+            if editing.range == nil,
+                let moved = document.onlyLine(withText: rowText, removed: editing.place.onRemovedLine)
+            {
+                editing.line = moved
+                return
+            }
+        } else if current != nil {
             return
         }
-        let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
-        diffView.setAccessory(nil, below: editing.line)
-        noteViews[editing.line] = nil
-        self.editing?.line = moved
-        install(editor, below: moved)
-        if hadKeyboard { (editor as? NoteEditorView)?.focus() }
+        guard let nearest = document.nearestLine(to: editing.line) else { return }
+        editing.line = nearest
+        if editing.rowText != nil { editing.rowText = document.text(of: nearest) }
+    }
+
+    /// Keeps the note being written on its code after the file was read again (``settle(_:in:)``).
+    private func followEditedLine() {
+        guard let editing, let document = diffView.document else { return }
+        var settled = editing
+        Self.settle(&settled, in: document)
+        guard settled.line != editing.line || settled.rowText != editing.rowText else { return }
+        if settled.line != editing.line, let editor = noteViews[editing.line] as? NoteEditorView {
+            let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
+            diffView.setAccessory(nil, below: editing.line)
+            noteViews[editing.line] = nil
+            // A saved note on the line left comes back on the next render.
+            notes[editing.line] = nil
+            diffView.noteLines.remove(editing.line)
+            install(editor, below: settled.line)
+            diffView.noteLines.insert(settled.line)
+            editor.lines = Self.caption(of: settled.place, note: settled.note)
+            if hadKeyboard { editor.focus() }
+        }
+        self.editing = settled
+        keepDraft()
     }
 
     private func saveNote(_ text: String) {
         guard let editing, let selection = shownSelection else { return }
         let line = editing.line
+        store.discardDraft(inFile: editing.path)
         closeEditor()
-        if let existing = editing.note {
+        // A note sent or cleared while it was being edited is saved as a new one.
+        if let existing = editing.note, store.notes.contains(where: { $0.id == existing.id }) {
             store.updateNote(existing.id, text: text)
             return
         }
@@ -515,12 +607,20 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             return
         }
         let code =
-            editing.row?.text ?? selection.newFileLines.flatMap {
+            editing.rowText ?? selection.newFileLines.flatMap {
                 $0.indices.contains(number - 1) ? $0[number - 1] : nil
             } ?? ""
         store.addNote(path: selection.file.path, line: number, onRemovedLine: removed, code: code, text: text)
     }
 
+    /// Cancel or Esc: the note being written goes, and its draft with it.
+    private func discardEditor() {
+        guard let editing else { return }
+        store.discardDraft(inFile: editing.path)
+        closeEditor()
+    }
+
+    /// Takes the editor off its line; a draft stays with the review and opens again with its file.
     private func closeEditor() {
         guard let editing else { return }
         self.editing = nil
@@ -924,7 +1024,7 @@ private final class ReviewFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, notes: [LineNote]) {
+    func show(store: ReviewStore, project: ProjectStore, target: WorkspaceModel, notes: [LineNote], drafts: Int) {
         kind = Self.kind(of: target, store: store)
         delete.isHidden = kind != .workspace && kind != .copy
         split.isHidden = kind != .workspace
@@ -953,11 +1053,13 @@ private final class ReviewFooter: Surface {
         let files = Set(notes.map(\.note.path)).count
         let font = DesignTokens.Text.small.nsFont
         let label = RichText().add("● ", font, Theme.Color.accent)
+        // Drafts are not sent: their count reminds of them before Send.
+        let draftCount = drafts > 0 ? " · " + ReviewNaming.plural(drafts, "draft", "drafts") : ""
         label.add(
-            notes.isEmpty
+            (notes.isEmpty
                 ? "No notes yet · click a line number or press ↩"
                 : ReviewNaming.plural(notes.count, "note", "notes") + " in "
-                    + ReviewNaming.plural(files, "file", "files"),
+                    + ReviewNaming.plural(files, "file", "files")) + draftCount,
             font,
             Theme.Color.textBody
         )

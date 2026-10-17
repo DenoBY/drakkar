@@ -79,10 +79,21 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     var onCancel: (() -> Void)?
     /// Runs when the text needs another number of lines.
     var onResize: (() -> Void)?
+    /// Runs after every edit of the text.
+    var onTextChange: (() -> Void)?
     /// Where the box starts: the code column of the diff.
     var inset: CGFloat {
         didSet { needsLayout = true }
     }
+    /// What the note is on, as the caption says it: `line 53`, `lines 47–49`.
+    var lines: String {
+        didSet {
+            guard lines != oldValue else { return }
+            caption.attributedStringValue = Self.caption(agent: agent, lines: lines)
+            needsLayout = true
+        }
+    }
+    private let agent: String?
     private let box = Surface(
         background: Theme.Color.surfaceChrome,
         border: Theme.Color.borderControl,
@@ -103,12 +114,11 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///   - inset: Where the box starts.
     init(text: String, agent: String?, lines: String, inset: CGFloat) {
         self.inset = inset
-        let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
-        let rich = RichText()
-        if let agent {
-            rich.add("✻ ", font, Theme.Color.accent).add("\(agent) · ", font, Theme.Color.textMuted)
-        }
-        caption = rich.add(lines, font, Theme.Color.textMuted).label()
+        self.agent = agent
+        self.lines = lines
+        let caption = RichText().label()
+        caption.attributedStringValue = Self.caption(agent: agent, lines: lines)
+        self.caption = caption
         super.init(background: Theme.Color.surfaceSidebar)
         textView.string = text
         textView.font = DesignTokens.Text.body.nsFont
@@ -150,6 +160,20 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     @available(*, unavailable)
     package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    private static func caption(agent: String?, lines: String) -> NSAttributedString {
+        let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
+        let rich = RichText()
+        if let agent {
+            rich.add("✻ ", font, Theme.Color.accent).add("\(agent) · ", font, Theme.Color.textMuted)
+        }
+        return rich.add(lines, font, Theme.Color.textMuted).value
+    }
+
+    /// The text typed so far.
+    var text: String {
+        textView.string
     }
 
     /// Puts the cursor in the text.
@@ -230,6 +254,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     }
 
     package func textDidChange(_ notification: Notification) {
+        onTextChange?()
         let height = height(forWidth: bounds.width)
         if height != lastHeight {
             lastHeight = height

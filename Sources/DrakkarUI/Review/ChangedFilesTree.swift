@@ -4,8 +4,8 @@ import DrakkarState
 
 /// A tree of changed files, shared by Review's CHANGED FILES and the files of a commit in the Git log.
 ///
-/// Folders are nested and compacted, file names in the colour of their change, with note counts and
-/// `+a −d`. Untracked files sit in the UNVERSIONED group, the last row; its owner keeps whether it is open.
+/// Folders are nested and compacted, file names in the colour of their change, with a pencil for a note
+/// draft, note counts and `+a −d`. Untracked files sit in the UNVERSIONED group, the last row; its owner keeps whether it is open.
 ///
 /// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
 /// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
@@ -56,6 +56,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var files: [ReviewFile]
         var selected: String?
         var notes: [String: Int]
+        var drafts: [String: String]
         var unversionedOpen: Bool
     }
 
@@ -65,12 +66,14 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///   - files: The changed files.
     ///   - selected: The file shown next to the tree.
     ///   - notes: Notes per path.
+    ///   - drafts: The hint of the pencil of each path with a note draft, such as `Unsaved note on line 19`.
     ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
     ///   - resetFolds: Opens every folder again, as for another commit.
     func show(
         _ files: [ReviewFile],
         selected: String?,
         notes: [String: Int] = [:],
+        drafts: [String: String] = [:],
         unversionedOpen: Bool = false,
         resetFolds: Bool = false
     ) {
@@ -78,7 +81,13 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             collapsed = []
             seenUnversioned = []
         }
-        let wanted = Shown(files: files, selected: selected, notes: notes, unversionedOpen: unversionedOpen)
+        let wanted = Shown(
+            files: files,
+            selected: selected,
+            notes: notes,
+            drafts: drafts,
+            unversionedOpen: unversionedOpen
+        )
         if shown == wanted, !resetFolds { return }
         if selected != shown?.selected {
             if selected == picked { picked = nil } else { cursor = nil }
@@ -148,6 +157,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     file,
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
+                    draft: shown.drafts[file.path],
                     highlight: lit
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row, select: true) }
@@ -561,22 +571,24 @@ private final class GroupRow: TreeRow {
     }
 }
 
-/// A file row: file icon, name in the colour of its change, notes, `+a −d`.
+/// A file row: file icon, name in the colour of its change, the pencil of a note draft, notes, `+a −d`.
 private final class FileRow: TreeRow {
     var onSelect: (() -> Void)?
     private let icon: FileIconView
     private let name: TextLabel
+    private let draft: DraftMark?
     private let notes: TextLabel?
     private let stat: TextLabel
     private let depth: Int
 
-    init(_ file: ReviewFile, depth: Int, notes: Int, highlight: RGBA?) {
+    init(_ file: ReviewFile, depth: Int, notes: Int, draft: String?, highlight: RGBA?) {
         self.depth = depth
         icon = FileIconView(FileIconContent(fileName: file.name))
         icon.isIgnored = GitColors.dimsIcon(file.kind)
         name = GitColors.name(file.name, kind: file.kind, font: Typography.row)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
+        self.draft = draft.map { DraftMark(hint: $0) }
         if file.isBinary {
             stat = TextLabel("bin", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
@@ -591,8 +603,9 @@ private final class FileRow: TreeRow {
         toolTip = file.deletedHint
         [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
+        if let draft = self.draft { addSubview(draft) }
         setAccessibilityRole(.button)
-        setAccessibilityLabel("\(file.path) · \(Self.word(file))")
+        setAccessibilityLabel("\(file.path) · \(Self.word(file))" + (draft.map { " · \($0)" } ?? ""))
     }
 
     @available(*, unavailable)
@@ -625,6 +638,11 @@ private final class FileRow: TreeRow {
             right -= gap + measured(notes).width
             place(notes, x: right)
         }
+        if let draft {
+            let side = ReviewMetrics.draftIcon
+            right -= gap + side
+            draft.frame = NSRect(x: right, y: (bounds.height - side) / 2, width: side, height: side)
+        }
         place(name, x: x, width: max(0, right - gap - x))
     }
 
@@ -634,6 +652,24 @@ private final class FileRow: TreeRow {
             return
         }
         onSelect?()
+    }
+}
+
+/// The pencil of a file with a note draft, in the colour of notes; its hint names the line.
+private final class DraftMark: NSView {
+    init(hint: String) {
+        let side = ReviewMetrics.draftIcon
+        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        toolTip = hint
+        let icon = IconView(.pencil, size: side, color: Theme.Color.accentText)
+        icon.autoresizingMask = [.width, .height]
+        icon.frame = bounds
+        addSubview(icon)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
     }
 }
 

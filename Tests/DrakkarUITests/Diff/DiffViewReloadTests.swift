@@ -106,6 +106,19 @@ struct DiffViewReloadTests {
         #expect(twice.onlyLine(withText: "    stop(now=False)", removed: false) == nil)
     }
 
+    @Test("The nearest line left keeps its side, and takes the other side only when its own has none")
+    func nearestLine() {
+        let document = document(count: 60)
+        #expect(document.nearestLine(to: .new(40)) == .new(40))
+        #expect(document.nearestLine(to: .new(75)) == .new(60))
+        #expect(document.nearestLine(to: .old(70)) == .old(51))
+        var emptied = document
+        emptied.newFileLines = []
+        #expect(emptied.nearestLine(to: .new(52)) == .old(51))
+        let added = DiffDocument(diff: FileDiff(change: FileChange(path: "a.py", kind: .added), hunks: []))
+        #expect(added.nearestLine(to: .new(3)) == nil)
+    }
+
     // Regression: each write of an agent scrolled the diff back to the cursor (B62).
     @Test("The same file read again keeps the cursor without scrolling to it")
     func sameFileKeepsScroll() {

@@ -63,6 +63,9 @@ package final class ReviewStore {
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
     var notesByCopy: [String: [LineNote]] = [:]
+    /// Where the drafts of each copy are, by file; their text is apart, so typing does not redraw Review.
+    var draftPlaces: [String: [String: NoteDraft.Place]] = [:]
+    @ObservationIgnored var draftTexts: [String: [String: String]] = [:]
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     @ObservationIgnored private var fileLines: [String: [String]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -88,14 +91,16 @@ package final class ReviewStore {
         project.review = self
     }
 
-    /// Drops what the review keeps for the copy at `path`: its notes, pull request, comparison, bases,
-    /// last file and UNVERSIONED fold.
+    /// Drops what the review keeps for the copy at `path`: its notes and drafts, pull request, comparison,
+    /// bases, last file and UNVERSIONED fold.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
     func forget(copyAt path: URL) {
         let key = PathKey.normalized(path)
         if notesByCopy[key] != nil { notesByCopy[key] = nil }
+        if draftPlaces[key] != nil { draftPlaces[key] = nil }
+        draftTexts[key] = nil
         if pullRequests[key] != nil { pullRequests[key] = nil }
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
