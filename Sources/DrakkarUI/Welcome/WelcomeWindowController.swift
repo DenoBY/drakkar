@@ -75,18 +75,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         list.isHidden = firstRun
         root.main = firstRun ? self.firstRun : list
         sidebar.show(projectCount: welcome.app.knownProjects.count)
-        if firstRun {
-            statusBar.show([AppStatusBar.item("No projects yet")], trailing: "⌘O open folder")
-        } else {
-            let counts = welcome.agentCounts
-            statusBar.show(
-                [
-                    AppStatusBar.item("\(counts.working) working", dot: Theme.Color.statusWorking),
-                    AppStatusBar.item("\(counts.needsYou) needs you", dot: Theme.Color.statusWaiting),
-                ],
-                trailing: "⌘O open folder"
-            )
-        }
+        // No agent counts: Welcome shows only while no project window is open, so none run.
+        statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "⌘O open folder")
         if let notice = welcome.notice, let window {
             welcome.noticeShown()
             OverlayHost.of(window)?.noticeBase = AppChromeMetrics.statusBarHeight + Metrics.noticeInset

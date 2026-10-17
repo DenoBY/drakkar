@@ -46,7 +46,7 @@ private func countLabel(_ count: Int) -> String {
 
 // MARK: - Group header
 
-/// A group header: chevron, folder, name, project count, and `N needs you` while folded.
+/// A group header: chevron, folder, name and project count.
 package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
     private let row: WelcomeGroupRow
     private weak var actions: (any WelcomeRowActions)?
@@ -54,7 +54,6 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
     private let folder = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let count: TextLabel
-    private let waiting: WelcomeDotChip?
     private let more = moreButton()
     private let field: WelcomeNameField?
     private let hints: WelcomeEditHints?
@@ -72,9 +71,6 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
             color: Theme.Color.textPrimary
         )
         count = TextLabel(countLabel(row.projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-        waiting =
-            row.isCollapsed && row.needsYou > 0
-            ? WelcomeDotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting) : nil
         if row.isRenaming {
             let field = WelcomeNameField(
                 text: row.name,
@@ -93,7 +89,6 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
         }
         super.init(cornerRadius: WelcomeMetrics.projectRadius)
         [chevronView, folder, name, count, more].forEach(addSubview)
-        if let waiting { addSubview(waiting) }
         if let field, let hints {
             name.isHidden = true
             addSubview(field)
@@ -176,10 +171,6 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
         }
         let countWidth = count.fittingWidth
         place(count, x: x, height: height, width: countWidth)
-        if let waiting {
-            let width = waiting.width
-            waiting.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-        }
     }
 }
 
@@ -254,7 +245,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
 
 // MARK: - Project
 
-/// A project: tile, name and path, agent chips, `…` and Open; unfolded, the tabs it opens with.
+/// A project: tile, name and path, tab count, `…` and Open; unfolded, the tabs it opens with.
 package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let row: WelcomeProjectRow
     private weak var actions: (any WelcomeRowActions)?
@@ -262,7 +253,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let tile: ProjectTile
     private let name: TextLabel
     private let path: TextLabel
-    private let chips: [WelcomeDotChip]
     private let tabCount: TextLabel
     private let when: TextLabel
     private let more = moreButton()
@@ -286,7 +276,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         )
         name = TextLabel(row.name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         path = TextLabel(row.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        chips = Self.chips(for: row)
         tabCount = TextLabel(
             row.tabs.count == 1 ? "1 tab" : "\(row.tabs.count) tabs",
             style: DesignTokens.Text.small,
@@ -318,7 +307,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         }
         super.init(cornerRadius: WelcomeMetrics.projectRadius)
         [chevronView, tile, name, path, tabCount, when, more, open].forEach(addSubview)
-        chips.forEach(addSubview)
         if row.isExpanded {
             addSubview(note)
             tabs.forEach(addSubview)
@@ -358,19 +346,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    /// `● 1 needs you`, `● 2 working`, or `○ idle`.
-    private static func chips(for row: WelcomeProjectRow) -> [WelcomeDotChip] {
-        var chips: [WelcomeDotChip] = []
-        if row.needsYou > 0 {
-            chips.append(WelcomeDotChip(.waiting, text: "\(row.needsYou) needs you", color: Theme.Color.statusWaiting))
-        }
-        if row.working > 0 {
-            chips.append(WelcomeDotChip(.working, text: "\(row.working) working", color: Theme.Color.textBody))
-        }
-        if chips.isEmpty { chips.append(WelcomeDotChip(.idle, text: "idle", color: Theme.Color.textMuted)) }
-        return chips
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
@@ -432,7 +407,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
                 width: max(0, hints.frame.minX - x - gap),
                 height: pathHeight
             )
-            chips.forEach { $0.isHidden = true }
             tabCount.isHidden = true
             when.isHidden = true
         } else {
@@ -442,11 +416,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
             let countWidth = tabCount.fittingWidth
             place(tabCount, x: right - countWidth, height: header, width: countWidth)
             right -= countWidth + gap
-            for chip in chips.reversed() {
-                let width = chip.width
-                chip.frame = NSRect(x: right - width, y: 0, width: width, height: header)
-                right -= width + gap
-            }
             let textWidth = max(0, right - x)
             let nameHeight = DesignTokens.Text.body.lineHeight
             let pathHeight = DesignTokens.Text.monoSmall.lineHeight

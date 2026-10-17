@@ -100,14 +100,15 @@ final class MergeView: FlippedView {
     }
 }
 
-/// `Yours (not saved)` over the left side, `✻ claude's (on disk, 10 s ago) read-only` over the right.
+/// `Yours (not saved) read-only` over the left side, `✻ claude's (on disk, 10 s ago) read-only` over the right.
 private final class MergeHeader: Surface {
     private let yours = TextLabel("Yours", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let yoursNote = TextLabel("(not saved)", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let star = TextLabel("✻", style: DesignTokens.Text.small, color: Theme.Color.accent)
     private let theirs = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let theirsNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let readOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let yoursReadOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let theirsReadOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let divider = Surface(background: Theme.Color.borderDivider)
     private var shown: (agent: String?, date: Date)?
     private lazy var clock = AgeClock { [weak self] in self?.updateAge() }
@@ -117,7 +118,9 @@ private final class MergeHeader: Surface {
         dividers = [.bottom]
         yours.font = FilesFonts.sideTitle
         theirs.font = FilesFonts.sideTitle
-        [yours, yoursNote, star, theirs, theirsNote, readOnly, divider].forEach(addSubview)
+        // Mixing both versions by hand is rare; the editor does it, not the comparison.
+        yoursReadOnly.toolTip = "To change your version: Cancel (Esc), edit it, then Show difference again."
+        [yours, yoursNote, yoursReadOnly, star, theirs, theirsNote, theirsReadOnly, divider].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -166,8 +169,10 @@ private final class MergeHeader: Surface {
             place(label, x: x, height: height, width: width)
             x += width + gap - DesignTokens.Space.s4
         }
-        let width = readOnly.fittingWidth
-        place(readOnly, x: bounds.width - DesignTokens.Space.s12 - width, height: height, width: width)
+        for (label, right) in [(yoursReadOnly, half), (theirsReadOnly, bounds.width)] {
+            let width = label.fittingWidth
+            place(label, x: right - DesignTokens.Space.s12 - width, height: height, width: width)
+        }
     }
 }
 
