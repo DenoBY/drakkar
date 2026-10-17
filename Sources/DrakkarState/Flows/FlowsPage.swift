@@ -677,9 +677,11 @@ package enum FlowsPage {
         return why + " · waiting for Allow"
     }
 
-    /// The files left out of the skill folder of line `id` in `flow`: `skipped: notes.md (a symlink)`.
-    package static func skipped(_ id: String, in flow: String, issues: [FlowIssue]) -> [String] {
-        issues.filter { $0.isSkippedFile && $0.file == "\(flow)/\(id)" }.map(\.message)
+    /// The files left out of the skill folder of `line` in `flow`, wherever the folder is:
+    /// `skipped: notes.md (a symlink)`.
+    package static func skipped(_ line: FlowLine, in flow: Flow, issues: [FlowIssue]) -> [String] {
+        let folder = "\(flow.slug)/\(flow.itemPath(of: line))"
+        return issues.filter { $0.isSkippedFile && $0.file == folder }.map(\.message)
     }
 
     /// What a waiting skill or "when the task fits" rule runs, shown in the open line:

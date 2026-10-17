@@ -743,9 +743,13 @@ extension Fixture {
         )
     }
 
-    /// Writes the file of `line` by hand.
+    /// Writes the file of `line` by hand, where it is: at the root or in a set's folder.
     func writeLine(_ line: FlowLine, flow: String = "default") throws {
-        try temp.write(FlowFile.serialize(line), to: "flows/\(flow)/\(line.id).md")
+        let name = FlowFile.fileName(of: line.id)
+        let folders =
+            (try? FileManager.default.contentsOfDirectory(atPath: file(flow).path(percentEncoded: false))) ?? []
+        let path = folders.map { "\(flow)/\($0)/\(name)" }.first { text($0) != nil } ?? "\(flow)/\(name)"
+        try temp.write(FlowFile.serialize(line), to: "flows/\(path)")
     }
 
     /// Adds a rule by hand and waits until the store read it, so every edit made before was read too.
@@ -775,7 +779,8 @@ struct FlowStoreSetTests {
         let snapshot = await fixture.store.load()
         #expect(snapshot.flow(copy)?.sets == [review, open])
         #expect(snapshot.flow(copy)?.line("b")?.set == "review")
-        #expect(fixture.text("default/b.md")?.contains("set: review") == true)
+        #expect(fixture.text("default/review/b.md")?.contains("set: review") == true)
+        #expect(fixture.text("\(copy)/review/b.md")?.contains("set: review") == true)
 
         var renamed = open
         renamed.name = "Opened"
@@ -885,22 +890,36 @@ struct FlowStoreSetTests {
         await recorder.record(await fixture.store.snapshots())
         try await fixture.store.saveSet(review, in: "default", changedBy: nil)
         try await fixture.store.saveLine(command("lint", set: "review"), in: "default", approvedByUser: true)
+        try await fixture.store.saveLine(command("free", set: "review"), in: "default", approvedByUser: true)
+        // Moved back to the root by hand, still naming the set.
+        try FileManager.default.moveItem(
+            at: fixture.file("default/review/free.md"),
+            to: fixture.file("default/free.md")
+        )
 
-        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint"]))
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint", "free"]))
         fixture.touch("default/flow.json")
         #expect(await eventually { await recorder.last?.flow("default")?.sets.isEmpty == true })
         let removed = try #require(await recorder.last)
         let flow = try #require(removed.flow("default"))
-        #expect(!flow.isActive(try #require(flow.line("lint"))))
+        // The set's folder is no set any more: reported, not read, and left on disk.
+        #expect(flow.line("lint") == nil)
+        #expect(!flow.isActive(try #require(flow.line("free"))))
         #expect(
             removed.issues == [
                 FlowIssue(
-                    file: "default/lint.md",
+                    file: "default/review",
+                    message: "the folder has no SKILL.md and is not a set in flow.json, so nothing in it is read",
+                    isSkippedFile: true
+                ),
+                FlowIssue(
+                    file: "default/free.md",
                     message: #"set "review" is not in flow.json, so the line does nothing"#,
                     isSkippedFile: true
-                )
+                ),
             ]
         )
+        #expect(fixture.text("default/review/lint.md") != nil)
 
         try fixture.writeManifest(
             FlowManifest(name: "Default", lines: ["lint"], sets: [FlowSet(id: "review", name: "Review")])

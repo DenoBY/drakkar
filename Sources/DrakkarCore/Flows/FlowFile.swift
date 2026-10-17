@@ -8,6 +8,19 @@ import Foundation
 /// are. A skill written as one `<line-id>.md` file before skills were folders is still read.
 /// People edit these files by hand, so the format is small and strict.
 ///
+/// Each set has its own folder, named by the set's id, with the files and skill folders of its
+/// lines; lines in no set are at the root of the flow's folder:
+///
+///     flows/default/flow.json
+///     flows/default/keep-context-clean.md      a line in no set
+///     flows/default/planning/plan-gate.md      a line of the set planning
+///     flows/default/planning/plan/SKILL.md     a skill of the set planning
+///
+/// The `set` key of a line decides its set, not the folder it is in; Drakkar moves a line into the
+/// folder of its set when it writes it, and lines of a set kept at the root, as written before
+/// sets had folders, are read too. Line ids are unique in the whole flow. A folder that is neither
+/// a skill folder nor named by a set in `flow.json` is reported and not read.
+///
 /// `flow.json` holds the flow's name, the order of its lines and its sets, if it has any:
 ///
 ///     {"lines": ["reviewer", "run-tests"], "name": "Default",

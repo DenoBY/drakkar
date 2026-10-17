@@ -156,9 +156,13 @@ enum FlowsHarnessFixture {
                 contents: FlowFile.serialize(manifest)
             )
             for (id, text) in flow.lines {
-                var file = directory.appending(path: FlowFile.fileName(of: id))
+                // A line of a set is in the set's folder, as Drakkar writes it.
+                let set = (try? FlowFile.parseLine(text, id: id))?.set
+                let parent = set.map { directory.appending(path: $0, directoryHint: .isDirectory) } ?? directory
+                try? manager.createDirectory(at: parent, withIntermediateDirectories: true)
+                var file = parent.appending(path: FlowFile.fileName(of: id))
                 if text.contains("\nkind: skill\n") {
-                    let skill = directory.appending(path: id, directoryHint: .isDirectory)
+                    let skill = parent.appending(path: id, directoryHint: .isDirectory)
                     for (path, contents) in skillFiles[id] ?? [] {
                         let executable = path.hasSuffix(".sh")
                         let url = skill.appending(path: path)

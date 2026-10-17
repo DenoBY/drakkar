@@ -9,6 +9,12 @@ package struct Flow: Sendable, Hashable, Identifiable {
     package var lines: [FlowLine]
     /// Sets of lines, in the order of `flow.json`.
     package var sets: [FlowSet]
+    /// The set folder each line's file or skill folder is in, by line id; a line not here is at the
+    /// root of the flow's folder.
+    ///
+    /// Where a line is on disk, not what set it is in: ``FlowLine/set`` is, and Drakkar moves a line
+    /// into the folder of its set when it writes the line.
+    package var folders: [String: String]
 
     package var id: String { slug }
 
@@ -17,18 +23,26 @@ package struct Flow: Sendable, Hashable, Identifiable {
     /// Name of the empty flow Drakkar creates on first launch.
     package static let firstName = "Default"
 
-    package init(slug: String, name: String, lines: [FlowLine] = [], sets: [FlowSet] = []) {
+    package init(
+        slug: String,
+        name: String,
+        lines: [FlowLine] = [],
+        sets: [FlowSet] = [],
+        folders: [String: String] = [:]
+    ) {
         self.slug = slug
         self.name = name
         self.lines = lines
         self.sets = sets
+        self.folders = folders
     }
 
     /// Builds a flow from its manifest and the lines read from its folder.
     ///
     /// Lines keep the manifest's order; ids the manifest lists without a file are skipped, and files
-    /// it does not list come last, by id, so a file added by hand still shows up.
-    package init(slug: String, manifest: FlowManifest, lines: [FlowLine]) {
+    /// it does not list come last, by id, so a file added by hand still shows up. `folders` is where
+    /// each line was found, as in ``folders``.
+    package init(slug: String, manifest: FlowManifest, lines: [FlowLine], folders: [String: String] = [:]) {
         let byID = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var ordered: [FlowLine] = []
         var placed: Set<String> = []
@@ -38,7 +52,7 @@ package struct Flow: Sendable, Hashable, Identifiable {
             placed.insert(id)
         }
         ordered += lines.filter { !placed.contains($0.id) }.sorted { $0.id < $1.id }
-        self.init(slug: slug, name: manifest.name, lines: ordered, sets: manifest.sets)
+        self.init(slug: slug, name: manifest.name, lines: ordered, sets: manifest.sets, folders: folders)
     }
 
     /// The manifest that stores this flow's name, line order and sets.
@@ -54,6 +68,25 @@ package struct Flow: Sendable, Hashable, Identifiable {
     /// The set with `id`.
     package func set(_ id: String) -> FlowSet? {
         sets.first { $0.id == id }
+    }
+
+    /// The path of the file or skill folder of `line` inside the flow's folder, as it is on disk:
+    /// `plan-gate.md`, `planning/plan-gate.md`, `planning/plan`.
+    package func itemPath(of line: FlowLine) -> String {
+        let name: String
+        if case .skill(let skill) = line.kind, skill.isFolder {
+            name = line.id
+        } else {
+            name = FlowFile.fileName(of: line.id)
+        }
+        return folders[line.id].map { "\($0)/\(name)" } ?? name
+    }
+
+    /// The path of the file holding the text of `line` inside the flow's folder: `plan-gate.md`,
+    /// `planning/plan/SKILL.md`.
+    package func filePath(of line: FlowLine) -> String {
+        guard case .skill(let skill) = line.kind, skill.isFolder else { return itemPath(of: line) }
+        return "\(itemPath(of: line))/\(FlowFile.skillFileName)"
     }
 
     // MARK: - Sets
