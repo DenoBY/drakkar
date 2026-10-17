@@ -25,6 +25,15 @@ struct LiveRegistryTests {
         #expect(ClaudeSessionStore.isRunning(LiveSession(pid: getpid(), sessionID: "s")))
     }
 
+    @Test("Without procStart, a process that started after the session is a later one with its pid")
+    func startedAfterSession() throws {
+        let started = try #require(ClaudeSessionStore.processStart(of: getpid()))
+        let own = LiveSession(pid: getpid(), sessionID: "s", startedAt: started.addingTimeInterval(3))
+        #expect(ClaudeSessionStore.isRunning(own))
+        let reused = LiveSession(pid: getpid(), sessionID: "s", startedAt: started.addingTimeInterval(-60))
+        #expect(!ClaudeSessionStore.isRunning(reused))
+    }
+
     @Test("A pid of another user's process is not a claude of ours")
     func otherUser() {
         #expect(!ClaudeSessionStore.isRunning(LiveSession(pid: 1, sessionID: "s")))

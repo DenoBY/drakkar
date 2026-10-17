@@ -44,6 +44,8 @@ package final class SessionsStore {
     @ObservationIgnored private var liveTask: Task<Void, Never>?
     @ObservationIgnored private var listingTask: Task<Void, Never>?
     @ObservationIgnored private var followedScope: SessionScope?
+    /// The scope ``summaries`` were listed for.
+    @ObservationIgnored private var summariesScope: SessionScope?
     @ObservationIgnored private var isFollowing = false
     /// Changes on every resume and pause, so observations of an earlier round stop.
     @ObservationIgnored private var followGeneration = 0
@@ -136,14 +138,17 @@ package final class SessionsStore {
         summariesTask = Task { [weak self] in
             for await summaries in updates {
                 guard let self else { return }
-                self.received(summaries)
+                self.received(summaries, in: scope)
             }
         }
     }
 
-    private func received(_ list: [SessionSummary]) {
+    private func received(_ list: [SessionSummary], in scope: SessionScope) {
         isLoaded = true
-        pruneFavourites(keeping: list)
+        if scope == summariesScope {
+            pruneFavourites(gone: summaries, keeping: list)
+        }
+        summariesScope = scope
         guard list != summaries else { return }
         summaries = list
         if let viewer, let fresh = list.first(where: { $0.id == viewer.summary.id }) {
@@ -240,12 +245,15 @@ package final class SessionsStore {
         return selectedRow(in: rows)?.id
     }
 
-    /// Drops the stars of sessions whose transcripts are gone.
+    /// Drops the stars of sessions whose transcripts are gone: listed before, no longer listed.
     ///
-    /// An empty list is no proof: an unreadable `~/.claude` lists nothing, and would erase every star.
-    private func pruneFavourites(keeping list: [SessionSummary]) {
+    /// A session missing from a list is no proof by itself: the folders of another scope, as after
+    /// a move of the workspaces' location, do not hold it. An empty list is none either: an
+    /// unreadable `~/.claude` lists nothing, and would erase every star.
+    private func pruneFavourites(gone before: [SessionSummary], keeping list: [SessionSummary]) {
         guard !favourites.isEmpty, !list.isEmpty else { return }
-        let kept = favourites.intersection(list.map(\.id))
+        let gone = Set(before.map(\.id)).subtracting(list.map(\.id))
+        let kept = favourites.subtracting(gone)
         guard kept != favourites else { return }
         favourites = kept
         saveFavourites()

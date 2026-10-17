@@ -305,6 +305,21 @@ package nonisolated enum SessionDates {
         }
     }
 
+    /// When ``ago(_:now:calendar:)`` of `date` next reads differently, as `5m ago` turns `6m ago`;
+    /// `nil` once it shows the date.
+    package static func agoChanges(_ date: Date, after now: Date) -> Date? {
+        let seconds = Int(now.timeIntervalSince(date))
+        let step: Int
+        switch seconds {
+        case ..<0: return date
+        case ..<3600: step = 60
+        case ..<86_400: step = 3600
+        case ..<(86_400 * 7): step = 86_400
+        default: return nil
+        }
+        return date.addingTimeInterval(TimeInterval((seconds / step + 1) * step))
+    }
+
     /// How long ago, short, for the row menu: `now`, `5m`, `2h`, `3d`, then the date.
     package static func shortAgo(_ date: Date, now: Date, calendar: Calendar) -> String {
         let seconds = Int(now.timeIntervalSince(date))

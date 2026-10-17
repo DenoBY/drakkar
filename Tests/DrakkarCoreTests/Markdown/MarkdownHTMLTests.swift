@@ -112,6 +112,18 @@ struct MarkdownHTMLTests {
         #expect(page.html.contains("<a href=\"#install\">a</a>"))
     }
 
+    @Test("A link to a folder of the copy is found at any depth; a part of a name is not a folder")
+    func folderLinks() {
+        let page = render(
+            "[s](src) [d](src/deep) [p](sr) [x](src/dee)",
+            files: ["README.md", "src/deep/x/y.swift", "src/z.swift"]
+        )
+        #expect(page.html.contains("title=\"Opens src in the editor\""))
+        #expect(page.html.contains("title=\"Opens src/deep in the editor\""))
+        #expect(page.html.contains("title=\"sr · not found\""))
+        #expect(page.html.contains("title=\"src/dee · not found\""))
+    }
+
     @Test("Links resolve against the file's folder and never above the copy")
     func linkTargets() throws {
         #expect(MarkdownLinkTarget.resolve("#a%20b", from: "docs/") == .anchor("a b"))

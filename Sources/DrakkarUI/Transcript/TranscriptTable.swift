@@ -39,7 +39,8 @@ nonisolated struct TranscriptTable: Hashable {
                     runs.append(TranscriptRun(text: separator, ink: separatorInk))
                     offset += separator.utf16.count
                 }
-                let cell = column < row.count ? row[column] : []
+                // Expanded here as the line will expand them, or the ranges would miss the cells.
+                let cell = column < row.count ? row[column].map { $0.expandingTabs() } : []
                 let text = cell.map(\.text).joined()
                 let length = text.utf16.count
                 runs += cell

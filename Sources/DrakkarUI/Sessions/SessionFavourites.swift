@@ -101,6 +101,8 @@ final class FavouriteButton: NSControl {
     }
 
     override func mouseUp(with event: NSEvent) {
+        // The second click of a double click would take the star off again.
+        guard event.clickCount <= 1 else { return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
     }
 

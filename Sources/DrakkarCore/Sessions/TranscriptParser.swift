@@ -8,9 +8,31 @@ import Foundation
 ///
 /// The format is not stable: unknown record types are skipped and a line that does not decode
 /// is ignored without failing the rest.
+///
+/// - Complexity: `items()` after an append builds only the new records while they carry the
+///   active branch on; a new branch, such as an edited prompt, builds everything again.
 package struct TranscriptParser: Sendable {
     private var records: [TranscriptRecord] = []
     private var splitter = JSONLineSplitter()
+    /// Parent of each uuid: `parentUuid`, or `logicalParentUuid` across a compaction.
+    private var parents: [String: String] = [:]
+    /// Index in `records` of the record with each uuid.
+    private var positions: [String: Int] = [:]
+    /// The uuid of the last record that has one: the tip of the active branch.
+    private var leaf: String?
+    /// Parents named before their record came.
+    private var unresolved: Set<String> = []
+    /// Set when a record came that may change what was built: a parent named earlier, a repeated uuid.
+    private var needsRebuild = false
+    private var built: Built?
+
+    /// The items of the first `count` records, ready to take the next ones.
+    private struct Built: Sendable {
+        var builder = TranscriptBuilder()
+        var count = 0
+        var chain: Set<String>
+        var leaf: String?
+    }
 
     package init() {}
 
@@ -43,17 +65,48 @@ package struct TranscriptParser: Sendable {
         guard let record = JSONDecoder.decodeLine(TranscriptRecord.self, from: line) else { return }
         // Subagent records live in their own files now; older versions mixed them into the main one.
         guard !record.isSidechain else { return }
+        if let uuid = record.uuid {
+            if positions[uuid] != nil || unresolved.remove(uuid) != nil {
+                needsRebuild = true
+            }
+            positions[uuid] = records.count
+            parents[uuid] = record.parentUUID ?? record.logicalParentUUID
+            leaf = uuid
+        }
+        for parent in [record.parentUUID, record.logicalParentUUID].compactMap(\.self) where positions[parent] == nil {
+            unresolved.insert(parent)
+        }
         records.append(record)
     }
 
     /// The transcript of the active branch, in file order.
-    package func items() -> [TranscriptItem] {
-        var builder = TranscriptBuilder()
-        let chain = activeChain()
-        for record in records where chain.isEmpty || isShown(record, chain: chain) {
-            builder.add(record)
+    package mutating func items() -> [TranscriptItem] {
+        var next = (needsRebuild ? nil : built).flatMap(carriedOn) ?? Built(chain: activeChain(), leaf: leaf)
+        needsRebuild = false
+        for record in records[next.count...] where next.chain.isEmpty || isShown(record, chain: next.chain) {
+            next.builder.add(record)
         }
-        return builder.finish()
+        next.count = records.count
+        built = next
+        return next.builder.finish()
+    }
+
+    /// `built` with its branch carried on to the current leaf through new records only; `nil` when
+    /// the branch turned off before its old tip, and records built as hidden may now be shown.
+    private func carriedOn(_ built: Built) -> Built? {
+        guard leaf != built.leaf else { return built }
+        // Records without a uuid were all shown while no record had one.
+        guard let tip = built.leaf, !built.chain.isEmpty else { return nil }
+        var carried = built
+        var uuid = leaf
+        while let current = uuid, current != tip {
+            guard let position = positions[current], position >= built.count, carried.chain.insert(current).inserted
+            else { return nil }
+            uuid = parents[current]
+        }
+        guard uuid == tip else { return nil }
+        carried.leaf = leaf
+        return carried
     }
 
     /// True for records on the active branch and for results of parallel tool calls.
@@ -75,23 +128,17 @@ package struct TranscriptParser: Sendable {
     /// Claude Code shows only the branch of the last record. A compaction boundary has no
     /// `parentUuid`; the walk goes on through `logicalParentUuid` so the history before it stays.
     private func activeChain() -> Set<String> {
-        var parents: [String: String] = [:]
-        var leaf: String?
-        for record in records {
-            guard let uuid = record.uuid else { continue }
-            parents[uuid] = record.parentUUID ?? record.logicalParentUUID
-            leaf = uuid
-        }
         var chain = Set<String>()
-        while let uuid = leaf, chain.insert(uuid).inserted {
-            leaf = parents[uuid]
+        var next = leaf
+        while let uuid = next, chain.insert(uuid).inserted {
+            next = parents[uuid]
         }
         return chain
     }
 }
 
 /// Builds transcript items from the records of the active branch.
-private struct TranscriptBuilder {
+private struct TranscriptBuilder: Sendable {
     private var items: [TranscriptItem] = []
     /// Unanswered calls: `tool_use` id → index in `items`.
     private var pending: [String: Int] = [:]
