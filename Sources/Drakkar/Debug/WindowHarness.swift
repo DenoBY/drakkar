@@ -23,7 +23,8 @@ import Foundation
 /// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
-/// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
+/// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
+/// shell marked as refused by libghostty once its terminal is up). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
 /// the sidebar's width.
 @MainActor
 final class WindowHarness {
@@ -226,12 +227,11 @@ final class WindowHarness {
             await showWorktrees(project, open: state != "worktrees")
             return
         }
-        if state == "tabdrag" {
-            await dragTab(project)
-            return
-        }
-        if state == "closepane-live" {
-            await closeLivePanes(project)
+        let scripted: [String: @MainActor (ProjectStore) async -> Void] = [
+            "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
+        ]
+        if let script = scripted[state] {
+            await script(project)
             return
         }
         if state == "closepane" {
@@ -490,6 +490,17 @@ final class WindowHarness {
             return false
         }
         return true
+    }
+
+    /// Marks fix-reattach's first shell as refused by libghostty: the strip and header of B97 over a live terminal.
+    private func markShellNotStarted(_ project: ProjectStore) async {
+        guard let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
+            let tab = project.tab(for: fix)
+        else { return }
+        project.activate(tab)
+        // After the terminal's own start, which would clear the mark.
+        await settle()
+        if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.paneDidNotStart(shell) }
     }
 
     /// Closes the tabs of a row and clicks it: the menu of a row without tabs.

@@ -105,6 +105,7 @@ extension ProjectStore {
     /// Starts the program of a pane: a shell at once, claude through the app's launcher.
     func launch(_ pane: PaneModel, start: ClaudeStart?) {
         pane.exit = nil
+        pane.startFailure = nil
         pane.claudeMissing = nil
         pane.claudeStatus = nil
         pane.isInShell = false
@@ -542,6 +543,17 @@ extension ProjectStore {
         // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)
         app?.scheduleSave()
+    }
+
+    /// The pane's terminal could not be created: the strip under it offers Retry, with the time of
+    /// this attempt.
+    package func paneDidNotStart(_ pane: PaneModel) {
+        pane.startFailure = Date()
+    }
+
+    /// The pane's terminal is up, at once or after Retry.
+    package func paneStarted(_ pane: PaneModel) {
+        pane.startFailure = nil
     }
 
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.

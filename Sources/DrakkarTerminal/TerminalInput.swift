@@ -83,6 +83,14 @@ enum TerminalInput {
         return scalar.value < 0x20
     }
 
+    /// Whether the key is Return or keypad Enter with no ⌘, ⌥, ⌃ or ⇧ held.
+    static func isPlainReturn(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        let returnKey: UInt16 = 0x24
+        let keypadEnter: UInt16 = 0x4C
+        return [returnKey, keypadEnter].contains(keyCode)
+            && flags.isDisjoint(with: [.command, .option, .control, .shift])
+    }
+
     /// AppKit numbers buttons from 0 (left, right, middle, 4…11); libghostty's enum
     /// lists them in the same order after `UNKNOWN`.
     static func mouseButton(_ buttonNumber: Int) -> ghostty_input_mouse_button_e {

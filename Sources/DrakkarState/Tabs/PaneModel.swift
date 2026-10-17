@@ -94,6 +94,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var claudeMissing: ClaudeMissing?
     /// Set after the agent process ended; its last screen stays visible.
     package internal(set) var exit: PaneExit?
+    /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
+    package internal(set) var startFailure: Date?
     /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
