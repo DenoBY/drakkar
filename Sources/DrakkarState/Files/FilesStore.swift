@@ -80,6 +80,15 @@ package final class FilesStore {
     @ObservationIgnored var ignoredFilesTask: Task<Void, Never>?
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
+    /// Recent crashes of the language servers, for the restart after a crash.
+    @ObservationIgnored var serverCrashes = ServerCrashes()
+    /// Restarts of crashed servers waiting out their pause, by server.
+    @ObservationIgnored var serverRestarts: [LanguageServerKey: Task<Void, Never>] = [:]
+    /// The session whose crash was counted last, by server.
+    ///
+    /// A process that reports its exit twice counts once. Held, not just its address, so a new
+    /// session never passes for it.
+    @ObservationIgnored var crashedSessions: [LanguageServerKey: AnyObject] = [:]
     /// Places before each Go to definition; ``navigate(back:)`` walks them.
     @ObservationIgnored var history: [EditorLocation] = []
     @ObservationIgnored var historyIndex = 0

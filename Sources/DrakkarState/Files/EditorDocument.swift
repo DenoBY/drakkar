@@ -251,6 +251,13 @@ package enum LanguageStatus: Sendable, Hashable {
     /// The server is missing; the message names the install command.
     case notInstalled(String, message: String)
     case failed(String, reason: String)
+    /// The pool stopped the server to keep the number of running servers down; typing, Go to
+    /// definition or ``FilesStore/startServer(of:)`` start it again.
+    case stoppedByPool(String)
+    /// The server crashed ``ServerCrashes/limit`` times within ``ServerCrashes/window`` and is not
+    /// started again on its own; `reason` is the last line of its last error.
+    /// ``FilesStore/startServer(of:)`` starts it and forgets the crashes.
+    case crashedRepeatedly(String, reason: String)
 }
 
 extension ExternalChange.Kind {

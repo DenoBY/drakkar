@@ -26,6 +26,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var presentedSetup: RunSetupSheet?
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private lazy var flowNotices = FlowNoticeStack(window: window, flows: store.flows, hooks: hooks)
+    private lazy var hookNotice = HookNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
@@ -118,6 +119,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         showNotice(selected)
         agentNotices.update(store.notices(in: model))
         flowNotices.update(store.flows.notices(in: model))
+        hookNotice.update(store.hookNotice(in: model))
         if store.windowToFocus == model.id {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
             NSApp.activate()

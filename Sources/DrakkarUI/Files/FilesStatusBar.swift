@@ -135,6 +135,9 @@ package final class FilesStatusBar: Surface {
             view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
+        case .stoppedByPool, .crashedRepeatedly:
+            Task { [store] in await store.startServer(of: document) }
+            return
         default:
             return
         }
@@ -257,7 +260,8 @@ private final class SaveStatus: FlippedView {
     }
 }
 
-/// `● pyright` in the status bar; a click explains a missing or stopped server.
+/// `● pyright` in the status bar; a click explains a missing or crashed server, or starts one the
+/// pool stopped.
 ///
 /// In a narrow window only the dot stays and the name moves into the tooltip.
 private final class ServerStatus: FlippedView {
@@ -287,6 +291,7 @@ private final class ServerStatus: FlippedView {
 
     func show(_ status: LanguageStatus) {
         isHidden = false
+        label.color = Theme.Color.textMuted
         switch status {
         case .none:
             isHidden = true
@@ -310,6 +315,15 @@ private final class ServerStatus: FlippedView {
             dot.color = Theme.Color.statusError
             label.stringValue = "\(name) stopped"
             hint = reason
+        case .stoppedByPool(let name):
+            dot.color = Theme.Color.textFaint
+            label.stringValue = "\(name) · stopped"
+            hint = "Stopped to save memory: at most \(FilesStore.maximumServers) servers run. Click to start."
+        case .crashedRepeatedly(let name, let reason):
+            dot.color = Theme.Color.statusError
+            label.color = Theme.Color.statusError
+            label.stringValue = "\(name) crashed \(FilesStore.crashLimit) times · Click to restart"
+            hint = reason + " · click to start it again"
         }
         updateToolTip()
         needsLayout = true

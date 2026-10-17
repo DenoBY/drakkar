@@ -753,8 +753,18 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     case pushed(remoteBranch: String, localBranch: String, workspace: URL)
     case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
-    /// `target` is the branch it went into.
-    case merged(name: String, target: String, commits: Int, files: Int, workspaceDeleted: Bool, stash: String?)
+    /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
+    /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders
+    /// were erased.
+    case merged(
+        name: String,
+        target: String,
+        commits: Int,
+        files: Int,
+        workspaceDeleted: Bool,
+        stash: String?,
+        undo: DeleteUndo? = nil
+    )
     case failure(title: String, detail: String)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
     /// `teardownFailed` when the project's teardown failed before the folder went. `undo` is `nil`

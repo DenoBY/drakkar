@@ -89,6 +89,14 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         await current?.stop()
         sink.yield(.state(Self.key, .failed(reason: "exited")))
     }
+
+    /// Kills the running server, which reports the exit twice with different reasons, as its
+    /// readiness watch and its connection can.
+    func crashTwice() async {
+        await current?.stop()
+        sink.yield(.state(Self.key, .failed(reason: "exited")))
+        sink.yield(.state(Self.key, .failed(reason: "language server exited\nTraceback")))
+    }
 }
 
 @MainActor
@@ -98,12 +106,16 @@ struct StoppedServerTests {
     let files = FakeProjectFiles()
     let servers = RestartingServers()
 
-    private func openReady() async -> (FilesStore, EditorDocument) {
+    private func openReady(restartPause: Duration = .milliseconds(10)) async -> (FilesStore, EditorDocument) {
         let project = await harness.open()
         let servers = servers
         let store = FilesStore(
             project: project,
-            services: FilesServices(files: files, languageServers: { _ in servers })
+            services: FilesServices(
+                files: files,
+                languageServers: { _ in servers },
+                serverRestartPause: restartPause
+            )
         )
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
@@ -111,11 +123,11 @@ struct StoppedServerTests {
         return (store, document)
     }
 
-    @Test("A server the pool stopped leaves Ready; the next request opens the file on a new one")
+    @Test("A server the pool stopped says so; the next request opens the file on a new one")
     func evictedServerComesBack() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .none })
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
         let list = await store.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
@@ -132,7 +144,7 @@ struct StoppedServerTests {
     func reloadLeavesStoppedServer() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .none })
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
         files.put(document.url, "x = 2\n")
         await store.checkDisk(document)
         #expect(document.buffer == "x = 2\n")
@@ -142,6 +154,16 @@ struct StoppedServerTests {
         #expect(servers.sessions.withLock { $0.count } == 1)
         store.edited(document, text: "x = 3\n")
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
+    }
+
+    @Test("A click on a server the pool stopped starts it")
+    func clickStartsStoppedServer() async {
+        let (store, document) = await openReady()
+        await servers.evict()
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        await store.startServer(of: document)
+        #expect(servers.sessions.withLock { $0.count } == 2)
+        #expect(document.languageStatus == .ready("pyright"))
     }
 
     @Test("Requests count as use of the server")
@@ -157,21 +179,120 @@ struct StoppedServerTests {
         #expect(servers.used.withLock { $0 } > before)
     }
 
-    @Test("A crashed server keeps its failure while typing and starts again when its tab is shown")
-    func failedServerRestartsOnShow() async {
+    @Test("A crashed server starts again by itself after a pause")
+    func crashedServerRestarts() async {
         let (store, document) = await openReady()
         await servers.crash()
-        #expect(await eventually { document.languageStatus == .failed("pyright", reason: "exited") })
-        let list = await store.completions(
-            for: document,
-            at: BufferPosition(line: 0, column: 0),
-            trigger: .invoked,
-            character: nil
-        )
-        #expect(list == nil)
-        #expect(servers.sessions.withLock { $0.count } == 1)
-        store.activate(document)
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
         #expect(await eventually { document.languageStatus == .ready("pyright") })
+        withExtendedLifetime(store) {}
+    }
+
+    @Test("The fifth crash in a row ends the restarts; a click starts the server and forgets the crashes")
+    func repeatedCrashesGiveUp() async {
+        let (store, document) = await openReady()
+        for crash in 1...ServerCrashes.limit {
+            #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
+            #expect(await eventually { document.languageStatus == .ready("pyright") })
+            await servers.crash()
+        }
+        let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
+        #expect(await eventually { document.languageStatus == crashed })
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(servers.sessions.withLock { $0.count } == ServerCrashes.limit)
+        #expect(document.languageStatus == crashed)
+        // Typing and showing the tab leave it alone; only the click on the status starts it.
+        store.edited(document, text: "x = 2\n")
+        store.activate(document)
+        try? await Task.sleep(for: FilesStore.syncDelay * 3)
+        #expect(servers.sessions.withLock { $0.count } == ServerCrashes.limit)
+
+        await store.startServer(of: document)
+        #expect(servers.sessions.withLock { $0.count } == ServerCrashes.limit + 1)
+        #expect(document.languageStatus == .ready("pyright"))
+        await servers.crash()
+        #expect(await eventually { servers.sessions.withLock { $0.count } == ServerCrashes.limit + 2 })
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+    }
+
+    @Test("Typing, showing a tab or Go to definition do not cut the pause after a crash short")
+    func requestsWaitForThePause() async throws {
+        let (store, first) = await openReady(restartPause: .seconds(1))
+        let project = try #require(store.project)
+        files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
+        let second = store.open("b.py", in: project.main.path)
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        await servers.crash()
+        #expect(await eventually { second.languageStatus == .starting("pyright") })
+        store.edited(second, text: "y = 2\n")
+        store.activate(first)
+        await store.goToDefinition(in: first, at: BufferPosition(line: 0, column: 0), quietly: true)
+        try await Task.sleep(for: FilesStore.syncDelay * 3)
+        #expect(servers.sessions.withLock { $0.count } == 1)
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
+        #expect(await eventually { first.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
         #expect(servers.sessions.withLock { $0.count } == 2)
+    }
+
+    @Test("A server that reports its exit twice counts one crash")
+    func oneCrashPerProcess() async {
+        let (store, document) = await openReady()
+        // Twice the reports of three crashes would pass the limit of five; three crashes do not.
+        for crash in 1...3 {
+            #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
+            #expect(await eventually { document.languageStatus == .ready("pyright") })
+            await servers.crashTwice()
+        }
+        #expect(await eventually { servers.sessions.withLock { $0.count } == 4 })
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        withExtendedLifetime(store) {}
+    }
+
+    @Test("No restart once the project's servers stop")
+    func noRestartAfterStop() async {
+        let (store, document) = await openReady(restartPause: .milliseconds(300))
+        await servers.crash()
+        #expect(await eventually { document.languageStatus == .starting("pyright") })
+        await store.stopLanguageServers()
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(servers.sessions.withLock { $0.count } == 1)
+    }
+}
+
+@MainActor
+@Suite("Language server crashes")
+struct ServerCrashesTests {
+    static let key = LanguageServerKey(language: "python", root: "/")
+
+    @Test("The pause doubles with each crash, and the fifth within three minutes gives up")
+    func doublesThenGivesUp() {
+        var crashes = ServerCrashes()
+        let start = ContinuousClock.now
+        let pauses = (0..<5).map { crashes.record(Self.key, at: start + .seconds($0), firstPause: .seconds(1)) }
+        #expect(pauses == [.seconds(1), .seconds(2), .seconds(4), .seconds(8), nil])
+    }
+
+    @Test("Crashes older than three minutes no longer count")
+    func windowSlides() {
+        var crashes = ServerCrashes()
+        let start = ContinuousClock.now
+        for minute in 0..<4 {
+            _ = crashes.record(Self.key, at: start + .seconds(minute * 60), firstPause: .seconds(1))
+        }
+        // The first crash is over three minutes old by now: four count, not five.
+        #expect(crashes.record(Self.key, at: start + .seconds(181), firstPause: .seconds(1)) == .seconds(8))
+        #expect(crashes.record(Self.key, at: start + .seconds(182), firstPause: .seconds(1)) == nil)
+    }
+
+    @Test("A reset forgets the crashes; other servers count on their own")
+    func resetAndKeys() {
+        var crashes = ServerCrashes()
+        let now = ContinuousClock.now
+        let other = LanguageServerKey(language: "php", root: "/")
+        for _ in 0..<4 { _ = crashes.record(Self.key, at: now, firstPause: .seconds(1)) }
+        #expect(crashes.record(other, at: now, firstPause: .seconds(1)) == .seconds(1))
+        crashes.reset(Self.key)
+        #expect(crashes.record(Self.key, at: now, firstPause: .seconds(1)) == .seconds(1))
     }
 }

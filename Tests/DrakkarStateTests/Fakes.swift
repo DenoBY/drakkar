@@ -442,9 +442,12 @@ final class FakeEntryDropper: Sendable {
 
 final class FakeLocator: ClaudeLocator, Sendable {
     let missing = Mutex(false)
+    /// Runs before each answer, so a test can hold a start of claude in the middle.
+    let pause = Mutex<(@Sendable () async -> Void)?>(nil)
 
     func locate(configuredPath: String?) async -> ClaudeLocation {
-        missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
+        if let pause = pause.withLock({ $0 }) { await pause() }
+        return missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
     }
 
     func forget() async {}
@@ -570,6 +573,8 @@ struct Harness {
     ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
     ///   - flowCommands: Runs the commands of flow checks.
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
+    ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
+    ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -577,7 +582,11 @@ struct Harness {
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
-        fileWatcher: any FileWatcher = FakeWatcher()
+        fileWatcher: any FileWatcher = FakeWatcher(),
+        hookServer: any HookServer = FakeHookServer(),
+        writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
+            HookFiles(settings: URL(filePath: "/hooks.json"))
+        }
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -590,14 +599,14 @@ struct Harness {
                 git: client ?? git,
                 worktrees: worktrees,
                 claudeLocator: locator,
-                hookServer: FakeHookServer(),
+                hookServer: hookServer,
                 sessions: sessions,
                 settings: settings,
                 appState: appState,
                 notifier: notifier,
                 fileWatcher: fileWatcher,
                 files: files,
-                writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
+                writeHookSettings: writeHookSettings,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,

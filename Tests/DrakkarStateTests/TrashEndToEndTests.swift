@@ -255,6 +255,38 @@ struct TrashEndToEndTests {
         }
     }
 
+    @Test("Merge with Delete offers Undo on the merged notice: the workspace comes back, the merge stays")
+    func undoAfterMergeWithDelete() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "merged")
+        let path = workspace.path
+        try disk.write("merged.txt", "m\n", in: path)
+        let head = try await disk.commitAll("merged", in: path)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(!disk.exists(path))
+        guard case .merged(let name, _, _, _, let deleted, _, let undo) = review.notice else {
+            Issue.record("expected the merged notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(name == "merged")
+        #expect(deleted)
+        let merge = try await disk.git("rev-parse", "HEAD", in: repo)
+
+        await review.undoDelete(try #require(undo))
+        #expect(!isFailure(review.notice))
+        #expect(disk.exists(path.appending(path: "merged.txt")))
+        #expect(records(disk).isEmpty)
+        #expect(try await tip("feature/merged", in: repo, disk: disk) == head)
+        #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        // Undo takes back the Delete only: main keeps the merge commit.
+        #expect(try await disk.git("rev-parse", "HEAD", in: repo) == merge)
+        #expect(disk.exists(repo.appending(path: "merged.txt")))
+    }
+
     // MARK: - Relaunch
 
     @Test("Quit with a Delete in the trash: after relaunch it stays hidden, Undo is over, the sweep purges it")

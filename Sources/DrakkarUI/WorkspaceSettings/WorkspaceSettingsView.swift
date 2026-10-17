@@ -41,12 +41,15 @@ struct WorkspaceSettingsView: View {
     var cancel: () -> Void
     var askClaude: () -> Void
     var addFiles: () -> Void
+    /// Reload: drops the edits the repository's file took over from and shows the file.
+    var reload: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(spacing: 0) {
             title
             Theme.Color.borderDivider.color.frame(height: 1)
+            if form.isOverridden { overriddenLine }
             if scrolls {
                 ScrollView { content }
             } else {
@@ -95,6 +98,40 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Source
 
+    /// The yellow line at the top of the card when the repository's file took over from the edits
+    /// (`Settings.dc.html`, "Workspace settings: файл изменился, пока правили"), like the editor's
+    /// conflict bar.
+    private var overriddenLine: some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            let path = Text(WorkspaceConfig.relativePath).font(fonts.mono)
+            Text("\(path) changed while you edited; it sets these fields now.")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: reload) {
+                Text("Reload")
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .padding(.horizontal, DesignTokens.Space.s10)
+                    .frame(height: DesignTokens.Size.controlSm)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                            .strokeBorder(Theme.Color.borderControl.color)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .help("Drops your edits and shows the settings from the file")
+        }
+        .padding(.horizontal, DesignTokens.Space.s16)
+        .padding(.vertical, DesignTokens.Space.s8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.promptFill.color)
+        .overlay(alignment: .top) { Theme.Color.promptBorder.color.frame(height: 1) }
+        .overlay(alignment: .bottom) { Theme.Color.promptBorder.color.frame(height: 1) }
+    }
+
     private var source: some View {
         HStack(spacing: DesignTokens.Space.s8) {
             if form.isFromRepository {
@@ -116,8 +153,10 @@ struct WorkspaceSettingsView: View {
             } else {
                 chip("saved in Drakkar", color: Theme.Color.textBody)
                     .help("Kept in Drakkar's preferences for this project; runs without asking")
-                SettingsLink(title: "Save as \(WorkspaceConfig.relativePath)…") { form.saveToRepository() }
-                    .help("Writes these settings to the repository, to commit or keep local")
+                if !form.isOverridden {
+                    SettingsLink(title: "Save as \(WorkspaceConfig.relativePath)…") { form.saveToRepository() }
+                        .help("Writes these settings to the repository, to commit or keep local")
+                }
             }
             Spacer(minLength: 0)
         }
@@ -154,7 +193,7 @@ struct WorkspaceSettingsView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)
             Group {
-                if form.isFromRepository {
+                if form.isReadOnly {
                     Text(text.wrappedValue)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -292,26 +331,7 @@ struct WorkspaceSettingsView: View {
 
     private var footer: some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            Button(action: askClaude) {
-                HStack(spacing: DesignTokens.Space.s6) {
-                    Text("Ask")
-                    Text("✻").foregroundStyle(Theme.Color.accent.color)
-                    Text("claude to set up")
-                }
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textBody.color)
-                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
-            .help(
-                "Types a request in claude on your branch: it reads the project and writes "
-                    + "\(WorkspaceConfig.relativePath). You send it."
-            )
+            if !form.isOverridden { askClaudeButton }
             Spacer(minLength: 0)
             if !form.isFromRepository {
                 Button(action: cancel) {
@@ -328,20 +348,65 @@ struct WorkspaceSettingsView: View {
                 }
                 .settingsButtonStyle()
             }
-            Button(action: done) {
-                Text(form.isFromRepository ? "Close" : "Done")
-                    .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.backdrop.color)
-                    .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                    .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                    .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
-                    .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
-            .keyboardShortcut(.defaultAction)
+            if form.isOverridden { blockedDone } else { doneButton }
         }
         .padding(WorkspaceSettingsMetrics.footerPadding)
         .padding(.horizontal, DesignTokens.Space.s16 - WorkspaceSettingsMetrics.footerPadding)
+    }
+
+    private var doneButton: some View {
+        Button(action: done) {
+            Text(form.isFromRepository ? "Close" : "Done")
+                .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.Color.backdrop.color)
+                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
+                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+                .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .keyboardShortcut(.defaultAction)
+    }
+
+    /// Done while the repository's file sets the fields: grey and disabled, the file comes first.
+    private var blockedDone: some View {
+        Button(action: done) {
+            Text("Done")
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .padding(.horizontal, DesignTokens.Space.s12)
+                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfacePressed.color)
+                )
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle(enabled: false)
+        .disabled(true)
+        .help("The file sets these fields now: Reload to see them")
+    }
+
+    private var askClaudeButton: some View {
+        Button(action: askClaude) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text("Ask")
+                Text("✻").foregroundStyle(Theme.Color.accent.color)
+                Text("claude to set up")
+            }
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textBody.color)
+            .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
+            .frame(height: WorkspaceSettingsMetrics.buttonHeight)
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
+            )
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .help(
+            "Types a request in claude on your branch: it reads the project and writes "
+                + "\(WorkspaceConfig.relativePath). You send it."
+        )
     }
 }

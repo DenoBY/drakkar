@@ -65,6 +65,8 @@ package final class AppStore {
     package internal(set) var windowToFocus: UUID?
     /// Agent notices shown inside Drakkar while it is in front, newest first.
     package internal(set) var notices: [AgentNotice] = []
+    /// The hook server lost its port, or listens again on a new one; one window shows it.
+    package internal(set) var hookNotice: HookServerNotice?
     /// A click on a sidebar row handed to the project that lists the row, which takes it with
     /// ``takeRowClick(in:)``.
     package internal(set) var handedRowClick: HandedRowClick?
@@ -97,8 +99,11 @@ package final class AppStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
-    @ObservationIgnored private var launcher: Task<ClaudeLauncher?, Never>?
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    /// The launcher of new agents; Restart listening replaces it with one for the new port.
+    @ObservationIgnored var launcher: Task<ClaudeLauncher?, Never>?
+    /// True from an outage of the hook server until Restart listening brings it back.
+    @ObservationIgnored var isHookServerDown = false
+    @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
@@ -158,6 +163,7 @@ package final class AppStore {
             await self?.flowChecks.reply(to: request)
         }
         listenForHooks()
+        listenForHookOutages()
         listenForRegistry()
         listenForSettings()
         listenForNotifications()
@@ -188,9 +194,22 @@ package final class AppStore {
         await save()
     }
 
-    private static func makeLauncher(_ services: StoreServices, flows: FlowsStore) async -> ClaudeLauncher? {
+    /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
+    ///
+    /// - Parameters:
+    ///   - services: The hook server and where the hook files go.
+    ///   - flows: Rebuilds the flow plugins for the endpoint.
+    ///   - listeningAgain: Restart listening: a new port and a new token.
+    /// - Returns: The launcher of new agents; `nil` when the server cannot listen or the hook
+    ///   settings cannot be written.
+    static func makeLauncher(
+        _ services: StoreServices,
+        flows: FlowsStore,
+        listeningAgain: Bool = false
+    ) async -> ClaudeLauncher? {
         do {
-            let endpoint = try await services.hookServer.start()
+            let endpoint =
+                listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
             // Before the launcher is handed out: a claude started with it waits for this rebuild.
             await flows.useHookEndpoint(endpoint)
             let files = try services.writeHookSettings(endpoint)
@@ -388,7 +407,9 @@ package final class AppStore {
 
     /// Starts `claude` in a pane, or marks the pane when `claude` cannot be found.
     func startClaude(in pane: PaneModel, start: ClaudeStart) async {
-        guard let launcher = await launcher?.value else {
+        remindOfLostHookServer()
+        var source = self.launcher
+        guard var launcher = await source?.value else {
             pane.unlaunchedStart = start
             pane.claudeMissing = nil
             pane.isStarting = false
@@ -399,6 +420,13 @@ package final class AppStore {
         // A linked workspace gets the flow of the project claude starts in.
         guard let root = owner(of: pane)?.0.project.root else { return }
         let pluginFolder = await flows.preparePluginFolder(forProject: root)
+        // Re-check after await: Restart listening may have replaced the launcher meanwhile, and the
+        // one taken above would start claude with the old port.
+        while let current = self.launcher, current != source {
+            source = current
+            guard let fresh = await current.value else { break }
+            launcher = fresh
+        }
         // Re-check after await: the pane may have been closed meanwhile.
         guard let (project, tab) = owner(of: pane) else { return }
         switch location {

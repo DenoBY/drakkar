@@ -445,6 +445,9 @@ package actor LanguageServer: LanguageServerSession {
 
     private func setState(_ state: LanguageServerState) {
         guard state != currentState else { return }
+        // One failure per process: the readiness watch and the end of the connection can both see
+        // the exit, with different reasons, and the editor counts each failure as a crash.
+        if case .failed = currentState, case .failed = state { return }
         currentState = state
         report(.state(key, state))
     }

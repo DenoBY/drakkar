@@ -1,0 +1,191 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// A hook server the test makes lose its port; Restart listening takes a new port and token.
+final class LosingHookServer: HookServer, Sendable {
+    let events = AsyncStream<HookEvent> { _ in }
+    let outages: AsyncStream<Void>
+    private let outageSink: AsyncStream<Void>.Continuation
+    /// Endpoints handed out, in order.
+    let endpoints = Mutex<[HookEndpoint]>([])
+    /// False makes the next starts fail.
+    let canListen = Mutex(true)
+    private let current = Mutex<HookEndpoint?>(nil)
+
+    init() {
+        (outages, outageSink) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    func start() async throws(HookServerError) -> HookEndpoint {
+        guard canListen.withLock({ $0 }) else { throw .listenFailed(reason: "test") }
+        return current.withLock { current in
+            if let current { return current }
+            let number = endpoints.withLock { $0.count }
+            let endpoint = HookEndpoint(
+                url: URL(string: "http://127.0.0.1:\(5000 + number)/hook") ?? URL(filePath: "/"),
+                token: "token-\(number)"
+            )
+            endpoints.withLock { $0.append(endpoint) }
+            current = endpoint
+            return endpoint
+        }
+    }
+
+    func listenAgain() async throws(HookServerError) -> HookEndpoint {
+        current.withLock { $0 = nil }
+        return try await start()
+    }
+
+    /// Loses the port, as the real server does when it cannot bind it again.
+    func losePort() {
+        current.withLock { $0 = nil }
+        outageSink.yield()
+    }
+
+    func stop() async {}
+    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
+    func provideMCPTools(_ handler: any MCPToolHandler) async {}
+    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
+    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
+}
+
+/// The hook URLs the hook files were written for, in order.
+final class WrittenHooks: Sendable {
+    let urls = Mutex<[URL]>([])
+}
+
+@MainActor
+@Suite("Hook server lost and back", .timeLimit(.minutes(1)))
+struct HookServerNoticeTests {
+    let server = LosingHookServer()
+    let written = WrittenHooks()
+
+    private func harness() -> Harness {
+        let written = written
+        return Harness(
+            hookServer: server,
+            writeHookSettings: { endpoint in
+                written.urls.withLock { $0.append(endpoint.url) }
+                return HookFiles(settings: URL(filePath: "/hooks.json"))
+            }
+        )
+    }
+
+    /// The hook URL a started claude got.
+    private func hookURL(of pane: PaneModel) -> String? {
+        pane.command?.environment[ClaudeEnvironment.hookURL]
+    }
+
+    /// Opens the project, loses the port and waits for the notice.
+    private func lost(_ harness: Harness) async -> ProjectStore {
+        let project = await harness.open()
+        #expect(await eventually { written.urls.withLock { $0.count } == 1 })
+        server.losePort()
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        return project
+    }
+
+    @Test("A lost port shows the notice; Restart listening writes the hooks for a new port and token")
+    func restartWithoutAgents() async throws {
+        let harness = harness()
+        let project = await lost(harness)
+        let window = try #require(harness.store.window(of: project))
+        #expect(harness.store.hookNotice(in: window)?.kind == .lost)
+
+        await harness.store.restartListening()
+        let endpoints = server.endpoints.withLock { $0 }
+        #expect(endpoints.map(\.url.port) == [5000, 5001])
+        #expect(endpoints[0].token != endpoints[1].token)
+        #expect(written.urls.withLock { $0.last?.port } == 5001)
+        // No agent runs with the old address: nothing more to say.
+        #expect(harness.store.hookNotice == nil)
+    }
+
+    @Test("Agents started before the restart get Listening again; ones started after it use the new port")
+    func restartWithAgents() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { pane.command != nil })
+        server.losePort()
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+
+        await harness.store.restartListening()
+        let notice = try #require(harness.store.hookNotice)
+        #expect(notice.kind == .listeningAgain)
+        harness.store.dismissHookNotice(id: notice.id)
+
+        let later = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { later.command != nil })
+        #expect(hookURL(of: later) == "http://127.0.0.1:5001/hook")
+        #expect(harness.store.hookNotice == nil)
+    }
+
+    @Test("A restart during the start of a claude starts it with the new port")
+    func restartDuringStart() async throws {
+        let harness = harness()
+        let project = await lost(harness)
+        let (entered, enteredSink) = AsyncStream.makeStream(of: Void.self)
+        let (release, releaseSink) = AsyncStream.makeStream(of: Void.self)
+        harness.locator.pause.withLock {
+            $0 = {
+                enteredSink.yield()
+                for await _ in release { return }
+            }
+        }
+        let pane = try #require(project.newTab(.claude).agentPane)
+        var waiting = entered.makeAsyncIterator()
+        await waiting.next()
+        await harness.store.restartListening()
+        harness.locator.pause.withLock { $0 = nil }
+        releaseSink.yield()
+        #expect(await eventually { pane.command != nil })
+        #expect(hookURL(of: pane) == "http://127.0.0.1:5001/hook")
+    }
+
+    @Test("A restart that cannot listen brings the lost notice back; claude still starts, as before")
+    func restartFails() async throws {
+        let harness = harness()
+        let project = await lost(harness)
+        server.canListen.withLock { $0 = false }
+        await harness.store.restartListening()
+        #expect(harness.store.hookNotice?.kind == .lost)
+        let pane = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { pane.command != nil })
+        #expect(hookURL(of: pane) == "http://127.0.0.1:5000/hook")
+    }
+
+    @Test("The lost notice closed with × comes back when a claude starts while the server is down")
+    func reminderOnNewClaude() async throws {
+        let harness = harness()
+        let project = await lost(harness)
+        let notice = try #require(harness.store.hookNotice)
+        harness.store.dismissHookNotice(id: notice.id)
+        #expect(harness.store.hookNotice == nil)
+        _ = project.newTab(.claude)
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+
+        await harness.store.restartListening()
+        if let again = harness.store.hookNotice { harness.store.dismissHookNotice(id: again.id) }
+        let pane = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { pane.command != nil })
+        #expect(harness.store.hookNotice == nil)
+    }
+
+    @Test("A notice raised with no window open goes to the first window")
+    func noticeWithoutWindow() async throws {
+        let harness = harness()
+        await harness.store.start(launchDirectory: nil)
+        server.losePort()
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost })
+        #expect(harness.store.hookNotice?.windowID == nil)
+        let project = await harness.store.open(harness.root)
+        let window = try #require(harness.store.window(of: project))
+        #expect(harness.store.hookNotice(in: window)?.kind == .lost)
+    }
+}

@@ -39,6 +39,20 @@ package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
     var events: AsyncStream<HookEvent> { get }
 
+    /// Yields each time the listener failed and its port could not be had back: agents no longer
+    /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
+    /// again. One consumer.
+    var outages: AsyncStream<Void> { get }
+
+    /// Starts listening on a new port with a new token, after an outage (Restart listening).
+    ///
+    /// The old port may be held by another process by now, and the agents started before keep
+    /// sending it the old token: from here on that token is refused.
+    ///
+    /// - Returns: The URL and token to write into the hook settings again.
+    /// - Throws: `HookServerError.listenFailed`.
+    func listenAgain() async throws(HookServerError) -> HookEndpoint
+
     /// Starts listening, or returns the endpoint when already listening.
     ///
     /// When the listener fails later, the server binds the same port again; only when that cannot
@@ -68,6 +82,16 @@ package protocol HookServer: Sendable {
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
 }
 
+extension HookServer {
+    /// A server that never loses its listener, such as a fake in a harness.
+    package var outages: AsyncStream<Void> { AsyncStream { _ in } }
+
+    /// A server that never loses its listener listens where it did.
+    package func listenAgain() async throws(HookServerError) -> HookEndpoint {
+        try await start()
+    }
+}
+
 /// Why the hook server is not running.
 package enum HookServerError: Error, Sendable, Hashable {
     case listenFailed(reason: String)
@@ -93,7 +117,10 @@ package actor LocalHookServer: HookServer {
 
     package nonisolated let events: AsyncStream<HookEvent>
     private let continuation: AsyncStream<HookEvent>.Continuation
-    private let token: String
+    package nonisolated let outages: AsyncStream<Void>
+    private let outageSink: AsyncStream<Void>.Continuation
+    /// Replaced by ``listenAgain()``; a listener checks the token it was bound with.
+    private var token: String
     private let slots: ConnectionSlots
     private let flowSlots: ConnectionSlots
     private let contexts = SessionContextSource()
@@ -128,11 +155,13 @@ package actor LocalHookServer: HookServer {
         slots = ConnectionSlots(limit: maxConnections)
         flowSlots = ConnectionSlots(limit: maxFlowChecks)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
+        (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
     deinit {
         listener?.cancel()
         continuation.finish()
+        outageSink.finish()
     }
 
     /// Connections being served now.
@@ -152,7 +181,8 @@ package actor LocalHookServer: HookServer {
         if let endpoint {
             return endpoint
         }
-        let (listener, port) = try await listen(on: .any)
+        let token = self.token
+        let (listener, port) = try await listen(on: .any, token: token)
         // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
         if stopped || endpoint != nil {
             listener.cancel()
@@ -173,8 +203,18 @@ package actor LocalHookServer: HookServer {
         return endpoint
     }
 
-    /// Binds a listener to `port` on 127.0.0.1 that serves requests, and returns it with its port once ready.
-    private func listen(on port: NWEndpoint.Port) async throws(HookServerError) -> (NWListener, UInt16) {
+    package func listenAgain() async throws(HookServerError) -> HookEndpoint {
+        guard !stopped else { throw .listenFailed(reason: "stopped") }
+        listener?.cancel()
+        listener = nil
+        endpoint = nil
+        token = Self.makeToken()
+        return try await start()
+    }
+
+    /// Binds a listener to `port` on 127.0.0.1 that serves requests carrying `token`, and returns it
+    /// with its port once ready.
+    private func listen(on port: NWEndpoint.Port, token: String) async throws(HookServerError) -> (NWListener, UInt16) {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
         parameters.allowLocalEndpointReuse = true
@@ -244,11 +284,12 @@ package actor LocalHookServer: HookServer {
         listener = nil
         endpoint = nil
         continuation.finish()
+        outageSink.finish()
     }
 
     /// Binds the port of a listener that failed after it was ready again, so the agents running with
-    /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, and the next
-    /// `start()` binds a new port.
+    /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, so the next
+    /// `start()` binds a new port, and says so through `outages`.
     func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
         guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
         Self.log.fault("Hook server stopped listening: \(reason, privacy: .public)")
@@ -259,7 +300,7 @@ package actor LocalHookServer: HookServer {
                 try? await Task.sleep(for: delay)
                 // Re-check after await: stop() may have run, or this endpoint be gone.
                 guard !stopped, self.listener == nil, self.endpoint == endpoint else { return }
-                guard let again = try? await listen(on: port).0 else { continue }
+                guard let again = try? await listen(on: port, token: endpoint.token).0 else { continue }
                 guard !stopped, self.listener == nil, self.endpoint == endpoint else {
                     again.cancel()
                     return
@@ -271,7 +312,9 @@ package actor LocalHookServer: HookServer {
             }
         }
         Self.log.fault("Hook server could not listen on its port again")
-        if self.endpoint == endpoint { self.endpoint = nil }
+        guard self.endpoint == endpoint else { return }
+        self.endpoint = nil
+        outageSink.yield()
     }
 
     /// The listener serving now, to fail it in tests.
