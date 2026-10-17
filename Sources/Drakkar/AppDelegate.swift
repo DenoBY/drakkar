@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
+            TerminalStartAlert.showAndQuit(.resourcesMissing)
             return
         }
         let folder = Self.supportFolder()
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         } catch {
             log.fault("Terminal failed to start: \(String(describing: error), privacy: .public)")
+            TerminalStartAlert.showAndQuit(.engine(error))
             return
         }
         NSApp.mainMenu = MainMenu.make()
