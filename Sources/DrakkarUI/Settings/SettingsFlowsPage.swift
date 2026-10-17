@@ -1041,7 +1041,7 @@ enum FlowDetailMenus {
                 id: "\(index)",
                 label: addition.label,
                 note: addition.group.name,
-                help: "An empty line in \(addition.group.name), open to fill in",
+                help: "An empty line under “\(addition.group.name)”, open to fill in",
                 startsSection: addition.startsSection
             )
         }

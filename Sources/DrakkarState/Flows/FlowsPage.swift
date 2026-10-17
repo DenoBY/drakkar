@@ -2,19 +2,19 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// A group of lines on Settings › Flows, in page order: when the line matters to claude.
+/// A group of lines on Settings › Flows, in page order: the moment of claude's work the line acts at.
 package enum FlowGroup: CaseIterable, Sendable, Hashable {
     case always, eachMessage, whenFits, handsWorkTo, aroundTools, beforeFinishing, otherHooks
 
-    /// The group's name in a sentence, such as `When the task fits`.
+    /// The group's name in a sentence, such as `When claude uses a tool`.
     package var name: String {
         switch self {
-        case .always: "Always"
-        case .eachMessage: "On each message"
-        case .whenFits: "When the task fits"
-        case .handsWorkTo: "Hands work to"
-        case .aroundTools: "Around tools"
-        case .beforeFinishing: "Before finishing"
+        case .always: "At session start"
+        case .eachMessage: "When you send a message"
+        case .whenFits: "When claude sees it fits"
+        case .handsWorkTo: "Claude hands work to"
+        case .aroundTools: "When claude uses a tool"
+        case .beforeFinishing: "Before claude says done"
         case .otherHooks: "Other hooks"
         }
     }
@@ -263,33 +263,121 @@ package enum FlowsPage {
 
     /// The row's words: the line's title, a "when it finishes" line led by `↳`; empty for a new line.
     package static func title(of row: FlowRow) -> String {
-        guard case .roleDone(let done) = row.line.kind else { return row.line.title }
-        let title = row.line.title.isEmpty ? "When it finishes: \(firstLine(done.command))" : row.line.title
-        return "↳ " + title
+        guard case .roleDone = row.line.kind else { return row.line.title }
+        return "↳ " + (row.line.title.isEmpty ? "When it finishes" : row.line.title)
     }
 
-    /// The short note on the right of a line, such as `Opus · reads only` or `when files changed`.
+    /// The line under a closed line's name: its own About, else for a skill the first sentence of its
+    /// `when` and for a role the first sentence of its call-it-for; empty for any other line.
+    package static func about(of line: FlowLine) -> String {
+        let own = line.about.trimmingCharacters(in: .whitespaces)
+        guard own.isEmpty else { return own }
+        switch line.kind {
+        case .skill(let skill): return firstSentence(skill.when)
+        case .role(let role): return firstSentence(role.callItFor)
+        default: return ""
+        }
+    }
+
+    /// `text` up to its first `. `, line break or closing period.
+    private static func firstSentence(_ text: String) -> String {
+        var sentence = firstLine(text)
+        if let stop = sentence.range(of: ". ") {
+            sentence = String(sentence[..<stop.lowerBound])
+        }
+        if sentence.hasSuffix(".") {
+            sentence.removeLast()
+        }
+        return sentence.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The short note on the right of a line, such as `Opus · reads only` or `after editing files`;
+    /// never a command, which the user reads in the open line.
     package static func detail(of line: FlowLine, in flow: Flow) -> String {
         switch line.kind {
-        case .rule, .plugin:
+        case .rule, .skill, .messageCommand, .plugin:
             return ""
         case .ruleWhenFits(let when, _):
             return whenPhrase(when)
-        case .skill(let skill):
-            return whenPhrase(skill.when)
         case .role(let role):
             return modelName(role.model, inSentence: true) + " · " + (role.access == .readOnly ? "reads only" : "edits")
         case .roleDone(let done):
             return "if it fails, the \(roleTitle(done.role, in: flow)) fixes it"
-        case .messageCommand(let command):
-            return firstLine(command.command)
         case .toolCheck(let check):
-            return check.tools.isEmpty ? "every tool" : check.tools
+            return toolMoment(check)
         case .finishCheck(let check):
             return check.condition == .filesChanged ? "when files changed" : "every reply"
-        case .rawHook:
-            return "hook"
+        case .rawHook(let hook):
+            return hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
         }
+    }
+
+    /// When a tool check acts, in words: `before approving a plan`, `after editing files`, `when
+    /// running a command fails`.
+    package static func toolMoment(_ check: FlowToolCheck) -> String {
+        let words = toolWords(check.tools)
+        return switch check.timing {
+        case .before: "before \(words)"
+        case .after: "after \(words)"
+        case .afterFailure: "when \(words) fails"
+        }
+    }
+
+    /// The tools of a tool check in words, such as `editing files, running git commit*`; `any tool`
+    /// for none.
+    ///
+    /// Read as the hooks read them: items are separated by commas, `Tool: pattern` and
+    /// `Tool(pattern)` name a pattern, and plain names are also separated by `|`. A tool Drakkar has no
+    /// words for keeps its name; the same words come once.
+    package static func toolWords(_ tools: String) -> String {
+        var words: [String] = []
+        for item in tools.split(separator: ",") {
+            let text = item.trimmingCharacters(in: .whitespaces)
+            if let (tool, pattern) = toolPattern(text) {
+                words.append(tool == "Bash" ? "running \(pattern)" : "\(toolWord(tool) ?? tool) \(pattern)")
+            } else {
+                words += text.split(separator: "|")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                    .map { toolWord($0) ?? $0 }
+            }
+        }
+        var seen: Set<String> = []
+        let unique = words.filter { seen.insert($0).inserted }
+        return unique.isEmpty ? "any tool" : unique.joined(separator: ", ")
+    }
+
+    /// What claude does with `tool`, `nil` for a tool Drakkar has no words for.
+    private static func toolWord(_ tool: String) -> String? {
+        switch tool {
+        case "ExitPlanMode": "approving a plan"
+        case "EnterPlanMode": "entering plan mode"
+        case "Edit", "Write", "MultiEdit", "NotebookEdit": "editing files"
+        case "Bash": "running a command"
+        case "Read": "reading a file"
+        case "Glob", "Grep": "searching files"
+        case "WebFetch", "WebSearch": "going to the web"
+        case "Task", "Agent": "handing work to a subagent"
+        case "TodoWrite": "updating the task list"
+        default: nil
+        }
+    }
+
+    /// `Tool: pattern` or `Tool(pattern)` split in two, as the hooks split it; `nil` for a plain name.
+    private static func toolPattern(_ text: String) -> (String, String)? {
+        if let colon = text.firstIndex(of: ":") {
+            let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
+            let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard !tool.isEmpty, !pattern.isEmpty, !tool.contains(" ") else { return nil }
+            return (tool, pattern)
+        }
+        if text.hasSuffix(")"), let open = text.firstIndex(of: "(") {
+            let tool = text[..<open].trimmingCharacters(in: .whitespaces)
+            let pattern = text[text.index(after: open)..<text.index(before: text.endIndex)]
+            guard !tool.isEmpty, !pattern.isEmpty else { return nil }
+            return (tool, String(pattern))
+        }
+        return nil
     }
 
     /// The name of a role line's model in the Model menu; mid-sentence `same model`.
