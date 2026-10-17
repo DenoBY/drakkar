@@ -21,6 +21,8 @@ package enum GitError: Error, Sendable, Hashable {
     case updateConflicted(paths: [String])
     /// `paths` still hold conflict markers, so they cannot be marked resolved or committed.
     case unresolvedConflicts(paths: [String])
+    /// The stopped merge (or rebase) is no longer the one the user looked at.
+    case operationChanged(isMerge: Bool)
     /// Git exited with an error; `message` is its first line of stderr.
     case commandFailed(command: String, status: Int32, message: String)
 }

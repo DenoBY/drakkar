@@ -13,6 +13,8 @@ package struct CLIGitClient: GitClient {
 
     let runner: any ProcessRunner
     private let executable: String
+    /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
+    let operationCache = OperationCache()
 
     /// Creates a client that starts `executable` (looked up in `PATH`) through `runner`.
     package init(runner: any ProcessRunner, executable: String = "git") {
@@ -302,17 +304,20 @@ package struct CLIGitClient: GitClient {
     private func refuseConflictMarkers(in paths: [String], status: StatusSnapshot, repository: URL) throws {
         let chosen = Set(paths)
         let unmerged = status.changes.filter { $0.kind == .conflicted && chosen.contains($0.path) }.map(\.path)
-        let marked = unmerged.filter { path in
-            let file = repository.appending(path: path).path(percentEncoded: false)
-            // A side that deleted the file leaves nothing to read, and so no markers. A very large file is
-            // not read into memory: it is taken as resolved, as git itself would take it on `add`.
-            guard let size = try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int,
-                size <= Self.markerScanLimit,
-                let data = FileManager.default.contents(atPath: file)
-            else { return false }
-            return ConflictMarkers.present(in: data)
-        }
+        let marked = Self.markedPaths(unmerged, in: repository)
         if !marked.isEmpty { throw GitError.unresolvedConflicts(paths: marked) }
+    }
+
+    /// The ones of `paths` whose file in the work tree still holds conflict markers.
+    static func markedPaths(_ paths: [String], in repository: URL) -> [String] {
+        paths.filter { path in
+            // A side that deleted the file leaves nothing to read, and so no markers. A very large file is
+            // not read: it is taken as resolved, as git itself would take it on `add`. A link is not followed.
+            WorkTreeFile.hasMarkers(
+                at: repository.appending(path: path).path(percentEncoded: false),
+                limit: Self.markerScanLimit
+            )
+        }
     }
 
     /// Size up to which an unmerged file is read to look for conflict markers.
@@ -577,7 +582,7 @@ package struct CLIGitClient: GitClient {
     }
 
     /// The commit `name` points to, such as `FETCH_HEAD`; `nil` when there is none.
-    private func revision(_ name: String, in repository: URL) async throws -> String? {
+    func revision(_ name: String, in repository: URL) async throws -> String? {
         let result = try await git(["rev-parse", "--verify", "--quiet", name], in: repository, accepting: [0, 1])
         return result.succeeded ? Self.trimmed(result) : nil
     }
@@ -667,6 +672,23 @@ package struct CLIGitClient: GitClient {
     static let snapshotTimeout = Duration.seconds(60)
 
     package func worktreeTree(in repository: URL) async throws -> String {
+        try await withWorkTreeIndex(in: repository, trackedOnly: false) { environment in
+            Self.trimmed(
+                try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: environment)
+            )
+        }
+    }
+
+    /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
+    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out.
+    ///
+    /// The index is a copy and new objects go to a scratch store, so the user's index, staging,
+    /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.
+    func withWorkTreeIndex<Result>(
+        in repository: URL,
+        trackedOnly: Bool,
+        _ body: ([String: String]) async throws -> Result
+    ) async throws -> Result {
         let index = try await gitPath("index", in: repository)
         let objects = try await gitPath("objects", in: repository)
         let scratch = FileManager.default.temporaryDirectory.appending(
@@ -690,10 +712,13 @@ package struct CLIGitClient: GitClient {
             "GIT_OBJECT_DIRECTORY": store.path(percentEncoded: false),
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": Self.quotedAlternate(objects.path(percentEncoded: false)),
         ]
-        try await git(["add", "-A"], in: repository, timeout: Self.snapshotTimeout, environment: own)
-        return Self.trimmed(
-            try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: own)
+        try await git(
+            ["add", trackedOnly ? "-u" : "-A"],
+            in: repository,
+            timeout: Self.snapshotTimeout,
+            environment: own
         )
+        return try await body(own)
     }
 
     /// `path` as one entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`: C-quoted, so a `:` in it does not split it.

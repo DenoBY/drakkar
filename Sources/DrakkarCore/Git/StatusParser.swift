@@ -17,8 +17,12 @@ extension GitParser {
             case "#":
                 applyHeader(token, to: &snapshot)
                 hasCounts = hasCounts || token.hasPrefix("# branch.ab ")
-            case "1", "2", "u":
+            case "1", "2":
                 snapshot.changes += trackedChanges(token, rest: &tokens)
+            case "u":
+                guard let entry = unmergedEntry(token) else { continue }
+                snapshot.unmerged.append(entry)
+                snapshot.changes.append(FileChange(path: entry.path, kind: .conflicted))
             case "?":
                 snapshot.changes += recordPath(token).map { [FileChange(path: $0, kind: .untracked)] } ?? []
             case "!":
@@ -32,21 +36,30 @@ extension GitParser {
         return snapshot
     }
 
-    /// Changes of an ordinary (`1`), renamed or copied (`2`) or unmerged (`u`) entry.
+    /// Changes of an ordinary (`1`) or a renamed or copied (`2`) entry.
     private static func trackedChanges(_ token: String, rest tokens: inout ArraySlice<String>) -> [FileChange] {
-        switch token.first {
-        case "1":
+        if token.first == "1" {
             guard let fields = entryFields(token, count: 9) else { return [] }
             return changes(xy: fields[1], path: String(fields[8]), oldPath: nil)
-        case "2":
-            // The original path follows as its own NUL-separated field.
-            let oldPath = tokens.popFirst()
-            guard let fields = entryFields(token, count: 10) else { return [] }
-            return changes(xy: fields[1], path: String(fields[9]), oldPath: oldPath)
-        default:
-            guard let fields = entryFields(token, count: 11) else { return [] }
-            return [FileChange(path: String(fields[10]), kind: .conflicted)]
         }
+        // The original path follows as its own NUL-separated field.
+        let oldPath = tokens.popFirst()
+        guard let fields = entryFields(token, count: 10) else { return [] }
+        return changes(xy: fields[1], path: String(fields[9]), oldPath: oldPath)
+    }
+
+    /// An unmerged entry: `u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`.
+    private static func unmergedEntry(_ token: String) -> UnmergedEntry? {
+        guard let fields = entryFields(token, count: 11), fields[1].count == 2 else { return nil }
+        return UnmergedEntry(
+            path: String(fields[10]),
+            code: String(fields[1]),
+            isSubmodule: fields[2].first == "S",
+            baseMode: String(fields[3]),
+            oursMode: String(fields[4]),
+            theirsMode: String(fields[5]),
+            workTreeMode: String(fields[6])
+        )
     }
 
     /// Splits an entry into its space-separated fields, the last one being the path, which may hold spaces.

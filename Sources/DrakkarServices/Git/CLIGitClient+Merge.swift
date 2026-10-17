@@ -8,6 +8,12 @@ extension GitClient {
         try await merge(branch, named: branch, strategy: strategy, stashingUncommitted: true, in: repository)
     }
 
+    /// Returns the merge or rebase that stopped halfway in the working copy, reading its status;
+    /// `nil` when none did.
+    package func operationInProgress(in repository: URL) async throws -> GitOperation? {
+        try await operationInProgress(in: repository, status: nil)
+    }
+
     /// Returns true when `target` holds everything of `revision`.
     ///
     /// It does when `revision` is in its history, or when merging `revision` into it would change no

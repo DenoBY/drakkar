@@ -204,6 +204,43 @@ package protocol GitClient: Sendable {
         in repository: URL
     ) async throws -> MergeOutcome
 
+    /// Returns the merge or rebase that stopped halfway in the working copy, `nil` when none did.
+    ///
+    /// Only a text file both sides changed counts as resolved once its markers are gone; every other
+    /// unmerged path stays conflicted until `git add` or `git rm` takes it out of the unmerged ones.
+    /// - Parameters:
+    ///   - repository: The working copy.
+    ///   - status: Its status when just read, so it is not read twice; `nil` reads it.
+    /// - Returns: The stop, `nil` when nothing stopped.
+    /// - Throws: `GitError`.
+    func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation?
+
+    /// Returns the tracked files changed since `operation` stopped that an abort loses too, the files git
+    /// stopped on left out: their resolutions are counted apart.
+    ///
+    /// A rebase started from a clean tree and its abort resets hard: every change from HEAD but the
+    /// replayed commit's counts. A merge's abort keeps unstaged edits of files it left alone: changes staged
+    /// beyond the merge's own count, and edits of the files it brought made after this client first read
+    /// the stop.
+    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String]
+
+    /// Undoes the stopped merge or rebase: `git merge --abort` or `git rebase --abort`.
+    ///
+    /// Only the stop `operation` shows is undone; with none in progress any more nothing happens.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or another
+    ///   `GitError`.
+    func abort(_ operation: GitOperation, in repository: URL) async throws
+
+    /// Finishes the stopped merge with its own message (`git commit --no-edit`), or replays the rest of
+    /// the rebase (`git rebase --continue`).
+    ///
+    /// Unmerged files without conflict markers are marked resolved first; the merge commit takes the
+    /// whole index, as git requires.
+    /// - Returns: What is still in progress: `nil` once finished, the rebase when it stopped again.
+    /// - Throws: `GitError.unresolvedConflicts` while a file is not resolved, nothing changed;
+    ///   `GitError.operationChanged` when another stop took its place meanwhile; or another `GitError`.
+    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation?
+
     // MARK: - Worktrees
 
     /// Returns the working copies of the repository, the main checkout first.

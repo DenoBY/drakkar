@@ -37,6 +37,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var uncommittedCount = 0
     /// The part of ``uncommittedCount`` that touches tracked files; untracked files alone leave it zero.
     package internal(set) var trackedChangeCount = 0
+    /// The merge or rebase stopped halfway in the main checkout.
+    package internal(set) var inProgress: GitOperation?
     /// Setup script of the last workspace made with options, offered again next time.
     package internal(set) var setupCommand: String?
     /// Interactive sessions of Claude Code that ran in the project, for the Sessions mode item.

@@ -27,11 +27,15 @@ final class CheckTree: FlippedView {
     var onSelect: ((String) -> Void)?
     /// Runs after folding changed the number of rows.
     var onResize: (() -> Void)?
+    /// Runs with a file shown as conflicted (``show(_:checked:selected:conflicted:)``) when its Resolve… is
+    /// clicked.
+    var onResolve: ((String) -> Void)?
     /// Space around the rows.
     var inset: CGFloat = 0
     private var sections: [Section] = []
     private var checked: Set<String> = []
     private var selected: String?
+    private var conflicted: [String: String] = [:]
     /// Keys of folded rows: ``Row/key``.
     private var collapsed: Set<String> = []
     /// Keys of the folders of a section with its own fold already closed on arrival.
@@ -73,8 +77,18 @@ final class CheckTree: FlippedView {
     ///   - sections: The roots in order; empty ones are left out.
     ///   - checked: Paths whose boxes are ticked.
     ///   - selected: The file picked for its diff; the cursor goes to it when it changes.
-    func show(_ sections: [Section], checked: Set<String>, selected: String? = nil) {
-        guard sections != self.sections || checked != self.checked || selected != self.selected else { return }
+    ///   - conflicted: Files of a stopped merge or rebase not resolved yet, with the tooltip of their
+    ///     Resolve…: `conflicted` after the name and Resolve… on the right.
+    func show(
+        _ sections: [Section],
+        checked: Set<String>,
+        selected: String? = nil,
+        conflicted: [String: String] = [:]
+    ) {
+        guard
+            sections != self.sections || checked != self.checked || selected != self.selected
+                || conflicted != self.conflicted
+        else { return }
         if selected != self.selected {
             cursor = selected.map { "/" + $0 }
             if let selected {
@@ -91,6 +105,7 @@ final class CheckTree: FlippedView {
         self.sections = sections
         self.checked = checked
         self.selected = selected
+        self.conflicted = conflicted
         rebuild()
     }
 
@@ -208,6 +223,9 @@ final class CheckTree: FlippedView {
             )
             view.dimsIcon = GitColors.dimsIcon(file.kind)
             view.toolTip = file.deletedHint
+            if let hint = conflicted[file.path] {
+                view.showConflict(hint: hint) { [weak self] in self?.onResolve?(file.path) }
+            }
         }
         view.isCurrent = row.key == cursor
         view.onToggle = { [weak self] in self?.toggle(row) }
@@ -332,6 +350,13 @@ private final class CheckTreeRow: Surface {
     private let name: TextLabel
     private let trailing: TextLabel
     private let stretchesName: Bool
+    /// `conflicted` after the name and Resolve… before the note, on a file of a stopped merge or rebase.
+    private var conflictNote: TextLabel?
+    private var resolve: TextLabel?
+    private var onResolve: (() -> Void)?
+    private var resolveTip: NSView.ToolTipTag?
+    /// Kept alive here: a tooltip rect does not retain its owner.
+    private var resolveHint: NSString = ""
 
     /// Creates a row; `isOpen` is `nil` for a file, which has no chevron.
     init(
@@ -365,6 +390,22 @@ private final class CheckTreeRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Marks the file as not resolved yet; `onResolve` runs on its Resolve…, whose tooltip is `hint`.
+    func showConflict(hint: String, onResolve: @escaping () -> Void) {
+        resolveHint = hint as NSString
+        let note = TextLabel(
+            "conflicted",
+            font: DesignTokens.Text.small.resized(to: DesignTokens.Text.monoSmall.size),
+            color: Theme.Color.statusError
+        )
+        let resolve = TextLabel("Resolve…", style: DesignTokens.Text.small, color: Theme.Color.accentText)
+        [note, resolve].forEach(addSubview)
+        conflictNote = note
+        self.resolve = resolve
+        self.onResolve = onResolve
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let gap = DesignTokens.Space.s6
@@ -379,10 +420,34 @@ private final class CheckTreeRow: Surface {
         }
         let trailingWidth = trailing.fittingWidth
         let right = bounds.width - ReviewMetrics.fileRowPadding
+        if let resolve, let conflictNote {
+            layoutConflict(resolve: resolve, note: conflictNote, from: x, to: right - trailingWidth - gap)
+            place(trailing, x: right - trailingWidth, height: bounds.height, width: trailingWidth)
+            return
+        }
         let nameWidth = min(name.fittingWidth, max(0, right - trailingWidth - gap - x))
         place(name, x: x, height: bounds.height, width: nameWidth)
         let trailingX = stretchesName ? right - trailingWidth : x + nameWidth + gap
         place(trailing, x: trailingX, height: bounds.height, width: trailingWidth)
+    }
+
+    /// Name, `conflicted` and Resolve… between `left` and `right`; the name gives way first.
+    private func layoutConflict(resolve: TextLabel, note: TextLabel, from left: CGFloat, to right: CGFloat) {
+        let gap = DesignTokens.Space.s6
+        let height = bounds.height
+        let resolveWidth = resolve.fittingWidth
+        place(resolve, x: right - resolveWidth, height: height, width: resolveWidth)
+        // The row takes every click, so the label cannot hold a tooltip of its own.
+        if let resolveTip { removeToolTip(resolveTip) }
+        resolveTip = addToolTip(resolve.frame, owner: resolveHint, userData: nil)
+        let end = right - resolveWidth - gap
+        // In a narrow column the name keeps its room: its red already says it conflicts.
+        note.isHidden = name.fittingWidth + gap + note.fittingWidth > end - left
+        let noteWidth = note.isHidden ? 0 : note.fittingWidth
+        let nameWidth = min(name.fittingWidth, max(0, end - noteWidth - gap - left))
+        place(name, x: left, height: height, width: nameWidth)
+        let noteX = left + nameWidth + gap
+        place(note, x: noteX, height: height, width: min(noteWidth, max(0, end - noteX)))
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -394,6 +459,8 @@ private final class CheckTreeRow: Surface {
         let gap = DesignTokens.Space.s6 / 2
         if let chevron, point.x < chevron.frame.maxX + gap {
             onFold?()
+        } else if let resolve, let onResolve, point.x >= resolve.frame.minX - gap, point.x <= resolve.frame.maxX + gap {
+            onResolve()
         } else if let onPick, point.x >= box.frame.maxX + gap {
             // A double click on a folder folds it, as the chevron does.
             if event.clickCount == 2, let onFold { onFold() } else { onPick() }

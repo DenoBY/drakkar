@@ -1,0 +1,134 @@
+import DrakkarCore
+
+/// What the window says about a merge or rebase stopped halfway, as `Commit.dc.html` writes it in its
+/// block "Merge or rebase in progress".
+package enum OperationText {
+    /// The sentence of the bar in three parts, so the incoming ref can be set in mono.
+    package struct Summary: Sendable, Hashable {
+        /// `Merge of `, `Rebase onto `.
+        package var lead: String
+        /// `origin/main`.
+        package var incoming: String
+        /// ` in progress · 2 files with conflicts`.
+        package var tail: String
+    }
+
+    /// The sentence of the bar: `Merge of` · `origin/main` · `in progress · 2 files with conflicts`.
+    package static func summary(_ operation: GitOperation) -> Summary {
+        switch operation.kind {
+        case .merge:
+            return Summary(lead: "Merge of ", incoming: operation.incoming, tail: " in progress" + state(operation))
+        case .rebase(let step, let total):
+            let stop = total > 0 ? " stopped at commit \(step) of \(total)" : " stopped"
+            return Summary(lead: "Rebase onto ", incoming: operation.incoming, tail: stop + state(operation))
+        }
+    }
+
+    /// The sentence of the bar as plain text.
+    package static func sentence(_ operation: GitOperation) -> String {
+        let parts = summary(operation)
+        return parts.lead + parts.incoming + parts.tail
+    }
+
+    /// ` · 2 files with conflicts`, ` · conflicts resolved` once their markers are gone, or nothing when
+    /// git had no file to stop on.
+    private static func state(_ operation: GitOperation) -> String {
+        if operation.hasConflicts {
+            return " · \(GitText.count(operation.conflictedPaths.count, "file")) with conflicts"
+        }
+        return operation.unmergedPaths.isEmpty ? "" : " · conflicts resolved"
+    }
+
+    /// What follows the branch in the title bar: `· merging`, `· rebasing 2/5`.
+    package static func branchState(_ operation: GitOperation) -> String {
+        switch operation.kind {
+        case .merge: "· merging"
+        case .rebase(let step, let total): total > 0 ? "· rebasing \(step)/\(total)" : "· rebasing"
+        }
+    }
+
+    /// The tooltip of the title bar's branch: what goes on and where it is finished.
+    package static func branchHint(_ operation: GitOperation) -> String {
+        sentence(operation) + ". Continue or abort it in Commit (⌘K) or the Git log (⌘9)"
+    }
+
+    /// The bar's Abort button: `Abort merge`, `Abort`.
+    package static func abortTitle(_ operation: GitOperation) -> String {
+        operation.isMerge ? "Abort merge" : "Abort"
+    }
+
+    /// The tooltip of the bar's Abort: where the branch goes back to, and the git command.
+    package static func abortHint(_ operation: GitOperation) -> String {
+        operation.isMerge
+            ? "Puts \(branch(operation)) back as before the merge: git merge --abort"
+            : "Puts \(branch(operation)) back as before the rebase: git rebase --abort"
+    }
+
+    /// The tooltip of Continue: what is left to resolve, or what it runs.
+    package static func continueHint(_ operation: GitOperation) -> String {
+        let conflicts = operation.conflictedPaths.count
+        if conflicts == 1 { return "Resolve the file with conflicts first" }
+        if conflicts > 1 { return "Resolve the \(conflicts) files with conflicts first" }
+        return operation.isMerge
+            ? "Commits the merge with its message: git commit --no-edit"
+            : "Replays the rest of the commits: git rebase --continue"
+    }
+
+    /// The title of the question Abort asks.
+    package static func confirmTitle(_ operation: GitOperation) -> String {
+        operation.isMerge ? "Abort the merge?" : "Abort the rebase?"
+    }
+
+    /// Where the branch goes back to, and the replayed commits a rebase drops.
+    package static func confirmEffect(_ operation: GitOperation) -> String {
+        let branch = branch(operation)
+        switch operation.kind {
+        case .merge:
+            return "\(branch) goes back to where it was before the merge."
+        case .rebase(let step, _):
+            let dropped =
+                switch step {
+                case ...0: ""
+                case 1: "; commit 1 replayed so far is dropped"
+                default: "; commits 1–\(step) replayed so far are dropped"
+                }
+            return "\(branch) goes back to where it was before the rebase\(dropped)."
+        }
+    }
+
+    /// The resolutions Abort loses, `nil` when git stopped on no file.
+    package static func confirmLoss(_ operation: GitOperation) -> String? {
+        let files = operation.unmergedPaths.count
+        return files == 0 ? nil : "Resolutions in \(GitText.count(files, "file")) are lost."
+    }
+
+    /// The other changes made since the stop that Abort loses too, `nil` when there are none.
+    package static func confirmChanged(_ files: Int) -> String? {
+        files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
+    }
+
+    /// The note of Update project while one waits.
+    package static func updateNote(_ operation: GitOperation) -> String {
+        operation.isMerge ? "Finish or abort the merge first." : "Finish or abort the rebase first."
+    }
+
+    /// The tooltip of Update project's grey Update.
+    package static let updateHint = "Finish or abort it first: git cannot update a branch in the middle of one"
+
+    /// The tooltip of the Commit window's grey Commit.
+    package static func commitHint(_ operation: GitOperation) -> String {
+        operation.isMerge
+            ? "Continue in the bar above finishes it: a merge commits all its files together"
+            : "Continue in the bar above goes on: the rebase commits each replayed commit itself"
+    }
+
+    /// The tooltip of Resolve… on `path`, a conflicted file of `operation`.
+    package static func resolveHint(_ path: String, of operation: GitOperation) -> String {
+        operation.terminalPaths.contains(path)
+            ? "Resolve it in a terminal: git add or git rm" : "Opens the file in Files with its conflict markers"
+    }
+
+    private static func branch(_ operation: GitOperation) -> String {
+        operation.branch ?? "HEAD"
+    }
+}

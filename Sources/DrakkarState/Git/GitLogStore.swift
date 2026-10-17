@@ -270,4 +270,38 @@ package final class GitLogStore {
     package func clearFilters() {
         filters = LogFilters()
     }
+
+    // MARK: - Merge or rebase in progress
+
+    /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions.
+    package func changesSinceStop(_ operation: GitOperation) async -> Int {
+        guard let project else { return 0 }
+        return await project.changesSinceStop(operation, in: project.main)
+    }
+
+    /// Undoes the merge or rebase stopped in the main checkout, after the user confirmed it; a refusal
+    /// shows as the project's notice, as the panel has no place of its own for it.
+    package func abortOperation(_ operation: GitOperation) async {
+        guard let project else { return }
+        if let failure = await project.abortOperation(operation, in: project.main) {
+            project.notice = .failure(
+                title: operation.isMerge ? "Merge not aborted" : "Rebase not aborted",
+                detail: failure
+            )
+        }
+        await reload()
+    }
+
+    /// Finishes the merge stopped in the main checkout, or replays the rest of its rebase; a refusal
+    /// shows as the project's notice.
+    package func continueOperation(_ operation: GitOperation) async {
+        guard let project else { return }
+        if let failure = await project.continueOperation(operation, in: project.main) {
+            project.notice = .failure(
+                title: operation.isMerge ? "Merge not finished" : "Rebase not continued",
+                detail: failure
+            )
+        }
+        await reload()
+    }
 }

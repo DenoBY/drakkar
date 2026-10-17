@@ -398,7 +398,7 @@ struct GitSafetyStoreTests {
 
     // MARK: - Commit
 
-    @Test("Commit leaves a conflicted file unchecked and refuses it while it has conflict markers")
+    @Test("During a merge Commit waits for Continue, which refuses while a file has conflict markers")
     func conflictedFileInCommit() async throws {
         let pushed = try await Pushed()
         try await pushed.disk.git("switch", "--quiet", "-c", "topic", in: pushed.repo)
@@ -421,7 +421,11 @@ struct GitSafetyStoreTests {
         #expect(store.changes.map(\.kind) == [.conflicted])
         #expect(store.checked.isEmpty)
         store.toggle(["shared.txt"])
+        #expect(store.canCommit == false)
         #expect(await store.commit() == false)
+        let operation = try #require(store.operation)
+        #expect(operation.conflictedPaths == ["shared.txt"])
+        await store.continueOperation(operation)
         #expect(
             store.error
                 == "Conflict markers are still in shared.txt: resolve them before committing, or mark it resolved "

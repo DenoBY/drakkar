@@ -17,4 +17,24 @@ struct ConflictMarkersTests {
         #expect(ConflictMarkers.present(in: Data(">>>>>>> end\n<<<<<<< start\n".utf8)) == false)
         #expect(ConflictMarkers.present(in: Data()) == false)
     }
+
+    @Test("Markers split between the pieces of a file read in parts are still found")
+    func pieces() {
+        let text = Data("x\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> topic\n".utf8)
+        for size in [1, 3, 7, 16] {
+            var scanner = ConflictMarkers.Scanner()
+            var offset = 0
+            while offset < text.count {
+                scanner.feed(text[offset..<min(offset + size, text.count)])
+                offset += size
+            }
+            #expect(scanner.found, "pieces of \(size)")
+        }
+        var lone = ConflictMarkers.Scanner()
+        lone.feed(Data("<<<<<<".utf8))
+        lone.feed(Data("< HEAD\nx\n>>>>>>".utf8))
+        #expect(lone.found == false)
+        lone.feed(Data(">\n".utf8))
+        #expect(lone.found)
+    }
 }
