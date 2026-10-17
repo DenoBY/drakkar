@@ -84,30 +84,46 @@ final class WorkspaceSettingsForm {
     }
 
     /// Shows the settings again after the repository's file changed on disk.
+    ///
+    /// A field the user changed keeps what they typed while it can still be saved here; the others show
+    /// the new settings. Edits the repository's file takes over from are reported, not dropped unseen.
     func reload() {
         guard let project else { return }
         let fresh = project.workspaceSettings()
         guard fresh != snapshot else { return }
+        let old = snapshot
+        let edited = isEdited
         snapshot = fresh
-        setup = fresh.setup ?? ""
-        teardown = fresh.teardown ?? ""
-        copy = fresh.copy
+        if edited, isFromRepository, old.source == .drakkar {
+            // The store refuses them now and says so.
+            project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy)
+        }
+        if isFromRepository || setup == (old.setup ?? "") { setup = fresh.setup ?? "" }
+        if isFromRepository || teardown == (old.teardown ?? "") { teardown = fresh.teardown ?? "" }
+        if !canEditCopy || copy == old.copy { copy = fresh.copy }
         Task { await load() }
     }
 
+    /// True when a field differs from the settings last read.
+    private var isEdited: Bool {
+        setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "") || copy != snapshot.copy
+    }
+
     /// Keeps Drakkar's own settings; the repository's file is never written here.
-    func save() {
-        guard !isFromRepository, let project else { return }
-        let changed =
-            setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "") || copy != snapshot.copy
-        guard changed else { return }
-        project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy)
+    ///
+    /// - Returns: False when the edits could not be kept: the repository's file took over meanwhile.
+    @discardableResult
+    func save() -> Bool {
+        guard !isFromRepository, let project else { return true }
+        guard isEdited else { return true }
+        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy) else { return false }
         snapshot = project.workspaceSettings()
+        return true
     }
 
     /// Save as .drakkar/workspace.json…: saves the fields, then moves them to the repository.
     func saveToRepository() {
-        save()
+        guard save() else { return }
         Task {
             guard let project, await project.saveWorkspaceFile() else { return }
             snapshot = project.workspaceSettings()

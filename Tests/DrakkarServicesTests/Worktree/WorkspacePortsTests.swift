@@ -116,6 +116,24 @@ struct WorkspacePortsTests {
         #expect(await manager.assignPorts(to: [path], in: repo.url, layout: layout).isEmpty)
     }
 
+    @Test("The members of a linked workspace, in links/<ws-N>/<repository>, make their repository count")
+    func linkedMembersCount() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        let root = repo.sibling("root")
+        let member = root.appending(path: "links/ws-1/repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: member.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try await repo.git("worktree", "add", "--quiet", "-b", "ws-1", member.path(percentEncoded: false))
+
+        let found = PortMarkers.commonDirs(under: root)
+        #expect(found.count == 1)
+        #expect(found.first?.lastPathComponent == ".git")
+    }
+
     @Test("A port with a listener is not free; a closed one is")
     func socketProbe() throws {
         let descriptor = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)

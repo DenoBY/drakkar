@@ -307,7 +307,7 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         }
         let teardown = git.state.withLock { state in
             state.plans.append(steps)
-            for case .remove(let workspace, _) in steps {
+            for case .remove(let workspace, _, _) in steps {
                 state.removed.append((workspace, branch))
                 state.workspaces.removeAll { $0 == workspace.lastPathComponent }
                 state.agentCopies.removeAll { $0 == workspace.lastPathComponent }
@@ -328,7 +328,7 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 }
 
 extension ReviewWorktrees: WorktreeOccupancy {
-    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+    func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
         let busy = git.state.withLock { $0.busy }
         return Dictionary(
             worktrees.map { ($0.worktree.path, busy[$0.worktree.path.lastPathComponent] ?? []) },

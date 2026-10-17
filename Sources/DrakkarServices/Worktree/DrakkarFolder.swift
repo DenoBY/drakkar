@@ -22,6 +22,25 @@ package enum DrakkarFolder {
         return result
     }
 
+    /// Where a teardown moves a workspace's own `.drakkar/` before the approved copy takes its place;
+    /// `-2`, `-3`… follow when it is taken.
+    static let keptName = ".drakkar.kept"
+
+    /// Returns true for the folder or a path inside it, relative to the repository root as git prints it.
+    static func contains(_ path: String) -> Bool {
+        path == name || path.hasPrefix(name + "/")
+    }
+
+    /// Returns true for a folder a teardown moved aside, `.drakkar.kept` or `.drakkar.kept-<n>`, or a path
+    /// inside one, as git prints it.
+    static func isSetAside(_ path: String) -> Bool {
+        guard let first = path.split(separator: "/").first, first.hasPrefix(keptName) else { return false }
+        let rest = first.dropFirst(keptName.count)
+        guard !rest.isEmpty else { return true }
+        let number = rest.dropFirst()
+        return rest.first == "-" && !number.isEmpty && number.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
     /// Why commands with these fingerprints must not run, `nil` when every file was read.
     package static func problem(in fingerprints: [String: String]) -> String? {
         let unread = fingerprints.filter { $0.value == unreadable }.keys.sorted()
@@ -74,7 +93,7 @@ package enum DrakkarFolder {
     }
 
     /// SHA-256 of every file under `.drakkar/`, `workspace.json` too.
-    private static func contents(in root: URL) -> [String: String] {
+    static func contents(in root: URL) -> [String: String] {
         let files = walk(root)
         var result = contents(of: files)
         if !files.complete { result[name] = unreadable }

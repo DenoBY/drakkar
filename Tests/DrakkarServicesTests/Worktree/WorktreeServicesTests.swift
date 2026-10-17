@@ -95,6 +95,32 @@ struct WorktreeServicesTests {
         #expect(reasons[workspace] == [.process(pid: outside, name: "sleep")])
     }
 
+    @Test("Counting tab processes reports what Drakkar's children started inside, not the children themselves")
+    func tabProcessesCount() async throws {
+        let fixture = try await WorktreeFixture()
+        // A shell in place of a tab's: it stays, with a sleep it started, both inside the workspace.
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait"#, "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        defer { shell.terminate() }
+        let text = String(bytes: output.fileHandleForReading.availableData, encoding: .utf8) ?? ""
+        let started = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(started, SIGTERM) }
+
+        let inventory = try await fixture.inventory()
+        let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
+        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        #expect(await occupancy.busyReasons(of: inventory.entries, own: .ignored)[workspace] == [])
+        let counted = await occupancy.busyReasons(of: inventory.entries, own: .tabProcesses)[workspace]
+        #expect(counted == [.process(pid: started, name: "sleep")])
+    }
+
     @Test("A process descends from itself and its parents' chain; a loop in the chain ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]

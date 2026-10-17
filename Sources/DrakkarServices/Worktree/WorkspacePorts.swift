@@ -91,7 +91,11 @@ enum PortMarkers {
     static func commonDirs(under root: URL) -> Set<URL> {
         var found = Set<URL>()
         for group in subfolders(of: root) {
-            for worktree in subfolders(of: group) {
+            // A linked workspace is one level deeper: its members sit in `links/<ws-N>/`.
+            let worktrees =
+                group.lastPathComponent == WorktreeLocation.linksFolder
+                ? subfolders(of: group).flatMap(subfolders(of:)) : subfolders(of: group)
+            for worktree in worktrees {
                 if let gitdir = gitdir(of: worktree) {
                     // `<common dir>/worktrees/<id>/`
                     found.insert(gitdir.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL)

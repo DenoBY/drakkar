@@ -21,6 +21,8 @@ package enum BusyReason: Sendable, Hashable {
 package struct RemovalFacts: Sendable, Hashable {
     /// Changed and untracked files.
     package var uncommittedFiles: Int
+    /// Their paths, as git prints them; the removal stops on any other found later.
+    package var uncommittedPaths: Set<String>
     /// Commits of the worktree's branch (of its HEAD when detached) that no other branch has.
     package var uniqueCommits: Int
     package var busy: [BusyReason]
@@ -29,11 +31,13 @@ package struct RemovalFacts: Sendable, Hashable {
 
     package init(
         uncommittedFiles: Int = 0,
+        uncommittedPaths: Set<String> = [],
         uniqueCommits: Int = 0,
         busy: [BusyReason] = [],
         mergedIntoBase: Bool = false
     ) {
         self.uncommittedFiles = uncommittedFiles
+        self.uncommittedPaths = uncommittedPaths
         self.uniqueCommits = uniqueCommits
         self.busy = busy
         self.mergedIntoBase = mergedIntoBase
@@ -95,7 +99,10 @@ package enum RemovalStep: Sendable, Hashable {
     case teardown(URL)
     /// Clears the worktree's lock (`git worktree unlock`).
     case unlock(URL)
-    case remove(URL, force: WorktreeRemovalForce)
+    /// Removes the worktree; `confirmed` are the uncommitted files the user agreed to lose with `force`.
+    ///
+    /// Any other uncommitted file found right before the removal stops it.
+    case remove(URL, force: WorktreeRemovalForce, confirmed: Set<String> = [])
     /// Drops the entry of a worktree whose folder is already gone.
     case dropStaleEntry(URL)
     /// Deletes a branch: `-D` when `force`, `-d` otherwise.
@@ -199,7 +206,8 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
             if entry.worktree.worktree.isPrunable {
                 steps.append(.dropStaleEntry(url))
             } else {
-                steps.append(.remove(url, force: entry.facts.uncommittedFiles > 0 ? .dirty : .none))
+                let dirty = entry.facts.uncommittedFiles > 0
+                steps.append(.remove(url, force: dirty ? .dirty : .none, confirmed: entry.facts.uncommittedPaths))
             }
         }
         steps += entries.compactMap(\.branchStep)

@@ -8,7 +8,7 @@ struct WorkspaceTaskArgumentsTests {
         let result = WorkspaceTaskArguments.parse([
             "tasks": [
                 ["task": " Build the form ", "name": "login-form", "type": "feature"],
-                ["task": "Fix", "name": "refresh", "base": "main", "also_in": "frontend", "repos": ["backend"]],
+                ["task": "Fix", "name": "refresh", "base": "@main", "also_in": "frontend", "repos": ["backend"]],
                 ["task": "Docs", "name": "docs", "base": "release/1.2"],
             ]
         ])
@@ -19,6 +19,19 @@ struct WorkspaceTaskArgumentsTests {
         #expect(tasks[1].repos == ["backend"])
         #expect(tasks[2].base == .ref("release/1.2"))
         #expect(tasks[2].type == nil)
+    }
+
+    @Test("Only @main and @parent are keywords: a branch named main or parent is a branch")
+    func baseKeywords() throws {
+        let tasks = try WorkspaceTaskArguments.parse([
+            "tasks": [
+                ["task": "a", "name": "a", "base": "main"],
+                ["task": "b", "name": "b", "base": "parent"],
+                ["task": "c", "name": "c", "base": "@Parent"],
+                ["task": "d", "name": "d", "base": "@MAIN"],
+            ]
+        ]).get()
+        #expect(tasks.map(\.base) == [.ref("main"), .ref("parent"), .parent, .main])
     }
 
     @Test("Missing or mistyped fields name the task and the field")

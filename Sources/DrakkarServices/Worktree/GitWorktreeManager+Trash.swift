@@ -2,6 +2,14 @@ import DrakkarCore
 import Foundation
 import os
 
+/// A `RemovalStep.remove` as the executor runs it.
+struct PlannedRemoval {
+    let worktree: URL
+    let force: WorktreeRemovalForce
+    /// The uncommitted files the user agreed to lose.
+    let confirmed: Set<String>
+}
+
 /// What a removal knows to move worktrees into the trash instead of erasing them.
 struct TrashSession {
     let request: TrashRequest

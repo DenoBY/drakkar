@@ -27,16 +27,20 @@ extension AgentWorkspaceBroker {
         case .failure(let error): return .error(error.message)
         }
         let project = info.project
-        let requests = tasks.map(Self.request(from:))
-        let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: requests)
+        let asked = tasks.map(Self.request(from:))
+        let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: asked)
         forgetOldCreationCalls()
         let call: CreationCall
         if let earlier = creationCalls[key] {
             call = earlier
         } else {
             // Kept before the first await: the same call arriving meanwhile joins this one.
-            call = CreationCall(count: requests.count)
+            call = CreationCall(count: asked.count)
             creationCalls[key] = call
+            var requests: [ChildWorkspaceRequest] = []
+            for request in asked {
+                requests.append(await Self.resolvingMain(request, in: project))
+            }
             let fromParent = tasks.contains { $0.base == .parent }
             call.leftBehind = fromParent ? await uncommittedNote(of: info.workspace, in: project) : nil
             call.start(project: project, parent: info.workspace, requests: requests, asker: info.tab)
@@ -60,11 +64,13 @@ extension AgentWorkspaceBroker {
         + "ends. waiting_for_setup_approval: the user is asked to approve the repository's setup first. "
         + "workspace_status tells how each one gets on."
 
-    /// Drops the calls that ended longer than ``retryWindow`` ago.
+    /// Drops the calls that ended longer than ``retryWindow`` ago, and those that ended with no
+    /// workspace made: a retry after a passing failure, such as git's `index.lock`, tries again.
     private func forgetOldCreationCalls() {
         let now = ContinuousClock.now
         creationCalls = creationCalls.filter { _, call in
-            call.endedAt.map { now - $0 < Self.retryWindow } ?? true
+            guard let ended = call.endedAt else { return true }
+            return now - ended < Self.retryWindow && call.states.contains(where: \.isMade)
         }
     }
 
@@ -83,6 +89,29 @@ extension AgentWorkspaceBroker {
             alsoIn: task.alsoIn,
             repos: task.repos
         )
+    }
+
+    /// Returns the request with a base that means the main folder read as `@main`.
+    ///
+    /// The main folder's branch by name is `@main`, so each half of a linked parent starts from its own
+    /// main folder rather than one half from a branch the other may not have. A plain `main` is `@main`
+    /// too while no branch `main` exists, as before `@main` was a keyword.
+    private static func resolvingMain(_ request: ChildWorkspaceRequest, in project: ProjectStore) async
+        -> ChildWorkspaceRequest
+    {
+        guard case .ref(let ref) = request.base else { return request }
+        var resolved = request
+        if ref == project.main.branch {
+            resolved.base = .main
+        } else if ref == "main" {
+            do {
+                if try await !project.services.git.branchExists(ref, in: project.project.root) { resolved.base = .main }
+            } catch {
+                // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
+                return request
+            }
+        }
+        return resolved
     }
 
     /// One task's object: `{workspace, name, branch, path, status, project?, linked?}`, or
@@ -111,18 +140,23 @@ extension AgentWorkspaceBroker {
         case .finished(.failure(let failure)):
             return ["status": "failed", "error": .string(failure.message)]
         case .finished(.success(let child)):
-            let store = app?.projects.first { $0.workspaces.contains { $0 === child.workspace } }
+            // By path: a refresh may list the child with a new model.
+            let key = PathKey.normalized(child.workspace.path)
+            let listed = app?.projects.lazy.compactMap { store in
+                store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
+            }.first
+            let store = listed?.store
             var object: [String: LSPAny] = [
-                "workspace": .string(store.map { id(of: child.workspace, in: $0) } ?? child.workspace.folderName),
+                "workspace": .string(listed.map { id(of: $0.workspace, in: $0.store) } ?? child.workspace.folderName),
                 "name": .string(child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),
+                // A repeated call may come after the user deleted it, or Drakkar removed it as merged.
                 "status": .string(
-                    Self.status(
-                        of: child.workspace,
-                        stage: store?.agentStage(of: child.workspace) ?? child.stage,
-                        in: store
-                    )
+                    listed.map {
+                        Self.status(of: $0.workspace, stage: $0.store.agentStage(of: $0.workspace), in: $0.store)
+                    }
+                        ?? "removed"
                 ),
             ]
             // A task for only the other repository of a linked parent is made in that project.
@@ -139,13 +173,13 @@ extension AgentWorkspaceBroker {
     private static func status(
         of workspace: WorkspaceModel,
         stage: ChildWorkspaceStage,
-        in store: ProjectStore?
+        in store: ProjectStore
     ) -> String {
         switch stage {
         case .waitingForSetupApproval: return "waiting_for_setup_approval"
         case .setupFailed: return "setup_failed"
         case .agentStarted:
-            switch store?.setupStatus(at: workspace.path) {
+            switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"
             default: return "created"

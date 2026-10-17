@@ -407,7 +407,7 @@ final class FakeOccupancy: WorktreeOccupancy, Sendable {
     /// The paths asked about, per call.
     let asked = Mutex<[[URL]]>([])
 
-    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+    func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
         let known = reasons.withLock { $0 }
         asked.withLock { $0.append(worktrees.map(\.worktree.path)) }
         return Dictionary(uniqueKeysWithValues: worktrees.map { ($0.worktree.path, known[$0.worktree.path] ?? []) })

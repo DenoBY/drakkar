@@ -101,8 +101,11 @@ package enum DrakkarMCPTools {
                 "base": [
                     "type": "string",
                     "description": .string(
-                        "Branch or commit to start from. Omit to start from the current workspace's "
-                            + "base branch."
+                        "Where to start: omit, or \"\(WorkspaceTaskArguments.parentKeyword)\", for the current "
+                            + "workspace's branch; \"\(WorkspaceTaskArguments.mainKeyword)\" for the branch of the "
+                            + "project's main folder, each repository's own in a linked workspace. Anything else is a "
+                            + "branch or commit, e.g. origin/main; the main folder's branch by name, or main when no "
+                            + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword)."
                     ),
                 ],
                 "also_in": [

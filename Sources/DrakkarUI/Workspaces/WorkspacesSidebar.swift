@@ -112,6 +112,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let activeTab = project.activeTab
         var order: [Slot] = []
         shownElsewhere = []
+        // Before any row is placed, YOUR BRANCH's children included: the field is one workspace's, and
+        // a workspace gone meanwhile has none.
+        let renamingPath = Self.renamingPath(of: project)
+        if renameRow?.0 != renamingPath || !project.workspaces.contains(where: { $0.path == renamingPath }) {
+            renameRow?.1.removeFromSuperview()
+            renameRow = nil
+        }
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
@@ -193,12 +200,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             rows[path] = nil
         }
-        let renamingPath = Self.renamingPath(of: project)
-        if renameRow?.0 != renamingPath {
-            renameRow?.1.removeFromSuperview()
-            renameRow = nil
-        }
-        let context = RowContext(project: project, activeTab: activeTab, renamingPath: renamingPath)
+        let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
         for workspace in project.topLevelWorkspaces where !Self.isUnderMain(workspace, project: project) {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
@@ -421,11 +423,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeElsewhereRow(_ workspace: WorkspaceModel, in store: ProjectStore) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onOpen = { [weak store, weak workspace] in
-            guard let store, let workspace else { return }
+        let path = workspace.path
+        row.onOpen = { [weak store] in
+            guard let store, let workspace = Self.workspace(at: path, in: store) else { return }
             store.app?.handRowClick(workspace, to: store)
         }
-        elsewhereRows[workspace.path] = row
+        elsewhereRows[path] = row
         addSubview(row)
         return row
     }
@@ -541,34 +544,50 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return row
     }
 
+    /// The workspace listed at `path` now.
+    ///
+    /// Rows are kept by path and outlive the model they were made for: a workspace made again at the
+    /// same path gets a new one.
+    private static func workspace(at path: URL, in project: ProjectStore?) -> WorkspaceModel? {
+        project?.workspaces.first { $0.path == path }
+    }
+
     private func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onOpen = { [weak self, weak workspace] in
-            guard let self, let project = self.project, let workspace else { return }
+        let path = workspace.path
+        row.onOpen = { [weak self] in
+            guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
+                return
+            }
             self.openRow(workspace, project: project)
         }
-        row.onLink = { [weak self, weak workspace] in
-            guard let self, let project = self.project, let workspace else { return }
+        row.onLink = { [weak self] in
+            guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
+                return
+            }
             self.openLinkedProject(of: workspace, project: project)
         }
-        row.onReview = { [weak self, weak workspace] in
-            guard let self, let project = self.project, let workspace else { return }
+        row.onReview = { [weak self] in
+            guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
+                return
+            }
             self.hooks.review?(project, workspace)
         }
-        row.onMenu = { [weak self, weak workspace] point in
-            guard let self, let workspace else { return }
+        row.onMenu = { [weak self] point in
+            guard let self, let workspace = Self.workspace(at: path, in: self.project) else { return }
             self.showMenu(for: workspace, at: point)
         }
-        rows[workspace.path] = row
+        rows[path] = row
         addSubview(row)
         return row
     }
 
     private func makeRenameRow(_ workspace: WorkspaceModel, status: DotStyle) -> WorkspaceRenameRow {
         let row = WorkspaceRenameRow(name: workspace.name, status: status)
-        row.field.onCommit = { [weak project, weak workspace] name in
-            guard let project, let workspace else { return }
-            project.rename(workspace, to: name)
+        let path = workspace.path
+        row.field.onCommit = { [weak project] name in
+            guard let workspace = Self.workspace(at: path, in: project) else { return }
+            project?.rename(workspace, to: name)
         }
         row.field.onCancel = { [weak project] in project?.cancelRename() }
         renameRow = (workspace.path, row)

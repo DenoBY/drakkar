@@ -51,6 +51,7 @@ struct RemovalSnapshot {
         for member in members {
             facts[member.path] = RemovalFacts(
                 uncommittedFiles: member.uncommitted.count,
+                uncommittedPaths: Set(member.uncommitted),
                 uniqueCommits: member.uniqueCommits,
                 busy: member.busy,
                 mergedIntoBase: member.mergedIntoBase
@@ -99,7 +100,7 @@ struct RemovalSnapshot {
                 guard case .steps(let steps) = plan else { return [] }
                 return steps.compactMap { step in
                     switch step {
-                    case .remove(let url, _), .dropStaleEntry(let url): url
+                    case .remove(let url, _, _), .dropStaleEntry(let url): url
                     case .teardown, .unlock, .deleteBranch, .keepBranch: nil
                     }
                 }
@@ -523,7 +524,8 @@ extension ReviewStore {
     /// when the removal stopped.
     func report(_ result: RemovalResult, name: String, undo: DeleteUndo?) -> Bool {
         var title: String?
-        var details: [String] = []
+        // After Undo the agent's edit is not where it was: it says where to look.
+        var details = result.steps.compactMap(\.setAside).map { "\($0.file) moved to \($0.folder)/." }
         var stopped: String?
         var teardownFailed = false
         for done in result.steps {
@@ -559,8 +561,13 @@ extension ReviewStore {
                 teardownFailed: teardownFailed,
                 undo: undo
             )
-        } else if let undo {
-            notice = .deleted(title: "\(name) deleted", detail: "", teardownFailed: false, undo: undo)
+        } else if undo != nil || !details.isEmpty {
+            notice = .deleted(
+                title: "\(name) deleted",
+                detail: details.joined(separator: " "),
+                teardownFailed: false,
+                undo: undo
+            )
         }
         return true
     }
@@ -577,6 +584,8 @@ extension ReviewStore {
             return "Teardown was stopped; \(anyway)"
         case .couldNotStart(let reason):
             return "Teardown did not start (\(reason)); \(anyway)"
+        case .keptChanges(let file):
+            return "Teardown did not run: \(file) was changed in this workspace; what it cleans up is still there."
         case .needsApproval:
             return "Teardown from .drakkar/workspace.json is not approved, so it did not run."
         }

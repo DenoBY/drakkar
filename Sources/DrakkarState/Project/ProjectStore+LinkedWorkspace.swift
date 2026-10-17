@@ -274,6 +274,8 @@ extension ProjectStore {
             problems.append("its setup exited with code \(result.status)")
         case .couldNotStart(let reason):
             problems.append("its setup did not start: \(reason)")
+        case .keptChanges(let file):
+            problems.append("its setup did not run: \(file) was changed there")
         case .finished, .cancelled, nil:
             break
         }

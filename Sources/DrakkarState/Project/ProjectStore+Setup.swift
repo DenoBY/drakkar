@@ -79,11 +79,13 @@ extension ProjectStore {
     }
 
     /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
-    /// path: its agent's task, its setup strip and running setup, its place in "Run this setup?".
+    /// path: its rename field, its agent's task, its setup strip and running setup, its place in "Run
+    /// this setup?".
     ///
     /// A `ws-N` path is used again once its folder is gone, so none of this may outlive the workspace.
     func forgetWorkspaceState(at path: URL) {
         let key = PathKey.normalized(path)
+        if case .workspace(let renamed) = renaming, PathKey.normalized(renamed) == key { renaming = nil }
         agentTasks[key] = nil
         if setupStatuses[key] != nil { setupStatuses[key] = nil }
         if runningSetups[key] != nil { runningSetups[key] = nil }
@@ -124,6 +126,9 @@ extension ProjectStore {
             failSetup(code: result.status, output: output, in: path, agent: agent, agentRuns: agentRuns)
         case .couldNotStart(let reason):
             failSetup(code: nil, output: reason, in: path, agent: agent, agentRuns: agentRuns)
+        case .keptChanges(let file):
+            let output = "\(file) was changed in this workspace and is not committed; setup does not run over it."
+            failSetup(code: nil, output: output, in: path, agent: agent, agentRuns: agentRuns)
         case .finished, .cancelled, nil:
             setSetupStatus(nil, at: path)
             guard !agentRuns else { return }

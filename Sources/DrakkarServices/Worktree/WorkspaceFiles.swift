@@ -73,6 +73,23 @@ package enum WorkspaceFiles {
         }
     }
 
+    /// The line of `info/exclude` that keeps the `.drakkar.kept*` folders a teardown moves aside out of git.
+    static let setAsideExcludeLine = "/\(DrakkarFolder.keptName)*/"
+
+    /// Adds ``setAsideExcludeLine`` to `info/exclude` unless it is there.
+    ///
+    /// Same safety as ``setExcluded(_:excludeFile:)``.
+    ///
+    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    @concurrent
+    static func excludeSetAsideScripts(excludeFile: URL) async throws {
+        try edit(excludeFile, line: setAsideExcludeLine, present: true) { line in
+            var pattern = Substring(line)
+            while pattern.last == " " { pattern.removeLast() }
+            return pattern == setAsideExcludeLine
+        }
+    }
+
     private static func edit(
         _ excludeFile: URL,
         line: String,

@@ -3,17 +3,35 @@ import DrakkarCore
 import Foundation
 import os
 
+/// Which of the processes Drakkar started count as keeping a worktree busy.
+package enum DrakkarProcesses: Sendable, Hashable {
+    /// None: the app state knows its tabs (`BusyReason.drakkarTab`), and the rest ends with Drakkar's
+    /// own work.
+    case ignored
+    /// Those its tabs run, such as an agent's `npm run test:watch` in a subagent's copy, which no tab of
+    /// the copy shows; only the commands Drakkar runs itself (git, setup), its direct children, are not.
+    case tabProcesses
+}
+
 /// Finds what keeps worktrees busy: processes inside them and the locks on them.
 package protocol WorktreeOccupancy: Sendable {
     /// Returns what keeps each worktree busy.
     ///
-    /// A process inside a nested worktree counts for every worktree that contains it. Drakkar and the
-    /// processes it started (its tabs' shells and agents, git, setup) are not reported: the app state
-    /// knows its tabs (`BusyReason.drakkarTab`), and the rest ends with Drakkar's own work.
+    /// A process inside a nested worktree counts for every worktree that contains it. Drakkar itself
+    /// is never reported, the processes it started only as `own` says.
     ///
-    /// - Parameter worktrees: The worktrees to check, with their locks.
+    /// - Parameters:
+    ///   - worktrees: The worktrees to check, with their locks.
+    ///   - own: Which of Drakkar's processes count.
     /// - Returns: The reasons keyed by `worktree.path` as given; every worktree has an entry, empty when idle.
-    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]]
+    func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]]
+}
+
+extension WorktreeOccupancy {
+    /// Returns what keeps each worktree busy, none of Drakkar's processes counted.
+    package func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+        await busyReasons(of: worktrees, own: .ignored)
+    }
 }
 
 /// `WorktreeOccupancy` on libproc and `ps`.
@@ -29,7 +47,7 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     /// - Parameters:
     ///   - runner: Runner for `ps`, which tells a reused pid from the process that took a lock.
     ///   - isAlive: Whether a process with the pid exists.
-    ///   - ownPID: Drakkar's own pid: it and every process descending from it are never reported.
+    ///   - ownPID: Drakkar's own pid: it is never reported, the processes descending from it only as asked.
     package init(
         runner: any ProcessRunner,
         isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive,
@@ -40,9 +58,14 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         self.ownPID = ownPID
     }
 
-    package func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+    package func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
         let snapshot = Self.processesWithWorkingDirectory()
-        let processes = snapshot.processes.filter { !Self.descends($0.pid, from: ownPID, parents: snapshot.parents) }
+        let processes = snapshot.processes.filter { process in
+            switch own {
+            case .ignored: !Self.descends(process.pid, from: ownPID, parents: snapshot.parents)
+            case .tabProcesses: process.pid != ownPID && snapshot.parents[process.pid] != ownPID
+            }
+        }
         var lockAlive: [ClaudeLockKey: Bool] = [:]
         var reasons: [URL: [BusyReason]] = [:]
         for entry in worktrees {

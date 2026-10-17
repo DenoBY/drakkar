@@ -144,11 +144,12 @@ struct WorktreeRemovalPlanTests {
         #expect(RemovalStep.remove(url(Self.wsPath), force: .none).continuesOnFailure == false)
     }
 
-    @Test("Uncommitted files in a child need confirmation, then go with --force")
+    @Test("Uncommitted files in a child need confirmation, then go with --force: those files, no others")
     func uncommittedChild() throws {
         let worktrees = [main, workspace, agent()]
         let facts = [
-            Self.wsPath: RemovalFacts(mergedIntoBase: true), Self.agentPath: RemovalFacts(uncommittedFiles: 3),
+            Self.wsPath: RemovalFacts(mergedIntoBase: true),
+            Self.agentPath: RemovalFacts(uncommittedFiles: 3, uncommittedPaths: ["a", "b", "c"]),
         ]
         let asked = try #require(summaryOf(try plan(Self.wsPath, worktrees, facts: facts)))
         #expect(asked.losesWork)
@@ -159,7 +160,7 @@ struct WorktreeRemovalPlanTests {
         let confirmed = try plan(Self.wsPath, worktrees, facts: facts, choice: RemovalChoice(confirmedLosingWork: true))
         #expect(
             stepsOf(confirmed) == [
-                .remove(url(Self.agentPath), force: .dirty),
+                .remove(url(Self.agentPath), force: .dirty, confirmed: ["a", "b", "c"]),
                 .remove(url(Self.wsPath), force: .none),
                 .keepBranch("worktree-agent-a1", uniqueCommits: 0),
                 .deleteBranch("ws-1", force: false),
@@ -298,7 +299,7 @@ struct WorktreeRemovalPlanTests {
             choice: RemovalChoice(deleteBranch: .keep)
         )
         let removed = try #require(stepsOf(result)).compactMap { step -> URL? in
-            if case .remove(let url, _) = step { url } else { nil }
+            if case .remove(let url, _, _) = step { url } else { nil }
         }
         #expect(
             removed == [

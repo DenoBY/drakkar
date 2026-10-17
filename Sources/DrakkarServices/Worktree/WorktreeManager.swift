@@ -159,6 +159,9 @@ package enum SetupOutcome: Sendable, Hashable {
     case cancelled
     /// The shell could not be started.
     case couldNotStart(reason: String)
+    /// A file of the workspace's `.drakkar/` was changed there and is not committed: the command would
+    /// need the main checkout's over it, so it did not run and the file stays.
+    case keptChanges(path: String)
     /// The command comes from the repository's `.drakkar/workspace.json` and the user has not
     /// approved it; it did not run.
     ///
@@ -204,6 +207,14 @@ package struct CreatedWorkspace: Sendable, Hashable {
     }
 }
 
+/// A workspace's own `.drakkar/` that a teardown moved aside so the main checkout's scripts could run.
+package struct SetAsideScripts: Sendable, Hashable {
+    /// The first changed file, by path from the workspace root, such as `.drakkar/teardown.sh`.
+    package var file: String
+    /// Where the folder went, such as `.drakkar.kept`.
+    package var folder: String
+}
+
 /// What happened to one step of a removal.
 package struct RemovalStepResult: Sendable, Hashable {
     /// What the step came to.
@@ -218,10 +229,13 @@ package struct RemovalStepResult: Sendable, Hashable {
 
     package var step: RemovalStep
     package var outcome: Outcome
+    /// For a teardown: the workspace's own `.drakkar/` it moved aside first, `nil` when it moved none.
+    package var setAside: SetAsideScripts?
 
-    package init(step: RemovalStep, outcome: Outcome) {
+    package init(step: RemovalStep, outcome: Outcome, setAside: SetAsideScripts? = nil) {
         self.step = step
         self.outcome = outcome
+        self.setAside = setAside
     }
 
     /// True when the step did not do what it should have.
