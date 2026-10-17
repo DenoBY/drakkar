@@ -48,11 +48,15 @@ package struct FlowPluginQuestion: Sendable, Hashable, Identifiable {
         "Allow \(contents?.name ?? "the plugin") to run on this Mac?"
     }
 
-    /// What runs, then what that means.
-    package var message: String {
-        let runs = contents?.runsText ?? ""
-        return runs + "\n\nClaude Code runs these in every project with this flow. Drakkar asks again "
-            + "when an update changes them."
+    /// What runs, a line each: `Hook PostToolUse (Edit|Write): ./bin/format`, `bin/format`.
+    package var runs: String {
+        contents?.runsText ?? ""
+    }
+
+    /// What allowing it means, under ``runs``.
+    package var note: String {
+        "Claude Code runs these in every project with this flow. "
+            + "Drakkar asks again when an update changes them."
     }
 }
 
