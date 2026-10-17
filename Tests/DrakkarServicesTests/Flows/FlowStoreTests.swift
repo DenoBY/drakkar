@@ -179,15 +179,15 @@ struct FlowStoreTests {
     @Test("Flows are created, renamed in place, duplicated with their lines and deleted")
     func flows() async throws {
         let fixture = try Fixture()
-        let work = try await fixture.store.createFlow(named: " Work ")
+        let work = try await fixture.store.createFlow(named: " Work ", avoiding: [])
         #expect(work == "work")
-        #expect(try await fixture.store.createFlow(named: "work") == "work-2")
+        #expect(try await fixture.store.createFlow(named: "work", avoiding: []) == "work-2")
         try await fixture.store.saveLine(reviewer, in: work, approvedByUser: true)
 
         try await fixture.store.renameFlow(work, to: "Day job")
         #expect(await fixture.store.load().flow(work)?.name == "Day job")
 
-        let copy = try await fixture.store.duplicateFlow(work, named: "Claude experiments")
+        let copy = try await fixture.store.duplicateFlow(work, named: "Claude experiments", avoiding: [])
         #expect(copy == "experiments")
         #expect(
             await fixture.store.load().flow(copy) == Flow(slug: copy, name: "Claude experiments", lines: [reviewer])
@@ -198,8 +198,10 @@ struct FlowStoreTests {
         #expect(snapshot.flows.map(\.name) == ["Claude experiments", "Default", "work"])
         #expect(!FileManager.default.fileExists(atPath: fixture.file("work").path(percentEncoded: false)))
         #expect(fixture.historyCount(flow: "work", line: "reviewer") == 1)
+        // A project may still name the deleted flow; the caller reserves its slug.
+        #expect(try await fixture.store.createFlow(named: "Work", avoiding: ["work"]) == "work-3")
         await #expect(throws: FlowStoreError.emptyName) {
-            try await fixture.store.createFlow(named: "  ")
+            try await fixture.store.createFlow(named: "  ", avoiding: [])
         }
     }
 
@@ -655,7 +657,7 @@ struct FlowStoreSkillFolderTests {
     func deleteAndDuplicate() async throws {
         let fixture = try Fixture()
         try await fixture.store.saveLine(notes, in: "default", approvedByUser: true)
-        let copy = try await fixture.store.duplicateFlow("default", named: "Copy")
+        let copy = try await fixture.store.duplicateFlow("default", named: "Copy", avoiding: [])
         #expect(fixture.text("\(copy)/notes/template.md") == "## Notes\n")
         #expect(await fixture.store.load().flow(copy)?.line("notes") == notes)
         #expect(await !fixture.store.load().isAwaitingApproval("notes", in: copy))
@@ -768,7 +770,7 @@ struct FlowStoreSetTests {
         try await fixture.store.deleteLine("a", in: "default")
         try await fixture.store.renameFlow("default", to: "Mine")
         #expect(try fixture.sets() == [review, open])
-        let copy = try await fixture.store.duplicateFlow("default", named: "Copy")
+        let copy = try await fixture.store.duplicateFlow("default", named: "Copy", avoiding: [])
         #expect(try fixture.sets(copy) == [review, open])
         let snapshot = await fixture.store.load()
         #expect(snapshot.flow(copy)?.sets == [review, open])
@@ -1018,7 +1020,7 @@ struct FlowStoreSetTests {
         on.enabled = true
         try await fixture.store.saveSet(on, in: "default", changedBy: nil)
         try await fixture.store.saveLine(command("off"), in: "default", approvedByUser: false)
-        let copy = try await fixture.store.duplicateFlow("default", named: "Copy")
+        let copy = try await fixture.store.duplicateFlow("default", named: "Copy", avoiding: [])
         try await fixture.store.saveLine(command("new", set: "review"), in: "default", approvedByUser: true)
 
         let snapshot = try await fixture.settle(recorder, marker: "by-hand")

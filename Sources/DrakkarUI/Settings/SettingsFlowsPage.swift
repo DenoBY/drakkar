@@ -89,8 +89,6 @@ struct SettingsFlowsPage: View {
     private var flows: FlowsStore { model.app.flows }
     private var state: FlowsPageState { model.flowsPage }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
-
     var body: some View {
         HStack(alignment: .top, spacing: FlowsSettingsMetrics.columnGap) {
             list
@@ -189,22 +187,11 @@ struct SettingsFlowsPage: View {
 
     private func newFlow() {
         let name = FlowsPage.unusedName("New flow", among: flows.flows)
-        perform("create") { [state, flows] in
+        guard let shown = shownFlow?.slug else { return }
+        model.performFlowChange("create", noteIn: shown) { [state, flows] in
             let slug = try await flows.createFlow(named: name)
             state.flow = slug
             state.open(nil)
-        }
-    }
-
-    private func perform(_ action: String, _ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                Self.log.error(
-                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-                )
-            }
         }
     }
 }
@@ -612,7 +599,7 @@ private struct FlowDetail: View {
             state.renamingFlow = flow.slug
         case "duplicate":
             let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
-            perform("duplicate") { [state, flows] in
+            model.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
                 state.flow = try await flows.duplicateFlow(flow.slug, named: name)
                 state.open(nil)
             }
@@ -912,18 +899,6 @@ private struct FlowDetail: View {
             }
         }
         .font(fonts.small)
-    }
-
-    private func perform(_ action: String, _ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                Self.log.error(
-                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-                )
-            }
-        }
     }
 }
 

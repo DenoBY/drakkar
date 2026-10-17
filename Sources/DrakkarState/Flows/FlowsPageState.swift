@@ -112,10 +112,12 @@ package final class FlowsPageState {
     package var homeItems: [ClaudeHomeItem]?
     /// The paths of the picked ones.
     package var homePicked: Set<String> = []
-    /// What an import, update or export is doing or why it failed, under the flow's head.
+    /// What an import, update or export is doing or why it or a change of the flow failed, under the
+    /// flow's head.
     package var importNote: ImportNote?
 
-    /// A line under the flow's head about an import, an update or an export.
+    /// A line under the flow's head about an import, an update, an export, or why a change of the
+    /// flow (create, rename, duplicate, delete) failed.
     package struct ImportNote: Sendable, Hashable {
         /// The flow it is about.
         package var flow: String
