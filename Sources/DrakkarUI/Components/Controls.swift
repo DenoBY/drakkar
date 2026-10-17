@@ -165,11 +165,22 @@ package final class Checkbox: FlippedView {
     }
 
     override package func mouseDown(with event: NSEvent) {
+        toggle()
+    }
+
+    private func toggle() {
         isOn.toggle()
         onChange?(isOn)
     }
 
+    override package func isAccessibilityElement() -> Bool { true }
+
     override package func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
+
+    override package func accessibilityPerformPress() -> Bool {
+        toggle()
+        return true
+    }
 
     override package func accessibilityValue() -> Any? { isOn }
 

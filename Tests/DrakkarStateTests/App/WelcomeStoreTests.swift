@@ -33,6 +33,8 @@ struct WelcomeStoreTests {
         #expect(names(welcome.rows) == ["[Work]", "[Clients]", "b", "a"])
         welcome.query = "c"
         #expect(names(welcome.rows) == ["[Work]", "c"])
+        store.knownProjects.append(Project(root: project("/p/d"), group: "Work"))
+        #expect(welcome.projectCount(inGroup: "Work") == 2)
     }
 
     @Test("Deleting a group moves its projects to the top level; renaming refuses a taken name")
@@ -94,6 +96,20 @@ struct WelcomeStoreTests {
         let reopened = await harness.store.open(harness.root)
         #expect(reopened.tabs.count == 1)
         #expect(harness.store.savedLayout(for: harness.root) == nil)
+    }
+
+    @Test("Workspace settings from Welcome open a project only when its folder is on disk; a gone one says so")
+    func workspaceSettingsOfGoneFolder() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(), home: project("/Users/me"))
+
+        #expect(await welcome.projectForSettings(project("/p/gone")) == nil)
+        #expect(welcome.notice == "gone is not on disk any more")
+        #expect(harness.store.projects.isEmpty)
+
+        let opened = try #require(await welcome.projectForSettings(harness.root))
+        #expect(await welcome.projectForSettings(harness.root) === opened)
     }
 
     @Test("A project whose tabs were all closed opens with none from Welcome Open and from the picker")
@@ -209,6 +225,10 @@ struct WelcomeStoreTests {
         harness.locator.missing.withLock { $0 = true }
         await welcome.checkClaude()
         #expect(welcome.claudeMissing)
+        #expect(!welcome.chosenClaudeIsWrong)
+        await welcome.useClaude(at: "/Users/me/notes.txt")
+        #expect(welcome.claudeMissing)
+        #expect(welcome.chosenClaudeIsWrong)
     }
 
     @Test("Initials take the first letters of up to two words")

@@ -197,7 +197,7 @@ package final class FlowsStore {
     /// - Returns: Its slug.
     /// - Throws: `FlowStoreError`.
     package func createFlow(named name: String) async throws(FlowStoreError) -> String {
-        let slug = try await files(name).createFlow(named: name)
+        let slug = try await files(name).createFlow(named: name, avoiding: namedSlugs)
         await reload()
         return slug
     }
@@ -215,7 +215,7 @@ package final class FlowsStore {
     /// - Returns: The copy's slug.
     /// - Throws: `FlowStoreError`.
     package func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String {
-        let slug = try await files(flow).duplicateFlow(flow, named: name)
+        let slug = try await files(flow).duplicateFlow(flow, named: name, avoiding: namedSlugs)
         await reload()
         return slug
     }
@@ -235,6 +235,12 @@ package final class FlowsStore {
     /// Earlier versions of line `id` in `flow`, newest first; none without a flow store.
     package func history(of id: String, in flow: String) async -> [FlowHistoryEntry] {
         (await store?.history(of: id, in: flow) ?? []).map { FlowsPage.entry($0, id: id) }
+    }
+
+    /// Slugs Settings and projects name: a new flow never takes one, so what a project follows
+    /// after its flow was deleted by hand does not silently become a flow an agent just made.
+    private var namedSlugs: Set<String> {
+        app?.namedFlowSlugs() ?? []
     }
 
     /// The flow store, or `noSuchFlow` without one: then there are no flows to change.

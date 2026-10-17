@@ -36,8 +36,14 @@ package enum SVGPath {
                     break
                 }
                 guard let active = command, run(active) else { break }
-                // After a moveto, further coordinate pairs are implicit linetos.
-                if active == "M" { command = "L" } else if active == "m" { command = "l" }
+                // After a moveto, further coordinate pairs are implicit linetos; closepath takes none,
+                // so numbers after it end the path instead of closing it again forever.
+                switch active {
+                case "M": command = "L"
+                case "m": command = "l"
+                case "Z", "z": command = nil
+                default: break
+                }
             }
             return path
         }

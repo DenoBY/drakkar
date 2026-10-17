@@ -154,8 +154,16 @@ package actor FlowPluginImporter: FlowPluginImports {
     package func imported() -> [ImportedFlowPlugin] {
         removeUnusedCopies()
         let records = loadedRecords()
-        return records.keys.sorted().compactMap { slug in
-            records[slug].flatMap { try? plugin(slug, record: $0) }
+        return records.keys.sorted().compactMap { slug -> ImportedFlowPlugin? in
+            guard let record = records[slug] else { return nil }
+            do {
+                return try plugin(slug, record: record)
+            } catch {
+                Self.log.error(
+                    "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: error), privacy: .private)"
+                )
+                return nil
+            }
         }
     }
 

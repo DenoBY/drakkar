@@ -107,9 +107,13 @@ package protocol FlowStore: Sendable {
 
     /// Creates an empty flow.
     ///
+    /// - Parameters:
+    ///   - name: The flow's name.
+    ///   - reserved: Slugs the new one must not take besides the flows' own, such as one a project
+    ///     still names after its flow was deleted by hand.
     /// - Returns: The new flow's slug, made from `name`.
     /// - Throws: `FlowStoreError`.
-    func createFlow(named name: String) async throws(FlowStoreError) -> String
+    func createFlow(named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError) -> String
 
     /// Changes the name of `flow`; its slug stays, so projects and settings keep pointing at it.
     ///
@@ -118,9 +122,14 @@ package protocol FlowStore: Sendable {
 
     /// Copies `flow` with all its lines under a new name; skills are copied as folders, with their files.
     ///
+    /// - Parameters:
+    ///   - flow: The slug of the flow to copy.
+    ///   - name: The copy's name.
+    ///   - reserved: Slugs the copy must not take besides the flows' own, as for ``createFlow(named:avoiding:)``.
     /// - Returns: The copy's slug.
     /// - Throws: `FlowStoreError`.
-    func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String
+    func duplicateFlow(_ flow: String, named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError)
+        -> String
 
     /// Removes `flow`; every line file, skill folder's `SKILL.md` and `flow.json` go to the history
     /// first, broken ones included.
@@ -739,9 +748,9 @@ package actor FileFlowStore: FlowStore {
         refresh()
     }
 
-    package func createFlow(named name: String) throws(FlowStoreError) -> String {
+    package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {
         let name = try validName(name)
-        let slug = FlowSlug.make(from: name, taken: takenSlugs(), fallback: "flow")
+        let slug = FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow")
         try writeManifest(FlowManifest(name: name), flow: slug)
         known[slug] = Flow(slug: slug, name: name)
         refresh()
@@ -756,10 +765,12 @@ package actor FileFlowStore: FlowStore {
         refresh()
     }
 
-    package func duplicateFlow(_ flow: String, named name: String) throws(FlowStoreError) -> String {
+    package func duplicateFlow(_ flow: String, named name: String, avoiding reserved: Set<String>)
+        throws(FlowStoreError) -> String
+    {
         let source = try existingFlow(flow)
         let name = try validName(name)
-        let slug = FlowSlug.make(from: name, taken: takenSlugs(), fallback: "flow")
+        let slug = FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow")
         let approvals = loadedApprovals()
         for line in source.lines {
             // Copying keeps the exact approved texts, so the copy runs only what the user allowed;

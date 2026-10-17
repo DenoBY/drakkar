@@ -50,6 +50,7 @@ package final class WindowModel: Identifiable {
 @Observable
 package final class AppStore {
     package internal(set) var settings = Settings()
+    @ObservationIgnored private var settingsEchoes = SettingsEchoes()
     package internal(set) var windows: [WindowModel] = []
     /// Projects listed on Welcome, newest first.
     package internal(set) var knownProjects: [Project] = []
@@ -487,6 +488,7 @@ package final class AppStore {
     /// Saves new settings; listeners, this store included, get them through the settings stream.
     package func saveSettings(_ updated: Settings) async {
         settings = updated
+        settingsEchoes.saved(updated)
         do {
             try await services.settings.save(updated)
         } catch {
@@ -810,6 +812,7 @@ package final class AppStore {
             Task { [weak self] in
                 for await settings in await store.changes() {
                     guard let self else { return }
+                    guard self.settingsEchoes.shouldApply(settings) else { continue }
                     let fetchChanged = settings.fetchIntervalMinutes != self.settings.fetchIntervalMinutes
                     let flowChanged = settings.defaultFlow != self.settings.defaultFlow
                     self.settings = settings
@@ -908,6 +911,11 @@ package final class AppStore {
     /// Roots of the projects whose preferences name the flow `slug`.
     func projectRoots(namingFlow slug: String) -> [URL] {
         preferences.filter { $0.flow == slug }.map(\.root)
+    }
+
+    /// The flow slugs Settings and project preferences name, whether or not a flow has them.
+    func namedFlowSlugs() -> Set<String> {
+        Set(preferences.compactMap(\.flow)).union([settings.defaultFlow])
     }
 
     /// Replaces what is kept about a project, for this and later launches.

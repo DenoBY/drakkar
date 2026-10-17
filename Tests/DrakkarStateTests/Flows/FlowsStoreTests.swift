@@ -158,8 +158,8 @@ final class FakeFlowStore: FlowStore, Sendable {
         try change(flow) { $0.lines.removeAll { $0.id == id } }
     }
 
-    func createFlow(named name: String) async throws(FlowStoreError) -> String {
-        let slug = FlowSlug.make(from: name, fallback: "flow")
+    func createFlow(named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError) -> String {
+        let slug = FlowSlug.make(from: name, taken: reserved, fallback: "flow")
         replace(state.withLock { $0.flows } + [Flow(slug: slug, name: name)])
         return slug
     }
@@ -168,9 +168,11 @@ final class FakeFlowStore: FlowStore, Sendable {
         try change(flow) { $0.name = name }
     }
 
-    func duplicateFlow(_ flow: String, named name: String) async throws(FlowStoreError) -> String {
+    func duplicateFlow(_ flow: String, named name: String, avoiding reserved: Set<String>)
+        async throws(FlowStoreError) -> String
+    {
         guard var copy = state.withLock({ $0.flow(flow) }) else { throw .noSuchFlow(flow) }
-        copy.slug = FlowSlug.make(from: name, fallback: "flow")
+        copy.slug = FlowSlug.make(from: name, taken: reserved, fallback: "flow")
         copy.name = name
         replace(state.withLock { $0.flows } + [copy])
         return copy.slug
@@ -294,6 +296,20 @@ struct FlowsStoreTests {
         await #expect(throws: FlowStoreError.noSuchFlow("x")) {
             try await Harness().store.flows.deleteLine("a", in: "x")
         }
+    }
+
+    @Test("A new flow never takes a slug a project or the default setting still names after its flow went")
+    func namedSlugsStayFree() async throws {
+        let harness = Harness(flowStore: FakeFlowStore(Self.flows))
+        _ = await harness.open()
+        let flows = harness.store.flows
+        flows.setFlow("strict", forProject: harness.root)
+        await flows.setDefaultFlow("gone")
+
+        #expect(try await flows.createFlow(named: "Strict") == "strict-2")
+        #expect(try await flows.duplicateFlow("work", named: "Gone") == "gone-2")
+        #expect(flows.assignedFlow(forProject: harness.root) == "strict")
+        #expect(try await flows.createFlow(named: "Fresh") == "fresh")
     }
 
     @Test("claude starts with the project's plugin folder; a change of flow relinks it")

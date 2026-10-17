@@ -306,8 +306,9 @@ package enum FlowPluginExport {
         }
         let roles = rolesOutside(flow)
         if !roles.isEmpty {
-            text += "\n\nChecks hand work to these roles, which are not part of this plugin; add them yourself as "
-            text += "agents of the same name:\n\n"
+            // The hand-off names `<slug>:<role>`, so only an agent of this plugin answers to it.
+            text += "\n\nChecks hand work to these roles, which are not part of this plugin; add each yourself as "
+            text += "`agents/<role>.md` in this folder, so it is `\(flow.slug):<role>`:\n\n"
             text += roles.map { "- \($0)" }.joined(separator: "\n")
         }
         return text + "\n"

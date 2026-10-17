@@ -350,6 +350,7 @@ package class ChromeButton: NSControl {
     }
 
     override package func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
         onPress?()
         return true
     }

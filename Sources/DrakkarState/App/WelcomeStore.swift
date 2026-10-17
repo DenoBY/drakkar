@@ -75,6 +75,9 @@ package final class WelcomeStore {
     package private(set) var hasScanned = false
     /// True when `claude` cannot be found.
     package private(set) var claudeMissing = false
+    /// True when the `claude` chosen in Settings or with Choose… is not a program, so the warning
+    /// does not send the user to `PATH`.
+    package private(set) var chosenClaudeIsWrong = false
     /// Text in the search field.
     package var query = ""
     /// A group being created, its name field shown in the list.
@@ -128,10 +131,12 @@ package final class WelcomeStore {
 
     /// Checks again whether `claude` can be found.
     package func checkClaude() async {
-        if case .missing = await app.locateClaude() {
+        if case .missing(let configured) = await app.locateClaude() {
             claudeMissing = true
+            chosenClaudeIsWrong = configured != nil
         } else {
             claudeMissing = false
+            chosenClaudeIsWrong = false
         }
     }
 
@@ -160,11 +165,27 @@ package final class WelcomeStore {
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
         guard app.folderExists(folder) else {
-            notice = "\(folder.lastPathComponent) is not on disk any more"
+            notice = Self.goneNotice(folder)
             return
         }
         let project = await app.open(folder)
         app.select(project)
+    }
+
+    /// The project at `folder` for its Workspace settings: the open one, else opened in a window.
+    ///
+    /// - Returns: `nil` when the folder is gone; the notice says so, as for Open.
+    package func projectForSettings(_ folder: URL) async -> ProjectStore? {
+        if let open = app.project(at: folder) { return open }
+        guard app.folderExists(folder) else {
+            notice = Self.goneNotice(folder)
+            return nil
+        }
+        return await app.open(folder)
+    }
+
+    private static func goneNotice(_ folder: URL) -> String {
+        "\(folder.lastPathComponent) is not on disk any more"
     }
 
     /// The UI showed the notice.
@@ -173,6 +194,11 @@ package final class WelcomeStore {
     }
 
     // MARK: - Rows
+
+    /// The projects filed in group `name`, the ones a search hides included.
+    package func projectCount(inGroup name: String) -> Int {
+        app.knownProjects.count { $0.group == name }
+    }
 
     /// The list top to bottom: groups with their projects, then the ungrouped projects.
     ///

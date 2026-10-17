@@ -71,6 +71,9 @@ package actor UserNotifier: Notifier {
     private var pending: [String: Int] = [:]
     /// Tabs → request identifiers posted for them in this run.
     private var identifiers: [String: Set<String>] = [:]
+    /// Tabs → how many times they were cleared, so a post still being added when its tab was
+    /// cleared takes its banner back.
+    private var clears: [String: Int] = [:]
     private var posts = 0
     private var listeners: [UUID: AsyncStream<Int>.Continuation] = [:]
     /// Plays the alert sound; the app layer supplies it, `UNNotificationSound` finds only bundled sounds.
@@ -109,6 +112,7 @@ package actor UserNotifier: Notifier {
 
     package func post(_ notification: AgentNotification) async {
         let identifier = Self.newIdentifier(of: notification.tabID)
+        let clearsBefore = clears[notification.tabID, default: 0]
         let request = UNNotificationRequest(
             identifier: identifier,
             content: Self.content(for: notification),
@@ -122,6 +126,13 @@ package actor UserNotifier: Notifier {
             )
             return
         }
+        // Re-check after await: the user may have looked at the tab meanwhile.
+        guard clears[notification.tabID, default: 0] == clearsBefore else {
+            let center = center()
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            return
+        }
         playSound()
         identifiers[notification.tabID, default: []].insert(identifier)
         posts += 1
@@ -130,8 +141,10 @@ package actor UserNotifier: Notifier {
     }
 
     package func clear(tabID: String) async {
-        let known = identifiers.removeValue(forKey: tabID) ?? []
         let delivered = await Self.deliveredIdentifiers()
+        // After the await: a post that ended meanwhile goes too, one still being added takes itself back.
+        clears[tabID, default: 0] += 1
+        let known = identifiers.removeValue(forKey: tabID) ?? []
         let all = known.union(delivered.filter { Self.tab(of: $0) == tabID })
         if !all.isEmpty {
             let center = center()

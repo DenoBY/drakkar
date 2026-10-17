@@ -21,7 +21,7 @@ extension SettingsModel {
         let name = flowsPage.newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != flow.name else { return }
         let flows = app.flows
-        performFlowChange("rename") { try await flows.renameFlow(slug, to: name) }
+        performFlowChange("rename", noteIn: slug) { try await flows.renameFlow(slug, to: name) }
     }
 
     /// Deletes flow `slug`; the default flow stays.
@@ -29,7 +29,7 @@ extension SettingsModel {
         let flows = app.flows
         guard slug != flows.defaultFlow?.slug else { return }
         let state = flowsPage
-        performFlowChange("delete") {
+        performFlowChange("delete", noteIn: slug) {
             try await flows.deleteFlow(slug)
             // Re-check after await: the page may have moved on to another flow.
             guard state.flow == slug else { return }
@@ -146,13 +146,26 @@ extension SettingsModel {
         }
     }
 
-    private func performFlowChange(_ action: String, _ work: @escaping () async throws -> Void) {
+    /// Runs a change of a whole flow; a failure says why in the note line under the head of flow
+    /// `slug`, as a failed export does.
+    ///
+    /// With no flow shown (`slug` is nil) there is no head to carry the note, so a failure is only
+    /// logged; New flow still has to work then, as it is the way out of an empty list.
+    func performFlowChange(_ action: String, noteIn slug: String?, _ work: @escaping () async throws -> Void) {
+        let state = flowsPage
         Task {
             do {
                 try await work()
+                if let note = state.importNote, note.flow == slug, note.isProblem { state.importNote = nil }
             } catch {
                 Self.flowsLog.error(
                     "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
+                )
+                guard let slug else { return }
+                state.importNote = .init(
+                    flow: slug,
+                    text: FlowsPage.importProblem(error, action: action),
+                    isProblem: true
                 )
             }
         }

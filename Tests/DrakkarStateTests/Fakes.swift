@@ -490,7 +490,9 @@ final class FakeLocator: ClaudeLocator, Sendable {
 
     func locate(configuredPath: String?) async -> ClaudeLocation {
         if let pause = pause.withLock({ $0 }) { await pause() }
-        return missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
+        // Like the real one, a path from Settings is the answer, found or not.
+        guard missing.withLock({ $0 }) else { return .found(URL(filePath: configuredPath ?? "/bin/claude")) }
+        return .notFound(configuredPath: configuredPath)
     }
 
     func forget() async {}

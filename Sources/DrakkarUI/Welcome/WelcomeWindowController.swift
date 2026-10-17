@@ -65,6 +65,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     package func present() {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        list.showLatest()
         Task { [welcome] in await welcome.refresh() }
     }
 
@@ -121,6 +122,10 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
 
     package func windowDidExitFullScreen(_ notification: Notification) {
         titleBar.positionTrafficLights()
+    }
+
+    package func windowDidChangeOcclusionState(_ notification: Notification) {
+        list.showLatest()
     }
 }
 

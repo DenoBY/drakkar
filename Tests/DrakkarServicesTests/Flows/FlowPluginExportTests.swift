@@ -172,7 +172,9 @@ struct FlowPluginExportTests {
         let readme = try #require(files["README.md"])
         let origin = "made from the set \u{201C}Checking\u{201D} of the Drakkar flow \u{201C}Strict review\u{201D}"
         #expect(readme.contains(origin))
-        let roles = "not part of this plugin; add them yourself as agents of the same name:\n\n- reviewer\n"
+        let roles =
+            "not part of this plugin; add each yourself as `agents/<role>.md` in this folder, so it is "
+            + "`checking:<role>`:\n\n- reviewer\n"
         #expect(readme.contains(roles))
         #expect(!readme.contains("team-conventions"))
 
