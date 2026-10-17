@@ -46,7 +46,7 @@ enum FlowsSettingsMetrics {
     static let fieldLabelWidth: CGFloat = 96
     static let selectWidth: CGFloat = 220
     /// The list of a tool check's When, wide enough for what each choice means.
-    static let whenListWidth: CGFloat = 300
+    static let whenListWidth: CGFloat = 350
     /// Between the fields of an open line; the line between its two groups has as much again
     /// around it less this.
     static let fieldGap: CGFloat = DesignTokens.Space.s8
