@@ -401,6 +401,51 @@ struct FlowStoreApprovalTests {
         await recorder.stop()
     }
 
+    @Test("A version brought back from History, saved without Allow, runs only if that exact text was allowed")
+    func restoredVersion() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .agent(.claude))
+        var mine = tests
+        mine.kind = .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test --quiet")))
+        try await fixture.store.saveLine(mine, in: "default", approvedByUser: true)
+        #expect(await fixture.store.load().awaitingApproval.isEmpty)
+
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: false)
+        let restored = await fixture.store.load()
+        #expect(restored.isAwaitingApproval("tests-pass", in: "default"))
+        #expect(restored.changedBy[FlowLineRef(flow: "default", line: "tests-pass")] == "claude")
+
+        try await fixture.store.saveLine(mine, in: "default", approvedByUser: false)
+        #expect(await fixture.store.load().awaitingApproval.isEmpty)
+    }
+
+    @Test("A command turned on by hand while Drakkar was not running waits for Allow at the next launch")
+    func turnedOnWhileClosed() async throws {
+        let fixture = try Fixture()
+        var off = tests
+        off.enabled = false
+        try await fixture.store.saveLine(off, in: "default", approvedByUser: true)
+        let folder = AppSupportFolder(url: fixture.temp.url)
+        #expect(await FileFlowStore(folder: folder, watcher: FakeFileWatcher()).load().awaitingApproval.isEmpty)
+
+        var on = off
+        on.enabled = true
+        try fixture.temp.write(FlowFile.serialize(on), to: "flows/default/tests-pass.md")
+        let snapshot = await FileFlowStore(folder: folder, watcher: FakeFileWatcher()).load()
+        #expect(snapshot.isAwaitingApproval("tests-pass", in: "default"))
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "tests-pass")] == "outside")
+    }
+
+    @Test("Without a record of what worked, as on the first launch that keeps one, the flows on disk keep their Allow")
+    func noActivityRecord() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveLine(tests, in: "default", approvedByUser: true)
+        try FileManager.default.removeItem(at: fixture.temp.url.appending(path: FlowActivity.fileName))
+        let folder = AppSupportFolder(url: fixture.temp.url)
+        #expect(await FileFlowStore(folder: folder, watcher: FakeFileWatcher()).load().awaitingApproval.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: fixture.temp.url.appending(path: FlowActivity.fileName).path))
+    }
+
     @Test("A flow whose flow.json is broken is not changed until it is fixed")
     func brokenManifest() async throws {
         let fixture = try Fixture()

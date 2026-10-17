@@ -10,6 +10,8 @@ struct FlowLineActions {
     var remove: (FlowLine) -> Void
     /// Saves the line as it was when opened; the flag says whether it was waiting for Allow then.
     var revert: (FlowLine, Bool) -> Void
+    /// Saves an earlier version from History, never allowing it to run.
+    var restore: (FlowLine) -> Void
 }
 
 /// A line of a flow: its switch, its name with its About under it, and a note; a click opens it in
@@ -75,14 +77,16 @@ struct FlowLineRow: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(height: FlowsSettingsMetrics.nameLineHeight)
-                        // The open line shows its About in its field instead.
+                        // The open line shows its About in its field instead. A waiting line shows
+                        // all it runs, every line: the row's Allow approves all of it.
                         if !isOpen, !about.isEmpty {
                             Text(about)
                                 .font(fonts.small)
                                 .foregroundStyle(Theme.Color.textMuted.color)
-                                .lineLimit(1)
+                                .lineLimit(isWaiting ? nil : 1)
                                 .truncationMode(.tail)
-                                .frame(height: FlowsSettingsMetrics.aboutLineHeight)
+                                .fixedSize(horizontal: false, vertical: isWaiting)
+                                .frame(height: isWaiting ? nil : FlowsSettingsMetrics.aboutLineHeight)
                                 .help(about)
                         }
                     }
@@ -121,6 +125,7 @@ struct FlowLineRow: View {
                     wasWaiting: isWaiting,
                     save: actions.save,
                     revert: actions.revert,
+                    restore: actions.restore,
                     remove: { actions.remove(line) }
                 )
             }
@@ -169,6 +174,7 @@ private struct FlowLineEditor: View {
     var leading: CGFloat
     var save: (FlowLine) -> Void
     var revert: (FlowLine, Bool) -> Void
+    var restore: (FlowLine) -> Void
     var remove: () -> Void
     /// The line as last saved from here: a second change made before the flow reloads builds on it.
     @State private var current: FlowLine
@@ -189,6 +195,7 @@ private struct FlowLineEditor: View {
         wasWaiting: Bool,
         save: @escaping (FlowLine) -> Void,
         revert: @escaping (FlowLine, Bool) -> Void,
+        restore: @escaping (FlowLine) -> Void,
         remove: @escaping () -> Void
     ) {
         self.model = model
@@ -197,6 +204,7 @@ private struct FlowLineEditor: View {
         self.leading = leading
         self.save = save
         self.revert = revert
+        self.restore = restore
         self.remove = remove
         _current = State(initialValue: line)
         _opened = State(initialValue: line)
@@ -690,7 +698,7 @@ private struct FlowLineEditor: View {
                 .settingsButtonStyle()
                 .help("Earlier versions of this line; one brings it back")
                 .settingsMenu(isOpen: model.openMenu == Menu.history, below: FlowsSettingsMetrics.actionHeight) {
-                    SettingsMenu(items: historyItems, width: FlowsSettingsMetrics.historyWidth, pick: restore)
+                    SettingsMenu(items: historyItems, width: FlowsSettingsMetrics.historyWidth, pick: restoreVersion)
                 }
             }
             Spacer(minLength: 0)
@@ -771,14 +779,14 @@ private struct FlowLineEditor: View {
             }
     }
 
-    private func restore(_ id: String) {
+    private func restoreVersion(_ id: String) {
         model.openMenu = nil
         guard let index = Int(id), state.history.indices.contains(index), var old = state.history[index].line else {
             return
         }
         old.id = current.id
         replace(with: old)
-        save(old)
+        restore(old)
     }
 
     /// Shows `line` in fresh fields, so text still in an old field cannot be saved over it.

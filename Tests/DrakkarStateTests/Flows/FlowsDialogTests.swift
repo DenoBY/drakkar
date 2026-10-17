@@ -29,7 +29,7 @@ struct FlowsDialogTests {
         page.deletingSet = FlowSetRef(flow: "work", set: "planning")
         page.deletingFlow = "old"
         let question = FlowPluginQuestion(flow: "work", stage: Self.stage)
-        page.pluginQuestion = question
+        page.ask(question)
 
         #expect(page.pendingDialog == .allow(question))
         page.close(.allow(question))
@@ -51,10 +51,28 @@ struct FlowsDialogTests {
         let shown = page.pendingDialog
         #expect(shown == .rename("work"))
         let question = FlowPluginQuestion(flow: "work", stage: Self.stage)
-        page.pluginQuestion = question
+        page.ask(question)
         page.close(.rename("work"))
         #expect(page.renamingFlow == nil)
         #expect(page.pendingDialog == .allow(question))
+    }
+
+    @Test("A second Allow question waits behind the first instead of replacing it")
+    func questionsQueue() {
+        let page = FlowsPageState()
+        page.renamingFlow = "work"
+        var second = Self.stage
+        second.id = ".stage-2"
+        let first = FlowPluginQuestion(flow: "work", stage: Self.stage)
+        let next = FlowPluginQuestion(flow: "other", stage: second)
+        page.ask(first)
+        page.ask(next)
+        page.ask(first)
+        #expect(page.pendingDialog == .allow(first))
+        page.close(.allow(first))
+        #expect(page.pendingDialog == .allow(next))
+        page.close(.allow(next))
+        #expect(page.pendingDialog == .rename("work"))
     }
 
     @Test("Closing a dialog leaves one of its kind asked for another flow since")

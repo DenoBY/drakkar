@@ -151,3 +151,11 @@ func byAgentFit() {
     #expect(!ByAgentFit.keeps(name: 80, others: 30, byAgent: 60, available: 169))
     #expect(!ByAgentFit.keeps(name: 80, others: 0, byAgent: 60, available: 100))
 }
+
+@Test("A flow notice title is measured: a usual one fits uncut, a wide one does not")
+@MainActor
+func noticeTitleFits() {
+    #expect(NoticeView.titleFits("claude added a check · swift test"))
+    #expect(NoticeView.titleFits("claude turned on a check · make lint"))
+    #expect(!NoticeView.titleFits("claude added a check · " + String(repeating: "W", count: 30)))
+}

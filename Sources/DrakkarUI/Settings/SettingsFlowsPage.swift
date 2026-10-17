@@ -313,7 +313,7 @@ private struct FlowDetail: View {
     }
 
     private var lineActions: FlowLineActions {
-        FlowLineActions(save: save, allow: allow, remove: remove, revert: revert)
+        FlowLineActions(save: save, allow: allow, remove: remove, revert: revert, restore: restore)
     }
 
     /// SETS: the sets, then the imported plugins, in one box.
@@ -820,11 +820,16 @@ private struct FlowDetail: View {
     /// Saves `line` from the page; a new line gets its file name from its title first.
     ///
     /// Only a change of what the line runs allows it to run: a line waiting for Allow stays waiting
-    /// when its name, switch or time limit changes.
+    /// when its name, switch, time limit or trigger changes; see `FlowsPage.approves`.
     private func save(_ line: FlowLine) {
         let flow = flow
         guard let line = state.lineToSave(line, in: flow) else { return }
-        let approves = FlowsPage.approves(line, replacing: flow.line(line.id), inFlow: flow.slug)
+        let approves = FlowsPage.approves(
+            line,
+            replacing: flow.line(line.id),
+            inFlow: flow.slug,
+            wasWaiting: flows.isAwaitingApproval(line.id, in: flow.slug)
+        )
         change("save", line: line.id) { [flows] in
             try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
         }
@@ -845,11 +850,23 @@ private struct FlowDetail: View {
         }
     }
 
+    /// Saves an earlier version from History, never allowing it.
+    ///
+    /// The History menu shows one line of it, so a text the user did not allow before waits for
+    /// Allow, which shows all of it.
+    private func restore(_ line: FlowLine) {
+        let flow = flow
+        guard let line = state.lineToSave(line, in: flow) else { return }
+        change("save", line: line.id) { [flows] in
+            try await flows.saveLine(line, in: flow.slug, approvedByUser: false)
+        }
+    }
+
     private func allow(_ line: FlowLine) {
         if case .plugin = line.kind {
             // A plugin is allowed after the question that shows what it runs.
             if let plugin = flows.pluginStatuses(of: flow)[line.id]?.plugin {
-                state.pluginQuestion = FlowPluginQuestion(flow: flow.slug, plugin: plugin)
+                model.allowPlugin(plugin, in: flow.slug)
             }
             return
         }

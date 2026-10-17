@@ -371,7 +371,7 @@ final class AppScreensHarness {
                 guard let flow = flows.flow("strict-review"),
                     let plugin = flows.pluginStatuses(of: flow)["team"]?.plugin
                 else { return }
-                model.flowsPage.pluginQuestion = FlowPluginQuestion(flow: flow.slug, plugin: plugin)
+                model.flowsPage.ask(FlowPluginQuestion(flow: flow.slug, plugin: plugin))
             }
         default:
             break

@@ -126,6 +126,12 @@ package struct ClaudeHomeItem: Sendable, Hashable, Identifiable {
 /// else is kept as text.
 struct Frontmatter {
     private(set) var keys: [String] = []
+    /// False when a line is not one this reader understands.
+    ///
+    /// Such a line is neither `key: value` at its start nor inside the block of the key above it:
+    /// `? key`, an indented first line, a line break YAML sees and this reader does not. What YAML
+    /// makes of it is unknown, so a check of what the header runs fails closed.
+    private(set) var isPlain = true
     private var values: [String: String] = [:]
     private var lists: [String: [String]] = [:]
 
@@ -146,34 +152,75 @@ struct Frontmatter {
         for line in lines {
             let indented = line.first?.isWhitespace == true
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            // A lone CR or U+2028 starts a line for YAML, not here.
+            if line.contains(where: \.isNewline) { header.isPlain = false }
             if let key = current, indented || trimmed.isEmpty {
-                if trimmed.hasPrefix("- "), block == nil {
-                    header.lists[key, default: []].append(unquoted(String(trimmed.dropFirst(2))))
-                } else if block != nil {
-                    block?.append(trimmed)
-                    header.values[key] = block?.joined(separator: "\n").trimmingCharacters(in: .newlines)
-                }
+                header.add(trimmed, inside: key, block: &block)
                 continue
             }
+            guard !trimmed.isEmpty else { continue }
             block = nil
-            guard let colon = line.firstIndex(of: ":") else {
-                current = nil
+            guard !indented else {
+                header.isPlain = false
                 continue
             }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard !key.isEmpty, !header.keys.contains(key) else { continue }
-            header.keys.append(key)
-            current = key
-            if value == "|" || value == ">" || value == "|-" || value == ">-" {
-                block = []
-            } else if value.hasPrefix("["), value.hasSuffix("]") {
-                header.lists[key] = items(String(value.dropFirst().dropLast()))
-            } else if !value.isEmpty {
-                header.values[key] = unquoted(value)
+            if trimmed.hasPrefix("#") { continue }
+            // A list right under its key, not indented: `allowed-tools:` then `- Bash(git:*)`.
+            if trimmed == "-" || trimmed.hasPrefix("- ") {
+                header.addItem(trimmed, to: current)
+                continue
             }
+            current = header.addKey(line, block: &block)
         }
         return header
+    }
+
+    /// Adds an indented or empty line under `key`: a `- item`, or a line of its `|` / `>` block.
+    private mutating func add(_ trimmed: String, inside key: String, block: inout [String]?) {
+        if trimmed.hasPrefix("- "), block == nil {
+            lists[key, default: []].append(Self.unquoted(String(trimmed.dropFirst(2))))
+        } else if block != nil {
+            block?.append(trimmed)
+            values[key] = block?.joined(separator: "\n").trimmingCharacters(in: .newlines)
+        }
+    }
+
+    /// Adds the `- item` at the start of a line to the list of `key`; with no key above, the header
+    /// is not plain.
+    private mutating func addItem(_ trimmed: String, to key: String?) {
+        guard let key else {
+            isPlain = false
+            return
+        }
+        lists[key, default: []].append(Self.unquoted(String(trimmed.dropFirst(2))))
+    }
+
+    /// Reads `line` as `key: value` and returns the key; `nil`, the header no longer plain, for a
+    /// line that is not one. `block` starts for a `|` or `>` value.
+    private mutating func addKey(_ line: String, block: inout [String]?) -> String? {
+        guard let colon = line.firstIndex(of: ":"), Self.isKey(line[..<colon]),
+            line.index(after: colon) == line.endIndex || line[line.index(after: colon)].isWhitespace
+        else {
+            isPlain = false
+            return nil
+        }
+        let key = String(line[..<colon])
+        let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        guard !keys.contains(key) else { return key }
+        keys.append(key)
+        if value == "|" || value == ">" || value == "|-" || value == ">-" {
+            block = []
+        } else if value.hasPrefix("["), value.hasSuffix("]") {
+            lists[key] = Self.items(String(value.dropFirst().dropLast()))
+        } else if !value.isEmpty {
+            values[key] = Self.unquoted(value)
+        }
+        return key
+    }
+
+    /// Whether `text` is a plain key: letters, digits, `_` and `-`.
+    private static func isKey(_ text: Substring) -> Bool {
+        !text.isEmpty && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
     }
 
     /// The value of `key`, `nil` when missing or empty.

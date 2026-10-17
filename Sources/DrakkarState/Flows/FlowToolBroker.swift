@@ -173,11 +173,12 @@ final class FlowToolBroker {
         let waiting = flows.isAwaitingApproval(id, in: flow.slug)
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing, written: line), by: caller.agent)
         let title = FlowChangeText.lineTitle(line, previous: existing, agent: caller.agent)
-        notify(title, flow: flow, line: id, allowing: waiting ? line : nil, undo: undo, for: caller)
+        let allowing = waiting && FlowChangeText.showsAllItRuns(line, title: title) ? line : nil
+        notify(title, flow: flow, line: id, allowing: allowing, undo: undo, for: caller)
         let note =
             waiting
             ? "Saved, but it runs a command, so it waits for the user's Allow in Drakkar and does not run until then. "
-                + "Tell the user to click Allow on the notice or in Settings › Flows."
+                + "Tell the user to click Allow \(allowing == nil ? "" : "on the notice or ")in Settings › Flows."
             : "Saved. Sessions in projects on this flow follow it; Always rules from their next start."
         let json: LSPAny = [
             "flow": .string(flow.slug),
@@ -431,6 +432,27 @@ enum FlowChangeText {
     static func title(_ agent: AgentKind, _ verb: String, line: FlowLine) -> String {
         "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line))"
     }
+
+    /// Whether `title` shows all that an Allow of `line` approves, so its notice may offer Allow.
+    ///
+    /// Only a command on each message qualifies: its approval is the command alone, while a check's
+    /// also holds its When, Tools, condition or role, which the title does not show. The command must
+    /// be plain printable ASCII — no line break of any kind, no invisible or bidirectional character —
+    /// and the title short enough never to be cut. Anything else is allowed in Settings › Flows, which
+    /// shows all of it.
+    static func showsAllItRuns(_ line: FlowLine, title: String) -> Bool {
+        guard case .messageCommand(let command) = line.kind else { return false }
+        let text = command.command.trimmingCharacters(in: .whitespaces)
+        return !text.isEmpty && text.unicodeScalars.allSatisfy { (0x20...0x7E).contains($0.value) }
+            && title.count <= noticeTitleLimit
+    }
+
+    /// The longest notice title that offers Allow, in characters.
+    ///
+    /// The title line is 276 pt of 13-point medium text; ASCII command text averages under 7 pt a
+    /// character, so 38 usually fit. Wide letters (`mmm`, `WWW`) may not: the window measures the
+    /// title too and leaves Allow out of one that would be cut (`NoticeView.titleFits`).
+    static let noticeTitleLimit = 38
 
     /// The line's title, or its id without one.
     static func name(of line: FlowLine) -> String {

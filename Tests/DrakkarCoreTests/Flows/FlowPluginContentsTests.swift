@@ -46,6 +46,63 @@ struct FlowPluginContentsTests {
         }
     }
 
+    @Test("A header that runs or allows something, or that Drakkar does not know, makes a file run")
+    func runningHeaders() {
+        #expect(FlowPluginContents.runs(markdown: "---\nname: a\ndescription: b\nmodel: opus\n---\nText.") == nil)
+        #expect(FlowPluginContents.runs(markdown: "---\nallowed-tools: Bash\n---\nx") == "allowed-tools: Bash")
+        #expect(
+            FlowPluginContents.runs(markdown: "---\nname: a\nhooks:\n  Stop:\n    - x\n---\nx")
+                == "hooks in its header"
+        )
+        #expect(FlowPluginContents.runs(markdown: "---\nmcpServers: [db]\n---\nx") == "mcpServers in its header")
+        #expect(
+            FlowPluginContents.runs(markdown: "---\nsomething-new: yes\n---\nx") == "unknown header key something-new"
+        )
+        #expect(FlowPluginContents.runs(markdown: "---\nauthor: me\ntags: [a, b]\n---\nx") == nil)
+        #expect(
+            FlowPluginContents.runs(markdown: "---\nallowed-tools:\n- Bash(git:*)\n---\nx")
+                == "allowed-tools: Bash(git:*)"
+        )
+        #expect(FlowPluginContents.runs(markdown: "---\nname: a\ntools:\n- Read\n---\nx") == nil)
+    }
+
+    @Test("A header this reader does not understand counts as running something")
+    func unreadableHeaders() {
+        let odd = [
+            "---\n? hooks\n: x\n---\nx",
+            "---\n  hooks: x\nname: a\n---\nx",
+            "---\nname: a\rhooks: x\n---\nx",
+            "---\nname: a\u{2028}hooks: x\n---\nx",
+            "---\n\"hooks\": x\n---\nx",
+            "---\nname:hooks\n---\nx",
+            "---\n- a\n---\nx",
+            "---\nname: a\njust words\n---\nx",
+        ]
+        for text in odd {
+            #expect(
+                FlowPluginContents.runs(markdown: text) == "a header Drakkar cannot read",
+                "\(text.debugDescription)"
+            )
+        }
+        #expect(
+            FlowPluginContents.runs(markdown: "---\n# a comment\nname: a\n\ndescription: |\n  b\n  c\n---\nx") == nil
+        )
+        #expect(FlowPluginContents.runs(markdown: "Run !`date`") == "runs !`date`")
+    }
+
+    @Test("plugin.json paths of commands, agents and skills: inside the plugin, else unread")
+    func componentPaths() {
+        func paths(_ json: String) -> [String]? {
+            FlowPluginContents.componentPaths("commands", inManifest: Data(json.utf8))
+        }
+        #expect(paths(#"{"name": "x"}"#) == [])
+        #expect(paths(#"{"commands": "./extra/"}"#) == ["extra"])
+        #expect(paths(#"{"commands": ["./a.md", "b/", "."]}"#) == ["a.md", "b", ""])
+        #expect(paths(#"{"commands": "../x"}"#) == nil)
+        #expect(paths(#"{"commands": "/tmp/x"}"#) == nil)
+        #expect(paths(#"{"commands": {"a": {"source": "./a.md"}}}"#) == nil)
+    }
+
     @Test("A skill or agent is named by its header, else by its file; a missing description is empty")
     func items() {
         #expect(

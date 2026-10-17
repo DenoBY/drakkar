@@ -41,7 +41,8 @@ final class FlowNoticeStack {
 
     private func makeView(_ notice: FlowNotice) -> NoticeView {
         var links: [NoticeLink] = []
-        if notice.awaitsAllow {
+        // Allow approves the command the title shows, so the title must show it uncut.
+        if notice.awaitsAllow, NoticeView.titleFits(notice.title) {
             let tip = "Turns it on: Drakkar will run this command in every project with this flow"
             links.append(
                 NoticeLink("Allow", toolTip: tip) { [weak flows] in

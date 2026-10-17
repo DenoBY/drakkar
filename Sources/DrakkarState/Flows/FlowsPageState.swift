@@ -102,8 +102,9 @@ package final class FlowsPageState {
     package var problem: FlowProblem?
     /// The tab Edit with the agent opened, for the line under the flow's head.
     package var agentOpened: AgentTab?
-    /// A plugin that runs something, shown with what it runs until the user allows it or not.
-    package var pluginQuestion: FlowPluginQuestion?
+    /// Plugins that run something, each shown with what it runs until the user allows it or not,
+    /// in the order they were asked about.
+    package private(set) var pluginQuestions: [FlowPluginQuestion] = []
     /// The flow Import › Claude plugin from git… asks a repository for, by slug.
     package var gitImportFlow: String?
     package var gitSource = ""
@@ -189,10 +190,10 @@ package final class FlowsPageState {
 
     // MARK: - Dialogs
 
-    /// The dialog to show next, one at a time: the Allow question first, as it arrives on its own
+    /// The dialog to show next, one at a time: the Allow questions first, as they arrive on their own
     /// after a clone; then Delete flow, Delete set, Rename, Import from git.
     package var pendingDialog: FlowsDialog? {
-        if let pluginQuestion { return .allow(pluginQuestion) }
+        if let question = pluginQuestions.first { return .allow(question) }
         if let deletingFlow { return .deleteFlow(deletingFlow) }
         if let deletingSet { return .deleteSet(deletingSet) }
         if let renamingFlow { return .rename(renamingFlow) }
@@ -200,10 +201,20 @@ package final class FlowsPageState {
         return nil
     }
 
+    /// Asks `question` after the questions asked before it, so none of them is lost; a question about
+    /// the same plugin or copy takes the place of the one not answered yet.
+    package func ask(_ question: FlowPluginQuestion) {
+        if let index = pluginQuestions.firstIndex(where: { $0.id == question.id }) {
+            pluginQuestions[index] = question
+        } else {
+            pluginQuestions.append(question)
+        }
+    }
+
     /// Takes `dialog` down as it is answered; a dialog of the same kind asked since stays.
     package func close(_ dialog: FlowsDialog) {
         switch dialog {
-        case .allow(let question) where pluginQuestion == question: pluginQuestion = nil
+        case .allow(let question): pluginQuestions.removeAll { $0 == question }
         case .deleteFlow(let flow) where deletingFlow == flow: deletingFlow = nil
         case .deleteSet(let set) where deletingSet == set: deletingSet = nil
         case .rename(let flow) where renamingFlow == flow: renamingFlow = nil

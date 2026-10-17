@@ -137,13 +137,31 @@ package protocol GitClient: Sendable {
     /// Fetches all remotes and prunes deleted remote branches.
     func fetch(in repository: URL) async throws
 
-    /// Clones the latest commit of `url` into `folder`, which must not exist yet; no submodules.
+    /// Clones the latest commit of `url` into `folder`, which must not exist yet, writing no files
+    /// of it yet (`--no-checkout`); no submodules.
     ///
     /// - Parameters:
     ///   - url: The repository; it is passed after `--`, so it is never read as an option.
-    ///   - folder: The new working copy.
+    ///   - folder: The new clone.
     /// - Throws: `GitError`.
-    func clone(_ url: String, into folder: URL) async throws
+    func cloneWithoutCheckout(_ url: String, into folder: URL) async throws
+
+    /// How much the tree of `HEAD` in `repository` holds, read before its files are written.
+    ///
+    /// Git's listing is read as it comes and stopped as soon as it passes `limit`, so a tree of
+    /// billions of entries costs no more than `limit` does.
+    ///
+    /// - Parameters:
+    ///   - repository: The clone.
+    ///   - limit: Where counting stops.
+    /// - Returns: The size, or the first size past `limit`.
+    /// - Throws: `GitError`.
+    func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize
+
+    /// Writes the files of `HEAD` into a clone made without them.
+    ///
+    /// - Throws: `GitError`.
+    func checkoutHead(in repository: URL) async throws
 
     /// Brings a remote branch into the current branch; uncommitted changes are stashed and put back.
     ///

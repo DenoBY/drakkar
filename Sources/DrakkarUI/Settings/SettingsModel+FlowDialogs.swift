@@ -69,6 +69,25 @@ extension SettingsModel {
         stagePlugin(in: slug) { try await flows.stagePlugin(git: source) }
     }
 
+    /// Asks Allow for the imported plugin `plugin` of flow `slug`.
+    ///
+    /// One with a link out of its copy never loads as it is: it is copied again with what the link
+    /// leads to, and the question shows and Allow commits that copy, as for an import.
+    func allowPlugin(_ plugin: ImportedFlowPlugin, in slug: String) {
+        guard plugin.contents != plugin.contents.withoutLinkNotes else {
+            flowsPage.ask(FlowPluginQuestion(flow: slug, plugin: plugin))
+            return
+        }
+        let flows = app.flows
+        stagePlugin(in: slug) { try await flows.stageCopy(of: plugin.slug) }
+    }
+
+    /// `Added <name>.` for a plugin flow `slug` does not have yet; `nil` for one it has, allowed again.
+    private func addedNote(_ stage: FlowPluginStage, to slug: String) -> FlowsPageState.ImportNote? {
+        let has = app.flows.flow(slug)?.lines.contains { $0.kind == .plugin(name: stage.slug) } ?? false
+        return has ? nil : .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)
+    }
+
     /// Stages a plugin, then adds it to flow `slug`, or first asks Allow when it runs something.
     ///
     /// The question arrives after the copy is made, also when Settings shows another page or is
@@ -81,10 +100,11 @@ extension SettingsModel {
                 let stage = try await work()
                 if stage.contents.needsAllow {
                     state.importNote = nil
-                    state.pluginQuestion = FlowPluginQuestion(flow: slug, stage: stage)
+                    state.ask(FlowPluginQuestion(flow: slug, stage: stage))
                 } else {
+                    let note = addedNote(stage, to: slug)
                     try await flows.addPlugin(stage, to: slug, allowing: false)
-                    state.importNote = .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)
+                    state.importNote = note
                 }
             } catch {
                 Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
@@ -108,12 +128,9 @@ extension SettingsModel {
                         await flows.discardPlugin(stage)
                         return
                     }
+                    let note = addedNote(stage, to: question.flow)
                     try await flows.addPlugin(stage, to: question.flow, allowing: true)
-                    state.importNote = .init(
-                        flow: question.flow,
-                        text: "Added \(stage.contents.name).",
-                        isProblem: false
-                    )
+                    state.importNote = note
                 } else if let plugin = question.plugin, allowing {
                     try await flows.allowPlugin(plugin)
                 }

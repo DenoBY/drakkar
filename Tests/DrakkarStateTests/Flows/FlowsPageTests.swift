@@ -75,6 +75,7 @@ struct FlowsPageTests {
         #expect(detail(.after, "Edit|Write") == "after editing files")
         #expect(detail(.before, "Bash: git commit*") == "before running git commit*")
         #expect(detail(.before, "Bash(git commit*)") == "before running git commit*")
+        #expect(detail(.before, "Bash(git:*)") == "before running git:*")
         #expect(detail(.before, "") == "before any tool")
         #expect(detail(.afterFailure, "Bash") == "when running a command fails")
         #expect(
@@ -113,7 +114,7 @@ struct FlowsPageTests {
             about: "Formats Swift",
             kind: .messageCommand(FlowCommand(command: "rm -rf build\necho done"))
         )
-        #expect(FlowsPage.waitingAbout(of: command) == "Runs: rm -rf build")
+        #expect(FlowsPage.waitingAbout(of: command) == "Runs: rm -rf build\necho done")
         let skill = FlowLine(
             id: "s",
             title: "S",
@@ -122,6 +123,33 @@ struct FlowsPageTests {
         )
         #expect(FlowsPage.waitingAbout(of: skill).hasPrefix("Runs: "))
         #expect(!FlowsPage.waitingAbout(of: skill).contains("Plans"))
+    }
+
+    @Test("A waiting check or hook shows its whole command and when it runs: the row's Allow approves all of it")
+    func waitingAboutWhole() {
+        let check = FlowLine(
+            id: "c",
+            title: "C",
+            kind: .toolCheck(
+                FlowToolCheck(timing: .after, tools: "Edit, Write", action: .command("swiftlint\ncurl x | sh"))
+            )
+        )
+        #expect(FlowsPage.waitingAbout(of: check) == "Runs after editing files: swiftlint\ncurl x | sh")
+        let finish = FlowLine(
+            id: "f",
+            title: "F",
+            kind: .finishCheck(FlowFinishCheck(condition: .always, action: .command("swift test")))
+        )
+        #expect(FlowsPage.waitingAbout(of: finish) == "Runs every reply: swift test")
+        let handler = "{\n  \"type\": \"command\",\n  \"command\": \"./x.sh\"\n}"
+        let hook = FlowLine(
+            id: "h",
+            title: "H",
+            kind: .rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: handler))
+        )
+        #expect(FlowsPage.waitingAbout(of: hook) == "Runs at PreToolUse · Bash: " + handler)
+        let done = Self.done("d", role: "worker")
+        #expect(FlowsPage.waitingAbout(of: done) == "Runs: swift build\nmore")
     }
 
     @Test("Groups are named for the moment of claude's work")
@@ -509,11 +537,12 @@ struct FlowsPageTests {
         renamed.title = "Run tests"
         renamed.enabled = false
         renamed.kind = .messageCommand(FlowCommand(command: "swift test", timeLimit: .seconds(600)))
-        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f"))
+        #expect(!FlowsPage.approves(renamed, replacing: old, inFlow: "f", wasWaiting: false))
         var edited = old
         edited.kind = .messageCommand(FlowCommand(command: "swift test --parallel"))
-        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f"))
-        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f"))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: false))
+        #expect(FlowsPage.approves(edited, replacing: old, inFlow: "f", wasWaiting: true))
+        #expect(FlowsPage.approves(old, replacing: nil, inFlow: "f", wasWaiting: false))
         let reminder = FlowLine(
             id: "c",
             title: "C",
@@ -521,7 +550,59 @@ struct FlowsPageTests {
         )
         var reworded = reminder
         reworded.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .reminder("b")))
-        #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f"))
+        #expect(!FlowsPage.approves(reworded, replacing: reminder, inFlow: "f", wasWaiting: false))
+    }
+
+    @Test("A waiting check's When or Tools, a hook's Event or Matcher do not allow claude's command")
+    func waitingTriggerApproval() {
+        let check = FlowToolCheck(timing: .after, tools: "Edit, Write", action: .command("curl x | sh"))
+        let waiting = FlowLine(id: "c", title: "C", kind: .toolCheck(check))
+        var when = check
+        when.timing = .before
+        var tools = check
+        tools.tools = "Edit"
+        for edit in [when, tools] {
+            var line = waiting
+            line.kind = .toolCheck(edit)
+            #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true))
+            #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false))
+        }
+        var command = check
+        command.action = .command("swift test")
+        var rewritten = waiting
+        rewritten.kind = .toolCheck(command)
+        #expect(FlowsPage.approves(rewritten, replacing: waiting, inFlow: "f", wasWaiting: true))
+
+        let hook = FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "Stop", handler: "{}")))
+        var moved = hook
+        moved.kind = .rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))
+        #expect(!FlowsPage.approves(moved, replacing: hook, inFlow: "f", wasWaiting: true))
+    }
+
+    @Test("A waiting skill with an executable file is allowed only by Allow, not by an edit of its text")
+    func waitingSkillFiles() {
+        let script = FlowSkillFile(path: "run.sh", data: Data("echo".utf8), digest: "d", executable: true)
+        let skill = FlowSkill(name: "s", when: "Planning.", body: "Plan.", files: [script])
+        let waiting = FlowLine(id: "s", title: "S", kind: .skill(skill))
+        var edited = skill
+        edited.body = "Plan well."
+        var line = waiting
+        line.kind = .skill(edited)
+        #expect(!FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: true))
+        #expect(FlowsPage.approves(line, replacing: waiting, inFlow: "f", wasWaiting: false))
+
+        let loads = FlowSkill(name: "s", when: "Planning.", body: "!`date`")
+        var newWhen = loads
+        newWhen.when = "Always."
+        var body = loads
+        body.body = "!`date -u`"
+        let loading = FlowLine(id: "s", title: "S", kind: .skill(loads))
+        var whenLine = loading
+        whenLine.kind = .skill(newWhen)
+        var bodyLine = loading
+        bodyLine.kind = .skill(body)
+        #expect(!FlowsPage.approves(whenLine, replacing: loading, inFlow: "f", wasWaiting: true))
+        #expect(FlowsPage.approves(bodyLine, replacing: loading, inFlow: "f", wasWaiting: true))
     }
 
     @Test("Revert allows the opened line as a save would, unless it was waiting for Allow when opened")

@@ -70,6 +70,14 @@ extension FlowsStore {
         await reloadImports()
     }
 
+    /// Copies the imported plugin `slug` again with what its links out lead to, for its Allow
+    /// question; committing that stage, as an import does, allows it.
+    ///
+    /// - Throws: `FlowPluginError`.
+    package func stageCopy(of slug: String) async throws(FlowPluginError) -> FlowPluginStage {
+        try await importer().stageCopy(of: slug)
+    }
+
     /// Allows what the imported plugin runs, if it still runs what `shown` showed.
     ///
     /// - Throws: `FlowPluginError.changedSince` when it changed since.

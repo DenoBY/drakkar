@@ -165,18 +165,22 @@ package enum FlowHooks {
     }
 
     /// `Tool: pattern` or `Tool(pattern)` split in two; `nil` for a plain name.
+    ///
+    /// `Tool(pattern)` is tried first when its `(` comes before any `:`, so Claude Code's own prefix
+    /// form `Bash(git commit:*)` keeps the colon in its pattern.
     package static func splitPattern(_ text: String) -> (String, String)? {
-        if let colon = text.firstIndex(of: ":") {
-            let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
-            let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard !tool.isEmpty, !pattern.isEmpty, !tool.contains(" ") else { return nil }
-            return (tool, pattern)
-        }
-        if text.hasSuffix(")"), let open = text.firstIndex(of: "(") {
+        let colon = text.firstIndex(of: ":")
+        if text.hasSuffix(")"), let open = text.firstIndex(of: "("), colon.map({ open < $0 }) ?? true {
             let tool = text[..<open].trimmingCharacters(in: .whitespaces)
             let pattern = text[text.index(after: open)..<text.index(before: text.endIndex)]
             guard !tool.isEmpty, !pattern.isEmpty else { return nil }
             return (tool, String(pattern))
+        }
+        if let colon {
+            let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
+            let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard !tool.isEmpty, !pattern.isEmpty, !tool.contains(" ") else { return nil }
+            return (tool, pattern)
         }
         return nil
     }

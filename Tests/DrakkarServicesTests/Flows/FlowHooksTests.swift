@@ -166,6 +166,16 @@ struct FlowHooksTests {
         )
     }
 
+    @Test("Claude Code's prefix form Bash(cmd:*) keeps its colon inside the pattern")
+    func toolFiltersPrefixForm() {
+        typealias Filter = FlowHooks.ToolFilter
+        #expect(FlowHooks.toolFilters("Bash(git:*)") == [Filter(matcher: "Bash", rule: "Bash(git:*)")])
+        #expect(
+            FlowHooks.toolFilters("Bash(npm run test:*)") == [Filter(matcher: "Bash", rule: "Bash(npm run test:*)")]
+        )
+        #expect(FlowHooks.toolFilters("mcp__x: run(a)") == [Filter(matcher: "mcp__x", rule: "mcp__x(run(a))")])
+    }
+
     @Test("The writer adds hooks.json once the endpoint is known, and rebuilds when it changes")
     func writer() async throws {
         let temp = try TempFolder()
