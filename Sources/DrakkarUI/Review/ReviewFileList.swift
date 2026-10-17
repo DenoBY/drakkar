@@ -81,6 +81,7 @@ package final class ReviewFileList: Surface {
     ///   - tracked: How many are tracked: the header's count, which leaves the UNVERSIONED group out.
     ///   - selected: The file in the diff.
     ///   - notes: Notes per path.
+    ///   - drafts: The pencil's hint of each path with a note draft.
     ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
     ///   - isLoading: True while the changes are read: an empty list says nothing yet.
     func show(
@@ -88,6 +89,7 @@ package final class ReviewFileList: Surface {
         tracked: Int,
         selected: String?,
         notes: [String: Int],
+        drafts: [String: String] = [:],
         unversionedOpen: Bool,
         isLoading: Bool = false
     ) {
@@ -97,7 +99,7 @@ package final class ReviewFileList: Surface {
             count.stringValue = total
             needsLayout = true
         }
-        tree.show(files, selected: selected, notes: notes, unversionedOpen: unversionedOpen)
+        tree.show(files, selected: selected, notes: notes, drafts: drafts, unversionedOpen: unversionedOpen)
     }
 
     /// Gives the tree the keyboard; false when the window keeps it elsewhere.

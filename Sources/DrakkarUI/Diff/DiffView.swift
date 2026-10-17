@@ -305,6 +305,26 @@ package final class DiffView: NSView {
         reloadRows()
     }
 
+    /// Makes a line one of the rows, opening the fold it is folded away in down to it.
+    ///
+    /// - Parameter line: The line to show.
+    /// - Returns: False when the current mode cannot show it: a removed line in Final, or a folded line
+    ///   whose text is not known.
+    @discardableResult
+    package func reveal(_ line: DiffLineID) -> Bool {
+        if rowIndexByID[line] != nil { return true }
+        guard let document, case .new(let number) = line else { return false }
+        let gaps = DiffGaps(document: document)
+        let folded = (0...document.diff.hunks.count).first { index in
+            let gap = gaps.gap(index)
+            return gap.isKnown && (gap.newStart..<gap.newStart + gap.length).contains(number)
+        }
+        guard let folded else { return false }
+        revealed[folded] = max(revealed[folded] ?? 0, number - gaps.gap(folded).newStart + 1)
+        reloadRows()
+        return rowIndexByID[line] != nil
+    }
+
     /// Scrolls to the next change below the top of the view, or the previous one above it.
     ///
     /// - Parameter forward: True for the next change (`]`), false for the previous one (`[`).

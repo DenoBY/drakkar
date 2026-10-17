@@ -19,7 +19,8 @@ import os
 /// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open); the
 /// ReviewNavigation board: linetree
 /// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
-/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved); the Review mode itself:
+/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), drafts (a note draft left in
+/// tests/test_daemon.py), draftback (that file shown again, its editor back); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
 /// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
@@ -168,6 +169,7 @@ final class ReviewHarness {
         case "gitlog":
             project.isGitLogOpen = true
         default:
+            leaveDraft(state, store: reviewStore)
             await showWorkspaceMenu(state, in: project)
         }
         await pressInFileList(Self.treeKeys[state] ?? [])
@@ -382,6 +384,16 @@ final class ReviewHarness {
         default: break
         }
         return true
+    }
+
+    /// The board's draft on line 10 of tests/test_daemon.py; `draftback` shows that file again.
+    private func leaveDraft(_ state: String, store reviewStore: ReviewStore) {
+        guard state == "drafts" || state == "draftback" else { return }
+        let row = "    assert c.attach(\"s\") is c.attach(\"s\")"
+        let place = NoteDraft.Place(line: 10, onRemovedLine: false, rowText: row)
+        let text = "Check the session id too, not only that reattach returned"
+        reviewStore.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
+        if state == "draftback" { reviewStore.select("tests/test_daemon.py") }
     }
 
     /// The board's notes on fix-reattach.

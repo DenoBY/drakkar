@@ -45,6 +45,8 @@ enum ReviewMetrics {
     static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26
+    /// The pencil of a file with a note draft, 11 points (`ReviewNavigation.dc.html`, note drafts).
+    static let draftIcon: CGFloat = 11
 
     // MARK: - Target
 

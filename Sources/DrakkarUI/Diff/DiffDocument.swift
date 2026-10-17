@@ -67,6 +67,30 @@ package nonisolated struct DiffDocument: Sendable, Hashable {
         return found.count == 1 ? found.first : nil
     }
 
+    /// Returns the line closest by number to `line` on its own side (new-file lines, or removed lines),
+    /// else on the other side.
+    ///
+    /// - Parameters:
+    ///   - line: Where to look from.
+    ///   - excluded: Lines never returned, such as lines with a note.
+    /// - Returns: The line, `nil` when the document has no other lines.
+    package func nearestLine(to line: DiffLineID, excluding excluded: Set<DiffLineID> = []) -> DiffLineID? {
+        let hunkLines = diff.hunks.flatMap(\.lines)
+        let newNumbers = newFileLines.map { $0.indices.map { $0 + 1 } } ?? hunkLines.compactMap(\.newNumber)
+        let removedNumbers = hunkLines.filter { $0.kind == .removed }.compactMap(\.oldNumber)
+        func closest(_ numbers: [Int], to number: Int, as id: (Int) -> DiffLineID) -> DiffLineID? {
+            numbers.filter { !excluded.contains(id($0)) }.min { abs($0 - number) < abs($1 - number) }.map(id)
+        }
+        switch line {
+        case .new(let number):
+            return closest(newNumbers, to: number, as: DiffLineID.new)
+                ?? closest(removedNumbers, to: number, as: DiffLineID.old)
+        case .old(let number):
+            return closest(removedNumbers, to: number, as: DiffLineID.old)
+                ?? closest(newNumbers, to: number, as: DiffLineID.new)
+        }
+    }
+
     /// Splits file contents into lines the way git counts them.
     ///
     /// A trailing newline does not start an extra line, and `\r` of CRLF files is dropped

@@ -76,6 +76,23 @@ func scrollToFolded() {
     #expect(view.scroll(to: .new(51)))
 }
 
+@Test("Revealing a folded line opens its fold down to it; Final cannot show a removed line")
+func revealFolded() {
+    let view = makeView()
+    let note = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 30))
+    view.setAccessory(note, below: .new(70))
+    #expect(note.isHidden)
+    #expect(view.reveal(.new(70)))
+    #expect(!note.isHidden)
+    #expect(view.scroll(to: .new(70)))
+    #expect(view.reveal(.new(10)))
+    #expect(view.reveal(.old(51)))
+    #expect(!view.reveal(.new(101)))
+    view.mode = .final
+    #expect(!view.reveal(.old(51)))
+    #expect(view.reveal(.new(51)))
+}
+
 @Test("Keys w, c and f switch modes and tell the delegate")
 func modeKeys() throws {
     let view = makeView()
