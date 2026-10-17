@@ -166,6 +166,104 @@ struct ReviewStoreTests {
         )
     }
 
+    // Regression: Merge took the branch as it was at the click, with commits the dialog never listed (B56).
+    @Test("Merge takes the tip the dialog listed; a commit or another main branch since merges nothing")
+    func mergeTakesShownTip() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py")]
+        repository.commits = [commit("1", "first")]
+        let setup = try #require(await reviewed(repository))
+        let review = setup.review
+        let git = setup.harness.git
+        await review.beginMerge(setup.workspace)
+        await review.runMerge(.squash, deleteAfter: false)
+        #expect(git.state.withLock { $0.merges.map(\.branch) } == ["head-fix"])
+
+        await review.beginMerge(setup.workspace)
+        git.state.withLock { $0.heads["fix"] = "agent-commit" }
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(git.state.withLock { $0.merges.count } == 1)
+        #expect(review.dialog == nil)
+        #expect(review.notice.flatMap(Self.title) == "Nothing merged")
+
+        git.state.withLock { $0.heads["fix"] = nil }
+        await review.beginMerge(setup.workspace)
+        git.state.withLock { $0.branches["project"] = "release" }
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(git.state.withLock { $0.merges.count } == 1)
+        #expect(review.notice.flatMap(Self.title) == "Nothing merged")
+    }
+
+    private static func title(_ notice: ReviewNotice) -> String? {
+        if case .failure(let title, _) = notice { title } else { nil }
+    }
+
+    // Regression: Review read a copy again only when its line counts moved, so a new file or a commit went unseen (B59).
+    @Test("Every git read of a copy moves its revision, which Review reads the changes again on")
+    func gitRevisionMoves() async throws {
+        let setup = try #require(await reviewed())
+        let workspace = setup.workspace.gitRevision
+        let main = setup.project.main.gitRevision
+        await setup.project.refreshGit()
+        #expect(setup.workspace.gitRevision > workspace)
+        #expect(setup.project.main.gitRevision > main)
+    }
+
+    @Test("Reading the changes again asks gh about the pull request again only once the branch on origin moved")
+    func pullRequestLookupKept() async throws {
+        var repository = ReviewRepository()
+        repository.upstream = "origin/worktree-fix"
+        let setup = try #require(await reviewed(repository))
+        let git = setup.harness.git
+        let review = setup.review
+        _ = await eventually { git.state.withLock { $0.pullRequestLookups } == 1 }
+        review.reload()
+        _ = await eventually { !review.isLoading }
+        review.reload()
+        _ = await eventually { !review.isLoading }
+        #expect(git.state.withLock { $0.pullRequestLookups } == 1)
+
+        git.state.withLock { $0.heads["fix"] = "pushed-since" }
+        review.reload()
+        #expect(await eventually { git.state.withLock { $0.pullRequestLookups } == 2 })
+    }
+
+    // Regression: every untracked file was read whole before its size was checked (B60).
+    @Test("A large new file is listed without its lines and without being read")
+    func largeUntrackedNotRead() async throws {
+        var repository = ReviewRepository()
+        repository.untracked = ["dump.sql", "notes.txt"]
+        repository.fileSizes = ["dump.sql": ReviewStore.largestUntrackedFile + 1, "notes.txt": 9]
+        let setup = try #require(await reviewed(repository))
+        let reads = setup.harness.git.state.withLock { $0.fileReads }
+        #expect(!reads.contains("dump.sql"))
+        #expect(reads.contains("notes.txt"))
+        #expect(setup.review.files.first { $0.path == "dump.sql" }?.isBinary == true)
+    }
+
+    // Regression: notes and choices kept by path went to the next ws-N made at the same path (B58).
+    @Test("A copy that only left git's list keeps its notes; a workspace made at its path starts without them")
+    func goneWorkspaceForgotten() async throws {
+        let setup = try #require(await reviewed())
+        let review = setup.review
+        let git = setup.harness.git
+        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Why?")
+        review.compare(.uncommitted)
+        #expect(!review.notes(of: setup.workspace).isEmpty)
+        #expect(review.comparisons[ReviewStore.key(setup.workspace)] == .uncommitted)
+
+        git.state.withLock { $0.workspaces = [] }
+        await setup.project.refreshGit()
+        git.state.withLock { $0.workspaces = ["fix"] }
+        await setup.project.refreshGit()
+        let again = try #require(setup.project.workspaces.first { $0.folderName == "fix" })
+        #expect(!review.notes(of: again).isEmpty)
+
+        setup.project.forgetEarlierWorkspace(at: again.path)
+        #expect(review.notes(of: again).isEmpty)
+        #expect(review.comparisons[ReviewStore.key(again)] == nil)
+    }
+
     @Test("A merge that would conflict changes nothing and opens the conflict dialog with counts")
     func conflict() async throws {
         var repository = ReviewRepository()

@@ -178,6 +178,10 @@ package struct CLIGitClient: GitClient {
         case .commit(let commit):
             // `--diff-merges=first-parent` keeps a merge commit as one plain diff.
             return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]
+        case .staged(let base):
+            return ["diff", "--cached"] + format + [base]
+        case .unstaged:
+            return ["diff"] + format
         }
     }
 
@@ -228,6 +232,17 @@ package struct CLIGitClient: GitClient {
     }
 
     package func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        try await blob(path, at: revision, filtered: false, in: repository)
+    }
+
+    package func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        try await blob(path, at: revision, filtered: true, in: repository)
+    }
+
+    /// Reads a blob; `filtered` runs it through the path's eol and smudge filters, as a checkout does.
+    private func blob(_ path: String, at revision: Revision, filtered: Bool, in repository: URL) async throws
+        -> Data?
+    {
         let object =
             switch revision {
             case .index: ":\(path)"
@@ -235,7 +250,7 @@ package struct CLIGitClient: GitClient {
             }
         let exists = try await git(["cat-file", "-e", object], in: repository, accepting: [0, 1, 128])
         guard exists.succeeded else { return nil }
-        return try await git(["cat-file", "blob", object], in: repository).stdout
+        return try await git(["cat-file", filtered ? "--filters" : "blob", object], in: repository).stdout
     }
 
     // MARK: - Changes
@@ -335,6 +350,19 @@ package struct CLIGitClient: GitClient {
     package func add(paths: [String], in repository: URL) async throws {
         guard !paths.isEmpty else { return }
         try await git(["add"] + Self.pathspec(paths), in: repository)
+    }
+
+    package func stage(_ contents: Data, at path: String, in repository: URL) async throws {
+        let listed = try await git(GitParser.indexEntryArguments + Self.pathspec([path]), in: repository)
+        guard let entry = GitParser.indexEntries(listed.stdoutText).first(where: { $0.path == path && $0.stage == 0 })
+        else {
+            throw GitError.commandFailed(command: "ls-files", status: 0, message: "\(path) is not in the index")
+        }
+        // `--path` cleans the contents as `git add` would: eol conversion and the path's filters.
+        let object = Self.trimmed(
+            try await git(["hash-object", "-w", "--stdin", "--path=\(path)"], in: repository, input: contents)
+        )
+        try await git(["update-index", "--cacheinfo", "\(entry.mode),\(object),\(path)"], in: repository)
     }
 
     // MARK: - Branches

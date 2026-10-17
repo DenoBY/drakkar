@@ -190,9 +190,13 @@ final class DeleteDialog {
             add(DialogParts.note(hint), gap: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint)
         }
         body.set(items)
+        enableButtons()
+        view.bodyDidResize()
+    }
+
+    private func enableButtons() {
         run.isEnabled = canDelete && store?.isRunning != true
         unlink.isEnabled = store?.isRunning != true
-        view.bodyDidResize()
     }
 
     /// Returns the yellow box over the plan when a worktree is in use, `nil` when none is.
@@ -568,10 +572,16 @@ final class DeleteDialog {
         guard let store, !store.isRunning, canDelete else { return }
         run.isEnabled = false
         let choice = choice
-        if isLinked {
-            Task { await store.runLinkedDelete(.deleteBoth, choice: choice) }
-        } else {
-            Task { await store.runDelete(choice: choice) }
+        let isLinked = isLinked
+        Task { [weak self] in
+            if isLinked {
+                await store.runLinkedDelete(.deleteBoth, choice: choice)
+            } else {
+                await store.runDelete(choice: choice)
+            }
+            // A refusal that leaves this dialog up, such as a Merge of it still running, gives Delete back;
+            // a dialog with the new state replaces this one.
+            self?.enableButtons()
         }
     }
 

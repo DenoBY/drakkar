@@ -71,6 +71,7 @@ extension ProjectStore {
             await assignMissingPorts()
             await app?.verifyLinks(touching: project.root)
             await refreshCounts()
+            for copy in [main] + copies { copy.gitRevision += 1 }
             // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:
             // copies never checked, on opening the project or new since, get it now; the others when
             // their row opens or Clean up asks, as the check walks the user's processes.
@@ -103,15 +104,18 @@ extension ProjectStore {
             } catch {
                 Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
             }
+            main.gitRevision += 1
             // Every copy is measured against the main checkout's branch.
             if main.branch != branch {
                 await refreshCounts()
+                for copy in copies { copy.gitRevision += 1 }
                 return
             }
             scheduleMergeChecks(after: [main])
         }
         for copy in copies where targets.copies.contains(GitRefreshRouter.key(PathKey.normalized(copy.path))) {
             await refreshCounts(of: copy)
+            copy.gitRevision += 1
         }
     }
 

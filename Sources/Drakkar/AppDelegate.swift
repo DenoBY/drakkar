@@ -298,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             github: CLIGitHubClient(runner: runner),
             trash: { try await files.trash($0) },
             readFile: readFile,
+            fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) }
         )
     }

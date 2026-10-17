@@ -479,9 +479,8 @@ extension ReviewStore {
             project.removeTab(tab)
         }
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
-            notesByCopy[Self.key(copy)] = nil
-            pullRequests[Self.key(copy)] = nil
             if target === copy { pick(project.main) }
+            forget(copyAt: copy.path)
         }
         let root = project.project.root
         let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)

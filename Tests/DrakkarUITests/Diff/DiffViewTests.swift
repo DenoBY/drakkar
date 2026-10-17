@@ -49,12 +49,14 @@ func expandFold() {
     #expect(fold.hiddenCount == 9)
 }
 
-@Test("A new document closes the folds opened in the previous one")
+@Test("Another file closes the folds opened in the previous one")
 func newDocumentResetsFolds() {
     let view = makeView()
     view.expandFold(gap: 0)
-    let document = view.document
-    view.document = document
+    view.document = DiffDocument(
+        diff: GitParser.unifiedDiff(text.replacingOccurrences(of: "app.py", with: "b.py"))[0],
+        newFileLines: view.document?.newFileLines
+    )
     #expect(view.rows.count == 6)
 }
 

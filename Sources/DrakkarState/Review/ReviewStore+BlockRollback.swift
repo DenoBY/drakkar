@@ -16,16 +16,19 @@ extension ReviewStore {
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }
 
-    /// What a block goes back to.
+    /// What notices say a block went back to.
     private static let head = "HEAD"
 
     /// Rolls blocks of changes of the shown file back to HEAD, the left side of the review, without asking.
     ///
-    /// A file written since its diff was shown is left alone and the diff reloads.
+    /// The blocks go back to the commit HEAD was at when the diff was read, not to where it is now: a
+    /// commit since would put other lines in their place. A file written since its diff was shown, or a
+    /// commit that changed the lines the diff started from, leaves it alone and the diff reloads.
     /// - Parameter blocks: Blocks of the shown file's diff.
     package func rollBack(_ blocks: [ChangeBlock]) async {
         guard let workspace = target, let selection, rollsBackBlocks, !blocks.isEmpty, !isRunning,
-            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines
+            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines,
+            let head = targetFacts?.status.head
         else { return }
         let file = selection.file
         isRunning = true
@@ -41,16 +44,24 @@ extension ReviewStore {
                 repository: workspace.path,
                 path: file.path,
                 basePath: file.oldPath ?? file.path,
-                revision: Self.head,
+                revision: head,
                 blocks: blocks,
-                expectedLines: lines
+                expectedLines: lines,
+                expectedBaseLines: selection.diff.oldSideLines
             )
             switch try await rollBackBlocks(request) {
-            case .rolledBack:
-                notice = Self.rolledBackNotice(blocks, path: file.path, base: Self.head)
+            case .rolledBack(let index):
+                notice = Self.rolledBackNotice(
+                    blocks,
+                    path: file.path,
+                    base: Self.head,
+                    keptStaged: index == .keptStaged
+                )
             case .changedOnDisk:
                 notice = .changedOnDisk(path: file.path)
             }
+        } catch BlockRollbackError.indexNotUpdated(_, let reason) {
+            notice = .failure(title: "Rolled back on disk; the index was not updated", detail: reason)
         } catch {
             notice = .failure(title: "Rollback failed", detail: Self.rollbackFailure(error))
         }
@@ -58,15 +69,26 @@ extension ReviewStore {
     }
 
     /// `Change rolled back` · `daemon/conn.py · lines 52–53 as in HEAD`; several blocks are counted.
-    static func rolledBackNotice(_ blocks: [ChangeBlock], path: String, base: String) -> ReviewNotice {
+    ///
+    /// `keptStaged` adds that the staged version of those lines, another than the one rolled back, stays.
+    static func rolledBackNotice(
+        _ blocks: [ChangeBlock],
+        path: String,
+        base: String,
+        keptStaged: Bool = false
+    ) -> ReviewNotice {
+        let kept = keptStaged ? " · the staged version was kept" : ""
         guard blocks.count == 1, let block = blocks.first else {
-            return .rolledBack(title: "\(blocks.count) changes rolled back", detail: "\(path) · as in \(base)")
+            return .rolledBack(
+                title: "\(blocks.count) changes rolled back",
+                detail: "\(path) · as in \(base)\(kept)"
+            )
         }
         // The lines the block takes in the file now; a removal that came back, the lines it brought.
         let start = block.new.lowerBound + 1
         let count = block.new.isEmpty ? block.old.count : block.new.count
         let lines = count <= 1 ? "line \(start)" : "lines \(start)–\(start + count - 1)"
-        return .rolledBack(title: "Change rolled back", detail: "\(path) · \(lines) as in \(base)")
+        return .rolledBack(title: "Change rolled back", detail: "\(path) · \(lines) as in \(base)\(kept)")
     }
 
     private static func rollbackFailure(_ error: any Error) -> String {

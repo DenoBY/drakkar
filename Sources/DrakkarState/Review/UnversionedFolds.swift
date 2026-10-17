@@ -17,4 +17,9 @@ package nonisolated struct UnversionedFolds: Sendable, Hashable {
     package mutating func set(_ isOpen: Bool, in copy: String) {
         open[copy] = isOpen
     }
+
+    /// Forgets the group of the copy keyed `copy`: it starts closed again.
+    package mutating func forget(_ copy: String) {
+        open[copy] = nil
+    }
 }

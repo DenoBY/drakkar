@@ -230,7 +230,7 @@ extension ProjectStore {
                     task: options.task,
                     createdBy: options.createdBy
                 )
-                store.forgetWorkspaceState(at: made.workspace.path)
+                store.forgetEarlierWorkspace(at: made.workspace.path)
                 store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
                 store.reportProblems(of: made)
                 // The agent runs here; the other project only answers for its own setup.
@@ -243,7 +243,7 @@ extension ProjectStore {
         guard let primary = created.members.first else { return nil }
         workspaceGeneration += 1
         // Nothing kept for an earlier workspace at this path belongs to this one.
-        forgetWorkspaceState(at: primary.workspace.path)
+        forgetEarlierWorkspace(at: primary.workspace.path)
         let model = adoptCreated(
             primary.workspace,
             linkID: link.id,

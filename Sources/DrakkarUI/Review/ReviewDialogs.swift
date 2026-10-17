@@ -128,12 +128,14 @@ enum ReviewDialogs {
 @MainActor
 private final class MergeDialog {
     let view: DialogView
-    private let facts: MergeFacts
+    /// What the dialog shows; a merge the parent refused hands back its reason.
+    private var facts: MergeFacts
     private weak var store: ReviewStore?
     private var way = MergeWay.mergeCommit
     private var deleteAfter = false
     private var ways: [ChromeButton] = []
     private let wayHint = DialogParts.note("")
+    private let explanation = DialogParts.note("")
     private let afterHint = DialogParts.note("")
     /// The Message of the merge or squash commit; a rebase makes none.
     private let message = MergeMessageEditor()
@@ -187,25 +189,12 @@ private final class MergeDialog {
         summary.set(rows)
         let wayRow = FlippedView()
         let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
-        let explanation =
-            if let refusal = facts.refusal {
-                refusal.reason + "."
-            } else if facts.into.isParent {
-                "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
-                    + "happens in \(Self.folderName(of: facts, store: store)), where its claude works."
-            } else if facts.uncommittedInTarget > 0 {
-                "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
-                    + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
-                    + " in \(facts.target) are put aside and come back after the merge."
-            } else {
-                "Checked for conflicts first, \(facts.target) is not touched until it is clean."
-            }
         let body = StackBody([
             .init(view: summary, gapBefore: 0),
             .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
             .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
             .init(view: message, gapBefore: 0),
-            .init(view: DialogParts.note(explanation), gapBefore: DesignTokens.Space.s12),
+            .init(view: explanation, gapBefore: DesignTokens.Space.s12),
             .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
             .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
         ])
@@ -239,8 +228,24 @@ private final class MergeDialog {
     }
 
     /// The parent's folder, `ws-3`, where a merge into it runs.
-    private static func folderName(of facts: MergeFacts, store: ReviewStore) -> String {
-        store.project?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
+    private static func folderName(of facts: MergeFacts, store: ReviewStore?) -> String {
+        store?.project?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
+    }
+
+    /// The note under the message: why the merge cannot run, else what it does to the target.
+    private static func explanation(of facts: MergeFacts, store: ReviewStore?) -> String {
+        if let refusal = facts.refusal {
+            refusal.reason + "."
+        } else if facts.into.isParent {
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
+                + "happens in \(folderName(of: facts, store: store)), where its claude works."
+        } else if facts.uncommittedInTarget > 0 {
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
+                + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
+                + " in \(facts.target) are put aside and come back after the merge."
+        } else {
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean."
+        }
     }
 
     /// Shows the message of the chosen way once it changes, so typing is not overwritten.
@@ -298,6 +303,7 @@ private final class MergeDialog {
             case .squash: "Turns the \(commits) into one new commit on \(facts.target), titled after the session."
             case .rebase: "Replays the \(commits) on top of \(facts.target): straight history, no merge commit."
             }
+        explanation.stringValue = Self.explanation(of: facts, store: store)
         let (after, afterColor) = afterText()
         afterHint.stringValue = after
         afterHint.color = afterColor
@@ -319,7 +325,19 @@ private final class MergeDialog {
         run.isEnabled = false
         let way = way
         let deleteAfter = deleteAfter
-        Task { await store.runMerge(way, deleteAfter: deleteAfter) }
+        Task { [weak self] in
+            await store.runMerge(way, deleteAfter: deleteAfter)
+            self?.followRefusal()
+        }
+    }
+
+    /// Shows why a merge that leaves this dialog up was refused, and gives Merge back when it can run.
+    ///
+    /// The parent got uncommitted changes, or another Merge or Delete of the workspace runs.
+    private func followRefusal() {
+        guard let store, case .merge(let current) = store.dialog else { return }
+        facts = current
+        update()
     }
 }
 

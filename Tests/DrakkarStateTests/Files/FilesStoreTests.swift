@@ -85,6 +85,10 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         contents.withLock { $0[url.path(percentEncoded: false)] = data }
     }
 
+    func size(of file: URL) async throws -> Int? {
+        contents.withLock { $0[file.path(percentEncoded: false)] }?.count
+    }
+
     func snapshot(_ file: URL) async throws -> DiskSnapshot {
         contents.withLock { $0[file.path(percentEncoded: false)] }.map(DiskSnapshot.bytes) ?? .missing
     }

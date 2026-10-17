@@ -81,6 +81,7 @@ final class ReviewHarness {
                 github: gh,
                 trash: { try await files.trash($0) },
                 readFile: AppDelegate.readFile,
+                fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )
         )
