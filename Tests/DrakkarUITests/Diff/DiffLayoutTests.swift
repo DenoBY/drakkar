@@ -138,12 +138,14 @@ func newOnlyColumns() {
     #expect(columns.newNumberRight == 16 + (2 * DiffMetrics().advance).rounded(.up))
 }
 
-@Test("A tab takes the line on to the next multiple of four columns")
+@Test("A tab takes the line on to the next multiple of four columns, a wide character two")
 func tabColumns() {
     #expect(DiffColumns.columns(of: "") == 0)
     #expect(DiffColumns.columns(of: "\tx") == 5)
     #expect(DiffColumns.columns(of: "ab\tc") == 5)
     #expect(DiffColumns.columns(of: "abcd\t") == 8)
+    #expect(DiffColumns.columns(of: "a界b") == 4)
+    #expect(DiffColumns.columns(of: "界\tx") == 5)
 }
 
 @Test("The document is as wide as the view until its longest line is cut off")

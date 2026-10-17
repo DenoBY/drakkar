@@ -62,6 +62,15 @@ extension ReviewStore {
         let listed = rollbackable(ReviewTree.ordered(files))
         let checked = Set(scope.files(in: listed).map(\.path))
         guard !checked.isEmpty else { return }
+        let shown: [String: FileDiff]
+        do {
+            shown = try await uncommittedDiffs(of: listed, in: workspace)
+        } catch {
+            notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
+            return
+        }
+        // Re-check after await: the review may show another copy, or an action may have started.
+        guard target === workspace, !isRunning else { return }
         let status = workspace.isMain || project.tabs(for: workspace).isEmpty ? nil : project.status(of: workspace)
         show(
             .rollback(
@@ -72,10 +81,28 @@ extension ReviewStore {
                     checked: checked,
                     revision: "HEAD",
                     head: targetFacts?.status.head.map { String($0.prefix(7)) },
-                    busyAgent: status == .working || status == .needsYou ? status : nil
+                    busyAgent: status == .working || status == .needsYou ? status : nil,
+                    shown: shown
                 )
             )
         )
+    }
+
+    /// The uncommitted changes of `files` by path: what a rollback to HEAD discards.
+    ///
+    /// Git pairs renames only among the paths it is given, so both reads that are compared take the
+    /// same files. A binary file's diff says only that it differs, so a rewrite of one is not seen.
+    private func uncommittedDiffs(of files: [ReviewFile], in workspace: WorkspaceModel) async throws
+        -> [String: FileDiff]
+    {
+        guard let project else { throw CancellationError() }
+        let found = try await project.services.git.diff(
+            .workingTree,
+            paths: ReviewFileActions.gitPaths(files),
+            contextLines: 0,
+            in: workspace.path
+        )
+        return Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Rolls the checked files of the open Rollback dialog back.
@@ -92,6 +119,19 @@ extension ReviewStore {
         closeDialog()
         let checked = facts.files.filter { paths.contains($0.path) }
         do {
+            // The agent may have written a checked file since the dialog opened: that edit is not
+            // what the user chose to discard.
+            let now = try await uncommittedDiffs(of: facts.files, in: facts.workspace)
+            let changed = checked.filter { now[$0.path] != facts.shown[$0.path] }
+            guard changed.isEmpty else {
+                notice = .failure(
+                    title: "Nothing rolled back",
+                    detail: "\(changed.map(\.name).joined(separator: ", ")) changed since the dialog opened. "
+                        + "Open it again."
+                )
+                await refreshAfterChange()
+                return
+            }
             try await project.services.git.rollback(
                 paths: ReviewFileActions.gitPaths(checked),
                 to: facts.revision,

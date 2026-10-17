@@ -34,6 +34,8 @@ package enum DiffTarget: Sendable, Hashable {
     /// Working tree against the point where HEAD forked from `base`: all the work of a branch. After
     /// criss-cross merges, against the fork point `git merge-base` picks.
     case sinceMergeBase(base: String)
+    /// HEAD against the same fork point: the branch's commits without what is uncommitted.
+    case committedSinceMergeBase(base: String)
     /// A commit against its first parent; a root commit against the empty tree.
     case commit(String)
     /// The index against `base`: what is staged on top of it.

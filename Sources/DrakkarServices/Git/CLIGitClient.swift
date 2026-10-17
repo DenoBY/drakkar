@@ -181,9 +181,17 @@ package struct CLIGitClient: GitClient {
         } catch GitError.commandFailed(let command, let status, let message)
             where message.contains("multiple merge bases")
         {
-            guard case .sinceMergeBase(let base) = target, let fork = try await mergeBase(base, "HEAD", in: repository)
-            else { throw GitError.commandFailed(command: command, status: status, message: message) }
-            return try await git(["diff"] + format + [fork] + Self.pathspec(paths), in: repository).stdoutText
+            let base: String
+            let tip: [String]
+            switch target {
+            case .sinceMergeBase(let named): (base, tip) = (named, [])
+            case .committedSinceMergeBase(let named): (base, tip) = (named, ["HEAD"])
+            default: throw GitError.commandFailed(command: command, status: status, message: message)
+            }
+            guard let fork = try await mergeBase(base, "HEAD", in: repository) else {
+                throw GitError.commandFailed(command: command, status: status, message: message)
+            }
+            return try await git(["diff"] + format + [fork] + tip + Self.pathspec(paths), in: repository).stdoutText
         }
     }
 
@@ -195,6 +203,8 @@ package struct CLIGitClient: GitClient {
             return ["diff"] + format + [base]
         case .sinceMergeBase(let base):
             return ["diff"] + format + ["--merge-base", base]
+        case .committedSinceMergeBase(let base):
+            return ["diff"] + format + ["--merge-base", base, "HEAD"]
         case .commit(let commit):
             // `--diff-merges=first-parent` keeps a merge commit as one plain diff.
             return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]

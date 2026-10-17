@@ -288,6 +288,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         reloadIfStale()
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        // A closed project takes the view out of the window: the lift must not outlive the footer.
+        if newWindow !== window, liftsNotices, let window, let host = OverlayHost.of(window) {
+            host.noticeLift = 0
+            liftsNotices = false
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         reloadIfStale()

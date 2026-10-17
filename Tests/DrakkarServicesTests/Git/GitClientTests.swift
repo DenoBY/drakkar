@@ -76,6 +76,9 @@ struct GitClientTests {
 
         let branch = try await git.numstat(.sinceMergeBase(base: "main"), paths: ["a.txt"], in: repo.url)
         #expect(branch == [DiffStat(path: "a.txt", additions: 2, deletions: 1)])
+
+        let committed = try await git.numstat(.committedSinceMergeBase(base: "main"), paths: [], in: repo.url)
+        #expect(committed == [DiffStat(path: "a.txt", additions: 1, deletions: 1)])
     }
 
     @Test("The branch since its base counts after criss-cross merges, where --merge-base refuses")
@@ -98,6 +101,12 @@ struct GitClientTests {
 
         let stats = try await git.numstat(.sinceMergeBase(base: "main"), paths: [], in: repo.url)
         #expect(stats.contains(DiffStat(path: "c.txt", additions: 2, deletions: 0)))
+
+        try repo.write("d.txt", "d\n")
+        try await repo.git("add", "d.txt")
+        let committed = try await git.numstat(.committedSinceMergeBase(base: "main"), paths: [], in: repo.url)
+        #expect(committed.contains(DiffStat(path: "c.txt", additions: 2, deletions: 0)))
+        #expect(!committed.contains { $0.path == "d.txt" })
     }
 
     @Test("Diff of the working tree works before the first commit")

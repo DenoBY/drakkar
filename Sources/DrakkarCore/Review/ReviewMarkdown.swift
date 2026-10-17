@@ -15,7 +15,8 @@ package enum ReviewMarkdown {
     ///   Why not a constant?
     /// ```
     ///
-    /// A note on a range starts `- **L47-49**` and quotes its rows in a fenced block before the text.
+    /// A note on a range starts `- **L47-49**` and quotes its rows in a fenced block before the text; a
+    /// note on a removed line starts `- **L42 (removed, old file)**`.
     ///
     /// - Parameters:
     ///   - notes: Notes to render; the order does not matter.
@@ -39,7 +40,9 @@ package enum ReviewMarkdown {
                     lines += indented(note.block ?? "")
                 } else {
                     let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
-                    lines.append(code.isEmpty ? "- **L\(note.line)**" : "- **L\(note.line)** \(inlineCode(code))")
+                    // A removed line is numbered in the old file, which the agent no longer has open.
+                    let label = note.isOnRemovedLine ? "L\(note.line) (removed, old file)" : "L\(note.line)"
+                    lines.append(code.isEmpty ? "- **\(label)**" : "- **\(label)** \(inlineCode(code))")
                 }
                 lines += indented(note.text)
             }

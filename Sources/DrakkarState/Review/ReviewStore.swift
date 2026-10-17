@@ -67,6 +67,8 @@ package final class ReviewStore {
     @ObservationIgnored private var fileLines: [String: [String]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var selectTask: Task<Void, Never>?
+    /// The file picked last while its lines are still being read: ``selection`` shows the one before.
+    @ObservationIgnored private var pickedFile: String?
     /// The look-up of the target branch's pull request; `gh` runs until it is cancelled.
     @ObservationIgnored var pullRequestTask: Task<Void, Never>?
     /// What the last pull request look-up was for, and when it started.
@@ -222,9 +224,10 @@ package final class ReviewStore {
     package func pick(_ workspace: WorkspaceModel) {
         guard let project, project.repository.isGit else { return }
         if target !== workspace {
-            if let target, let path = selection?.file.path { lastFiles[Self.key(target)] = path }
+            if let target, let path = pickedFile ?? selection?.file.path { lastFiles[Self.key(target)] = path }
             target = workspace
             requestedFile = nil
+            pickedFile = nil
             files = []
             selection = nil
             targetFacts = nil
@@ -236,7 +239,7 @@ package final class ReviewStore {
             comparison = comparisons[key] ?? .initial(kind: workspace.kind)
             commitsAhead = 0
         }
-        rememberPosition(file: selection?.file.path ?? lastFiles[Self.key(workspace)])
+        rememberPosition(file: pickedFile ?? selection?.file.path ?? lastFiles[Self.key(workspace)])
         reload()
     }
 
@@ -313,7 +316,7 @@ package final class ReviewStore {
     /// Drops the changes shown and reads them again for another comparison, keeping the selected file.
     private func readAgain() {
         guard let target else { return }
-        if let path = selection?.file.path { lastFiles[Self.key(target)] = path }
+        if let path = pickedFile ?? selection?.file.path { lastFiles[Self.key(target)] = path }
         files = []
         selection = nil
         diffs = [:]
@@ -396,7 +399,7 @@ package final class ReviewStore {
         loadError = nil
         isLoading = false
         let requested = requestedFile
-        let wanted = requested ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
+        let wanted = requested ?? pickedFile ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
         requestedFile = nil
         // A closed UNVERSIONED group is opened only by a pick: a reload, a launch or a return to the copy
         // shows a tracked file, and a copy with only untracked files shows none.
@@ -406,6 +409,7 @@ package final class ReviewStore {
         if let file = keep ?? files.first(where: shown) {
             show(file.path, opensGroup: file.path == requested)
         } else {
+            pickedFile = nil
             selection = nil
         }
     }
@@ -457,14 +461,18 @@ package final class ReviewStore {
         selectTask?.cancel()
         rememberPosition(file: path)
         if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
+            pickedFile = nil
             selection = ReviewSelection(file: file, diff: diff, newFileLines: cached)
             return
         }
+        // A load ending before the lines are read keeps this file, not the one still shown.
+        pickedFile = path
         selectTask = Task { [weak self] in
             guard let self else { return }
             let lines = await self.readLines(path, in: target.path, isBinary: file.isBinary)
             // Re-check after await: another file may have been picked meanwhile.
             guard !Task.isCancelled, self.target === target, self.files.contains(file) else { return }
+            self.pickedFile = nil
             if let lines { self.fileLines[path] = lines }
             self.selection = ReviewSelection(file: file, diff: diff, newFileLines: lines)
         }
@@ -505,7 +513,7 @@ package final class ReviewStore {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let target, !trimmed.isEmpty else { return nil }
         let note = LineNote(
-            note: ReviewNote(path: path, line: line, code: code, text: trimmed),
+            note: ReviewNote(path: path, line: line, code: code, text: trimmed, isOnRemovedLine: onRemovedLine),
             onRemovedLine: onRemovedLine
         )
         notesByCopy[Self.key(target), default: []].append(note)

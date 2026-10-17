@@ -110,9 +110,11 @@ package final class ReviewCoordinator {
         )
     }
 
-    /// Commit… of the conflict dialog: the main checkout's uncommitted changes stand in the merge's way.
-    fileprivate func commit(_ project: ProjectStore) {
-        hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in })
+    /// Commit… of the conflict dialog: uncommitted changes of the folder the merge ran in stand in its
+    /// way, the main checkout's or a parent workspace's.
+    fileprivate func commit(_ project: ProjectStore, folder: URL) {
+        let copy = project.workspace(at: folder) ?? project.main
+        hooks?.commit?(project, CommitRequest(copy: copy, allFiles: false, message: nil) { _ in })
     }
 
     fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
@@ -294,9 +296,9 @@ private final class Presenter {
                 guard let project else { return }
                 coordinator?.openFile(project, url)
             },
-            commit: { [weak coordinator, weak project] in
+            commit: { [weak coordinator, weak project] folder in
                 guard let project else { return }
-                coordinator?.commit(project)
+                coordinator?.commit(project, folder: folder)
             }
         )
     }

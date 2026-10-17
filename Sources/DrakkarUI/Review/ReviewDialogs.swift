@@ -9,8 +9,8 @@ enum ReviewDialogs {
     struct Links {
         /// Opens a file of the workspace in an editor tab.
         var openFile: (URL) -> Void
-        /// Opens Commit for the main checkout.
-        var commit: () -> Void
+        /// Opens Commit for the copy at a folder: the main checkout or a parent workspace.
+        var commit: (URL) -> Void
     }
 
     /// Builds the dialog for `dialog`; keep `owner` while it is shown, it holds the dialog's state.
@@ -108,7 +108,7 @@ enum ReviewDialogs {
         let run = {
             if facts.withUncommittedChanges {
                 store.closeDialog()
-                links.commit()
+                links.commit(facts.folder)
             } else {
                 store.askAgentToResolve()
             }

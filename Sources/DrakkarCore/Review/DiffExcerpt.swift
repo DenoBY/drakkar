@@ -114,9 +114,12 @@ package struct DiffExcerpt: Sendable, Hashable {
         reference + "\n" + block(asDiff: showsChanges && hasChanges, newFileLines: newFileLines)
     }
 
-    /// Three backticks, or one more than the longest run of backticks starting a line inside.
+    /// Three backticks, or one more than the longest run of backticks anywhere inside.
+    ///
+    /// Anywhere, not only at the start of a line: a closing fence may be indented up to three
+    /// spaces, and in a `diff` block every line starts with its marker.
     private static func fence(for lines: [String]) -> String {
-        let longest = lines.map { line in line.prefix { $0 == "`" }.count }.max() ?? 0
+        let longest = lines.flatMap { line in line.split { $0 != "`" }.map(\.count) }.max() ?? 0
         return String(repeating: "`", count: max(3, longest + 1))
     }
 

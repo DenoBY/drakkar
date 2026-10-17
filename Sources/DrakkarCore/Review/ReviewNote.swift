@@ -14,6 +14,8 @@ package struct ReviewNote: Sendable, Hashable, Codable, Identifiable {
     package var endLine: Int?
     /// The rows of a range note as a fenced block (``DiffExcerpt/block(asDiff:newFileLines:)``).
     package var block: String?
+    /// True for a one-line note on a removed line: ``line`` is then its number in the old file.
+    package var isOnRemovedLine: Bool
 
     package init(
         id: UUID = UUID(),
@@ -22,7 +24,8 @@ package struct ReviewNote: Sendable, Hashable, Codable, Identifiable {
         code: String,
         text: String,
         endLine: Int? = nil,
-        block: String? = nil
+        block: String? = nil,
+        isOnRemovedLine: Bool = false
     ) {
         self.id = id
         self.path = path
@@ -31,6 +34,20 @@ package struct ReviewNote: Sendable, Hashable, Codable, Identifiable {
         self.text = text
         self.endLine = endLine
         self.block = block
+        self.isOnRemovedLine = isOnRemovedLine
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        path = try container.decode(String.self, forKey: .path)
+        line = try container.decode(Int.self, forKey: .line)
+        code = try container.decode(String.self, forKey: .code)
+        text = try container.decode(String.self, forKey: .text)
+        endLine = try container.decodeIfPresent(Int.self, forKey: .endLine)
+        block = try container.decodeIfPresent(String.self, forKey: .block)
+        // Notes saved before removed lines were told apart are on new lines.
+        isOnRemovedLine = try container.decodeIfPresent(Bool.self, forKey: .isOnRemovedLine) ?? false
     }
 
     /// True for a note on a range of lines.

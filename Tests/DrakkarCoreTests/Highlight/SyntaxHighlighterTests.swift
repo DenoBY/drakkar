@@ -63,6 +63,16 @@ struct SyntaxHighlighterTests {
         )
     }
 
+    @Test("Swift: quotes inside an interpolation do not end the string")
+    func swiftInterpolation() throws {
+        let code = #"let s = "a \(f("x", (1))) b"; return nil"#
+        #expect(
+            try spans(code, "a.swift") == [
+                "keyword:let", #"string:"a \(f("x", (1))) b""#, "keyword:return", "keyword:nil",
+            ]
+        )
+    }
+
     @Test("Go: the method name follows the receiver")
     func goReceiver() throws {
         let code = "func (s *Server) Start(ctx context.Context) error {\n\treturn nil // done\n}"
@@ -99,6 +109,23 @@ struct SyntaxHighlighterTests {
                 "keyword:public", "keyword:function", "magic:__construct", "keyword:private", "selfReference:$this",
             ]
         )
+    }
+
+    @Test("PHP: #[ opens an attribute, # alone a comment")
+    func phpAttributes() throws {
+        let code = "#[Route('/a')] public function a() {} # done"
+        #expect(
+            try spans(code, "a.php") == [
+                "string:'/a'", "keyword:public", "keyword:function", "function:a", "comment:# done",
+            ]
+        )
+    }
+
+    @Test("A text longer than the limit stays plain")
+    func tooLong() throws {
+        let language = try #require(SyntaxLanguage.forPath("a.py"))
+        let text = "x = 1\n" + String(repeating: "#", count: SyntaxHighlighter.maximumLength)
+        #expect(SyntaxHighlighter.tokens(in: text, language: language).isEmpty)
     }
 
     @Test("JavaScript template strings span lines")

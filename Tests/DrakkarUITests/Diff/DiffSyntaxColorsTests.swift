@@ -52,10 +52,57 @@ func removedLine() {
     #expect(roles(tokens, in: "    x = 1")["1"] == .number)
 }
 
+@Test("A removed line inside a comment opened above its hunk is coloured as a comment, as the new side")
+func removedLineInComment() {
+    let text = [
+        "diff --git a/a.swift b/a.swift",
+        "--- a/a.swift",
+        "+++ b/a.swift",
+        "@@ -3,3 +3,3 @@",
+        " b",
+        "-c",
+        "+C",
+        " d",
+    ].joined(separator: "\n")
+    let diff = GitParser.unifiedDiff(text)[0]
+    let lines = ["/*", "a", "b", "C", "d", "*/", "let x = 1"]
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff, newFileLines: lines))
+    #expect(colors.tokens(for: .new(4)).first?.role == .comment)
+    #expect(colors.tokens(for: .old(4)).first?.role == .comment)
+}
+
+@Test("Removed lines are coloured with their hunk when the old file is too long to lex whole")
+func removedLineOfLongOldFile() {
+    let text = [
+        "diff --git a/a.swift b/a.swift",
+        "--- a/a.swift",
+        "+++ b/a.swift",
+        "@@ -1,2 +1 @@",
+        "-let b = 2",
+        "-let c = 3",
+        "+let a = 1",
+    ].joined(separator: "\n")
+    let diff = GitParser.unifiedDiff(text)[0]
+    let long = String(repeating: "a", count: SyntaxHighlighter.maximumLength - 12)
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff, newFileLines: ["let a = 1", long]))
+    #expect(colors.tokens(for: .new(1)).first?.role == .keyword)
+    #expect(colors.tokens(for: .old(2)).first?.role == .keyword)
+}
+
 @Test("Without the full text new lines are coloured with their hunk")
 func withoutFullText() {
     let tokens = DiffSyntaxColors(document: document(withText: false)).tokens(for: .new(4))
     #expect(tokens.first?.role == .string)
+}
+
+@Test("A cancelled lexing stops between texts")
+func cancelledLexing() async {
+    let colors = await Task { () -> DiffSyntaxColors in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return DiffSyntaxColors(document: document(withText: false))
+    }.value
+    #expect(colors.tokens(for: .old(2)).isEmpty)
+    #expect(colors.tokens(for: .new(4)).isEmpty)
 }
 
 @Test("A file in a language Drakkar does not colour stays plain")

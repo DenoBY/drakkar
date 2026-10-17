@@ -55,9 +55,9 @@ package enum SyntaxHighlighter {
 
     /// Returns the coloured spans of `text` in order; plain text between them has no token.
     package static func tokens(in text: String, language: SyntaxLanguage) -> [SyntaxToken] {
-        let units = Array(text.utf16)
-        guard units.count <= maximumLength else { return [] }
-        var scanner = Scanner(units: units, language: language)
+        // Counted before the copy: a text left plain is not copied at all.
+        guard text.utf16.count <= maximumLength else { return [] }
+        var scanner = Scanner(units: Array(text.utf16), language: language)
         scanner.run()
         return scanner.tokens
     }
@@ -117,6 +117,9 @@ private struct Scanner {
             if prefix == [Ascii.hash], language.hashCommentNeedsSpace, index > 0, !Ascii.isSpace(units[index - 1]) {
                 continue
             }
+            if prefix == [Ascii.hash], language.hashBracketIsAttribute, matches([Ascii.openBracket], at: index + 1) {
+                continue
+            }
             var end = index
             while end < units.count, units[end] != Ascii.newline { end += 1 }
             emit(index..<end, .comment)
@@ -152,6 +155,10 @@ private struct Scanner {
         var end = units.count
         while position < units.count {
             let unit = units[position]
+            if let interpolation = rule.interpolation, matches(interpolation, at: position) {
+                position = interpolationEnd(from: position + interpolation.count)
+                continue
+            }
             if rule.escapes, unit == Ascii.backslash {
                 position += 2
                 continue
@@ -171,6 +178,33 @@ private struct Scanner {
         index = end
         lastSignificant = Ascii.quote
         return true
+    }
+
+    /// The position after the `)` that closes an interpolation whose code starts at `start`, skipping
+    /// nested parentheses and strings; a line break ends it early, as it ends the string around it.
+    func interpolationEnd(from start: Int) -> Int {
+        var depth = 1
+        var position = start
+        var quoted = false
+        while position < units.count, units[position] != Ascii.newline {
+            let unit = units[position]
+            if quoted {
+                if unit == Ascii.backslash {
+                    position += 1
+                } else if unit == Ascii.quote {
+                    quoted = false
+                }
+            } else if unit == Ascii.quote {
+                quoted = true
+            } else if unit == Ascii.openParen {
+                depth += 1
+            } else if unit == Ascii.closeParen {
+                depth -= 1
+                if depth == 0 { return position + 1 }
+            }
+            position += 1
+        }
+        return min(position, units.count)
     }
 
     /// Rust's `'a'` is a character, `'a` alone a lifetime that stays plain.
@@ -371,6 +405,7 @@ private enum Ascii {
     static let equals = UInt16(ascii: "=")
     static let openParen = UInt16(ascii: "(")
     static let closeParen = UInt16(ascii: ")")
+    static let openBracket = UInt16(ascii: "[")
     static let less = UInt16(ascii: "<")
     static let greater = UInt16(ascii: ">")
     static let underscore = UInt16(ascii: "_")
