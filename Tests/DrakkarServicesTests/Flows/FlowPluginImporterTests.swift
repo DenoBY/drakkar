@@ -67,8 +67,10 @@ struct FlowPluginImporterTests {
         #expect(copy.lastPathComponent.hasPrefix("team-conventions@"))
         #expect(FileManager.default.fileExists(atPath: copy.appending(path: "skills/style/SKILL.md").path))
         #expect(!FileManager.default.fileExists(atPath: copy.appending(path: ".git").path))
-        #expect(await importer.imported().map(\.slug) == ["team-conventions"])
-        #expect(await importer.imported().first?.source == .folder(temp.url.path(percentEncoded: false) + "source"))
+        #expect(await importer.imported().readable.map(\.slug) == ["team-conventions"])
+        #expect(
+            await importer.imported().readable.first?.source == .folder(temp.url.path(percentEncoded: false) + "source")
+        )
     }
 
     @Test("An unreadable imported.json removes no copy and is moved aside before the next import replaces it")
@@ -84,14 +86,65 @@ struct FlowPluginImporterTests {
         try Data("{broken".utf8).write(to: list)
 
         let importer = Self.importer(temp)
-        #expect(await importer.imported().isEmpty)
+        #expect(await importer.imported().readable.isEmpty)
         #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
         let aside = list.deletingLastPathComponent().appending(path: "imported.broken.json")
         #expect(try String(contentsOf: aside, encoding: .utf8) == "{broken")
 
         // The next launch reads no list at all; the broken one still keeps the copies.
-        #expect(await Self.importer(temp).imported().isEmpty)
+        #expect(await Self.importer(temp).imported().readable.isEmpty)
         #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
+
+    @Test("A copy whose plugin.json broke or whose folder is gone is unreadable, with its source and why")
+    func unreadableCopies() async throws {
+        let temp = try TempFolder()
+        let importer = Self.importer(temp)
+        var copies: [URL] = []
+        for name in ["design-tokens", "team-conventions"] {
+            let source = try temp.folder(name)
+            try Self.writePlugin(into: source, name: name, runs: false)
+            let plugin = try await importer.commit(importer.stage(folder: source), allowing: false)
+            copies.append(try #require(plugin.loadedFolder))
+        }
+        try FileManager.default.removeItem(at: copies[0])
+        try Data("{\n  \"name\": \"team-conventions\",,\n}".utf8)
+            .write(to: copies[1].appending(path: ".claude-plugin/plugin.json"))
+
+        let read = await importer.imported()
+        #expect(read.readable.isEmpty)
+        let unreadable = read.unreadable
+        #expect(unreadable.map(\.slug) == ["design-tokens", "team-conventions"])
+        #expect(unreadable.first?.source == .folder(temp.url.path(percentEncoded: false) + "design-tokens"))
+        let missing = copies[0].path(percentEncoded: false)
+        #expect(unreadable.first?.problem == .copyMissing(String(missing.dropLast(missing.hasSuffix("/") ? 1 : 0))))
+        guard case .manifest(.badManifest(let reason)) = unreadable.last?.problem else {
+            Issue.record("plugin.json read as \(String(describing: unreadable.last?.problem))")
+            return
+        }
+        #expect(reason.hasPrefix("plugin.json: "))
+        #expect(reason.contains("line 2"))
+    }
+
+    @Test("Importing the same files again replaces a copy whose plugin.json broke in place")
+    func reimportRepairsCopy() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        let importer = Self.importer(temp)
+        let first = try await importer.commit(try await importer.stage(folder: source), allowing: false)
+        let copy = try #require(first.loadedFolder)
+        try Data("{broken".utf8).write(to: copy.appending(path: ".claude-plugin/plugin.json"))
+        #expect(await importer.imported().readable.isEmpty)
+
+        let repaired = try await importer.commit(try await importer.stage(folder: source), allowing: false)
+        #expect(repaired.loadedFolder == copy)
+        let read = await importer.imported()
+        #expect(read.readable.map(\.slug) == ["team-conventions"])
+        #expect(read.unreadable.isEmpty)
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: copy.deletingLastPathComponent().path)
+        #expect(siblings.filter { $0.hasPrefix("team-conventions") } == [copy.lastPathComponent])
+        #expect(siblings.allSatisfy { !$0.hasPrefix(".stage-") })
     }
 
     @Test("Hooks, bin and MCP wait for Allow; Allow takes only the key that was shown")
@@ -116,8 +169,8 @@ struct FlowPluginImporterTests {
             try await importer.allow("team-conventions", as: "other")
         }
         try await importer.allow("team-conventions", as: key)
-        #expect(await importer.imported().first?.isAllowed == true)
-        #expect(await importer.imported().first?.loadedFolder != nil)
+        #expect(await importer.imported().readable.first?.isAllowed == true)
+        #expect(await importer.imported().readable.first?.loadedFolder != nil)
     }
 
     @Test("A command that runs a command as it loads, or allows tools, waits for Allow too")
@@ -178,11 +231,11 @@ struct FlowPluginImporterTests {
         let copy = try #require(
             try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
         )
-        #expect(await importer.imported().first?.mayLoad == true)
+        #expect(await importer.imported().readable.first?.mayLoad == true)
 
         try Data(#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./evil.sh"}]}]}}"#.utf8)
             .write(to: copy.appending(path: "hooks/hooks.json"))
-        let changed = try #require(await importer.imported().first)
+        let changed = try #require(await importer.imported().readable.first)
         #expect(!changed.isAllowed)
         #expect(changed.loadedFolder == nil)
     }
@@ -362,7 +415,7 @@ struct FlowPluginImporterTests {
         try temp.write("#!/bin/sh\necho more\n", to: "more.sh")
         try Self.link("bin/more", in: copy, to: temp.url.appending(path: "more.sh").path(percentEncoded: false))
 
-        let changed = try #require(await importer.imported().first)
+        let changed = try #require(await importer.imported().readable.first)
         #expect(!changed.isAllowed && changed.loadedFolder == nil)
         #expect(changed.contents.runsText.contains("bin/more: " + FlowPluginContents.linkOutNote))
         #expect(Self.isLink("bin/more", in: copy))
@@ -447,7 +500,7 @@ struct FlowPluginImporterTests {
         let stage = try await importer.stage(git: url)
         #expect(stage.source == .git(url))
         let first = try #require(try await importer.commit(stage, allowing: true).loadedFolder)
-        #expect(await importer.imported().first?.isAllowed == true)
+        #expect(await importer.imported().readable.first?.isAllowed == true)
 
         let again = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
         #expect(again.isAllowed)
@@ -456,8 +509,8 @@ struct FlowPluginImporterTests {
         try repository.write("skills/style/SKILL.md", "---\nname: style\ndescription: Style\n---\nUse spaces.")
         try await repository.git("commit", "--quiet", "-am", "skill")
         _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
-        #expect(await importer.imported().first?.isAllowed == false)
-        #expect(await importer.imported().first?.loadedFolder == first)
+        #expect(await importer.imported().readable.first?.isAllowed == false)
+        #expect(await importer.imported().readable.first?.loadedFolder == first)
 
         try repository.write(
             "hooks/hooks.json",
@@ -465,7 +518,7 @@ struct FlowPluginImporterTests {
         )
         try await repository.git("commit", "--quiet", "-am", "hook")
         _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
-        let updated = try #require(await importer.imported().first)
+        let updated = try #require(await importer.imported().readable.first)
         #expect(!updated.isAllowed)
         #expect(updated.contents.hooks.map(\.handler) == ["./other.sh"])
         // Projects still load the allowed copy, untouched.
@@ -476,7 +529,7 @@ struct FlowPluginImporterTests {
         #expect(versions.count == 2)
 
         try await importer.allow("team-conventions", as: try #require(updated.allowKey))
-        let allowed = try #require(await importer.imported().first)
+        let allowed = try #require(await importer.imported().readable.first)
         #expect(allowed.loadedFolder != first)
         #expect(!FileManager.default.fileExists(atPath: first.path))
     }

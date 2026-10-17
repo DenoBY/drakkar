@@ -143,7 +143,9 @@ enum FlowsHarnessFixture {
     ]
 
     /// Writes the flows into `folder`, the support folder's `flows/`; skills as folders.
-    static func write(into folder: URL) {
+    ///
+    /// With `brokenPlugin`, the imported plugin's `plugin.json` is not JSON.
+    static func write(into folder: URL, brokenPlugin: Bool = false) {
         let manager = FileManager.default
         for flow in flows {
             let directory = folder.appending(path: flow.slug, directoryHint: .isDirectory)
@@ -177,15 +179,18 @@ enum FlowsHarnessFixture {
             }
         }
         writePlugin(
-            into: folder.deletingLastPathComponent().appending(path: "flow-plugins", directoryHint: .isDirectory)
+            into: folder.deletingLastPathComponent().appending(path: "flow-plugins", directoryHint: .isDirectory),
+            broken: brokenPlugin
         )
     }
 
     /// The imported plugin of the board, team-conventions from git: 4 skills, 1 agent, hooks.
-    private static func writePlugin(into plugins: URL) {
+    private static func writePlugin(into plugins: URL, broken: Bool) {
         let root = plugins.appending(path: "imported/team-conventions", directoryHint: .isDirectory)
         let files = [
-            ".claude-plugin/plugin.json": #"{"name": "team-conventions", "version": "1.0.0"}"#,
+            ".claude-plugin/plugin.json": broken
+                ? "{\n  \"name\": \"team-conventions\",,\n  \"version\": \"1.0.0\"\n}"
+                : #"{"name": "team-conventions", "version": "1.0.0"}"#,
             "skills/commits/SKILL.md": "---\nname: commits\ndescription: Writing commits\n---\nConventional commits.",
             "skills/reviews/SKILL.md": "---\nname: reviews\ndescription: Reviewing\n---\nBe kind.",
             "skills/naming/SKILL.md": "---\nname: naming\ndescription: Naming\n---\nSay what it is.",

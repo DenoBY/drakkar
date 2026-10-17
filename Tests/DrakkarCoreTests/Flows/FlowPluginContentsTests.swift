@@ -17,6 +17,9 @@ struct FlowPluginContentsTests {
             FlowPluginSource.git("https://github.com/acme/a.git").text(home: "/Users/me") == "git · github.com/acme/a"
         )
         #expect(FlowPluginSource.folder("/Users/me/p").text(home: "/Users/me") == "folder · ~/p")
+        #expect(FlowPluginSource.shown("/Users/me/a/b@1/", home: "/Users/me") == "~/a/b@1")
+        #expect(FlowPluginSource.shown("/Users/meme/a/", home: "/Users/me") == "/Users/meme/a")
+        #expect(FlowPluginSource.shown("/", home: "/Users/me") == "/")
     }
 
     @Test("Hooks and servers are read from their files and from plugin.json, bare or wrapped")
@@ -43,6 +46,19 @@ struct FlowPluginContentsTests {
         #expect(FlowPluginContents(name: "x", skills: 1).detail == "1 skill")
         #expect(throws: FlowPluginError.badManifest("plugin.json has no name")) {
             try FlowPluginContents.name(fromManifest: Data("{}".utf8))
+        }
+        #expect(throws: FlowPluginError.badManifest("plugin.json is not a JSON object")) {
+            try FlowPluginContents.name(fromManifest: Data("[1]".utf8))
+        }
+    }
+
+    @Test("plugin.json that is not JSON says where it breaks")
+    func manifestSyntax() {
+        #expect {
+            try FlowPluginContents.name(fromManifest: Data("{\n  \"name\": \"x\",,\n}".utf8))
+        } throws: { error in
+            guard case .badManifest(let reason) = error as? FlowPluginError else { return false }
+            return reason.hasPrefix("plugin.json: ") && reason.contains("line 2") && !reason.hasSuffix(".")
         }
     }
 

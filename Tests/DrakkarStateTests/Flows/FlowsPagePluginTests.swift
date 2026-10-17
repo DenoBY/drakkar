@@ -52,6 +52,52 @@ struct FlowsPagePluginTests {
         )
     }
 
+    @Test("A plugin whose copy can't be read says why, keeps its source tag and loads nothing")
+    func notLoaded() {
+        let broken = UnreadableFlowPlugin(
+            slug: "team",
+            source: .git("https://example.com/team.git"),
+            problem: .manifest(.badManifest("plugin.json: unexpected end of file around line 1, column 9"))
+        )
+        let gone = UnreadableFlowPlugin(
+            slug: "tokens",
+            source: .folder("/p/tokens"),
+            problem: .copyMissing("~/imported/tokens@abc")
+        )
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: [
+                Self.line("a", "team"), Self.line("b", "tokens"), Self.line("c", "old"), Self.line("d", "tokens-2"),
+            ]
+        )
+        let imported = [Self.plugin("tokens-2", name: "tokens")]
+        let statuses = FlowsPage.pluginStatuses(of: flow, imported: imported, unreadable: [broken, gone])
+        #expect(statuses["a"] == .notLoaded(broken))
+        #expect(statuses["b"] == .notLoaded(gone))
+        #expect(statuses["c"] == .missing)
+        // Nothing of an unreadable plugin loads, so its name is free for the next line.
+        #expect(statuses["d"] == .loads(imported[0]))
+        #expect(statuses["a"].map(FlowsPage.pluginSummary) == "not loaded: plugin.json can’t be read")
+        #expect(statuses["b"].map(FlowsPage.pluginSummary) == "not loaded: its copy is missing")
+        #expect(
+            statuses["a"].flatMap(FlowsPage.pluginProblem)
+                == "Not a Claude plugin: plugin.json: unexpected end of file around line 1, column 9."
+        )
+        #expect(statuses["b"].flatMap(FlowsPage.pluginProblem) == "Its copy ~/imported/tokens@abc is missing.")
+        let noManifest = UnreadableFlowPlugin(slug: "x", source: .folder("/p/x"), problem: .manifest(.noManifest))
+        #expect(FlowsPage.pluginProblem(.notLoaded(noManifest)) == "Its copy has no .claude-plugin/plugin.json.")
+        #expect(statuses["c"].flatMap(FlowsPage.pluginProblem) == nil)
+        #expect(FlowsPage.pluginTag(statuses["a"]) == "plugin · git")
+        #expect(FlowsPage.pluginTag(statuses["b"]) == "plugin · folder")
+        #expect(FlowsPage.pluginTag(statuses["c"]) == "plugin")
+        #expect(
+            FlowsPage.pluginLinks(of: flow, imported: imported) == [
+                FlowPluginLink(name: "tokens-2", folder: URL(filePath: "/imported/tokens-2@new"))
+            ]
+        )
+    }
+
     @Test("A new plugin gets a line unless the flow has it; another plugin of its name is refused")
     func pluginLine() throws {
         let stage = FlowPluginStage(

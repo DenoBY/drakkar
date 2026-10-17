@@ -6,7 +6,7 @@ import Foundation
 extension FlowsStore {
     /// The status of every plugin line of `flow`, by line id.
     package func pluginStatuses(of flow: Flow) -> [String: FlowPluginStatus] {
-        FlowsPage.pluginStatuses(of: flow, imported: importedPlugins)
+        FlowsPage.pluginStatuses(of: flow, imported: importedPlugins, unreadable: unreadablePlugins)
     }
 
     /// The imported plugins `flow` links into its projects next to its own.
@@ -111,8 +111,11 @@ extension FlowsStore {
     func reloadImports() async {
         guard let imports else { return }
         let read = await imports.imported()
-        if read != importedPlugins {
-            importedPlugins = read
+        if read.unreadable != unreadablePlugins {
+            unreadablePlugins = read.unreadable
+        }
+        if read.readable != importedPlugins {
+            importedPlugins = read.readable
             scheduleSync()
         }
     }

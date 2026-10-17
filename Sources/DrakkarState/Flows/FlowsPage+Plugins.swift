@@ -11,15 +11,23 @@ package enum FlowPluginStatus: Sendable, Hashable {
     case waitingForAllow(ImportedFlowPlugin)
     /// Another plugin of the flow, or the flow's own, has this name; claude would load only one.
     case clash(name: String)
-    /// Not imported on this Mac, such as a flows folder copied from another one.
+    /// Imported on this Mac, but its copy can't be read: gone, or its `plugin.json` broken.
+    case notLoaded(UnreadableFlowPlugin)
+    /// This Mac has no record of it, such as a flows folder copied from another one.
     case missing
 
     /// The imported plugin, when there is one.
     package var plugin: ImportedFlowPlugin? {
         switch self {
         case .loads(let plugin), .waitingForAllow(let plugin): plugin
-        case .clash, .missing: nil
+        case .clash, .notLoaded, .missing: nil
         }
+    }
+
+    /// Where it came from, when this Mac knows.
+    package var source: FlowPluginSource? {
+        if case .notLoaded(let unreadable) = self { return unreadable.source }
+        return plugin?.source
     }
 }
 
@@ -79,18 +87,21 @@ extension FlowsPage {
     /// The status of every plugin line of `flow`, by line id.
     ///
     /// Enabled lines are taken in order: the first plugin with a name wins, a later one with the same
-    /// name (or `drakkar`, the flow's own) clashes. A disabled line never clashes.
+    /// name (or `drakkar`, the flow's own) clashes. A disabled line never clashes, nor does one whose
+    /// copy can't be read: claude loads nothing of it.
     package static func pluginStatuses(
         of flow: Flow,
-        imported: [ImportedFlowPlugin]
+        imported: [ImportedFlowPlugin],
+        unreadable: [UnreadableFlowPlugin] = []
     ) -> [String: FlowPluginStatus] {
         let bySlug = Dictionary(imported.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
+        let unreadableBySlug = Dictionary(unreadable.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
         var taken: Set<String> = [FlowPluginWriter.pluginName]
         var statuses: [String: FlowPluginStatus] = [:]
         for line in flow.lines {
             guard case .plugin(let slug) = line.kind else { continue }
             guard let plugin = bySlug[slug] else {
-                statuses[line.id] = .missing
+                statuses[line.id] = unreadableBySlug[slug].map(FlowPluginStatus.notLoaded) ?? .missing
                 continue
             }
             let names = [plugin.slug, plugin.contents.name.lowercased()]
@@ -124,8 +135,20 @@ extension FlowsPage {
         case .loads(let plugin): plugin.contents.detail
         case .waitingForAllow: "updated · waiting for Allow"
         case .clash(let name): "not loaded: another plugin is named \(name)"
+        case .notLoaded(let unreadable):
+            switch unreadable.problem {
+            case .copyMissing: "not loaded: its copy is missing"
+            case .manifest: "not loaded: plugin.json can’t be read"
+            }
         case .missing: "not imported on this Mac"
         }
+    }
+
+    /// The full error behind a line whose copy can't be read, for the tooltip of its note; `nil`
+    /// for any other line.
+    package static func pluginProblem(_ status: FlowPluginStatus) -> String? {
+        guard case .notLoaded(let unreadable) = status else { return nil }
+        return unreadable.message
     }
 
     /// What a plugin block holds, in the words of a set's summary: `4 skills · 1 role · 1 hook`,
@@ -145,10 +168,10 @@ extension FlowsPage {
         return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: " · ")
     }
 
-    /// The tag after a plugin block's name: `plugin · git`, `plugin · folder`, or `plugin` when it is
-    /// not imported on this Mac.
+    /// The tag after a plugin block's name: `plugin · git`, `plugin · folder`, or `plugin` when this
+    /// Mac has no record of it.
     package static func pluginTag(_ status: FlowPluginStatus?) -> String {
-        switch status?.plugin?.source {
+        switch status?.source {
         case .git: "plugin · git"
         case .folder: "plugin · folder"
         case nil: "plugin"

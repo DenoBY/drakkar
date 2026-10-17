@@ -191,12 +191,27 @@ package struct FlowPluginContents: Sendable, Hashable {
     ///
     /// - Throws: `FlowPluginError.badManifest` when the file is not a JSON object with a name.
     package static func name(fromManifest data: Data) throws(FlowPluginError) -> String {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw .badManifest(syntaxProblem(error))
+        }
+        guard let object = parsed as? [String: Any] else {
             throw .badManifest("plugin.json is not a JSON object")
         }
         guard let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
         else { throw .badManifest("plugin.json has no name") }
         return name
+    }
+
+    /// Where `plugin.json` stops being JSON: `plugin.json: unexpected end of file around line 1,
+    /// column 9`, so the user knows what to fix in it.
+    private static func syntaxProblem(_ error: any Error) -> String {
+        guard var detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String, !detail.isEmpty
+        else { return "plugin.json is not a JSON object" }
+        if detail.hasSuffix(".") { detail.removeLast() }
+        return "plugin.json: " + detail.prefix(1).lowercased() + detail.dropFirst()
     }
 
     /// Where `plugin.json` puts one kind of component: nothing, inline JSON, or files in the plugin.
@@ -388,12 +403,17 @@ package enum FlowPluginSource: Sendable, Hashable, Codable {
         }
     }
 
+    /// `path` as the page shows it: `~` for the home folder `home`, no trailing slash.
+    package static func shown(_ path: String, home: String) -> String {
+        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
+    }
+
     /// The Source field of its line: `git · github.com/acme/claude-conventions`, `folder · ~/x`.
     package func text(home: String) -> String {
         switch self {
         case .folder(let path):
-            let shown = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
-            return "folder · \(shown)"
+            return "folder · \(Self.shown(path, home: home))"
         case .git(let url):
             var shown = url
             for prefix in ["https://", "http://", "ssh://", "git@"] where shown.hasPrefix(prefix) {

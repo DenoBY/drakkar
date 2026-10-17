@@ -5,8 +5,8 @@ import os
 
 /// The plugins imported into flows, the agents and skills of `~/.claude`, and Export.
 package protocol FlowPluginImports: Sendable {
-    /// Every imported plugin, read from disk.
-    func imported() async -> [ImportedFlowPlugin]
+    /// Every imported plugin, read from disk; one whose copy can't be read says why.
+    func imported() async -> ImportedFlowPlugins
 
     /// Copies the plugin in `folder` to a hidden staging folder and reads what it holds.
     ///
@@ -151,20 +151,30 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     // MARK: - Imported
 
-    package func imported() -> [ImportedFlowPlugin] {
+    package func imported() -> ImportedFlowPlugins {
         removeUnusedCopies()
         let records = loadedRecords()
-        return records.keys.sorted().compactMap { slug -> ImportedFlowPlugin? in
-            guard let record = records[slug] else { return nil }
-            do {
-                return try plugin(slug, record: record)
-            } catch {
-                Self.log.error(
-                    "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: error), privacy: .private)"
-                )
-                return nil
+        var found = ImportedFlowPlugins()
+        for slug in records.keys.sorted() {
+            guard let record = records[slug] else { continue }
+            let current = folder(record.currentName(slug))
+            let problem: UnreadableFlowPlugin.Problem
+            if exists(current) {
+                do {
+                    found.readable.append(try plugin(slug, record: record))
+                    continue
+                } catch {
+                    problem = .manifest(error)
+                }
+            } else {
+                problem = .copyMissing(FlowPluginSource.shown(current.path(percentEncoded: false), home: Self.home))
             }
+            Self.log.error(
+                "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: problem), privacy: .private)"
+            )
+            found.unreadable.append(UnreadableFlowPlugin(slug: slug, source: record.source, problem: problem))
         }
+        return found
     }
 
     private func plugin(_ slug: String, record: Record) throws(FlowPluginError) -> ImportedFlowPlugin {
@@ -321,11 +331,15 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard key == stage.allowKey else { throw .changedSince }
         let name = "\(stage.slug)@\(hash.prefix(Self.versionLength))"
         do {
-            if exists(folder(name)) {
+            if !exists(folder(name)) {
+                try FileManager.default.moveItem(at: staging, to: folder(name))
+            } else if Self.allowKey(of: folder(name)) == hash {
                 // The same files are kept already; the copy projects load is never written over.
                 try FileManager.default.removeItem(at: staging)
             } else {
-                try FileManager.default.moveItem(at: staging, to: folder(name))
+                // Edited in place since its import: the name no longer says what it holds, so the
+                // staged files, which it was named after, take its place.
+                try replace(folder(name), with: staging)
             }
         } catch {
             throw .writeFailed(error.localizedDescription)
@@ -345,6 +359,19 @@ package actor FlowPluginImporter: FlowPluginImports {
         try save(stage.slug, record)
         removeUnusedCopies(of: stage.slug)
         return try plugin(stage.slug, record: record)
+    }
+
+    /// Moves `staging` to `copy`, setting the old copy aside first so a failed move puts it back.
+    private func replace(_ copy: URL, with staging: URL) throws {
+        let aside = root.appending(path: Self.stagePrefix + UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: copy, to: aside)
+        do {
+            try FileManager.default.moveItem(at: staging, to: copy)
+        } catch {
+            try? FileManager.default.moveItem(at: aside, to: copy)
+            throw error
+        }
+        try? FileManager.default.removeItem(at: aside)
     }
 
     package func discard(_ stage: FlowPluginStage) {

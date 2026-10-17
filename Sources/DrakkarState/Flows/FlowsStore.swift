@@ -30,6 +30,8 @@ package final class FlowsStore {
     package internal(set) var notices: [FlowNotice] = []
     /// Plugins imported into flows, by folder name.
     package internal(set) var importedPlugins: [ImportedFlowPlugin] = []
+    /// Plugins imported on this Mac whose copy can't be read, so their lines say why.
+    package internal(set) var unreadablePlugins: [UnreadableFlowPlugin] = []
     /// The changes agents made through the flow tools that Undo can revert, oldest first; at most
     /// ``undoLimit``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
@@ -355,7 +357,9 @@ package final class FlowsStore {
         guard let store, listening == nil else { return }
         apply(await store.load())
         if let imports {
-            importedPlugins = await imports.imported()
+            let read = await imports.imported()
+            importedPlugins = read.readable
+            unreadablePlugins = read.unreadable
         }
         isLoaded = true
         scheduleSync()
