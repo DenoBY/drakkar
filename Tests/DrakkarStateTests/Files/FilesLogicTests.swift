@@ -259,6 +259,28 @@ struct TextQueryTests {
         #expect(await TextQuery("a!").search(in: text) == .found([NSRange(location: 39, length: 2)]))
     }
 
+    @Test("Every search counter words its position, total and failure the same way")
+    func counterWording() {
+        #expect(SearchCounter.position(2, of: 10) == "3 of 10")
+        #expect(SearchCounter.none == "No matches")
+        let summary = SearchCounter.summary(matches:files:isTruncated:ignoredFiles:)
+        #expect(summary(10, 4, false, 0) == "10 matches in 4 files")
+        #expect(summary(1, 1, false, 0) == "1 match in 1 file")
+        #expect(summary(2000, 7, true, 2) == "2000 matches+ in 7 files · 2 ignored")
+    }
+
+    @Test("A regex problem names itself and says what to do about it")
+    func regexProblems() {
+        #expect(TextQuery.Outcome.found([]).problem == nil)
+        #expect(TextQuery.Outcome.broken.problem == .broken)
+        #expect(TextQuery.Outcome.tooSlow.problem == .tooSlow)
+        #expect(RegexProblem.broken.label == "Bad regex")
+        #expect(RegexProblem.broken.hint == "turn off .* to search the text as typed")
+        #expect(RegexProblem.tooSlow.label == "Regex too slow")
+        #expect(RegexProblem.tooSlow.hint == "stopped after 1 s · simplify it or turn off .*")
+        #expect(RegexProblem.tooSlow.explanation.hasPrefix("The regex ran past 1 s on these files and was stopped."))
+    }
+
     @Test("A regular expression replacement fills in groups")
     func replacement() {
         let query = TextQuery("(\\w+)\\.open", isRegex: true)

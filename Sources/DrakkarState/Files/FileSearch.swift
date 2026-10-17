@@ -41,8 +41,10 @@ package final class FileSearch {
     /// Number of those files git ignores.
     package internal(set) var ignoredFileCount = 0
     package internal(set) var isSearching = false
-    /// Git's error, such as a broken regular expression.
+    /// Git's error, such as a folder it cannot read.
     package internal(set) var error: String?
+    /// Why the regular expression found nothing; `nil` when it ran.
+    package internal(set) var problem: RegexProblem?
     /// The copy the last search ran in.
     package internal(set) var copy: URL?
     /// True when the results stopped at the limit.
@@ -88,7 +90,7 @@ package final class FileSearch {
         }
         if query.isBroken {
             clear(copy)
-            error = "Not a valid regular expression"
+            problem = .broken
             return
         }
         let folder: String? = if case .folder(let folder) = scope { folder } else { nil }
@@ -122,10 +124,11 @@ package final class FileSearch {
         self.copy = copy
         guard let found else {
             clear(copy)
-            error = "The regular expression is too slow on these files"
+            problem = .tooSlow
             return
         }
         error = nil
+        problem = nil
         hits = found
         isTruncated = lines.count >= Self.lineLimit
         fileCount = Set(found.map(\.path)).count
@@ -176,6 +179,7 @@ package final class FileSearch {
         fileCount = 0
         ignoredFileCount = 0
         error = nil
+        problem = nil
         isTruncated = false
     }
 

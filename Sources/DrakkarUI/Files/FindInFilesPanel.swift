@@ -176,18 +176,23 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         if search.isSearching, hits.isEmpty {
             count = "Searching…"
         } else if hasHits {
-            let matches = hits.count == 1 ? "1 match" : "\(hits.count) matches"
-            let files = search.fileCount == 1 ? "1 file" : "\(search.fileCount) files"
-            let ignored = search.ignoredFileCount > 0 ? " · \(search.ignoredFileCount) ignored" : ""
-            count = "\(matches)\(search.isTruncated ? "+" : "") in \(files)\(ignored)"
+            count = SearchCounter.summary(
+                matches: hits.count,
+                files: search.fileCount,
+                isTruncated: search.isTruncated,
+                ignoredFiles: search.ignoredFileCount
+            )
+        } else if search.query.text.isEmpty {
+            count = ""
         } else {
-            count = search.query.text.isEmpty ? "" : "No matches"
+            count = search.problem?.label ?? SearchCounter.none
         }
         footer.show(
             hints: hasHits
                 ? [("↑↓", "select"), ("↵", "open in editor"), ("⌘↵", "open in new tab"), ("Esc", "close")]
                 : [("Esc", "close")],
-            trailing: count
+            trailing: count,
+            failed: !hasHits && !search.isSearching && !search.query.text.isEmpty
         )
         updatePreview()
         needsLayout = true
@@ -199,6 +204,10 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         let filtered = search.query.matchCase || search.query.wholeWords
         var place = (folder.map { "\($0)/ of " } ?? "") + copy
         if let mask = search.mask { place += ", \(mask) files" }
+        if let problem = search.problem {
+            empty.show(lead: "\(problem.label): “", query: search.query.text, tail: "”", note: problem.explanation)
+            return
+        }
         let note: String
         if let error = search.error {
             note = error
@@ -225,7 +234,13 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 + "Your branch and the other workspaces are searched from their own tabs."
         }
         let widen: String? = narrowed ? "Search the whole project" : (filtered ? "Turn off Match case and Words" : nil)
-        empty.show(query: search.query.text, place: place, note: note, widen: search.error == nil ? widen : nil)
+        empty.show(
+            lead: "No matches for “",
+            query: search.query.text,
+            tail: "” in \(place)",
+            note: note,
+            widen: search.error == nil ? widen : nil
+        )
     }
 
     private func widen() {
@@ -775,7 +790,8 @@ private final class HitPreview: FlippedView {
     }
 }
 
-/// "No matches for “…” in …" with what narrowed the search and a way to widen it.
+/// "No matches for “…” in …" with what narrowed the search and a way to widen it, or the regex problem
+/// with what to do about it.
 private final class FindEmptyState: FlippedView {
     var onWiden: (() -> Void)?
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
@@ -798,14 +814,15 @@ private final class FindEmptyState: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(query: String, place: String, note text: String, widen label: String?) {
+    /// Shows the title, with the query in code type between `lead` and `tail`, and the note under it.
+    func show(lead: String, query: String, tail: String, note text: String, widen label: String? = nil) {
         let font = DesignTokens.Text.body.nsFont
         // An attributed string carries its own paragraph style, so the label's `alignment` is ignored.
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byWordWrapping
         let line = NSMutableAttributedString(
-            string: "No matches for “",
+            string: lead,
             attributes: [
                 .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
             ]
@@ -821,7 +838,7 @@ private final class FindEmptyState: FlippedView {
         )
         line.append(
             NSAttributedString(
-                string: "” in \(place)",
+                string: tail,
                 attributes: [
                     .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
                 ]

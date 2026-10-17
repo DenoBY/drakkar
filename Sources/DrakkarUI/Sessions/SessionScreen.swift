@@ -236,12 +236,31 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     }
 
     private func updateFindState() {
-        let count = transcript.matchCount
-        matchLabel.stringValue = count == 0 ? "no matches" : "\((transcript.currentMatch ?? 0) + 1) of \(count)"
+        updateMatchCount()
         expandButton.title = transcript.isAllExpanded ? "Fold all" : "Unfold all"
         findButton.isOn = isFindOpen
         updatePrompts()
         needsLayout = true
+    }
+
+    private func updateMatchCount() {
+        let query = findField.stringValue
+        // The matches of the previous query stay until the new search ends: no red flash while typing.
+        guard query.isEmpty || transcript.matchedQuery == query else { return }
+        let count = transcript.matchCount
+        let failed = !query.isEmpty && count == 0
+        matchLabel.stringValue =
+            if query.isEmpty {
+                ""
+            } else if failed {
+                SearchCounter.none
+            } else {
+                SearchCounter.position(transcript.currentMatch ?? 0, of: count)
+            }
+        matchLabel.color = failed ? Theme.Color.statusError : Theme.Color.textBody
+        findBox.border = failed ? Theme.Color.statusError : Theme.Color.accent
+        previousMatch.isEnabled = !failed
+        nextMatch.isEnabled = !failed
     }
 
     // MARK: - Actions

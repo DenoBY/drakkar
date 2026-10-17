@@ -188,6 +188,9 @@ package final class TranscriptView: NSView {
     /// Number of matches of the current search.
     package var matchCount: Int { document.matches.count }
 
+    /// The query the matches are for: it trails the one passed to ``search(_:)`` until that search ends.
+    package var matchedQuery: String { document.query }
+
     /// Index of the current match, drawn solid; `nil` without matches.
     package var currentMatch: Int? { canvas.currentMatch }
 
