@@ -108,6 +108,7 @@ struct StoppedServerTests {
 
     private func openReady(restartPause: Duration = .milliseconds(10)) async -> (FilesStore, EditorDocument) {
         let project = await harness.open()
+        project.allowLanguageServers()
         let servers = servers
         let store = FilesStore(
             project: project,

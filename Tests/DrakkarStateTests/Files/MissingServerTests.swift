@@ -49,6 +49,7 @@ struct MissingServerTests {
     @Test("A server installed after the file opened starts on the next look, once")
     func recheckStartsInstalledServer() async {
         let project = await harness.open()
+        project.allowLanguageServers()
         let server = InstallableServer()
         let store = FilesStore(
             project: project,

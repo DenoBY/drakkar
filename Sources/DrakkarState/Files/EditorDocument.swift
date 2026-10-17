@@ -268,6 +268,26 @@ package enum LanguageStatus: Sendable, Hashable {
     /// started again on its own; `reason` is the last line of its last error.
     /// ``FilesStore/startServer(of:)`` starts it and forgets the crashes.
     case crashedRepeatedly(String, reason: String)
+    /// The server is there but the project has not allowed its language servers to run
+    /// (``ProjectStore/languageServerTrust``); ``FilesStore/startServer(of:)`` allows them.
+    case off(String)
+
+    /// True while the server waits for the project's permission.
+    package var isOff: Bool {
+        if case .off = self { return true }
+        return false
+    }
+
+    /// The name of a server that runs, or ran, for the file; `nil` when none is installed or allowed.
+    var runningServerName: String? {
+        switch self {
+        case .starting(let name), .indexing(let name), .ready(let name), .failed(let name, _),
+            .stoppedByPool(let name), .crashedRepeatedly(let name, _):
+            name
+        case .none, .notInstalled, .off:
+            nil
+        }
+    }
 }
 
 extension ExternalChange.Kind {

@@ -27,6 +27,8 @@ enum WorkspaceSettingsMetrics {
     static let copyClose: CGFloat = 11
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
+    /// `Language servers: allowed · Revoke` (`EditorStates.dc.html`, B166): 36 tall over a divider.
+    static let languageServersHeight: CGFloat = 36
     static let buttonHeight: CGFloat = 30
     static let buttonPadding: CGFloat = 14
     /// The card keeps this much of the window free around it.
@@ -56,6 +58,7 @@ struct WorkspaceSettingsView: View {
             } else {
                 content
             }
+            if form.languageServersAllowed { languageServersRow }
             footer
         }
         .frame(width: WorkspaceSettingsMetrics.width)
@@ -326,6 +329,30 @@ struct WorkspaceSettingsView: View {
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Language servers
+
+    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start
+    /// (`EditorStates.dc.html`, B166, picture 3).
+    private var languageServersRow: some View {
+        VStack(spacing: 0) {
+            Theme.Color.borderDivider.color.frame(height: 1)
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
+                Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
+                Text("·").foregroundStyle(Theme.Color.textMuted.color)
+                Button(action: form.revokeLanguageServers) {
+                    Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
+                }
+                .settingsButtonStyle()
+                .help("Stops this project's language servers; Files asks again before starting them")
+                Spacer(minLength: 0)
+            }
+            .font(fonts.field)
+            .padding(.horizontal, DesignTokens.Space.s16)
+            .frame(height: WorkspaceSettingsMetrics.languageServersHeight)
+        }
     }
 
     // MARK: - Footer

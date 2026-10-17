@@ -370,6 +370,73 @@ package final class SaveFailedBanner: Surface {
     }
 }
 
+/// The yellow bar that asks once per project whether its language servers may start
+/// (`EditorStates.dc.html`, B166, picture 1): a server can run the repository's code.
+final class ServerPermissionBar: Surface {
+    var onStart: (() -> Void)?
+    var onNotNow: (() -> Void)?
+    private let icon = PathIcon(PathIcon.warning, size: FilesMetrics.bannerIcon, color: Theme.Color.statusWaiting)
+    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary).wraps(lines: 2)
+    private let start = ChromeButton("Start", style: .secondary)
+    private let notNow = ChromeButton("Not now", style: .secondary)
+
+    init() {
+        super.init(background: Theme.Color.promptFill)
+        dividers = [.bottom]
+        dividerColor = Theme.Color.promptBorder
+        start.toolTip = "Start the language servers in every copy of this project, now and after a relaunch"
+        notNow.toolTip = "Keep them off until Drakkar starts again; a click on “off” in the status bar starts them"
+        for button in [start, notNow] {
+            button.textFont = DesignTokens.Text.small.nsFont
+            button.textColor = Theme.Color.textPrimary
+        }
+        start.onPress = { [weak self] in self?.onStart?() }
+        notNow.onPress = { [weak self] in self?.onNotNow?() }
+        [icon, message, start, notNow].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(project: String) {
+        message.stringValue = Self.sentence(project: project)
+        message.toolTip = message.stringValue
+        needsLayout = true
+    }
+
+    /// Builds the question.
+    static func sentence(project: String) -> String {
+        "Language servers can run code from \(project): build scripts, plugins named in its config. "
+            + "Start them for this project?"
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = FilesMetrics
+        let height = bounds.height
+        var right = bounds.width - Dims.barPadding
+        for button in [notNow, start] {
+            let width = button.intrinsicContentSize.width
+            button.frame = NSRect(
+                x: right - width,
+                y: (height - Dims.bannerButtonHeight) / 2,
+                width: width,
+                height: Dims.bannerButtonHeight
+            )
+            right -= width + Dims.barGap
+        }
+        let iconSize = Dims.bannerIcon
+        icon.frame = NSRect(x: Dims.barPadding, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
+        let x = icon.frame.maxX + Dims.barGap
+        let width = max(0, right - x)
+        // The question wraps onto a second line in a narrow window, centred like a one-line message.
+        let textHeight = min(height, message.fittingHeight(width: width))
+        message.frame = NSRect(x: x, y: ((height - textHeight) / 2).rounded(), width: width, height: textHeight)
+    }
+}
+
 /// The circled `!` of the failed-save banner, stroked in the error colour.
 private final class AlertIcon: FlippedView {
     override func draw(_ dirtyRect: NSRect) {

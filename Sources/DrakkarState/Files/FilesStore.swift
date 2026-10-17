@@ -117,6 +117,7 @@ package final class FilesStore {
         copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
         search = FileSearch(files: services.files)
         search.store = self
+        project.files = self
     }
 
     isolated deinit {

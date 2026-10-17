@@ -15,7 +15,9 @@ import Foundation
 /// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview), markers,
-/// markers-compare (the worktree stopped in a rebase with conflicts in conn.py: the bar over it, the comparison).
+/// markers-compare (the worktree stopped in a rebase with conflicts in conn.py: the bar over it, the comparison),
+/// serveroff (the project's language servers not allowed yet: the question under the tabs),
+/// serversettings (Workspace settings once they are allowed: the Revoke line).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -86,6 +88,13 @@ final class FilesHarness {
         await settle(1.0)
         project.show(.files)
         let files = provider.store(for: project)
+        // The boards of the other states draw a running server; `serveroff` draws the question,
+        // even when an earlier run with the same support folder saved Start.
+        if state == "serveroff" {
+            await project.revokeLanguageServers()
+        } else {
+            project.allowLanguageServers()
+        }
         let worktree = project.workspaces.first { $0.folderName == "fix-reattach" }?.path ?? project.main.path
         await settle(0.5)
         guard state != "notabs" else { return }
@@ -103,6 +112,10 @@ final class FilesHarness {
             window.setFrame(frame, display: true)
         }
         window.makeKeyAndOrderFront(nil)
+        if state == "serversettings" {
+            coordinator.openWorkspaceSettings(for: project)
+            return
+        }
         if state == "editormenu" {
             await openEditorMenu(in: window)
             return

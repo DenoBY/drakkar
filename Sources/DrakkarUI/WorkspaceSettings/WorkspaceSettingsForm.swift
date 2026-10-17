@@ -52,6 +52,15 @@ final class WorkspaceSettingsForm {
     /// True when the copy list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
+    /// True once the user let the project's language servers run: the card offers Revoke.
+    var languageServersAllowed: Bool { project?.languageServersAllowed ?? false }
+
+    /// Takes back the permission of the project's language servers; they stop, and the next file asks.
+    func revokeLanguageServers() {
+        guard let project else { return }
+        Task { await project.revokeLanguageServers() }
+    }
+
     private func load() async {
         guard let project else { return }
         if isFromRepository { sharing = await project.workspaceFileSharing() }
