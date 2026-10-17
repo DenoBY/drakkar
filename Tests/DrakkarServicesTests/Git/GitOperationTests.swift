@@ -172,6 +172,94 @@ struct GitOperationTests {
         #expect(try await fresh.changesSinceStop(operation, in: repo.url) == ["one.txt"])
     }
 
+    /// A branch to rebase and its two commits.
+    private struct Replaying {
+        let repo: TempRepository
+        let replayed: String
+        let next: String
+    }
+
+    /// `feature` changes `a.txt` and adds `x.txt` in one commit, then adds `y.txt`, over a `main` that adds
+    /// `main.txt` and, when `conflicting`, changes `a.txt` too.
+    private func replaying(conflicting: Bool) async throws -> Replaying {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try repo.write("a.txt", "feature\n")
+        try repo.write("x.txt", "x\n")
+        let replayed = try await repo.commitAll("a and x")
+        try repo.write("y.txt", "y\n")
+        let next = try await repo.commitAll("y")
+        try await repo.git("switch", "--quiet", "main")
+        if conflicting { try repo.write("a.txt", "main\n") }
+        try repo.write("main.txt", "main\n")
+        try await repo.commitAll("main")
+        try await repo.git("switch", "--quiet", "feature")
+        return Replaying(repo: repo, replayed: replayed, next: next)
+    }
+
+    /// Runs `rebase -i main` with `todo` as its todo list.
+    private func rebase(_ repo: TempRepository, todo: String) async throws {
+        let folder = repo.sibling("rebase")
+        try repo.write("todo", todo, in: folder)
+        let editor = "sequence.editor=cp '\(folder.appending(path: "todo").path(percentEncoded: false))'"
+        try await repo.git("-c", editor, "rebase", "--quiet", "-i", "main")
+    }
+
+    @Test("Abort counts edits of the replayed commit's files made after a rebase stopped on its conflicts")
+    func changesSinceConflictedRebaseStop() async throws {
+        let branch = try await replaying(conflicting: true)
+        let repo = branch.repo
+        await #expect(throws: GitError.self) { try await repo.git("rebase", "--quiet", "main") }
+        #expect(try await repo.git("rev-parse", "REBASE_HEAD") == branch.replayed)
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(await git.operationCache.snapshot(of: repo.url, key: operation.stopKey) != nil)
+        // `x.txt` is staged by the stop itself.
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == [])
+
+        try repo.write("x.txt", "edited after the stop\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["x.txt"])
+        try await repo.git("add", "x.txt")
+        try repo.write("main.txt", "edited too\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["main.txt", "x.txt"])
+    }
+
+    @Test("An edit stop without conflicts names its commit, and edits of its files after the stop count")
+    func changesSinceEditStop() async throws {
+        let branch = try await replaying(conflicting: false)
+        let repo = branch.repo
+        try await rebase(repo, todo: "edit \(branch.replayed)\npick \(branch.next)\n")
+        #expect(try await repo.git("rev-parse", "REBASE_HEAD") == branch.replayed)
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.unmergedPaths.isEmpty)
+        #expect(await git.operationCache.snapshot(of: repo.url, key: operation.stopKey) != nil)
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == [])
+
+        try repo.write("x.txt", "edited after the stop\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["x.txt"])
+        try repo.write("main.txt", "edited too\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["main.txt", "x.txt"])
+
+        try await git.abort(operation, in: repo.url)
+        #expect(repo.read("x.txt") == "x\n")
+    }
+
+    @Test("A failed exec after an edit stop leaves no REBASE_HEAD: an edit before the first read counts")
+    func changesSinceExecStop() async throws {
+        let branch = try await replaying(conflicting: false)
+        let repo = branch.repo
+        try await rebase(repo, todo: "edit \(branch.replayed)\nexec false\npick \(branch.next)\n")
+        await #expect(throws: GitError.self) { try await repo.git("rebase", "--continue") }
+        // git deletes REBASE_HEAD before each step: a stop on no commit keeps none of an earlier one.
+        await #expect(throws: GitError.self) { try await repo.git("rev-parse", "--verify", "--quiet", "REBASE_HEAD") }
+        try repo.write("x.txt", "edited at the exec stop\n")
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.kind == .rebase(step: 2, total: 3))
+        #expect(await git.operationCache.snapshot(of: repo.url, key: operation.stopKey) != nil)
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["x.txt"])
+    }
+
     @Test("A merge's abort loses staged changes and later edits of its files, not unstaged edits of others")
     func changesSinceMergeStop() async throws {
         let repo = try await forked()
