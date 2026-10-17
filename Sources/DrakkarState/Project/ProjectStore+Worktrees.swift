@@ -476,6 +476,44 @@ extension ProjectStore {
         }
     }
 
+    /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
+    /// or a live Claude lock of a `claude` they run.
+    ///
+    /// A copy with a Drakkar tab is left out: the quit confirmation names its agents. So is everyone
+    /// else's work, which goes on after Drakkar quits.
+    func checkCopiesStoppedByQuit() async {
+        let checked = agentWorktrees.values.flatMap(\.self).filter {
+            $0.availability == .present && tabs(for: $0).isEmpty
+        }
+        let entries = checked.compactMap { entry(at: $0.path) }
+        guard !entries.isEmpty else {
+            copiesStoppedByQuit = []
+            return
+        }
+        let found = await services.occupancy.busyReasons(of: entries, own: .stoppedByQuit)
+        copiesStoppedByQuit = Set(
+            found.filter { $0.value.contains(where: Self.isStoppedByQuit) }.map { PathKey.normalized($0.key) }
+        )
+    }
+
+    private static func isStoppedByQuit(_ reason: BusyReason) -> Bool {
+        switch reason {
+        case .process, .claudeLock(alive: true): true
+        case .claudeLock(alive: false), .foreignLock, .drakkarTab: false
+        }
+    }
+
+    /// True when quitting Drakkar would stop work in the agent's copy, by the last quit check and the
+    /// subagents Drakkar's hooks follow; a copy with a Drakkar tab never, its agents are named instead.
+    func isStoppedByQuit(_ copy: WorkspaceModel) -> Bool {
+        guard tabs(for: copy).isEmpty else { return false }
+        if copiesStoppedByQuit.contains(PathKey.normalized(copy.path)) { return true }
+        guard let app else { return false }
+        let activity = app.subagentActivity
+        let runner = subagentMarker(of: copy).flatMap { activity.runner(in: $0, at: copy.path) }
+        return (runner ?? activity.workflowRunner(at: copy.path)).map(app.isAlive) ?? false
+    }
+
     /// Reads the uncommitted files, nested worktrees left out, the unique commits of a copy and, for an
     /// agent's copy, the commits its parent's branch lacks: Clean up keeps those even when another
     /// branch, such as a pushed one, holds them, unless the parent's branch has their changes.

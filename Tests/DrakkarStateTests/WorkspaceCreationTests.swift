@@ -280,37 +280,133 @@ struct WorkspaceSettingsTests {
 @Suite("Quit with agents' copies")
 @MainActor
 struct QuitCopiesTests {
-    @Test("A copy with a live Claude lock counts after the check; a dead lock or an open tab does not")
+    @Test("Only Drakkar's own work in a copy counts: not someone else's claude or process, a dead lock or a tab")
     func workingCopies() async {
         let harness = Harness()
-        let live = harness.addAgentCopy("agent-a", parent: harness.root)
-        let dead = harness.addAgentCopy("agent-b", parent: harness.root)
-        let tabbed = harness.addAgentCopy("agent-c", parent: harness.root)
+        let outside = harness.addAgentCopy("agent-a", parent: harness.root)
+        let own = harness.addAgentCopy("agent-b", parent: harness.root)
+        let dead = harness.addAgentCopy("agent-c", parent: harness.root)
+        let tabbed = harness.addAgentCopy("agent-d", parent: harness.root)
+        // A claude started in another terminal works in agent-a: it goes on after Drakkar quits.
         harness.occupancy.reasons.withLock {
-            $0[live] = [.claudeLock(alive: true)]
+            $0[outside] = [.claudeLock(alive: true), .process(pid: 41, name: "claude")]
+        }
+        harness.occupancy.drakkarWork.withLock {
+            $0[own] = [.process(pid: 42, name: "node")]
             $0[dead] = [.claudeLock(alive: false)]
+            $0[tabbed] = [.process(pid: 43, name: "zsh")]
         }
         let project = await harness.open()
         project.addTab(in: tabbed, kind: .shell, start: nil)
         #expect(harness.store.hasAgentCopies)
-        // The refresh that listed the copies checked them.
-        #expect(harness.store.workingCopies.map(\.name) == ["agent-a"])
+        // The sidebar's check sees agent-a busy, but that is not work quitting stops.
+        #expect(project.agentWorktrees.values.joined().first { $0.path == outside }?.copyState == .working)
+        #expect(harness.store.workingCopies.isEmpty)
+        #expect(!harness.store.shouldConfirmQuit)
 
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
-        #expect(harness.store.workingCopies.map(\.name) == ["agent-a"])
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-b"])
         #expect(harness.store.workingCopiesNote == "1 agent worktree still working")
         #expect(harness.store.shouldConfirmQuit)
 
-        harness.occupancy.reasons.withLock { $0[dead] = [.process(pid: 42, name: "node")] }
+        // Now a claude of Drakkar's own panes holds agent-a's lock.
+        harness.occupancy.drakkarWork.withLock { $0[outside] = [.claudeLock(alive: true)] }
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
         #expect(harness.store.workingCopiesNote == "2 agent worktrees still working")
+    }
+
+    /// An agent's copy with the marker of subagent `id` of session `s1`, and a working claude tab.
+    private func subagentCopy(_ harness: Harness, id: String) async -> (ProjectStore, PaneModel)? {
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: harness.root.path(percentEncoded: false),
+            name: "agent-\(id)",
+            branch: "worktree-agent-\(id)",
+            base: "def",
+            createdBy: .subagent,
+            agentName: "agent-\(id)",
+            sessionID: "s1"
+        )
+        harness.addAgentCopy("agent-\(id)", parent: harness.root, marker: marker)
+        let project = await harness.open()
+        guard let pane = project.newTab(.claude).agentPane, await eventually({ pane.command != nil }) else {
+            return nil
+        }
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        return (project, pane)
+    }
+
+    private func start(_ harness: Harness, _ id: String, in pane: PaneModel) {
+        harness.store.handle(HookEvent(name: .subagentStart, sessionID: "s1", agentID: pane.agentID, subagentID: id))
+    }
+
+    @Test("A copy whose subagent runs counts at once, and not after the subagent stops")
+    func runningSubagent() async throws {
+        let harness = Harness()
+        let (_, pane) = try #require(await subagentCopy(harness, id: "a1"))
+        #expect(harness.store.workingCopies.isEmpty)
+
+        start(harness, "a1", in: pane)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a1"])
+        #expect(harness.store.shouldConfirmQuit)
+
+        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a1"))
+        #expect(harness.store.workingCopies.isEmpty)
+    }
+
+    @Test("A subagent with no SubagentStop stops counting once its claude exits or its session ends")
+    func subagentOfEndedClaude() async throws {
+        let harness = Harness()
+        let (project, pane) = try #require(await subagentCopy(harness, id: "a2"))
+        start(harness, "a2", in: pane)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a2"])
+        project.paneExited(pane, code: 1)
+        #expect(harness.store.workingCopies.isEmpty)
+
+        let other = Harness()
+        let (_, second) = try #require(await subagentCopy(other, id: "a3"))
+        start(other, "a3", in: second)
+        other.store.handle(HookEvent(name: .sessionEnd, sessionID: "s1", agentID: second.agentID, reason: "other"))
+        #expect(other.store.workingCopies.isEmpty)
+    }
+
+    @Test("A subagent Esc stopped no longer counts; a background one counts while its pane waits for a prompt")
+    func interruptedAndBackgroundSubagents() async throws {
+        let harness = Harness()
+        let (_, pane) = try #require(await subagentCopy(harness, id: "a4"))
+        start(harness, "a4", in: pane)
+        // Esc sends no hook; the registry says the claude is idle.
+        harness.store.adoptRegistry([
+            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(!pane.displayStatus.isBusy)
+        #expect(harness.store.workingCopies.isEmpty)
+        // The next prompt ends what Esc left running.
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
+        #expect(harness.store.workingCopies.isEmpty)
+
+        start(harness, "a4", in: pane)
+        harness.store.handle(
+            HookEvent(
+                name: .postToolUse,
+                sessionID: "s1",
+                agentID: pane.agentID,
+                toolName: "Agent",
+                toolAgentID: "a4",
+                toolStatus: "async_launched"
+            )
+        )
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        #expect(!pane.displayStatus.isBusy)
+        #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
 
     @Test("Without the setting there is no question; without copies there is nothing to check")
     func quiet() async {
         let harness = Harness()
         let live = harness.addAgentCopy("agent-a", parent: harness.root)
-        harness.occupancy.reasons.withLock { $0[live] = [.claudeLock(alive: true)] }
+        harness.occupancy.drakkarWork.withLock { $0[live] = [.claudeLock(alive: true)] }
         _ = await harness.open()
         await harness.store.refreshWorkingCopies(timeout: .seconds(5))
         #expect(harness.store.shouldConfirmQuit)

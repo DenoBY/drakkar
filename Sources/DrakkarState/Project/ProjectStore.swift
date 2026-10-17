@@ -130,6 +130,9 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
+    /// Agents' copies the last quit check found Drakkar's own work in, by normalized path
+    /// (``checkCopiesStoppedByQuit()``).
+    @ObservationIgnored var copiesStoppedByQuit: Set<String> = []
     /// What git's trial merges said about branches whose commits a parent lacks, by both commits:
     /// whether the parent has their changes anyway (``ProjectStore/hold(of:in:)``).
     @ObservationIgnored var heldChanges: [HeldChangesKey: Bool] = [:]

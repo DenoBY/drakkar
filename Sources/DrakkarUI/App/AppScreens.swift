@@ -128,7 +128,7 @@ package final class AppScreens {
     package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
         guard store.settings.askBeforeQuitWhileWorking else { return .quit }
         guard store.hasAgentCopies else { return ask(answer) }
-        // The sidebar's last look at the agents' copies may be old: check them first, but not for long.
+        // Whose work runs in the agents' copies takes a look at the processes: first that, but not for long.
         Task { @MainActor [weak self] in
             guard let self else {
                 answer(true)

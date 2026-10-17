@@ -16,14 +16,20 @@ extension Harness {
 
     /// Adds an agent's copy to the inventory and returns its path.
     @discardableResult
-    func addAgentCopy(_ name: String, parent: URL, owner: AgentWorktreeOwner = claude, lock: WorktreeLock? = nil) -> URL
-    {
+    func addAgentCopy(
+        _ name: String,
+        parent: URL,
+        owner: AgentWorktreeOwner = claude,
+        lock: WorktreeLock? = nil,
+        marker: DrakkarWorktreeMarker? = nil
+    ) -> URL {
         let path = root.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
         let entry = ClassifiedWorktree(
             worktree: Worktree(path: path, head: "def", branch: "worktree-\(name)"),
             kind: .agent(owner),
             parent: parent,
-            lock: lock
+            lock: lock,
+            marker: marker
         )
         inventory.extraEntries.withLock { $0.append(entry) }
         return path

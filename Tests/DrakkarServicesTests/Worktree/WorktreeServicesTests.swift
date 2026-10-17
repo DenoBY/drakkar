@@ -121,7 +121,74 @@ struct WorktreeServicesTests {
         #expect(counted == [.process(pid: started, name: "sleep")])
     }
 
-    @Test("A process descends from itself and its parents' chain; a loop in the chain ends the walk")
+    @Test("What quitting stops is only what a tab's shell runs and the locks of Drakkar's own claude")
+    func stoppedByQuit() async throws {
+        let fixture = try await WorktreeFixture()
+        // A login and a shell in place of a tab's, both inside the workspace, with a sleep the shell started.
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-c",
+            #"cd "$1" || exit 1; /bin/sh -c '/bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait'; :"#,
+            "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        defer { shell.terminate() }
+        let text = String(bytes: output.fileHandleForReading.availableData, encoding: .utf8) ?? ""
+        let started = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(started, SIGTERM) }
+        // A sleep that outlived its shell belongs to launchd: someone else's, it goes on after a quit.
+        let leaving = Process()
+        leaving.executableURL = URL(filePath: "/bin/sh")
+        leaving.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let leftOutput = Pipe()
+        leaving.standardOutput = leftOutput
+        try leaving.run()
+        leaving.waitUntilExit()
+        let left = String(bytes: leftOutput.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let outside = try #require(Int32(left.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(outside, SIGTERM) }
+        // The claude that locked the copy, a descendant of this test as a pane's claude is of Drakkar.
+        let holder = Process()
+        holder.executableURL = URL(filePath: "/bin/sleep")
+        holder.arguments = ["30"]
+        try holder.run()
+        defer { holder.terminate() }
+        try await fixture.lockCopy(
+            pid: holder.processIdentifier,
+            start: try await startTime(of: holder.processIdentifier)
+        )
+        try await fixture.repo.git(
+            "worktree",
+            "lock",
+            "--reason",
+            "someone",
+            fixture.external.path(percentEncoded: false)
+        )
+
+        let inventory = try await fixture.inventory()
+        let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
+        let copy = try #require(inventory.entry(fixture.copy)).worktree.path
+        let external = try #require(inventory.entry(fixture.external)).worktree.path
+        let own = await SystemWorktreeOccupancy(runner: TempRepository.runner)
+            .busyReasons(of: inventory.entries, own: .stoppedByQuit)
+        #expect(own[workspace] == [.process(pid: started, name: "sleep")])
+        #expect(own[copy] == [.claudeLock(alive: true)])
+        #expect(own[external] == [])
+        // With a pid of no process as Drakkar's, all of it is someone else's.
+        let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+            .busyReasons(of: inventory.entries, own: .stoppedByQuit)
+        #expect(others[workspace] == [])
+        #expect(others[copy] == [])
+    }
+
+    @Test("A process descends from itself and its parents' chain, so many generations below; a loop ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]
         #expect(SystemWorktreeOccupancy.descends(30, from: 10, parents: parents))
@@ -129,6 +196,9 @@ struct WorktreeServicesTests {
         #expect(!SystemWorktreeOccupancy.descends(40, from: 10, parents: parents))
         #expect(!SystemWorktreeOccupancy.descends(50, from: 10, parents: parents))
         #expect(!SystemWorktreeOccupancy.descends(99, from: 10, parents: parents))
+        #expect(SystemWorktreeOccupancy.generation(of: 30, below: 10, parents: parents) == 2)
+        #expect(SystemWorktreeOccupancy.generation(of: 10, below: 10, parents: parents) == 0)
+        #expect(SystemWorktreeOccupancy.generation(of: 50, below: 10, parents: parents) == nil)
     }
 
     @Test("A Claude lock is alive only while its pid runs with the recorded start time")
