@@ -245,8 +245,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
 
     private func updateMatchCount() {
         let query = findField.stringValue
-        // The matches of the previous query stay until the new search ends: no red flash while typing.
-        guard query.isEmpty || transcript.matchedQuery == query else { return }
+        // The last matches stay until the new search ends: no red flash while typing or as the session grows.
+        guard query.isEmpty || !transcript.isSearching else { return }
         let count = transcript.matchCount
         let failed = !query.isEmpty && count == 0
         matchLabel.stringValue =

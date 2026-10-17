@@ -361,7 +361,7 @@ final class FilesWorkArea: FlippedView {
 
     /// The matches of a search; the find bar learns why there are none.
     private func matches(of outcome: TextQuery.Outcome) -> [NSRange] {
-        findBar.problem = outcome.problem
+        findBar.problem = findBar.query.problem(of: outcome)
         if case .found(let found) = outcome { return found }
         return []
     }

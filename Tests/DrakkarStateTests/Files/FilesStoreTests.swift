@@ -680,9 +680,28 @@ struct FilesStoreTests {
         #expect(search.error == nil)
         #expect(search.hits.isEmpty)
         search.query.isRegex = false
+        #expect(search.searchedQuery == TextQuery("(order", isRegex: true))
         await search.run()
+        #expect(search.searchedQuery == search.query)
         #expect(search.problem == nil)
         #expect(search.hits.map(\.path) == ["b.py"])
+    }
+
+    @Test("Clearing the query while a search runs ends searching")
+    func clearedWhileSearching() async {
+        let (store, _) = await makeStore()
+        files.searches.withLock { $0[""] = (.milliseconds(300), [GrepLine(path: "b.py", line: 2, text: "order")]) }
+        let search = store.search
+        search.query = TextQuery("order")
+        let slow = Task { await search.run() }
+        #expect(await eventually { search.isSearching })
+        search.query = TextQuery()
+        await search.run()
+        #expect(!search.isSearching)
+        #expect(search.searchedQuery == TextQuery())
+        await slow.value
+        #expect(!search.isSearching)
+        #expect(search.hits.isEmpty)
     }
 
     @Test("New files stay to be listed when a refresh after rewrites cancels the one listing them")

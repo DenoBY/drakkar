@@ -271,14 +271,23 @@ struct TextQueryTests {
 
     @Test("A regex problem names itself and says what to do about it")
     func regexProblems() {
-        #expect(TextQuery.Outcome.found([]).problem == nil)
-        #expect(TextQuery.Outcome.broken.problem == .broken)
-        #expect(TextQuery.Outcome.tooSlow.problem == .tooSlow)
+        let regex = TextQuery("(a+)+$", isRegex: true)
+        #expect(regex.problem(of: .found([])) == nil)
+        #expect(regex.problem(of: .broken) == .broken)
+        #expect(regex.problem(of: .tooSlow) == .tooSlow)
+        #expect(TextQuery("aaaa").problem(of: .tooSlow) == nil)
         #expect(RegexProblem.broken.label == "Bad regex")
         #expect(RegexProblem.broken.hint == "turn off .* to search the text as typed")
         #expect(RegexProblem.tooSlow.label == "Regex too slow")
         #expect(RegexProblem.tooSlow.hint == "stopped after 1 s · simplify it or turn off .*")
-        #expect(RegexProblem.tooSlow.explanation.hasPrefix("The regex ran past 1 s on these files and was stopped."))
+        let files = RegexProblem.tooSlow.explanation(on: .theseFiles)
+        #expect(files.hasPrefix("The regex ran past 1 s on these files and was stopped."))
+        #expect(
+            RegexProblem.tooSlow.explanation(on: .thisFile)
+                == "The regex ran past 1 s on this file and was stopped. "
+                + "Simplify it — nested repeats like (a+)+ are the usual cause — or turn off .*."
+        )
+        #expect(RegexProblem.broken.explanation(on: .thisFile) == RegexProblem.broken.explanation(on: .theseFiles))
     }
 
     @Test("A regular expression replacement fills in groups")
@@ -323,9 +332,26 @@ struct TextQueryTests {
     @Test("Every match of a git grep line is its own hit")
     func hits() async {
         let lines = [GrepLine(path: "a.py", line: 3, text: "x = conn.reconnect() or reconnect()")]
-        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([])) ?? []
+        let found = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([]))
+        let hits = found?.hits ?? []
+        #expect(found?.isComplete == true)
         #expect(hits.map(\.range.location) == [9, 24])
         #expect(Set(hits.map(\.id)).count == 2)
+    }
+
+    @Test("Past the time limit plain text keeps what it found and a regular expression finds nothing")
+    func hitsPastDeadline() async {
+        let lines = [GrepLine(path: "a.py", line: 3, text: "reconnect")]
+        let past = ContinuousClock.now - .seconds(1)
+        let plain = await FileSearch.hits(
+            in: lines,
+            query: TextQuery("reconnect"),
+            ignored: IgnoredPaths([]),
+            until: past
+        )
+        #expect(plain?.isComplete == false)
+        let regex = TextQuery("re.*", isRegex: true)
+        #expect(await FileSearch.hits(in: lines, query: regex, ignored: IgnoredPaths([]), until: past) == nil)
     }
 
     @Test("Hits in ignored files are marked and come after the others")
@@ -335,8 +361,8 @@ struct TextQueryTests {
             GrepLine(path: "daemon/conn.py", line: 88, text: "reconnect"),
         ]
         let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([".venv/"]))
-        #expect(hits?.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
-        #expect(hits?.map(\.isIgnored) == [false, true])
+        #expect(hits?.hits.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
+        #expect(hits?.hits.map(\.isIgnored) == [false, true])
     }
 }
 

@@ -45,13 +45,23 @@ package nonisolated enum RegexProblem: Sendable, Hashable {
         }
     }
 
-    /// The full explanation under the title of an empty Find in files.
-    package var explanation: String {
+    /// What the search ran on, as the explanation names it.
+    package enum Searched: Sendable {
+        /// ⌘F: the file in the editor.
+        case thisFile
+        /// ⇧⌘F: the files of the project or a folder.
+        case theseFiles
+    }
+
+    /// The full explanation: under the title of an empty Find in files, in the tooltip of the find bar.
+    package func explanation(on searched: Searched) -> String {
         switch self {
         case .broken:
-            "Not a valid regular expression: check brackets and escapes, or turn off .* to search the text as typed."
+            return "Not a valid regular expression: check brackets and escapes, "
+                + "or turn off .* to search the text as typed."
         case .tooSlow:
-            "The regex ran past \(Self.limit) on these files and was stopped. "
+            let place = searched == .thisFile ? "this file" : "these files"
+            return "The regex ran past \(Self.limit) on \(place) and was stopped. "
                 + "Simplify it — nested repeats like (a+)+ are the usual cause — or turn off .*."
         }
     }
@@ -62,13 +72,15 @@ package nonisolated enum RegexProblem: Sendable, Hashable {
     }
 }
 
-extension TextQuery.Outcome {
-    /// Why the search found nothing; `nil` when it ran.
-    package nonisolated var problem: RegexProblem? {
-        switch self {
+extension TextQuery {
+    /// Why the search of this query found nothing; `nil` when it ran.
+    ///
+    /// Plain text past the time limit has no regex to blame or simplify, so it counts as found nothing.
+    package nonisolated func problem(of outcome: Outcome) -> RegexProblem? {
+        switch outcome {
         case .found: nil
         case .broken: .broken
-        case .tooSlow: .tooSlow
+        case .tooSlow: isRegex ? .tooSlow : nil
         }
     }
 }

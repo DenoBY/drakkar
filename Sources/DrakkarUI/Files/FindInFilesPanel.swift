@@ -170,11 +170,17 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         resultsScroll.isHidden = !hasHits
         resultsLine.isHidden = !hasHits
         preview.isHidden = !hasHits
-        empty.isHidden = hasHits || search.query.text.isEmpty
-        if !empty.isHidden { showEmpty(copy: copy) }
+        let typed = search.query
+        // The results trail the typed query by the pause before a search and the search itself.
+        // Until they are its own, the empty state names the text it searched, and nothing is said
+        // about the typed text yet.
+        let isCurrent = search.searchedQuery == typed
+        let searched = search.searchedQuery ?? TextQuery()
+        empty.isHidden = hasHits || typed.text.isEmpty || searched.text.isEmpty
+        if !empty.isHidden { showEmpty(copy: copy, query: searched) }
         let count: String
-        if search.isSearching, hits.isEmpty {
-            count = "Searching…"
+        if typed.text.isEmpty {
+            count = ""
         } else if hasHits {
             count = SearchCounter.summary(
                 matches: hits.count,
@@ -182,8 +188,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 isTruncated: search.isTruncated,
                 ignoredFiles: search.ignoredFileCount
             )
-        } else if search.query.text.isEmpty {
-            count = ""
+        } else if search.isSearching || !isCurrent {
+            count = "Searching…"
         } else {
             count = search.problem?.label ?? SearchCounter.none
         }
@@ -192,20 +198,25 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 ? [("↑↓", "select"), ("↵", "open in editor"), ("⌘↵", "open in new tab"), ("Esc", "close")]
                 : [("Esc", "close")],
             trailing: count,
-            failed: !hasHits && !search.isSearching && !search.query.text.isEmpty
+            failed: !hasHits && isCurrent && !search.isSearching && !typed.text.isEmpty
         )
         updatePreview()
         needsLayout = true
     }
 
-    private func showEmpty(copy: String) {
+    private func showEmpty(copy: String, query: TextQuery) {
         let folder: String? = if case .folder(let path) = search.scope { path } else { nil }
         let narrowed = folder != nil || search.mask != nil
-        let filtered = search.query.matchCase || search.query.wholeWords
+        let filtered = query.matchCase || query.wholeWords
         var place = (folder.map { "\($0)/ of " } ?? "") + copy
         if let mask = search.mask { place += ", \(mask) files" }
         if let problem = search.problem {
-            empty.show(lead: "\(problem.label): “", query: search.query.text, tail: "”", note: problem.explanation)
+            empty.show(
+                lead: "\(problem.label): “",
+                query: query.text,
+                tail: "”",
+                note: problem.explanation(on: .theseFiles)
+            )
             return
         }
         let note: String
@@ -219,7 +230,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
                 )
             }
             if filtered {
-                let flags = [search.query.matchCase ? "Match case" : nil, search.query.wholeWords ? "Words" : nil]
+                let flags = [query.matchCase ? "Match case" : nil, query.wholeWords ? "Words" : nil]
                     .compactMap(\.self)
                 parts.append((narrowed ? "" : "by ") + flags.joined(separator: " and ") + " on")
             }
@@ -236,7 +247,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         let widen: String? = narrowed ? "Search the whole project" : (filtered ? "Turn off Match case and Words" : nil)
         empty.show(
             lead: "No matches for “",
-            query: search.query.text,
+            query: query.text,
             tail: "” in \(place)",
             note: note,
             widen: search.error == nil ? widen : nil

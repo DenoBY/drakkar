@@ -47,6 +47,8 @@ package final class FileSearch {
     package internal(set) var problem: RegexProblem?
     /// The copy the last search ran in.
     package internal(set) var copy: URL?
+    /// The query the hits, ``problem`` and ``error`` are for; it trails ``query`` until a search of it ends.
+    package internal(set) var searchedQuery: TextQuery?
     /// True when the results stopped at the limit.
     package internal(set) var isTruncated = false
 
@@ -85,11 +87,11 @@ package final class FileSearch {
         guard let store, let copy = searchedCopy else { return }
         let query = query
         guard !query.text.isEmpty else {
-            clear(copy)
+            clear(copy, for: query)
             return
         }
         if query.isBroken {
-            clear(copy)
+            clear(copy, for: query)
             problem = .broken
             return
         }
@@ -113,7 +115,7 @@ package final class FileSearch {
             return
         } catch {
             guard current == runs else { return }
-            clear(copy)
+            clear(copy, for: query)
             self.error = FilesStore.describe(error)
             return
         }
@@ -121,18 +123,19 @@ package final class FileSearch {
         let found = await Self.hits(in: lines, query: query, ignored: ignored)
         // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
         guard !Task.isCancelled, current == runs else { return }
-        self.copy = copy
         guard let found else {
-            clear(copy)
+            clear(copy, for: query)
             problem = .tooSlow
             return
         }
+        self.copy = copy
+        searchedQuery = query
         error = nil
         problem = nil
-        hits = found
-        isTruncated = lines.count >= Self.lineLimit
-        fileCount = Set(found.map(\.path)).count
-        ignoredFileCount = Set(found.filter(\.isIgnored).map(\.path)).count
+        hits = found.hits
+        isTruncated = lines.count >= Self.lineLimit || !found.isComplete
+        fileCount = Set(found.hits.map(\.path)).count
+        ignoredFileCount = Set(found.hits.filter(\.isIgnored).map(\.path)).count
     }
 
     /// True when the search also reads ignored files: the box is ticked, or the scope is an ignored folder,
@@ -146,10 +149,17 @@ package final class FileSearch {
     /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files
     /// come after the others.
     ///
-    /// Runs off the main actor; `nil` when the expression ran past ``TextQuery/timeLimit``.
+    /// Runs off the main actor.
+    ///
+    /// - Returns: The hits, incomplete when plain text ran past `deadline` on very long lines; `nil` when a
+    ///   regular expression did, as the expression is to blame.
     @concurrent
-    static func hits(in lines: [GrepLine], query: TextQuery, ignored: IgnoredPaths) async -> [SearchHit]? {
-        let deadline = ContinuousClock.now + TextQuery.timeLimit
+    static func hits(
+        in lines: [GrepLine],
+        query: TextQuery,
+        ignored: IgnoredPaths,
+        until deadline: ContinuousClock.Instant = .now + TextQuery.timeLimit
+    ) async -> (hits: [SearchHit], isComplete: Bool)? {
         var hits: [SearchHit] = []
         var ignoredHits: [SearchHit] = []
         for line in lines {
@@ -165,16 +175,19 @@ package final class FileSearch {
                     hits += found
                 }
             case .broken:
-                return []
+                return ([], true)
             case .tooSlow:
-                return nil
+                return query.isRegex ? nil : (hits + ignoredHits, false)
             }
         }
-        return hits + ignoredHits
+        return (hits + ignoredHits, true)
     }
 
-    private func clear(_ copy: URL) {
+    private func clear(_ copy: URL, for query: TextQuery) {
         self.copy = copy
+        searchedQuery = query
+        // Only the newest search clears: an older one still running would leave the flag set.
+        isSearching = false
         hits = []
         fileCount = 0
         ignoredFileCount = 0

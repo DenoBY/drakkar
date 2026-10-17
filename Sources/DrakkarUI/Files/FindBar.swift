@@ -183,8 +183,10 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         previous.isEnabled = !failed
         next.isEnabled = !failed
         hint.stringValue = shownProblem?.hint ?? ""
-        // A narrow window cuts the hint short; the tooltip keeps the whole of it.
-        hint.toolTip = shownProblem?.hint
+        // The hint is short and a narrow window cuts it shorter; the tooltip explains in full.
+        let explanation = shownProblem?.explanation(on: .thisFile)
+        hint.toolTip = explanation
+        count.toolTip = explanation
         needsLayout = true
     }
 
