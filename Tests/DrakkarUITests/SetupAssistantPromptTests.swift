@@ -36,6 +36,12 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("never compute ports from $\(WorkspaceEnvironment.index)"))
     }
 
+    @Test("The request says teardown of a linked workspace gets no DRAKKAR_LINKED_ paths")
+    func linkedTeardown() {
+        #expect(prompt.contains("$\(WorkspaceEnvironment.linkedPrefix)<PROJECT>"))
+        #expect(prompt.contains("teardown runs after the link is gone and does not"))
+    }
+
     @Test("The request asks before editing code and puts helper scripts in .drakkar/")
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
@@ -48,6 +54,7 @@ struct SetupAssistantPromptTests {
         let known: Set<String> = [
             WorkspaceEnvironment.workspace, WorkspaceEnvironment.index, WorkspaceEnvironment.key,
             WorkspaceEnvironment.port, WorkspaceEnvironment.portBase, WorkspaceEnvironment.portCount,
+            WorkspaceEnvironment.linkedPrefix,
         ]
         let named = Set(prompt.matches(of: /\$([A-Z_]+)/).map { String($0.output.1) })
         #expect(!named.isEmpty)

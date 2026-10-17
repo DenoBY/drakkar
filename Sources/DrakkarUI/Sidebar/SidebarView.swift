@@ -52,7 +52,8 @@ package final class SidebarView: Surface {
         dividers = [.right]
         workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
         for item in modeItems {
-            item.onPick = { [weak project] in project?.show(item.mode) }
+            let mode = item.mode
+            item.onPick = { [weak project] in project?.show(mode) }
             addSubview(item)
         }
         scroll.drawsBackground = false
@@ -129,12 +130,16 @@ package final class SidebarView: Surface {
         y += 1 + Dims.dividerMargin
         scroll.frame = NSRect(x: padding, y: y, width: width, height: max(0, bounds.height - y - padding))
         if let document = scroll.documentView {
-            let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
-            let size = NSSize(width: scroll.contentSize.width, height: max(height, scroll.frame.height))
+            let documentWidth = scroll.contentSize.width
+            // The new width first: wrapping cards and links measure their height at it.
             if let document = document as? ClipWidthDocument {
-                document.resize(width: size.width)
+                document.resize(width: documentWidth)
             }
-            document.frame = NSRect(origin: .zero, size: size)
+            let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
+            document.frame = NSRect(
+                origin: .zero,
+                size: NSSize(width: documentWidth, height: max(height, scroll.frame.height))
+            )
         }
     }
 }

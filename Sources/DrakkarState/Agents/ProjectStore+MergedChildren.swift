@@ -216,6 +216,9 @@ extension ProjectStore {
 
     /// Claims the halves of a merged child that passed every check, closes their tabs and moves them
     /// to the trash under one batch.
+    ///
+    /// A linked child is unlinked first, as Delete both does. When a half stops, the halves that went
+    /// come back and the child stays linked: it reads "not removed", as when nothing went.
     private func trash(
         _ child: WorkspaceModel,
         plans: [(MergedHalf, [RemovalStep])],
@@ -237,22 +240,25 @@ extension ProjectStore {
                 half.store.finishingByUser.remove(PathKey.normalized(half.workspace.path))
             }
         }
+        if let link {
+            await app.unlink(link.id)
+            // Re-check after await: an agent may have started working in a half, a shell opened there,
+            // or its parent changed.
+            guard halves.allSatisfy(\.staysIdle) else {
+                await app.relink(link)
+                notice = notRemoved
+                return
+            }
+        }
+        // No await from the check to the first removal: tabs close only once the removal starts.
         for half in halves {
             for tab in half.store.tabs(for: half.workspace) {
                 half.store.removeTab(tab)
             }
         }
-        if let link {
-            await app.unlink(link.id)
-            // Re-check after await: a tab may have opened in the child, or an agent started there.
-            guard halves.allSatisfy(\.stayedClosed) else {
-                notice = notRemoved
-                return
-            }
-        }
         // One batch for every half: one Undo brings the whole child back.
         let batch = UUID()
-        var removed = true
+        var stopped = false
         for (half, steps) in plans {
             let store = half.store
             let result = await store.services.worktrees.remove(
@@ -262,16 +268,32 @@ extension ProjectStore {
                 trash: TrashRequest(root: store.worktreeLayout?.root, batch: batch, mergedInto: half.target.branch)
             )
             app.trash.keep(result.trashed, batch: batch, link: link)
-            removed = removed && !result.stopped
             store.noteWorkspaceRemoved()
             await store.refreshGit()
+            if result.stopped {
+                stopped = true
+                break
+            }
         }
-        notice =
-            removed
-            ? .removedMerged(
-                title: "\(child.name) merged into \(into) · removed",
-                undo: DeleteUndo(batch: batch, name: child.name)
-            ) : notRemoved
+        let undo = DeleteUndo(batch: batch, name: child.name)
+        guard stopped else {
+            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", undo: undo)
+            return
+        }
+        await restoreAfterStop(undo, link: link, app: app, notRemoved: notRemoved)
+    }
+
+    /// Brings back the halves of a merged child that went before another stopped, and links it again.
+    private func restoreAfterStop(_ undo: DeleteUndo, link: WorkspaceLink?, app: AppStore, notRemoved: ProjectNotice)
+        async
+    {
+        // Nothing in the batch: no half went to the trash.
+        guard let failures = await app.undoDelete(undo.batch) else {
+            if let link { await app.relinkIfWhole(link) }
+            notice = notRemoved
+            return
+        }
+        notice = failures.isEmpty ? notRemoved : Self.notRestored(undo.name, failures)
     }
 
     /// Reads `half` again as Delete would and returns the steps that remove it, `nil` when it changed
@@ -314,8 +336,12 @@ extension ProjectStore {
             return
         }
         guard !failures.isEmpty else { return }
-        notice = .failure(
-            title: "\(undo.name) not restored",
+        notice = Self.notRestored(undo.name, failures)
+    }
+
+    private static func notRestored(_ name: String, _ failures: [RestoreFailure]) -> ProjectNotice {
+        .failure(
+            title: "\(name) not restored",
             detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
         )
     }
@@ -323,19 +349,16 @@ extension ProjectStore {
 
 @MainActor
 extension MergedHalf {
-    /// True when the half may still go as checked: listed on the same parent, its tabs holding only
-    /// agents that do not work, and no Merge or Delete of the user's on it.
+    /// True when the half may still go as checked: it stays idle and no Merge or Delete of the user's
+    /// is on it.
     var mayStillGo: Bool {
-        isListed && store.onlyIdleAgents(in: workspace)
-            && !store.finishingByUser.contains(PathKey.normalized(workspace.path))
+        staysIdle && !store.finishingByUser.contains(PathKey.normalized(workspace.path))
     }
 
-    /// True when the half, its tabs closed, is still listed on the same parent and no tab opened again.
-    var stayedClosed: Bool {
-        isListed && store.tabs(for: workspace).isEmpty
-    }
-
-    private var isListed: Bool {
+    /// True when the half is still listed on the same parent and its tabs hold only agents that do not
+    /// work.
+    var staysIdle: Bool {
         store.workspaces.contains { $0 === workspace } && store.mergeTarget(of: workspace) == target
+            && store.onlyIdleAgents(in: workspace)
     }
 }
