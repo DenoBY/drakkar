@@ -566,6 +566,25 @@ struct PaneTreeTests {
         #expect(tree.removing(UUID()) == tree)
     }
 
+    @Test("A closed pane hands the focus to the nearest pane of its sibling, not the tab's first")
+    @MainActor
+    func focusAfterRemove() {
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        // a | (b / c)
+        let tree = PaneTree.pane(a).inserting(b, beside: a, axis: .sideBySide).inserting(c, beside: b, axis: .stacked)
+        #expect(tree.neighbor(of: c) == b)
+        #expect(tree.neighbor(of: b) == c)
+        #expect(tree.neighbor(of: a) == b)
+        #expect(PaneTree.pane(a).neighbor(of: a) == nil)
+
+        let tab = TabModel(workspacePath: URL(filePath: "/p/"))
+        for id in [a, b, c] { tab.panes[id] = PaneModel(kind: .shell, directory: URL(filePath: "/p/")) }
+        tab.tree = tree
+        tab.focusedPaneID = c
+        #expect(tab.remove(c))
+        #expect(tab.focusedPaneID == b)
+    }
+
     @Test("Ratios read and replace splits depth-first; missing values keep the old ones")
     func ratios() {
         let (a, b, c) = (UUID(), UUID(), UUID())

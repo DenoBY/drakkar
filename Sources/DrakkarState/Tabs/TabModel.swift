@@ -140,8 +140,9 @@ package final class TabModel: Identifiable {
     /// Removes a pane; returns false when the tab has no panes left.
     func remove(_ paneID: UUID) -> Bool {
         panes[paneID] = nil
+        let neighbor = tree?.neighbor(of: paneID)
         tree = tree?.removing(paneID)
-        if focusedPaneID == paneID { focusedPaneID = tree?.firstLeaf }
+        if focusedPaneID == paneID { focusedPaneID = neighbor ?? tree?.firstLeaf }
         return tree != nil
     }
 
@@ -151,6 +152,12 @@ package final class TabModel: Identifiable {
 
     func rename(_ title: String?) {
         customTitle = title
+    }
+
+    /// The tab as the next launch or ⇧⌘T opens it again; `nil` when none of its panes can be saved.
+    var savedLayout: TabLayout? {
+        guard let content = tree?.layout({ panes[$0]?.persistedState }) else { return nil }
+        return TabLayout(title: customTitle, content: content, inBackground: isOpen ? nil : true)
     }
 }
 

@@ -343,10 +343,14 @@ package struct TabLayout: Sendable, Hashable, Codable {
     /// Title the user gave the tab, `nil` for the automatic one.
     package var title: String?
     package var content: PaneLayout
+    /// True for a tab closed with Keep running: it comes back out of the strip, its row in the sidebar.
+    /// `nil` rather than false, so a tab in the strip is saved as before.
+    package var inBackground: Bool?
 
-    package init(title: String? = nil, content: PaneLayout) {
+    package init(title: String? = nil, content: PaneLayout, inBackground: Bool? = nil) {
         self.title = title
         self.content = content
+        self.inBackground = inBackground
     }
 }
 

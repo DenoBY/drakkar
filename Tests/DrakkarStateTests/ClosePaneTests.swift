@@ -148,6 +148,58 @@ struct ClosePaneTests {
         #expect(tab.panes[agent.id] == nil)
     }
 
+    @Test("A busy agent pane moved to its own tab while asked about drops the question; its old tab stays open")
+    func movedAgentKeepsTab() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.shell)
+        let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
+        #expect(await eventually { agent.command != nil })
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
+        project.requestCloseFocusedPane(.prompt)
+        #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
+        let moved = try #require(project.move(agent, to: .newTabAfter(tab.id)))
+        #expect(project.dialog == nil)
+        #expect(project.tab(id: tab.id)?.orderedPanes.count == 1)
+        #expect(moved.panes[agent.id] != nil)
+    }
+
+    @Test("A pane asked about that swaps places with a pane of another tab takes the question away")
+    func swappedPaneDropsQuestion() async throws {
+        let harness = Harness()
+        let setup = try await split(harness)
+        let project = setup.project, pane = setup.pane
+        let other = try #require(project.newTab(.shell).focusedPane)
+        project.activate(setup.tab)
+        project.requestCloseFocusedPane(.program(pid: nil))
+        #expect(project.dialog == .closePane(PaneCloseRequest(tabID: setup.tab.id, paneID: pane.id, program: nil)))
+        #expect(project.swap(pane, with: other) != nil)
+        #expect(project.dialog == nil)
+    }
+
+    @Test("A busy tab that closes by itself leaves the close question; the last one takes the question away")
+    func closedTabsLeaveQuestion() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        var busy: [TabModel] = []
+        for session in ["a", "b"] {
+            let tab = project.newTab(.claude)
+            let agent = try #require(tab.agentPane)
+            #expect(await eventually { agent.command != nil })
+            harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
+            busy.append(tab)
+        }
+        let shell = project.newTab(.shell)
+        project.closeOtherTabs(than: shell)
+        #expect(project.dialog == .close(CloseRequest(tabIDs: busy.map(\.id))))
+        project.removeTab(busy[0])
+        #expect(project.dialog == .close(CloseRequest(tabIDs: [busy[1].id])))
+        project.removeTab(busy[1])
+        #expect(project.dialog == nil)
+        project.requestCloseFocusedPane(.prompt)
+        #expect(project.tab(id: shell.id) == nil)
+    }
+
     @Test("An idle agent pane closes without the program question")
     func idleAgentDoesNotAsk() async throws {
         let harness = Harness()

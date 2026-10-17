@@ -234,7 +234,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         Task { [weak self] in
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
-            guard let self, let window = self.window else { return }
+            // Re-check after await: the project may have closed or another one been selected meanwhile.
+            guard let self, let window = self.window, self.model.selectedProject === project else { return }
             let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs, filledWith: request)
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }

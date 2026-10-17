@@ -127,7 +127,9 @@ extension AppStore {
     /// Checks the links with a member in the project at `root`: is every member's worktree still listed?
     ///
     /// Open projects answer from their last inventory; the others are asked with `git worktree list`.
-    /// A project that cannot be listed, such as one that moved, has lost its members.
+    /// A project that cannot be listed because its folder is gone, such as one that moved, has lost its
+    /// members; the members of one still in its folder keep their last answer, as a `git` that failed
+    /// once tells nothing, while the other members follow their own lists.
     func verifyLinks(touching root: URL) async {
         let key = PathKey.normalized(root)
         let affected = Set(
@@ -139,6 +141,7 @@ extension AppStore {
             for member in link.members { roots[PathKey.normalized(member.projectRoot)] = member.projectRoot }
         }
         var lists: [URL: [Worktree]] = [:]
+        var unanswered = Set<String>()
         for projectRoot in roots.values {
             if let inventory = project(at: projectRoot)?.inventory {
                 lists[projectRoot] = inventory.entries.map(\.worktree)
@@ -148,13 +151,40 @@ extension AppStore {
                 lists[projectRoot] = try await services.git.worktrees(in: projectRoot)
             } catch {
                 Self.linkLog.error("Listing a linked project failed: \(String(describing: error), privacy: .private)")
+                if services.files.kind(of: projectRoot) == .folder {
+                    unanswered.insert(PathKey.normalized(projectRoot))
+                }
             }
         }
         // Re-check after await: links may have been added or removed meanwhile.
         for link in links where affected.contains(link.id) {
-            let state = link.state(worktrees: Self.listsByMemberRoot(lists, of: link))
+            let fresh = link.state(worktrees: Self.listsByMemberRoot(lists, of: link))
+            let state = Self.keepingUnanswered(fresh, previous: linkStates[link.id], of: link, unanswered: unanswered)
             if linkStates[link.id] != state { linkStates[link.id] = state }
         }
+    }
+
+    /// `fresh`, with the members of the `unanswered` projects missing only when `previous` had them so:
+    /// `fresh` counts a project without a list as having lost its members.
+    private static func keepingUnanswered(
+        _ fresh: LinkState,
+        previous: LinkState?,
+        of link: WorkspaceLink,
+        unanswered: Set<String>
+    ) -> LinkState {
+        guard !unanswered.isEmpty else { return fresh }
+        func missingKeys(_ state: LinkState?) -> Set<String> {
+            guard case .unlinked(let missing) = state else { return [] }
+            return Set(missing.map { PathKey.normalized($0) })
+        }
+        let nowMissing = missingKeys(fresh)
+        let wasMissing = missingKeys(previous)
+        let missing = link.members.filter { member in
+            let key = PathKey.normalized(member.worktree)
+            return unanswered.contains(PathKey.normalized(member.projectRoot))
+                ? wasMissing.contains(key) : nowMissing.contains(key)
+        }
+        return missing.isEmpty ? .linked : .unlinked(missing: missing.map(\.worktree))
     }
 
     /// The lists keyed by the project roots as `link` spells them, so the link finds them.

@@ -142,7 +142,7 @@ package final class ProjectStore: Identifiable {
     /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
-    @ObservationIgnored var closedMainTabs: [PaneLayout] = []
+    @ObservationIgnored var closedMainTabs: [TabLayout] = []
     /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
     /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
@@ -400,6 +400,8 @@ package final class ProjectStore: Identifiable {
         layoutToRestore = nil
         unplacedLayouts = []
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
+        // Their notifications and notices would open nothing: the tabs come back with new ids.
+        for tab in tabs { app?.tabClosed(tab) }
         tabs.removeAll()
     }
 }

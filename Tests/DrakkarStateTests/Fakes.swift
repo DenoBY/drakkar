@@ -557,11 +557,13 @@ final class FakeAppState: AppStateStore, Sendable {
 
 final class FakeNotifier: Notifier, Sendable {
     let posted = Mutex<[AgentNotification]>([])
+    /// The tabs whose notifications were cleared, in order.
+    let cleared = Mutex<[String]>([])
 
     var activations: AsyncStream<String> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { true }
     func post(_ notification: AgentNotification) async { posted.withLock { $0.append(notification) } }
-    func clear(tabID: String) async {}
+    func clear(tabID: String) async { cleared.withLock { $0.append(tabID) } }
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
 }

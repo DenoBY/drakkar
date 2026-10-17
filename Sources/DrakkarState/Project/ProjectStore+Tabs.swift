@@ -311,8 +311,9 @@ extension ProjectStore {
         }
         for id in request.tabIDs {
             guard let tab = tab(id: id) else { continue }
-            if let paneID = request.paneID, let pane = tab.panes[paneID] {
-                removePane(pane, from: tab)
+            if let paneID = request.paneID {
+                // A pane gone meanwhile leaves the rest of its tab open: the question was about it alone.
+                if let pane = tab.panes[paneID] { removePane(pane, from: tab) }
             } else {
                 close(tab, answer: answer)
             }
@@ -334,7 +335,7 @@ extension ProjectStore {
             workspace.lastAgent = .claude
             workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
             if busy && answer == .stop { workspace.markStopped(.claude) }
-        } else if workspace.isMain, let layout = tab.tree?.layout({ tab.panes[$0]?.persistedState }) {
+        } else if workspace.isMain, let layout = tab.savedLayout {
             closedMainTabs.append(layout)
         }
         removeTab(tab)
@@ -342,7 +343,7 @@ extension ProjectStore {
 
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
-        if case .closePane(let request) = dialog, request.tabID == tab.id { dialog = nil }
+        let forgetting = dropFromCloseQuestions(tab)
         app?.agentsStopped(tab.orderedPanes)
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
@@ -350,11 +351,40 @@ extension ProjectStore {
         if renaming == .tab(tab.id) { renaming = nil }
         app?.tabClosed(tab)
         app?.scheduleSave()
+        // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
+        // removal: Forget closes the copy's other tabs.
+        if let forgetting, let copy = workspace(at: forgetting) { forgetMissing(copy) }
+    }
+
+    /// Takes a removed tab out of the close question that names it.
+    ///
+    /// A question left about nothing goes: the window cannot draw it, and ⌘W would wait for its answer.
+    ///
+    /// - Returns: The copy of a Forget question that went this way; it is still to be forgotten.
+    private func dropFromCloseQuestions(_ tab: TabModel) -> URL? {
+        switch dialog {
+        case .closePane(let request) where request.tabID == tab.id:
+            dialog = nil
+        case .close(var request) where request.tabIDs.contains(tab.id):
+            request.tabIDs.removeAll { $0 == tab.id }
+            dialog = request.paneID == nil && !request.tabIDs.isEmpty ? .close(request) : nil
+            if dialog == nil { return request.forgetting }
+        default:
+            break
+        }
+        return nil
+    }
+
+    /// Drops a question about one pane: the pane closed, or left its tab for another one, where the
+    /// question would look for it in vain.
+    func dropQuestions(aboutPane paneID: UUID) {
+        if case .closePane(let request) = dialog, request.paneID == paneID { dialog = nil }
+        if case .close(let request) = dialog, request.paneID == paneID { dialog = nil }
     }
 
     func removePane(_ pane: PaneModel, from tab: TabModel) {
-        // Its shell exited while "Close the pane?" was open: nothing is left to ask about.
-        if case .closePane(let request) = dialog, request.paneID == pane.id { dialog = nil }
+        // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
+        dropQuestions(aboutPane: pane.id)
         app?.agentsStopped([pane])
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {
@@ -381,7 +411,7 @@ extension ProjectStore {
         guard let layout = closedMainTabs.popLast() else { return }
         let tab = TabModel(workspacePath: main.path)
         var started: [(PaneModel, PaneState)] = []
-        tab.tree = PaneTree.restore(layout) { state in
+        tab.tree = PaneTree.restore(layout.content) { state in
             let pane = PaneModel(kind: state.kind, directory: state.directory)
             pane.lastActivity = state.lastActivity
             tab.panes[pane.id] = pane
@@ -389,6 +419,7 @@ extension ProjectStore {
             return pane.id
         }
         tab.focusedPaneID = tab.tree?.firstLeaf
+        tab.rename(layout.title)
         tabs.append(tab)
         for (pane, state) in started {
             launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
