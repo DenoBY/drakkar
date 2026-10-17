@@ -118,7 +118,12 @@ package final class TitleBarView: Surface {
         sidebarButton.toolTip = hidden ? "Show sidebar (⌘B)" : "Hide sidebar (⌘B)"
         if let selected, selected.repository.isGit {
             branchButton.isHidden = false
-            branchButton.show(branch: selected.mainName, ahead: selected.ahead, behind: selected.behind)
+            branchButton.show(
+                branch: selected.mainName,
+                ahead: selected.ahead,
+                behind: selected.behind,
+                operation: selected.inProgress
+            )
         } else {
             branchButton.isHidden = true
         }
@@ -553,8 +558,9 @@ private final class LogButton: ChromeButton {
     }
 }
 
-/// The branch widget: `⎇ main ↑2 ▾`.
+/// The branch widget: `⎇ main ↑2 ▾`; `⎇ main · merging ▾` while a merge or rebase waits.
 private final class BranchButton: ChromeButton {
+    private static let hint = "Branch of the project in your main checkout"
     private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -562,16 +568,27 @@ private final class BranchButton: ChromeButton {
 
     init() {
         super.init(style: .secondary)
-        toolTip = "Branch of the project in your main checkout"
+        toolTip = Self.hint
         [branchIcon, name, counts, chevron].forEach(addSubview)
     }
 
-    func show(branch: String, ahead: Int, behind: Int) {
-        name.stringValue = branch
-        var parts: [String] = []
-        if ahead > 0 { parts.append("↑\(ahead)") }
-        if behind > 0 { parts.append("↓\(behind)") }
-        counts.stringValue = parts.joined(separator: " ")
+    /// Shows the branch and its counts, or in their place what stopped halfway on it.
+    func show(branch: String, ahead: Int, behind: Int, operation: GitOperation?) {
+        if let operation {
+            // A rebase runs on a detached HEAD: the branch it rebases is the one to name.
+            name.stringValue = operation.branch ?? branch
+            counts.stringValue = OperationText.branchState(operation)
+            counts.color = Theme.Color.statusWaiting
+            toolTip = OperationText.branchHint(operation)
+        } else {
+            name.stringValue = branch
+            var parts: [String] = []
+            if ahead > 0 { parts.append("↑\(ahead)") }
+            if behind > 0 { parts.append("↓\(behind)") }
+            counts.stringValue = parts.joined(separator: " ")
+            counts.color = Theme.Color.textMuted
+            toolTip = Self.hint
+        }
         needsLayout = true
         needsDisplay = true
     }

@@ -1,0 +1,42 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension ProjectStore {
+    /// Undoes the merge or rebase stopped in `copy`, after the user confirmed what is lost.
+    ///
+    /// - Parameters:
+    ///   - operation: The one the user saw; another kind stopped meanwhile is left alone.
+    ///   - copy: The main checkout or a workspace.
+    /// - Returns: Why git refused, `nil` when it went through.
+    package func abortOperation(_ operation: GitOperation, in copy: WorkspaceModel) async -> String? {
+        let failure: String?
+        do {
+            try await services.git.abort(operation, in: copy.path)
+            failure = nil
+        } catch {
+            failure = Self.message(of: error)
+        }
+        await refreshGit()
+        return failure
+    }
+
+    /// Finishes the merge stopped in `copy` with its own message, or replays the rest of its rebase.
+    ///
+    /// Git refuses while a file still holds conflict markers, and nothing changes then.
+    /// - Parameters:
+    ///   - operation: The one the user saw; another kind stopped meanwhile is left alone.
+    ///   - copy: The main checkout or a workspace.
+    /// - Returns: Why git refused, `nil` when it went through: finished, or the rebase stopped on a later commit.
+    package func continueOperation(_ operation: GitOperation, in copy: WorkspaceModel) async -> String? {
+        let failure: String?
+        do {
+            _ = try await services.git.continueOperation(operation, in: copy.path)
+            failure = nil
+        } catch {
+            failure = Self.message(of: error)
+        }
+        await refreshGit()
+        return failure
+    }
+}

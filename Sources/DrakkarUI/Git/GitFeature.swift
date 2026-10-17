@@ -194,7 +194,12 @@ package final class GitFeature {
             message: request.message
         )
         await store.load()
-        let (dialog, focus) = CommitDialog.make(store: store) { [weak self, weak project] committed, push in
+        let open: (String) -> Void = { [weak self, weak project] path in
+            guard let self, let project else { return }
+            // The file opens with its conflict markers; the window has closed, so Files is in view.
+            self.hooks?.openFileInEditor?(project, store.copy.path.appending(path: path), nil)
+        }
+        let made = CommitDialog.make(store: store, onResolve: open) { [weak self, weak project] committed, push in
             guard let self, let project else { return }
             self.dismissed(project)
             request.completion(committed)
@@ -211,7 +216,7 @@ package final class GitFeature {
                 self.hooks?.pushWorkspace?(project, copy)
             }
         }
-        guard present(dialog, for: project, focus: focus) else {
+        guard present(made.dialog, for: project, focus: made.focus) else {
             request.completion(false)
             return nil
         }

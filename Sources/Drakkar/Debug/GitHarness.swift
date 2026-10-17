@@ -13,7 +13,8 @@ import Foundation
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-run, update, update-run, branch, branch-warn, checkout,
-/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-scrolled, log-diff, log-filemenu, diff.
+/// checkout-query, log, log-filtered, log-branch, log-resized, log-toggled, log-scrolled, log-diff, log-filemenu, diff;
+/// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -81,6 +82,7 @@ final class GitHarness {
     /// Buttons pressed after a state's screen opened, in order.
     private static let presses: [String: [String]] = [
         "push-run": ["Push "], "push-update": ["Push ", "Update and push"], "update-run": ["Update"],
+        "commit-abort": ["Abort"], "log-abort": ["Abort"],
     ]
 
     private func apply(_ state: String, to project: ProjectStore) async {

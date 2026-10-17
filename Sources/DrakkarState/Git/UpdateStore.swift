@@ -27,6 +27,9 @@ package final class UpdateStore {
     package var mode: UpdateMode
     /// Why the update cannot run, or why it failed.
     package private(set) var error: String?
+    /// The merge or rebase stopped halfway in the main checkout: git cannot update a branch in the middle
+    /// of one, so Update waits until it is finished or aborted.
+    package private(set) var operation: GitOperation?
 
     private static let incomingLimit = 500
 
@@ -41,7 +44,7 @@ package final class UpdateStore {
 
     /// True when Update can run.
     package var canUpdate: Bool {
-        phase == .ready && upstream != nil
+        phase == .ready && upstream != nil && operation == nil
     }
 
     /// Fetches, then reads how far the branch and its upstream went apart.
@@ -56,12 +59,23 @@ package final class UpdateStore {
         }
         do {
             let status = try await git.status(in: root)
+            let operation = try await git.operationInProgress(in: root)
+            self.operation = operation
             branch = status.branch
             // A gone upstream has no commits to compare with or pull: the window offers no update.
             upstream = status.existingUpstream
             behind = status.behind
             ahead = status.ahead
             uncommitted = Set(status.changes.map(\.path)).count
+            if status.branch == nil, let rebased = operation?.branch {
+                // A rebase runs on a detached HEAD; the branch it rebases is the one the window is about.
+                try await readCounts(of: rebased)
+            }
+            // While a merge or rebase waits, the window says to finish or abort it first; nothing else matters.
+            guard operation == nil else {
+                phase = .ready
+                return
+            }
             if status.branch == nil {
                 error = "HEAD is detached: check out a branch to update it."
             } else if let gone = status.upstream, status.isUpstreamGone {
@@ -73,6 +87,20 @@ package final class UpdateStore {
             self.error = ProjectStore.message(of: error)
         }
         phase = .ready
+    }
+
+    /// Reads the upstream of the local `name` and how far the two went apart.
+    private func readCounts(of name: String) async throws {
+        let root = project.project.root
+        let git = project.services.git
+        branch = name
+        let refs = try await git.refs(in: root)
+        guard let upstream = refs.first(where: { $0.kind == .local && $0.name == name })?.upstream,
+            refs.contains(where: { $0.kind == .remote && $0.name == upstream })
+        else { return }
+        self.upstream = upstream
+        behind = try await git.commitCount("\(name)..\(upstream)", in: root)
+        ahead = try await git.commitCount("\(upstream)..\(name)", in: root)
     }
 
     /// Pulls with the chosen mode and autostash.

@@ -40,8 +40,12 @@ enum UpdateDialog {
             update.isEnabled = store.canUpdate
             update.title = store.phase == .updating ? "Updating…" : "Update"
             let upstream = store.upstream ?? ""
-            update.toolTip =
-                store.mode == .rebase ? "git pull --rebase \(upstream)" : "git pull --no-rebase \(upstream)"
+            if store.operation != nil {
+                update.toolTip = OperationText.updateHint
+            } else {
+                update.toolTip =
+                    store.mode == .rebase ? "git pull --rebase \(upstream)" : "git pull --no-rebase \(upstream)"
+            }
             dialog?.bodyDidResize()
         }
         return dialog
@@ -98,7 +102,10 @@ private final class UpdateBody: FlippedView, DialogBody {
                     : "Moves \(branch) forward to \(upstream); no merge commit.")
             card.show(isOn: store.mode == card.mode, note: note)
         }
-        if let error = store.error {
+        if let operation = store.operation {
+            note.stringValue = OperationText.updateNote(operation)
+            note.color = Theme.Color.statusWaiting
+        } else if let error = store.error {
             note.stringValue = error
             note.color = Theme.Color.statusError
         } else if store.uncommitted > 0 {

@@ -1,0 +1,176 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("CLIGitClient merge or rebase in progress", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+struct GitOperationTests {
+    let git = TempRepository.client
+
+    /// `main` and `topic` both change `a.txt` and `b.txt`; `topic` also adds `c.txt`.
+    private func forked() async throws -> TempRepository {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "base\n")
+        try repo.write("b.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "topic")
+        try repo.write("a.txt", "topic\n")
+        try repo.write("b.txt", "topic\n")
+        try repo.write("c.txt", "topic\n")
+        try await repo.commitAll("topic")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("a.txt", "main\n")
+        try repo.write("b.txt", "main\n")
+        try await repo.commitAll("main")
+        return repo
+    }
+
+    /// Five commits on `feature` replayed onto `main`; the second and the fourth conflict.
+    private func rebasing() async throws -> TempRepository {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "base\n")
+        try repo.write("b.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "feature")
+        try repo.write("one.txt", "1\n")
+        try await repo.commitAll("one")
+        try repo.write("a.txt", "feature\n")
+        try await repo.commitAll("two")
+        try repo.write("three.txt", "3\n")
+        try await repo.commitAll("three")
+        try repo.write("b.txt", "feature\n")
+        try await repo.commitAll("four")
+        try repo.write("five.txt", "5\n")
+        try await repo.commitAll("five")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("a.txt", "main\n")
+        try repo.write("b.txt", "main\n")
+        try await repo.commitAll("main")
+        try await repo.git("switch", "--quiet", "feature")
+        await #expect(throws: GitError.self) { try await repo.git("rebase", "--quiet", "main") }
+        return repo
+    }
+
+    @Test("Nothing in progress reads as nil")
+    func nothingInProgress() async throws {
+        let repo = try await forked()
+        #expect(try await git.operationInProgress(in: repo.url) == nil)
+    }
+
+    @Test("A stopped merge names the branch, what comes in and the files that still hold markers")
+    func stoppedMerge() async throws {
+        let repo = try await forked()
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.kind == .merge)
+        #expect(operation.branch == "main")
+        #expect(operation.incoming == "topic")
+        #expect(operation.unmergedPaths == ["a.txt", "b.txt"])
+        #expect(operation.conflictedPaths == ["a.txt", "b.txt"])
+
+        try repo.write("a.txt", "resolved\n")
+        let after = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(after.unmergedPaths == ["a.txt", "b.txt"])
+        #expect(after.conflictedPaths == ["b.txt"])
+    }
+
+    @Test("Continue refuses while markers remain, then commits the merge with its own message")
+    func continueMerge() async throws {
+        let repo = try await forked()
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        let head = try await repo.git("rev-parse", "HEAD")
+
+        try repo.write("a.txt", "resolved\n")
+        await #expect(throws: GitError.unresolvedConflicts(paths: ["b.txt"])) {
+            try await git.continueOperation(operation, in: repo.url)
+        }
+        #expect(try await repo.git("rev-parse", "HEAD") == head)
+        #expect(try await git.status(in: repo.url).changes.contains(FileChange(path: "a.txt", kind: .conflicted)))
+
+        try repo.write("b.txt", "resolved\n")
+        try repo.write("unrelated.txt", "mine\n")
+        #expect(try await git.continueOperation(operation, in: repo.url) == nil)
+        #expect(try await repo.git("rev-list", "--parents", "-1", "HEAD").split(separator: " ").count == 3)
+        #expect(try await repo.git("log", "-1", "--format=%s") == "Merge branch 'topic'")
+        #expect(try await repo.git("show", "HEAD:a.txt") == "resolved")
+        #expect(try await repo.git("show", "HEAD:c.txt") == "topic")
+        // A file the merge did not stop on stays out of the merge commit.
+        #expect(try await repo.git("status", "--porcelain") == "?? unrelated.txt")
+        #expect(try await git.operationInProgress(in: repo.url) == nil)
+    }
+
+    @Test("Abort puts the branch back as before the merge")
+    func abortMerge() async throws {
+        let repo = try await forked()
+        let head = try await repo.git("rev-parse", "HEAD")
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        try repo.write("a.txt", "resolved\n")
+
+        try await git.abort(operation, in: repo.url)
+        #expect(try await git.operationInProgress(in: repo.url) == nil)
+        #expect(try await repo.git("rev-parse", "HEAD") == head)
+        #expect(try await repo.git("status", "--porcelain").isEmpty)
+        // Nothing left to abort: nothing happens.
+        try await git.abort(operation, in: repo.url)
+    }
+
+    @Test("A merge seen by the user is not mistaken for a rebase that stopped meanwhile")
+    func otherKindRefused() async throws {
+        let repo = try await rebasing()
+        let merge = GitOperation(
+            kind: .merge,
+            branch: "feature",
+            incoming: "main",
+            unmergedPaths: [],
+            conflictedPaths: []
+        )
+        await #expect(throws: GitError.rebaseInProgress) { try await git.abort(merge, in: repo.url) }
+        await #expect(throws: GitError.rebaseInProgress) { try await git.continueOperation(merge, in: repo.url) }
+        #expect(try await git.operationInProgress(in: repo.url) != nil)
+    }
+
+    @Test("A stopped rebase names its branch, what it replays onto and the commit it stopped at")
+    func stoppedRebase() async throws {
+        let repo = try await rebasing()
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.kind == .rebase(step: 2, total: 5))
+        #expect(operation.branch == "feature")
+        #expect(operation.incoming == "main")
+        #expect(operation.conflictedPaths == ["a.txt"])
+    }
+
+    @Test("Continue replays the rebase to its next stop, then to its end")
+    func continueRebase() async throws {
+        let repo = try await rebasing()
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        await #expect(throws: GitError.unresolvedConflicts(paths: ["a.txt"])) {
+            try await git.continueOperation(operation, in: repo.url)
+        }
+
+        try repo.write("a.txt", "resolved\n")
+        let next = try #require(try await git.continueOperation(operation, in: repo.url))
+        #expect(next.kind == .rebase(step: 4, total: 5))
+        #expect(next.conflictedPaths == ["b.txt"])
+
+        try repo.write("b.txt", "resolved\n")
+        #expect(try await git.continueOperation(next, in: repo.url) == nil)
+        #expect(try await repo.git("rev-parse", "--abbrev-ref", "HEAD") == "feature")
+        #expect(try await repo.git("rev-list", "--count", "main..feature") == "5")
+        #expect(try await repo.git("show", "feature:a.txt") == "resolved")
+    }
+
+    @Test("Abort puts the branch back as before the rebase")
+    func abortRebase() async throws {
+        let repo = try await rebasing()
+        let tip = try await repo.git("rev-parse", "feature")
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        try await git.abort(operation, in: repo.url)
+        #expect(try await git.operationInProgress(in: repo.url) == nil)
+        #expect(try await repo.git("rev-parse", "--abbrev-ref", "HEAD") == "feature")
+        #expect(try await repo.git("rev-parse", "HEAD") == tip)
+    }
+}

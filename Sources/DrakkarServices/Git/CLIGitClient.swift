@@ -302,7 +302,13 @@ package struct CLIGitClient: GitClient {
     private func refuseConflictMarkers(in paths: [String], status: StatusSnapshot, repository: URL) throws {
         let chosen = Set(paths)
         let unmerged = status.changes.filter { $0.kind == .conflicted && chosen.contains($0.path) }.map(\.path)
-        let marked = unmerged.filter { path in
+        let marked = Self.markedPaths(unmerged, in: repository)
+        if !marked.isEmpty { throw GitError.unresolvedConflicts(paths: marked) }
+    }
+
+    /// The ones of `paths` whose file in the work tree still holds conflict markers.
+    static func markedPaths(_ paths: [String], in repository: URL) -> [String] {
+        paths.filter { path in
             let file = repository.appending(path: path).path(percentEncoded: false)
             // A side that deleted the file leaves nothing to read, and so no markers. A very large file is
             // not read into memory: it is taken as resolved, as git itself would take it on `add`.
@@ -312,7 +318,6 @@ package struct CLIGitClient: GitClient {
             else { return false }
             return ConflictMarkers.present(in: data)
         }
-        if !marked.isEmpty { throw GitError.unresolvedConflicts(paths: marked) }
     }
 
     /// Size up to which an unmerged file is read to look for conflict markers.
@@ -577,7 +582,7 @@ package struct CLIGitClient: GitClient {
     }
 
     /// The commit `name` points to, such as `FETCH_HEAD`; `nil` when there is none.
-    private func revision(_ name: String, in repository: URL) async throws -> String? {
+    func revision(_ name: String, in repository: URL) async throws -> String? {
         let result = try await git(["rev-parse", "--verify", "--quiet", name], in: repository, accepting: [0, 1])
         return result.succeeded ? Self.trimmed(result) : nil
     }

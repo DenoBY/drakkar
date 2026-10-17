@@ -136,6 +136,8 @@ extension ProjectStore {
         if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
         let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
         main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
+        let operation = try await git.operationInProgress(in: root)
+        if operation != inProgress { inProgress = operation }
     }
 
     /// The router for the copies and folders as last read; `nil` before the first full refresh.

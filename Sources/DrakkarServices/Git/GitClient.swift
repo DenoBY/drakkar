@@ -204,6 +204,29 @@ package protocol GitClient: Sendable {
         in repository: URL
     ) async throws -> MergeOutcome
 
+    /// Returns the merge or rebase that stopped halfway in the working copy, `nil` when none did.
+    ///
+    /// An unmerged file larger than the marker scan limit, or deleted on one side, counts as resolved.
+    func operationInProgress(in repository: URL) async throws -> GitOperation?
+
+    /// Undoes the stopped merge or rebase: `git merge --abort` or `git rebase --abort`.
+    ///
+    /// Only one of the kind `operation` shows is undone; with none in progress any more nothing happens.
+    /// - Throws: `GitError.mergeInProgress` or `GitError.rebaseInProgress` when the other kind stopped
+    ///   meanwhile, or another `GitError`.
+    func abort(_ operation: GitOperation, in repository: URL) async throws
+
+    /// Finishes the stopped merge with its own message (`git commit --no-edit`), or replays the rest of
+    /// the rebase (`git rebase --continue`).
+    ///
+    /// Unmerged files without conflict markers are marked resolved first; the merge commit takes the
+    /// whole index, as git requires.
+    /// - Returns: What is still in progress: `nil` once finished, the rebase when it stopped again.
+    /// - Throws: `GitError.unresolvedConflicts` while a file still holds markers, nothing changed;
+    ///   `GitError.mergeInProgress` or `GitError.rebaseInProgress` when the other kind stopped meanwhile;
+    ///   or another `GitError`.
+    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation?
+
     // MARK: - Worktrees
 
     /// Returns the working copies of the repository, the main checkout first.

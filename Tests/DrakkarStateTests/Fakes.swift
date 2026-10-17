@@ -12,6 +12,8 @@ struct FakeRepository: Sendable {
     var changes = 2
     /// Untracked paths `status` reports besides the `changes` modified files.
     var untracked: [String] = []
+    /// Unmerged paths `status` reports after the modified files.
+    var unmerged: [String] = []
     var workspaces: [String] = []
     /// Local branches `refs` reports.
     var branches: [String] = []
@@ -23,6 +25,12 @@ struct FakeRepository: Sendable {
     var blobs: [String: String] = [:]
     /// How many times `fileContents` ran.
     var blobReads = 0
+    /// The merge or rebase stopped in the main checkout.
+    var operation: GitOperation?
+    /// What a Continue leaves in progress, such as the rebase stopped on its next commit.
+    var operationAfterContinue: GitOperation?
+    /// `abort` and `continue`, in the order they ran.
+    var operationCalls: [String] = []
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -67,6 +75,7 @@ final class FakeGit: GitClient, Sendable {
         let state = self.repository.withLock { $0 }
         let changes =
             (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
+            + state.unmerged.map { FileChange(path: $0, kind: .conflicted) }
             + state.untracked.map { FileChange(path: $0, kind: .untracked) }
         return StatusSnapshot(branch: state.branch, head: state.hasCommits ? "abc" : nil, ahead: 1, changes: changes)
     }
@@ -135,6 +144,28 @@ final class FakeGit: GitClient, Sendable {
         in repository: URL
     ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
+    func operationInProgress(in repository: URL) async throws -> GitOperation? {
+        self.repository.withLock { $0.operation }
+    }
+
+    func abort(_ operation: GitOperation, in repository: URL) async throws {
+        self.repository.withLock {
+            $0.operationCalls.append("abort")
+            $0.operation = nil
+        }
+    }
+
+    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        try self.repository.withLock { state throws(GitError) in
+            state.operationCalls.append("continue")
+            if let current = state.operation, current.hasConflicts {
+                throw GitError.unresolvedConflicts(paths: current.conflictedPaths)
+            }
+            state.operation = state.operationAfterContinue
+            return state.operation
+        }
     }
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }

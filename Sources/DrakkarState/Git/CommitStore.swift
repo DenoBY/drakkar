@@ -51,6 +51,9 @@ package final class CommitStore {
     package private(set) var pendingWorkspace: String?
     /// Why the last commit failed, shown under the message.
     package private(set) var error: String?
+    /// The merge or rebase stopped halfway in the copy: the bar above the files finishes it, and the
+    /// window's own Commit waits.
+    package private(set) var operation: GitOperation?
 
     @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private var lastCommitMessage = ""
@@ -117,8 +120,13 @@ package final class CommitStore {
 
     /// True when Commit can run: a message, and files or an amended message.
     package var canCommit: Bool {
-        phase == .ready && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        phase == .ready && operation == nil && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!included.isEmpty || isAmending)
+    }
+
+    /// Files of the stopped merge or rebase that still hold conflict markers: Resolve… opens them.
+    package var conflictedPaths: Set<String> {
+        Set(operation?.conflictedPaths ?? [])
     }
 
     // MARK: - Loading
@@ -183,6 +191,7 @@ package final class CommitStore {
         lastCommitMessage = read.lastCommitMessage
         canPush = read.canPush
         error = read.error
+        operation = read.operation
         pendingWorkspace = pending
         selectedPath = nil
         selectedDiff = nil
@@ -209,6 +218,7 @@ package final class CommitStore {
         var lastCommitMessage = ""
         var canPush = false
         var error: String?
+        var operation: GitOperation?
     }
 
     private func snapshot(of root: URL) async throws -> Snapshot {
@@ -217,7 +227,8 @@ package final class CommitStore {
         let status = try await git.status(in: root)
         let stats = try await git.numstat(.workingTree, paths: [], in: root)
         let split = Self.entries(from: status.changes, stats: stats)
-        read.changes = split.tracked
+        read.operation = try await git.operationInProgress(in: root)
+        read.changes = Self.resolving(split.tracked, in: read.operation)
         read.unversioned = await counted(split.untracked, in: root)
         read.isFirstCommit = status.head == nil
         // A gone upstream has no commits, so the last commit is not on it and Amend needs no forced push.
@@ -276,6 +287,18 @@ package final class CommitStore {
             )
         }
         return (tracked, untracked)
+    }
+
+    /// Shows an unmerged file of a stopped merge or rebase whose markers are gone as modified: it is
+    /// resolved, and Continue marks it so.
+    package static func resolving(_ entries: [GitFileEntry], in operation: GitOperation?) -> [GitFileEntry] {
+        guard let operation else { return entries }
+        let marked = Set(operation.conflictedPaths)
+        return entries.map { entry in
+            var entry = entry
+            if entry.kind == .conflicted, !marked.contains(entry.path) { entry.kind = .modified }
+            return entry
+        }
     }
 
     /// Counts the lines of untracked files, which `numstat` does not see.
@@ -349,6 +372,31 @@ package final class CommitStore {
         } else {
             message = messageBeforeAmend
         }
+    }
+
+    // MARK: - Merge or rebase in progress
+
+    /// Undoes the stopped merge or rebase after the user confirmed it, then reads the copy again;
+    /// a refusal shows under the message.
+    package func abortOperation(_ operation: GitOperation) async {
+        await finishOperation { project, copy in await project.abortOperation(operation, in: copy) }
+    }
+
+    /// Finishes the stopped merge, or replays the rest of the rebase, then reads the copy again;
+    /// a refusal shows under the message.
+    package func continueOperation(_ operation: GitOperation) async {
+        await finishOperation { project, copy in await project.continueOperation(operation, in: copy) }
+    }
+
+    private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {
+        guard phase == .ready else { return }
+        phase = .committing
+        let copy = copy
+        let failure = await run(project, copy)
+        // Re-check after await: another copy may have been picked meanwhile; it was read afresh.
+        guard copy === self.copy else { return }
+        await load()
+        error = failure
     }
 
     // MARK: - Commit

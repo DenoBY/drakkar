@@ -74,6 +74,10 @@ final class GitLogPanel: FlippedView {
     private var loop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var gitSignature: String?
+    /// The bar of a merge or rebase stopped in the main checkout, under the panel's header.
+    private let operationBar = OperationBar()
+    /// True while the bar's Abort or Continue runs.
+    private var isFinishingOperation = false
     private weak var project: ProjectStore?
     private let treeHandle = DividerHandle(.horizontal)
     private let detailsHandle = DividerHandle(.horizontal)
@@ -158,7 +162,12 @@ final class GitLogPanel: FlippedView {
         clearFilters.onPress = { [weak self] in self?.store.clearFilters() }
         noMatch.addSubview(noMatchText)
         noMatch.addSubview(clearFilters)
-        [treeScroll, bar, tableScroll, noMatch, detailsScroll, empty].forEach(addSubview)
+        [treeScroll, bar, tableScroll, noMatch, detailsScroll, empty, operationBar].forEach(addSubview)
+        operationBar.onAbort = { [weak self] in self?.askAbort() }
+        operationBar.onContinue = { [weak self] in
+            guard let self, let operation = project?.inProgress else { return }
+            finishOperation { await $0.continueOperation(operation) }
+        }
         let treeEdge = Surface()
         treeEdge.dividers = [.right]
         treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
@@ -204,6 +213,33 @@ final class GitLogPanel: FlippedView {
         detailsHandle.onReset = { [weak self] in self?.project?.app?.resizeGitDetails(to: nil) }
     }
 
+    // MARK: - Merge or rebase in progress
+
+    private func askAbort() {
+        guard let operation = project?.inProgress, let window else { return }
+        OperationAbortQuestion.ask(operation, in: window) { [weak self] in
+            self?.finishOperation { await $0.abortOperation(operation) }
+        }
+    }
+
+    /// Runs the bar's Abort or Continue with its buttons grey meanwhile.
+    private func finishOperation(_ run: @escaping (GitLogStore) async -> Void) {
+        guard !isFinishingOperation else { return }
+        isFinishingOperation = true
+        render()
+        Task { [weak self] in
+            guard let store = self?.store else { return }
+            await run(store)
+            self?.isFinishingOperation = false
+            self?.render()
+        }
+    }
+
+    /// Room the bar takes under the panel's header.
+    private var operationBarHeight: CGFloat {
+        operationBar.isHidden ? 0 : OperationBar.height
+    }
+
     private var columnWidths: (tree: CGFloat, details: CGFloat) {
         PanelLimits.gitColumns(tree: wantedTreeWidth, details: wantedDetailsWidth, totalWidth: bounds.width)
     }
@@ -218,6 +254,9 @@ final class GitLogPanel: FlippedView {
         detailsHandle.isHidden = !hasCommits
         [treeScroll, bar, tableScroll, detailsScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
+        let operation = hasCommits ? project?.inProgress : nil
+        if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
+        operationBar.isHidden = operation == nil
         let filters = store.filters
         tree.show(rows: treeRows(), selected: filters.branch)
         branchChip.show(value: filters.branch, isOpen: openChip === branchChip)
@@ -725,14 +764,16 @@ final class GitLogPanel: FlippedView {
     override func layout() {
         super.layout()
         typealias Dims = LogPanelMetrics
-        let height = bounds.height
+        let top = operationBarHeight
+        operationBar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
+        let height = bounds.height - top
         empty.frame = bounds
         let (treeWidth, detailsWidth) = columnWidths
         let thickness = Metrics.resizeHandleThickness
-        treeHandle.frame = NSRect(x: treeWidth - (thickness + 1) / 2, y: 0, width: thickness, height: height)
+        treeHandle.frame = NSRect(x: treeWidth - (thickness + 1) / 2, y: top, width: thickness, height: height)
         detailsHandle.frame = NSRect(
             x: bounds.width - detailsWidth - (thickness - 1) / 2,
-            y: 0,
+            y: top,
             width: thickness,
             height: height
         )
@@ -741,20 +782,20 @@ final class GitLogPanel: FlippedView {
         for edge in subviews where edge.identifier != nil {
             edge.frame =
                 edge.identifier?.rawValue == "treeEdge"
-                ? NSRect(x: 0, y: 0, width: treeWidth, height: height)
-                : NSRect(x: bounds.width - detailsWidth, y: 0, width: detailsWidth, height: height)
+                ? NSRect(x: 0, y: top, width: treeWidth, height: height)
+                : NSRect(x: bounds.width - detailsWidth, y: top, width: detailsWidth, height: height)
         }
         treeScroll.frame = NSRect(
             x: 0,
-            y: Dims.treePadding,
+            y: top + Dims.treePadding,
             width: treeWidth - 1,
             height: height - Dims.treePadding * 2
         )
         tree.resize(width: treeScroll.contentSize.width)
-        bar.frame = NSRect(x: logX, y: 0, width: logWidth, height: Dims.filterBar)
+        bar.frame = NSRect(x: logX, y: top, width: logWidth, height: Dims.filterBar)
         layoutBar(width: logWidth)
-        let tableY = Dims.filterBar + Dims.tableTop
-        tableScroll.frame = NSRect(x: logX, y: tableY, width: logWidth, height: max(0, height - tableY))
+        let tableY = top + Dims.filterBar + Dims.tableTop
+        tableScroll.frame = NSRect(x: logX, y: tableY, width: logWidth, height: max(0, bounds.height - tableY))
         table.resize()
         noMatch.frame = NSRect(x: logX, y: tableY, width: logWidth, height: Dims.emptyRow)
         noMatch.place(noMatchText, x: DesignTokens.Space.s16, height: Dims.emptyRow, width: noMatchText.fittingWidth)
@@ -764,7 +805,12 @@ final class GitLogPanel: FlippedView {
             width: clearFilters.intrinsicContentSize.width,
             height: Dims.emptyRow
         )
-        detailsScroll.frame = NSRect(x: bounds.width - detailsWidth + 1, y: 0, width: detailsWidth - 1, height: height)
+        detailsScroll.frame = NSRect(
+            x: bounds.width - detailsWidth + 1,
+            y: top,
+            width: detailsWidth - 1,
+            height: height
+        )
         details.resize(width: detailsScroll.contentSize.width)
     }
 

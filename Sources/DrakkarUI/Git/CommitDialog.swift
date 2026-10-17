@@ -40,11 +40,13 @@ enum CommitDialog {
     ///
     /// - Parameters:
     ///   - store: The loaded model.
+    ///   - onResolve: Opens a file of a stopped merge or rebase in Files, after the window closed.
     ///   - onDone: Runs after a commit (`true`) or when the window closes without one; `push`
     ///     asks for the Push window next.
     /// - Returns: The window and the message field, which takes focus.
     static func make(
         store: CommitStore,
+        onResolve: @escaping (_ path: String) -> Void,
         onDone: @escaping (_ committed: Bool, _ push: Bool) -> Void
     ) -> (dialog: DialogView, focus: NSView) {
         let body = CommitBody(store: store)
@@ -85,6 +87,16 @@ enum CommitDialog {
         }
         cancel.onPress = { finish(false, false) }
         dialog.onCancel = { finish(false, false) }
+        body.onResolve = { path in
+            finish(false, false)
+            onResolve(path)
+        }
+        body.onAbort = { [weak dialog] operation in
+            guard let window = dialog?.window else { return }
+            OperationAbortQuestion.ask(operation, in: window) {
+                Task { await store.abortOperation(operation) }
+            }
+        }
         commit.onPress = { run(false) }
         push.onPress = { run(true) }
         dialog.onDefault = {
@@ -111,9 +123,11 @@ enum CommitDialog {
                 )
             )
             title.show(branch: store.branch, summary: summary, trailing: store.isFirstCommit ? "first commit" : nil)
-            push.toolTip = "Commit, then push \(store.branch)"
+            push.toolTip = store.operation == nil ? "Commit, then push \(store.branch)" : OperationText.commitHint
             commit.title = commitTitle(store, files: files)
             commit.isEnabled = store.canCommit
+            // One way to finish a merge or rebase: Continue in the bar above.
+            commit.toolTip = store.operation == nil ? nil : OperationText.commitHint
             push.title =
                 store.isAmending
                 ? (store.lastCommitIsPushed ? "Amend and force push…" : "Amend and push…") : "Commit and push…"
@@ -146,6 +160,7 @@ enum CommitDialog {
     }
 
     private static func commitTitle(_ store: CommitStore, files: String) -> String {
+        if store.operation != nil { return "Commit" }
         if store.isAmending { return "Amend commit" }
         if store.included.isEmpty { return "Commit" }
         if let workspace = store.pendingWorkspace { return "Commit \(files) and create \(workspace)" }
@@ -157,7 +172,12 @@ enum CommitDialog {
 private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     var onResize: (() -> Void)?
     var onRender: (() -> Void)?
+    /// Runs with a conflicted file whose Resolve… was clicked.
+    var onResolve: ((String) -> Void)?
+    /// Runs when the bar's Abort is clicked, to ask first.
+    var onAbort: ((GitOperation) -> Void)?
     private let store: CommitStore
+    private let operationBar = OperationBar()
     private let split = Surface()
     private let list = CheckTree()
     private let listScroll = ChromeScrollView()
@@ -182,6 +202,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private var loop: ObservationLoop?
     private var shownAmendNote = false
     private var shownError = false
+    private var shownBar = false
 
     init(store: CommitStore) {
         self.store = store
@@ -201,6 +222,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         super.init(frame: .zero)
         list.onResize = { [weak self] in self?.needsLayout = true }
+        list.onResolve = { [weak self] path in self?.onResolve?(path) }
         split.dividers = [.bottom]
         listScroll.drawsBackground = true
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
@@ -229,6 +251,15 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             addSubview(amend)
         }
         [noteDot, note, error].forEach(addSubview)
+        addSubview(operationBar)
+        operationBar.onAbort = { [weak self] in
+            guard let self, let operation = store.operation else { return }
+            onAbort?(operation)
+        }
+        operationBar.onContinue = { [weak store] in
+            guard let store, let operation = store.operation else { return }
+            Task { await store.continueOperation(operation) }
+        }
         listEdgeView = listEdge
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -285,6 +316,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     private var showsAmendNote: Bool { store.isAmending }
 
+    /// Room the bar of a stopped merge or rebase takes above the files.
+    private var barHeight: CGFloat { store.operation == nil ? 0 : OperationBar.height }
+
     private func render() {
         list.show(
             [
@@ -296,8 +330,11 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
                 ),
             ],
             checked: store.checked,
-            selected: store.selectedPath
+            selected: store.selectedPath,
+            conflicted: store.conflictedPaths
         )
+        if let operation = store.operation { operationBar.show(operation, isBusy: store.phase != .ready) }
+        operationBar.isHidden = store.operation == nil
         if let file = store.selected {
             let folder = file.folder.isEmpty ? "" : file.folder + "/"
             let text = NSMutableAttributedString(
@@ -341,9 +378,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         error.stringValue = store.error ?? ""
         error.isHidden = store.error == nil
         onRender?()
-        if shownAmendNote != showsAmendNote || shownError != (store.error != nil) {
+        if shownAmendNote != showsAmendNote || shownError != (store.error != nil)
+            || shownBar != (store.operation != nil)
+        {
             shownAmendNote = showsAmendNote
             shownError = store.error != nil
+            shownBar = store.operation != nil
             onResize?()
         }
         needsLayout = true
@@ -359,7 +399,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = width - DesignTokens.Space.s16 * 2
-        var height = splitHeight + 1 + CommitMetrics.messageTop + messageHeight
+        var height = barHeight + splitHeight + 1 + CommitMetrics.messageTop + messageHeight
         if amend != nil { height += CommitMetrics.gap + CommitMetrics.amendRow }
         if showsAmendNote {
             height +=
@@ -372,7 +412,8 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     override func layout() {
         super.layout()
         let width = bounds.width
-        split.frame = NSRect(x: 0, y: 0, width: width, height: splitHeight + 1)
+        operationBar.frame = NSRect(x: 0, y: 0, width: width, height: barHeight)
+        split.frame = NSRect(x: 0, y: barHeight, width: width, height: splitHeight + 1)
         let listWidth = CommitMetrics.listWidth
         listScroll.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: splitHeight)
         listEdgeView?.frame = NSRect(x: listWidth - 1, y: 0, width: 1, height: splitHeight)
@@ -396,7 +437,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         diffView.frame = NSRect(x: 0, y: header, width: diffPanel.bounds.width, height: splitHeight - header)
 
         let x = DesignTokens.Space.s16
-        var y = splitHeight + 1 + CommitMetrics.messageTop
+        var y = barHeight + splitHeight + 1 + CommitMetrics.messageTop
         messageBox.frame = NSRect(x: x, y: y, width: innerWidth, height: messageHeight)
         let inset = CommitMetrics.messageInset
         messageScroll.frame = messageBox.bounds.insetBy(dx: inset.width, dy: inset.height)

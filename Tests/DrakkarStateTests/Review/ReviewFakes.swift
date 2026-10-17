@@ -203,6 +203,10 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
+    func operationInProgress(in repository: URL) async throws -> GitOperation? { nil }
+    func abort(_ operation: GitOperation, in repository: URL) async throws {}
+    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
+
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
