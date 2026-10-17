@@ -305,10 +305,10 @@ struct AgentWorkspaceToolsTests {
         #expect(!fresh.isMerged)
     }
 
-    @Test("A child the user made is never removed by itself")
+    @Test("A child the user made shows merged after a merge from a terminal but is never removed by itself")
     func userChildStays() async throws {
         let fixture = try await parentOnDisk()
-        let project = fixture.project
+        let (disk, project) = (fixture.disk, fixture.project)
         await project.newWorkspace(
             NewWorkspaceRequest(
                 branchType: "feature",
@@ -322,11 +322,22 @@ struct AgentWorkspaceToolsTests {
         await project.refreshGit()
         let child = try #require(project.children(of: fixture.parent).first)
         #expect(child.createdBy == .user)
-        try await commitAndMerge(child, into: fixture)
+        // Without its shell, which would keep any child, only who made it keeps it.
+        for tab in project.tabs(for: child) {
+            project.removeTab(tab)
+        }
+        // A count sees the branch ahead before the merge, as a background refresh may anyway: the
+        // merge is then one from a terminal, and the row says "merged".
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
         await project.refreshGit()
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "feature/manual", in: fixture.parent.path)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { child.isMerged })
         #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
-        #expect(!child.isMerged)
+        #expect(disk.exists(child.path))
+        #expect(project.notice == nil)
     }
 
     @Test("A merged child on a branch its agent checked out shows merged but stays, and that branch too")
