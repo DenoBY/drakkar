@@ -49,7 +49,7 @@ package struct UnreadableFlowPlugin: Sendable, Hashable, Identifiable {
 
     /// Why its copy can't be read.
     package enum Problem: Sendable, Hashable {
-        /// The copy's folder is gone, by path.
+        /// The copy's folder is gone, by its path as shown: ``FlowPluginSource/shown(_:home:)``.
         case copyMissing(String)
         /// Its `plugin.json` is missing or not a plugin's: `noManifest` or `badManifest`.
         case manifest(FlowPluginError)
@@ -65,6 +65,8 @@ package struct UnreadableFlowPlugin: Sendable, Hashable, Identifiable {
     package var message: String {
         switch problem {
         case .copyMissing(let path): "Its copy \(path) is missing."
+        // The import question's text speaks of "that folder", which a plugin line has none of.
+        case .manifest(.noManifest): "Its copy has no .claude-plugin/plugin.json."
         case .manifest(let error): error.message
         }
     }

@@ -62,7 +62,7 @@ struct FlowsPagePluginTests {
         let gone = UnreadableFlowPlugin(
             slug: "tokens",
             source: .folder("/p/tokens"),
-            problem: .copyMissing("/imported/tokens@abc/")
+            problem: .copyMissing("~/imported/tokens@abc")
         )
         let flow = Flow(
             slug: "f",
@@ -84,7 +84,9 @@ struct FlowsPagePluginTests {
             statuses["a"].flatMap(FlowsPage.pluginProblem)
                 == "Not a Claude plugin: plugin.json: unexpected end of file around line 1, column 9."
         )
-        #expect(statuses["b"].flatMap(FlowsPage.pluginProblem) == "Its copy /imported/tokens@abc/ is missing.")
+        #expect(statuses["b"].flatMap(FlowsPage.pluginProblem) == "Its copy ~/imported/tokens@abc is missing.")
+        let noManifest = UnreadableFlowPlugin(slug: "x", source: .folder("/p/x"), problem: .manifest(.noManifest))
+        #expect(FlowsPage.pluginProblem(.notLoaded(noManifest)) == "Its copy has no .claude-plugin/plugin.json.")
         #expect(statuses["c"].flatMap(FlowsPage.pluginProblem) == nil)
         #expect(FlowsPage.pluginTag(statuses["a"]) == "plugin · git")
         #expect(FlowsPage.pluginTag(statuses["b"]) == "plugin · folder")

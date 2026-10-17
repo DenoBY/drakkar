@@ -116,13 +116,35 @@ struct FlowPluginImporterTests {
         let unreadable = read.unreadable
         #expect(unreadable.map(\.slug) == ["design-tokens", "team-conventions"])
         #expect(unreadable.first?.source == .folder(temp.url.path(percentEncoded: false) + "design-tokens"))
-        #expect(unreadable.first?.problem == .copyMissing(copies[0].path(percentEncoded: false)))
+        let missing = copies[0].path(percentEncoded: false)
+        #expect(unreadable.first?.problem == .copyMissing(String(missing.dropLast(missing.hasSuffix("/") ? 1 : 0))))
         guard case .manifest(.badManifest(let reason)) = unreadable.last?.problem else {
             Issue.record("plugin.json read as \(String(describing: unreadable.last?.problem))")
             return
         }
         #expect(reason.hasPrefix("plugin.json: "))
         #expect(reason.contains("line 2"))
+    }
+
+    @Test("Importing the same files again replaces a copy whose plugin.json broke in place")
+    func reimportRepairsCopy() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        let importer = Self.importer(temp)
+        let first = try await importer.commit(try await importer.stage(folder: source), allowing: false)
+        let copy = try #require(first.loadedFolder)
+        try Data("{broken".utf8).write(to: copy.appending(path: ".claude-plugin/plugin.json"))
+        #expect(await importer.imported().readable.isEmpty)
+
+        let repaired = try await importer.commit(try await importer.stage(folder: source), allowing: false)
+        #expect(repaired.loadedFolder == copy)
+        let read = await importer.imported()
+        #expect(read.readable.map(\.slug) == ["team-conventions"])
+        #expect(read.unreadable.isEmpty)
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: copy.deletingLastPathComponent().path)
+        #expect(siblings.filter { $0.hasPrefix("team-conventions") } == [copy.lastPathComponent])
+        #expect(siblings.allSatisfy { !$0.hasPrefix(".stage-") })
     }
 
     @Test("Hooks, bin and MCP wait for Allow; Allow takes only the key that was shown")

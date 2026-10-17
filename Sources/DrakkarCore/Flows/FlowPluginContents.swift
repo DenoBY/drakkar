@@ -403,12 +403,17 @@ package enum FlowPluginSource: Sendable, Hashable, Codable {
         }
     }
 
+    /// `path` as the page shows it: `~` for the home folder `home`, no trailing slash.
+    package static func shown(_ path: String, home: String) -> String {
+        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
+    }
+
     /// The Source field of its line: `git · github.com/acme/claude-conventions`, `folder · ~/x`.
     package func text(home: String) -> String {
         switch self {
         case .folder(let path):
-            let shown = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
-            return "folder · \(shown)"
+            return "folder · \(Self.shown(path, home: home))"
         case .git(let url):
             var shown = url
             for prefix in ["https://", "http://", "ssh://", "git@"] where shown.hasPrefix(prefix) {

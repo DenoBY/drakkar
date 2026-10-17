@@ -17,6 +17,9 @@ struct FlowPluginContentsTests {
             FlowPluginSource.git("https://github.com/acme/a.git").text(home: "/Users/me") == "git · github.com/acme/a"
         )
         #expect(FlowPluginSource.folder("/Users/me/p").text(home: "/Users/me") == "folder · ~/p")
+        #expect(FlowPluginSource.shown("/Users/me/a/b@1/", home: "/Users/me") == "~/a/b@1")
+        #expect(FlowPluginSource.shown("/Users/meme/a/", home: "/Users/me") == "/Users/meme/a")
+        #expect(FlowPluginSource.shown("/", home: "/Users/me") == "/")
     }
 
     @Test("Hooks and servers are read from their files and from plugin.json, bare or wrapped")

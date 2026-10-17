@@ -371,6 +371,9 @@ struct FlowPluginBlockView: View {
                 Text(status.map(FlowsPage.pluginSummary) ?? "")
                     .foregroundStyle(summaryColor.color)
                     .lineLimit(1)
+                    // The row's height, so the tooltip is not only on the short line of text.
+                    .frame(minHeight: FlowsSettingsMetrics.setRowMinHeight)
+                    .contentShape(Rectangle())
                     .help(status.flatMap(FlowsPage.pluginProblem) ?? "")
                 if isWaiting {
                     Text(status.map(FlowsPage.pluginDetail) ?? "")
