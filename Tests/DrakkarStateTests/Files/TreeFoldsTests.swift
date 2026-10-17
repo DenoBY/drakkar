@@ -42,7 +42,7 @@ struct TreeFoldsTests {
     @Test("CHANGED FILES folders are the rows' keys, a compacted chain by its last folder")
     func reviewFolders() {
         let files = ["app/Domains/Billing/a.php", "app/Domains/b.php", "tests/c.php", "d.php"].map {
-            ReviewFile(path: $0, oldPath: nil, kind: .modified, additions: 1, deletions: 0, isBinary: false)
+            ReviewFile(path: $0, oldPath: nil, kind: .modified, additions: 1, deletions: 0)
         }
         #expect(ReviewTree.folders(files) == ["app/Domains", "app/Domains/Billing", "tests"])
         let collapsed = ReviewTree.rows(files, collapsed: ReviewTree.folders(files))

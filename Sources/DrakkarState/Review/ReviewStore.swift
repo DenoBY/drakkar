@@ -427,19 +427,21 @@ package final class ReviewStore {
         do {
             // Sized first: a large file is listed without its lines and need not be read at all.
             if let size = try await services?.fileSize(file), size > Self.largestUntrackedFile {
-                return (FileDiff(change: change, hunks: [], isBinary: true), nil)
+                return (FileDiff(change: change, hunks: [], unreadable: .tooLarge(bytes: size)), nil)
             }
             data = try await services?.readFile(file)
         } catch {
             Self.log.error("Reading a new file failed: \(String(describing: error), privacy: .private)")
             data = nil
         }
-        guard let data, data.count <= Self.largestUntrackedFile, let text = String(data: data, encoding: .utf8),
-            !data.contains(0)
-        else {
-            return (FileDiff(change: change, hunks: [], isBinary: data != nil), nil)
+        // Gone or unreadable since git listed it: no lines, and no reason to give.
+        guard let data else { return (FileDiff(change: change, hunks: []), nil) }
+        let lines: [String]
+        do {
+            lines = Self.lines(of: try Self.text(of: data))
+        } catch {
+            return (FileDiff(change: change, hunks: [], unreadable: error), nil)
         }
-        let lines = Self.lines(of: text)
         guard !lines.isEmpty else { return (FileDiff(change: change, hunks: []), lines) }
         let hunk = Hunk(
             oldStart: 0,
@@ -450,6 +452,15 @@ package final class ReviewStore {
             lines: lines.enumerated().map { DiffLine(kind: .added, text: $1, oldNumber: nil, newNumber: $0 + 1) }
         )
         return (FileDiff(change: change, hunks: [hunk]), lines)
+    }
+
+    /// Decodes a new file for its diff, or says why it has no lines: larger than Review reads (it may
+    /// have grown since it was measured), a NUL byte, or not UTF-8.
+    static func text(of data: Data) throws(UnreadableText) -> String {
+        if data.count > largestUntrackedFile { throw .tooLarge(bytes: data.count) }
+        if data.contains(0) { throw .binary }
+        guard let text = String(data: data, encoding: .utf8) else { throw .notUTF8 }
+        return text
     }
 
     // MARK: - Files
@@ -474,7 +485,7 @@ package final class ReviewStore {
         pickedFile = path
         selectTask = Task { [weak self] in
             guard let self else { return }
-            let lines = await self.readLines(path, in: target.path, isBinary: file.isBinary)
+            let lines = await self.readLines(path, in: target.path, isText: file.unreadable == nil)
             // Re-check after await: another file may have been picked meanwhile.
             guard !Task.isCancelled, self.target === target, self.files.contains(file) else { return }
             self.pickedFile = nil
@@ -483,8 +494,8 @@ package final class ReviewStore {
         }
     }
 
-    private func readLines(_ path: String, in folder: URL, isBinary: Bool) async -> [String]? {
-        guard !isBinary else { return nil }
+    private func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {
+        guard isText else { return nil }
         do {
             guard let data = try await services?.readFile(folder.appending(path: path)),
                 let text = String(data: data, encoding: .utf8)

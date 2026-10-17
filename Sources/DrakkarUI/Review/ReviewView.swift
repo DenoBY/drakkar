@@ -26,7 +26,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let actions: ReviewActions
     private let header = ReviewHeader()
     private let fileList: ReviewFileList
-    private let diffView = DiffView(options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset))
+    private let diffView = DiffView(
+        options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset, namesUnreadable: true)
+    )
     private let footer = ReviewFooter()
     private var liftsNotices = false
     private var empty: EmptyStateView?
@@ -48,6 +50,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
         var line: DiffLineID { place.lineID }
     }
+    private var openMode: ReviewOpenModeFollow
     private var reloadSignature: [Int] = []
     /// True when the copy changed while Review was hidden.
     private var isStale = false
@@ -58,12 +61,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         self.project = project
         self.fileList = fileList
         self.actions = actions
+        openMode = ReviewOpenModeFollow(project.app?.settings.reviewOpenMode ?? .diff)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
         diffView.copyNoticeWidth = ReviewMetrics.copyNotice
-        diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
+        diffView.mode = openMode.openingMode
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         [header, diffView, emptyLine, footer].forEach(addSubview)
@@ -172,6 +176,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let files = store.files
         let notes = store.notes
         let selection = store.selection
+        // As Settings promises, a new Open files as applies to the file shown at once.
+        if let mode = openMode.take(project.app?.settings.reviewOpenMode ?? .diff) {
+            diffView.switchMode(to: mode)
+        }
         header.show(store: store, project: project, target: target)
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil

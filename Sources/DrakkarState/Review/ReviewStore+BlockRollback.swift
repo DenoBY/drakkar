@@ -11,7 +11,7 @@ extension ReviewStore {
     /// roll back whole from CHANGED FILES.
     package var rollsBackBlocks: Bool {
         guard target?.isMain == true, comparison == .uncommitted, let selection, selection.newFileLines != nil,
-            !selection.file.isBinary
+            selection.file.unreadable == nil
         else { return false }
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }

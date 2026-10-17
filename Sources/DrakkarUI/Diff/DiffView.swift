@@ -75,19 +75,25 @@ package final class DiffView: NSView {
         package var lines: Lines
         /// Space left of the note column: ``DiffMetrics/noteInset``.
         package var noteInset: CGFloat
+        /// True when a file without text is named with the reason (`dump.sql is too large to show
+        /// (3.1 MB)`), as on the Review board; otherwise it reads `Binary file`, as the Commit window
+        /// and the Git log are drawn, where a new file's lines do not say why they are missing.
+        package var namesUnreadable: Bool
 
         package init(
             numberColumns: DiffMetrics.NumberColumns = .oldAndNew,
             showsChangeMap: Bool = true,
             showsStickyHeader: Bool = false,
             lines: Lines = .none,
-            noteInset: CGFloat = 0
+            noteInset: CGFloat = 0,
+            namesUnreadable: Bool = false
         ) {
             self.numberColumns = numberColumns
             self.showsChangeMap = showsChangeMap
             self.showsStickyHeader = showsStickyHeader
             self.lines = lines
             self.noteInset = noteInset
+            self.namesUnreadable = namesUnreadable
         }
     }
 
@@ -622,8 +628,10 @@ package final class DiffView: NSView {
 
     private func placeholder() -> String {
         guard let document, rows.isEmpty else { return "" }
-        if document.diff.isBinary {
-            return "Binary file"
+        if let unreadable = document.diff.unreadable {
+            guard options.namesUnreadable else { return "Binary file" }
+            let name = (document.diff.change.path as NSString).lastPathComponent
+            return unreadable.sentence(name: name, use: "show")
         }
         if mode == .final, document.diff.change.kind == .deleted {
             return "The file is deleted"

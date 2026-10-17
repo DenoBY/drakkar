@@ -40,7 +40,8 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     package var kind: FileChangeKind
     package var additions: Int
     package var deletions: Int
-    package var isBinary: Bool
+    /// Why the file has no lines to show; `nil` for text.
+    package var unreadable: UnreadableText?
 
     package init(
         path: String,
@@ -48,14 +49,14 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
         kind: FileChangeKind,
         additions: Int,
         deletions: Int,
-        isBinary: Bool = false
+        unreadable: UnreadableText? = nil
     ) {
         self.path = path
         self.oldPath = oldPath
         self.kind = kind
         self.additions = additions
         self.deletions = deletions
-        self.isBinary = isBinary
+        self.unreadable = unreadable
     }
 
     /// The file name without its folder.
@@ -82,7 +83,18 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
 
     /// The tooltip of the file's row: `Deleted · 12 lines` for a deleted file, `nil` for other changes.
     package var deletedHint: String? {
-        kind == .deleted ? ReviewNaming.deletedHint(lines: isBinary ? nil : deletions) : nil
+        kind == .deleted ? ReviewNaming.deletedHint(lines: unreadable == nil ? deletions : nil) : nil
+    }
+
+    /// What the changed-files trees show in place of `+a −d`: `bin`, the size of a file too large to
+    /// read (`3.1 MB`), nothing for one not in UTF-8, whose lines are not counted; `nil` for text.
+    package var countsStandIn: String? {
+        switch unreadable {
+        case nil: nil
+        case .binary: "bin"
+        case .notUTF8: ""
+        case .tooLarge(let bytes): UnreadableText.size(bytes)
+        }
     }
 
     /// Creates the entry of a parsed diff, counting its lines.
@@ -94,7 +106,7 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
             kind: diff.change.kind,
             additions: lines.count(where: { $0.kind == .added }),
             deletions: lines.count(where: { $0.kind == .removed }),
-            isBinary: diff.isBinary
+            unreadable: diff.unreadable
         )
     }
 }

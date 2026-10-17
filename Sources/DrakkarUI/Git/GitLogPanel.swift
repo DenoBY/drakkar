@@ -1061,7 +1061,7 @@ extension ReviewFile {
             kind: entry.kind,
             additions: entry.additions ?? 0,
             deletions: entry.deletions ?? 0,
-            isBinary: entry.additions == nil
+            unreadable: entry.additions == nil ? .binary : nil
         )
     }
 }

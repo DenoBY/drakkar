@@ -255,7 +255,30 @@ struct ReviewStoreTests {
         let reads = setup.harness.git.state.withLock { $0.fileReads }
         #expect(!reads.contains("dump.sql"))
         #expect(reads.contains("notes.txt"))
-        #expect(setup.review.files.first { $0.path == "dump.sql" }?.isBinary == true)
+        let size = ReviewStore.largestUntrackedFile + 1
+        #expect(setup.review.files.first { $0.path == "dump.sql" }?.unreadable == .tooLarge(bytes: size))
+    }
+
+    @Test("A new file says why it has no lines: its size when too large, nothing when not UTF-8, bin when binary")
+    func unreadableUntrackedFiles() async throws {
+        var repository = ReviewRepository()
+        repository.untracked = ["dump.sql", "legacy.csv", "logo.png", "notes.md"]
+        repository.fileSizes = ["dump.sql": 3_100_000]
+        repository.fileBytes = [
+            "legacy.csv": Data([0x49, 0xCC, 0xE0, 0x0A]),
+            "logo.png": Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]),
+        ]
+        let setup = try #require(await reviewed(repository))
+        let files = Dictionary(uniqueKeysWithValues: setup.review.files.map { ($0.path, $0) })
+        #expect(files["dump.sql"]?.unreadable == .tooLarge(bytes: 3_100_000))
+        #expect(files["dump.sql"]?.countsStandIn == "3.1 MB")
+        #expect(files["legacy.csv"]?.unreadable == .notUTF8)
+        #expect(files["legacy.csv"]?.countsStandIn == "")
+        #expect(files["logo.png"]?.unreadable == .binary)
+        #expect(files["logo.png"]?.countsStandIn == "bin")
+        #expect(files["notes.md"]?.unreadable == nil)
+        #expect(files["notes.md"]?.countsStandIn == nil)
+        #expect(files["notes.md"]?.additions == 2)
     }
 
     // Regression: notes and choices kept by path went to the next ws-N made at the same path (B58).
