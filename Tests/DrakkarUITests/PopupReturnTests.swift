@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import Testing
 
 @testable import DrakkarUI
@@ -34,30 +35,63 @@ struct PopupReturnTests {
         )
     }
 
-    /// Claude above Shell with Shell selected, as in the "+" menu.
-    private func menu(_ picked: @escaping (String) -> Void) -> PopupMenu {
-        var claude = MenuItem("Claude") { picked("claude") }
-        claude.accessKey = "1"
-        var shell = MenuItem("Shell") { picked("shell") }
-        shell.accessKey = "2"
-        shell.isSelected = true
-        let menu = PopupMenu([.item(claude), .item(shell)], width: 260)
+    private func show(_ entries: [MenuEntry]) -> PopupMenu {
+        let menu = PopupMenu(entries, width: 260)
         menu.show(in: window, anchor: nil, placement: .at(NSPoint(x: 100, y: 100)))
         return menu
     }
 
-    @Test("↵ with nothing highlighted picks the selected row, not the first")
-    func returnPicksSelected() throws {
-        var picked: [String] = []
-        menu { picked.append($0) }.keyDown(with: try key(36, "\r"))
-        #expect(picked == ["shell"])
+    /// The rows of the "+" menu (Shell lit) or of a split menu (nothing lit), as the strip builds them.
+    private func agentMenu(plus: Bool, _ picked: @escaping (AgentKind) -> Void) -> PopupMenu {
+        show(TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus, pick: picked))
     }
 
-    @Test("1 picks the first row and 2 the second")
+    @Test("The strip's rows: Claude on 1 above Shell on 2, Shell lit only in +", arguments: [true, false])
+    func agentRowOrder(plus: Bool) throws {
+        let items = TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus) { _ in }
+            .compactMap { entry -> MenuItem? in
+                if case .item(let item) = entry { item } else { nil }
+            }
+        #expect(items.map(\.title) == ["Claude", "Shell"])
+        #expect(items.map(\.accessKey) == ["1", "2"])
+        #expect(items.map(\.isSelected) == [false, plus])
+    }
+
+    @Test("↵ with nothing highlighted opens a shell in + and in the split menus", arguments: [true, false])
+    func returnOpensShell(plus: Bool) throws {
+        var picked: [AgentKind] = []
+        agentMenu(plus: plus) { picked.append($0) }.keyDown(with: try key(36, "\r"))
+        #expect(picked == [.shell])
+    }
+
+    @Test("The first ↓ highlights Shell, the row ↵ picks; the next one Claude")
+    func arrowStartsAtReturnDefault() throws {
+        var picked: [AgentKind] = []
+        let first = agentMenu(plus: true) { picked.append($0) }
+        first.keyDown(with: try key(125, ""))
+        first.keyDown(with: try key(36, "\r"))
+        let second = agentMenu(plus: true) { picked.append($0) }
+        second.keyDown(with: try key(125, ""))
+        second.keyDown(with: try key(125, ""))
+        second.keyDown(with: try key(36, "\r"))
+        #expect(picked == [.shell, .claude])
+    }
+
+    @Test("1 opens claude and 2 a shell")
     func digitsPick() throws {
+        var picked: [AgentKind] = []
+        agentMenu(plus: true) { picked.append($0) }.keyDown(with: try key(18, "1"))
+        agentMenu(plus: true) { picked.append($0) }.keyDown(with: try key(19, "2"))
+        #expect(picked == [.claude, .shell])
+    }
+
+    @Test("A menu without a return default: ↵ picks the first row, not the selected one")
+    func returnPicksFirstElsewhere() throws {
         var picked: [String] = []
-        menu { picked.append($0) }.keyDown(with: try key(18, "1"))
-        menu { picked.append($0) }.keyDown(with: try key(19, "2"))
-        #expect(picked == ["claude", "shell"])
+        let first = MenuItem("New branch…") { picked.append("new") }
+        var current = MenuItem("main") { picked.append("main") }
+        current.isSelected = true
+        show([.item(first), .item(current)]).keyDown(with: try key(36, "\r"))
+        #expect(picked == ["new"])
     }
 }

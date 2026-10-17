@@ -134,6 +134,8 @@ enum ProjectDialogs {
 
     /// "Close the tab?" for × on a tab and Close tab, or "Close 2 tabs with running programs?" for
     /// Close other tabs: programs run in their shells, and closing stops them.
+    ///
+    /// - Returns: The dialog, or `nil` when none of its tabs is open any more.
     static func closeTabs(_ request: TabCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
         let listed = request.tabs.compactMap { programs in project.tab(id: programs.tabID).map { ($0, programs) } }
         guard let first = listed.first else { return nil }

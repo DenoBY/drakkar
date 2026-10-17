@@ -309,7 +309,7 @@ extension ProjectStore {
     }
 
     /// Whether closing a pane or tab with a running program asks first (Settings › General › Close pane).
-    var askBeforeClosingRunningPane: Bool {
+    package var askBeforeClosingRunningPane: Bool {
         app?.settings.askBeforeClosingRunningPane ?? true
     }
 
@@ -342,17 +342,32 @@ extension ProjectStore {
     /// Applies the answer of "Close the tab?": closes the tabs and stops their programs, or keeps
     /// them open; then asks about the busy tabs Close other tabs left for the close dialog.
     ///
+    /// A tab whose agent started working while the question was open goes to the close dialog too:
+    /// Close answered for its programs, not for the agent.
+    ///
     /// - Parameters:
     ///   - close: True for Close, false for Cancel.
     ///   - dontAskAgain: From now on panes and tabs with programs close without asking.
     package func answerCloseTabs(close: Bool, dontAskAgain: Bool = false) {
         guard case .closeTabs(let request) = dialog else { return }
-        // The next question first: closing the tabs below leaves it alone, as it does not name them.
-        dialog = request.then.map { .close($0) }
-        guard close else { return }
+        guard close else {
+            dialog = request.then.map { .close($0) }
+            return
+        }
         if dontAskAgain { app?.stopAskingBeforeClosingPane() }
-        for programs in request.tabs {
-            if let tab = tab(id: programs.tabID) { self.close(tab, answer: .stop) }
+        let tabs = request.tabs.compactMap { tab(id: $0.tabID) }
+        let askAgent = askBeforeClosingWorkingAgent
+        var next = request.then
+        let nowBusy = askAgent ? tabs.filter(\.isBusy).map(\.id) : []
+        if !nowBusy.isEmpty {
+            var asked = next ?? CloseRequest(tabIDs: [])
+            asked.tabIDs += nowBusy
+            next = asked
+        }
+        // The next question first: closing the tabs below leaves it alone, as it does not name them.
+        dialog = next.map { .close($0) }
+        for tab in tabs where !nowBusy.contains(tab.id) {
+            self.close(tab, answer: tab.isBusy ? .keepRunning : .stop)
         }
     }
 

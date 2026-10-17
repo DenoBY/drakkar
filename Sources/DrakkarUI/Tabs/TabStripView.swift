@@ -418,7 +418,9 @@ package final class TabStripView: Surface {
 
     /// The Claude and Shell rows of the "+" and split menus; `1` and `2` pick them, as shown on the
     /// right and as in the menu of a row without tabs.
-    private func agentRows(
+    ///
+    /// ↵ opens a shell, as it did while Shell was the first row; only "+" lights it.
+    static func agentRows(
         shellHint: String,
         claudeHint: String,
         selectsShell: Bool = false,
@@ -431,6 +433,7 @@ package final class TabStripView: Surface {
         shell.iconColor = Theme.Color.textMuted
         shell.accessKey = "2"
         shell.isSelected = selectsShell
+        shell.isReturnDefault = true
         return [.item(claude), .item(shell)]
     }
 
@@ -438,7 +441,7 @@ package final class TabStripView: Surface {
         guard let project, let window else { return }
         let (title, icon) = placeName(project)
         let place = project.repository.isGit ? project.mainName : project.project.name
-        let rows = agentRows(
+        let rows = Self.agentRows(
             shellHint: "A shell in your main checkout",
             claudeHint: "claude in your main checkout: works on your files and your branch directly",
             selectsShell: true
@@ -457,7 +460,7 @@ package final class TabStripView: Surface {
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
-        let rows = agentRows(
+        let rows = Self.agentRows(
             shellHint: "A shell in the same folder",
             claudeHint: "Another claude in the same folder"
         ) { [weak project] kind in project?.split(axis, kind: kind, in: tab) }
@@ -497,7 +500,7 @@ package final class TabStripView: Surface {
             self?.showSplitMenu(.stacked)
         }
         let programs =
-            project.app?.settings.askBeforeClosingRunningPane ?? true
+            project.askBeforeClosingRunningPane
             ? project.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
         let closeHint =
             if tab.isBusy {
