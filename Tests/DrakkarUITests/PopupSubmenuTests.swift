@@ -64,4 +64,137 @@ struct PopupSubmenuTests {
         #expect(picked == ["Work"])
         #expect(third.superview == nil && parent.superview == nil)
     }
+
+    @Test("Resting on Move to group opens its submenu; resting on another row closes it, on its own row keeps it")
+    func hover() throws {
+        var children: [PopupMenu] = []
+        var move = MenuItem("Move to group")
+        move.submenu = {
+            let child = PopupMenu([.item(MenuItem("Work"))], width: 190)
+            children.append(child)
+            return child
+        }
+        var other = MenuItem("Also with a submenu")
+        other.submenu = {
+            let child = PopupMenu([.item(MenuItem("Other"))], width: 190)
+            children.append(child)
+            return child
+        }
+        let parent = PopupMenu([.item(move), .item(MenuItem("Rename…")), .item(other)], width: 210)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
+        parent.hoverRested(onRow: 0)
+        let first = try #require(children.last)
+        #expect(first.superview != nil && parent.superview != nil)
+        #expect(first.frame.maxX <= parent.frame.minX)
+        parent.hoverRested(onRow: 0)
+        #expect(children.count == 1 && first.superview != nil)
+        parent.hoverRested(onRow: 1)
+        #expect(first.superview == nil && parent.superview != nil)
+        parent.hoverRested(onRow: 0)
+        let second = try #require(children.last)
+        #expect(second !== first && second.superview != nil)
+        parent.hoverRested(onRow: 2)
+        let third = try #require(children.last)
+        #expect(second.superview == nil && third !== second && third.superview != nil)
+        parent.close()
+        #expect(third.superview == nil && parent.superview == nil)
+    }
+
+    /// The middle of the row titled `title`, in window coordinates.
+    private func point(onRow title: String, of menu: PopupMenu) throws -> NSPoint {
+        let row = try #require(rows(in: menu).first { $0.item.title == title })
+        return row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+    }
+
+    private func rows(in view: NSView) -> [MenuRowView] {
+        view.subviews.flatMap { ($0 as? MenuRowView).map { [$0] } ?? rows(in: $0) }
+    }
+
+    /// A parent menu with its Move to group submenu open.
+    private struct Opened {
+        let parent: PopupMenu
+        let child: PopupMenu
+        /// What Rename… ran: "Rename", or "⇧Rename" for its ⇧ action.
+        let picked: () -> [String]
+    }
+
+    private func openMoveToGroup() throws -> Opened {
+        var picked: [String] = []
+        var children: [PopupMenu] = []
+        var move = MenuItem("Move to group")
+        move.submenu = {
+            let child = PopupMenu([.item(MenuItem("Work"))], width: 190)
+            children.append(child)
+            return child
+        }
+        var rename = MenuItem("Rename…") { picked.append("Rename") }
+        rename.shiftAction = { picked.append("⇧Rename") }
+        let parent = PopupMenu([.item(move), .item(rename)], width: 210)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
+        parent.hoverRested(onRow: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return Opened(parent: parent, child: try #require(children.last)) { picked }
+    }
+
+    @Test("While the submenu is open, a click on its own row keeps it, on padding closes only it, outside closes both")
+    func clickWhileOpen() throws {
+        let opened = try openMoveToGroup()
+        let (parent, child) = (opened.parent, opened.child)
+        parent.parentClicked(
+            atWindowPoint: try point(onRow: "Move to group", of: parent),
+            type: .leftMouseDown,
+            modifiers: []
+        )
+        #expect(child.superview != nil && parent.superview != nil)
+        let padding = parent.convert(NSPoint(x: 2, y: 2), to: nil)
+        parent.parentClicked(atWindowPoint: padding, type: .leftMouseDown, modifiers: [])
+        #expect(child.superview == nil && parent.superview != nil)
+        parent.hoverRested(onRow: 0)
+        let outside = parent.superview?.convert(NSPoint(x: 10, y: 10), to: nil) ?? .zero
+        parent.parentClicked(atWindowPoint: outside, type: .leftMouseDown, modifiers: [])
+        #expect(parent.superview == nil)
+        #expect(opened.picked().isEmpty)
+    }
+
+    @Test("With the submenu open, a click on another row picks it, ⇧ included; a right-click only closes the submenu")
+    func pickWhileOpen() throws {
+        let right = try openMoveToGroup()
+        right.parent.parentClicked(
+            atWindowPoint: try point(onRow: "Rename…", of: right.parent),
+            type: .rightMouseDown,
+            modifiers: []
+        )
+        #expect(right.child.superview == nil && right.parent.superview != nil && right.picked().isEmpty)
+        let shifted = try openMoveToGroup()
+        shifted.parent.parentClicked(
+            atWindowPoint: try point(onRow: "Rename…", of: shifted.parent),
+            type: .leftMouseDown,
+            modifiers: .shift
+        )
+        #expect(shifted.picked() == ["⇧Rename"] && shifted.parent.superview == nil)
+        let plain = try openMoveToGroup()
+        plain.parent.parentClicked(
+            atWindowPoint: try point(onRow: "Rename…", of: plain.parent),
+            type: .leftMouseDown,
+            modifiers: []
+        )
+        #expect(plain.picked() == ["Rename"] && plain.parent.superview == nil)
+    }
+
+    @Test("The pointer rests on a row only when it is over that row")
+    func pointerRest() throws {
+        let parent = try openMoveToGroup().parent
+        let move = try #require(rows(in: parent).first { $0.item.title == "Move to group" })
+        #expect(parent.isPointer(atWindowPoint: try point(onRow: "Move to group", of: parent), on: move))
+        #expect(!parent.isPointer(atWindowPoint: try point(onRow: "Rename…", of: parent), on: move))
+        #expect(!parent.isPointer(atWindowPoint: parent.convert(NSPoint(x: 2, y: 2), to: nil), on: move))
+    }
+
+    @Test("A click on Move to group with its submenu open keeps it, so a slow click after the rest cannot close it")
+    func clickAfterRest() throws {
+        let opened = try openMoveToGroup()
+        let move = try #require(rows(in: opened.parent).first { $0.item.title == "Move to group" })
+        move.onPick?(false)
+        #expect(opened.child.superview != nil && opened.parent.superview != nil)
+    }
 }
