@@ -148,24 +148,25 @@ package struct BlockRollbacker: Sendable {
         guard let diff = staged.first(where: { $0.change.path == request.path }),
             (diff.change.oldPath ?? diff.change.path) == request.basePath
         else { return (nil, .untouched) }
-        let indexLines = String(data: index, encoding: .utf8).map(BlockRollback.lines(of:)) ?? []
+        // What the index holds that the disk does not: lines changed again after they were staged.
+        let unstaged =
+            try await git.diff(.unstaged, paths: [request.path], contextLines: 0, in: repository)
+            .first { $0.change.path == request.path }?.changeBlocks ?? []
         let met = diff.changeBlocks.filter { block in request.blocks.contains { Self.meet(block.old, $0.old) } }
-        // Only a staged block that is what went back on disk, same old lines and same new ones, goes back.
+        // A staged block inside a rolled-back one, whose lines the disk still holds as staged, is what the
+        // diff showed: it goes back in the index too. One the disk changed again is another version.
         let same = met.filter { staged in
-            request.blocks.contains { block in
-                staged.old == block.old
-                    && Self.lines(staged.new, of: indexLines)
-                        == Self.lines(block.new, of: request.expectedLines)
-            }
+            request.blocks.contains { Self.contains($0.old, staged.old) }
+                && !unstaged.contains { Self.meet($0.old, staged.new) }
         }
         let contents = same.isEmpty ? nil : BlockRollback.revert(same, old: old, new: index)
         if same.count < met.count { return (contents, .keptStaged) }
         return (contents, same.isEmpty ? .untouched : .rolledBack)
     }
 
-    /// The lines of `range`, `nil` when the file is shorter.
-    private static func lines(_ range: Range<Int>, of lines: [String]) -> [String]? {
-        range.upperBound <= lines.count ? Array(lines[range]) : nil
+    /// True when `inner` lies inside `outer`; an empty one at its edge counts too.
+    private static func contains(_ outer: Range<Int>, _ inner: Range<Int>) -> Bool {
+        outer.lowerBound <= inner.lowerBound && inner.upperBound <= outer.upperBound
     }
 
     private static func reason(_ error: any Error) -> String {

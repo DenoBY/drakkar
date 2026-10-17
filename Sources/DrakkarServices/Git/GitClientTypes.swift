@@ -36,6 +36,8 @@ package enum DiffTarget: Sendable, Hashable {
     case commit(String)
     /// The index against `base`: what is staged on top of it.
     case staged(base: String)
+    /// The working tree against the index: what is not staged.
+    case unstaged
 }
 
 /// Where a file's content is read from.

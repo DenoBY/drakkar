@@ -89,6 +89,20 @@ struct BlockRollbackerTests {
         #expect(try await repo.git("show", ":a.txt") == "one\nSTAGED\nthree\nfour\nfive\nsix")
     }
 
+    @Test("A staged line inside a larger block that goes back, still on disk as staged, goes back in the index")
+    func stagedLineNextToUnstaged() async throws {
+        let repo = try await changedRepository()
+        try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\n")
+        try await repo.git("add", "a.txt")
+        try repo.write("a.txt", "one\nTWO\nTHREE\nfour\nfive\nsix\n")
+        let request = try await request(repo, block: 0)
+        #expect(request.blocks == [ChangeBlock(old: 1..<3, new: 1..<3)])
+        let outcome = try await rollbacker.rollBack(request)
+        #expect(outcome == .rolledBack(index: .rolledBack))
+        #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nfive\nsix\n")
+        #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
+    }
+
     // Regression: old lines came from the raw blob, so a CRLF file got LF lines and never matched its index (B55).
     @Test("A file checked out with CRLF keeps its line endings, and its staged change goes back in the index")
     func crlfFile() async throws {

@@ -310,8 +310,13 @@ extension ReviewStore {
         // From here on a notice is the Delete's: one shown before must not pass for it.
         if deleteAfter { notice = nil }
         let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
-        // A Delete that did not go through keeps its notice of why.
-        if !deleteAfter || deleted { tellMerged(facts, deleted: deleted, stash: stash) }
+        if !deleteAfter || deleted || notice == nil {
+            // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
+            tellMerged(facts, deleted: deleted, stash: stash)
+        } else if let stash, case .failure(let title, let detail)? = notice {
+            // A Delete that did not go through keeps its notice of why, with the stash the merge left.
+            notice = .failure(title: title, detail: detail + Self.stashSentence(stash))
+        }
         await project.refreshGit()
         if target != nil { reload() }
     }
@@ -322,7 +327,7 @@ extension ReviewStore {
         if deleted, case .deleted(let title, let detail, let teardownFailed, let undo)? = notice,
             teardownFailed || !detail.isEmpty
         {
-            let kept = stash.map { " Your changes stay in stash \($0.prefix(7))." } ?? ""
+            let kept = stash.map(Self.stashSentence) ?? ""
             notice = .deleted(title: title, detail: detail + kept, teardownFailed: teardownFailed, undo: undo)
             return
         }
@@ -334,6 +339,11 @@ extension ReviewStore {
             workspaceDeleted: deleted,
             stash: stash
         )
+    }
+
+    /// ` Your changes stay in stash abcdef1.`, added to a Delete notice after a merge that kept them there.
+    private static func stashSentence(_ stash: String) -> String {
+        " Your changes stay in stash \(stash.prefix(7))."
     }
 
     /// Reads the workspace and the main checkout again right before the merge.

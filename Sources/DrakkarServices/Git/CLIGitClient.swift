@@ -180,6 +180,8 @@ package struct CLIGitClient: GitClient {
             return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]
         case .staged(let base):
             return ["diff", "--cached"] + format + [base]
+        case .unstaged:
+            return ["diff"] + format
         }
     }
 

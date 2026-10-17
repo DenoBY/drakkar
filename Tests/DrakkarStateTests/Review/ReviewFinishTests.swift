@@ -158,6 +158,25 @@ struct ReviewFinishTests {
         #expect(deleted)
     }
 
+    @Test("Merge with a Delete that did not go through says why, and where the stash keeps the changes")
+    func mergeKeptWorkspaceTellsStash() async throws {
+        let opened = try await open(
+            Self.withChild {
+                $0.untrackedDuringMerge = ["new.py"]
+                $0.mergeOutcome = .merged(head: "merged", uncommitted: .keptInStash(commit: "abcdef123456"))
+            }
+        )
+        await opened.review.beginMerge(opened.workspace)
+        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(removedFolders(opened).isEmpty)
+        guard case .failure(let title, let detail) = opened.review.notice else {
+            Issue.record("expected the notice that the workspace stays")
+            return
+        }
+        #expect(title == "Merged; fix kept")
+        #expect(detail == "New uncommitted files: new.py Your changes stay in stash abcdef1.")
+    }
+
     @Test("An unmerged branch stays unless the user agrees to lose its commits")
     func unmergedBranchKept() async throws {
         let opened = try await open(
