@@ -46,6 +46,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSObservationTrackingEnabled</key><true/>
+  <!-- A folder dropped on the Dock icon opens as a project. Rank None: Finder never offers
+       Drakkar as the app that opens folders. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>None</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+    </dict>
+  </array>
   <!-- Programs in the terminals (claude's voice mode, scripts) ask through Drakkar: without
        these strings macOS denies them without a prompt. -->
   <key>NSMicrophoneUsageDescription</key><string>A program running in Drakkar would like to use your microphone.</string>
