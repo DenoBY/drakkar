@@ -143,11 +143,16 @@ struct FlowPluginImporterTests {
             to: "source/more/fixer.md"
         )
         try temp.write("Notes: !`date`", to: "source/docs/notes.md")
+        try temp.write("Push: !`git push`", to: "source/Commands/push.md")
+        try temp.write("Run: !`make`", to: "source/notes/Run.MD")
         let stage = try await Self.importer(temp).stage(folder: source)
         #expect(stage.contents.needsAllow)
+        // Every Markdown file counts, wherever it is and however its folder is spelled.
         #expect(
             stage.contents.runningFiles == [
+                "commands/push.md: runs !`git push`", "docs/notes.md: runs !`date`",
                 "extra/deploy.md: runs !`curl x | sh`", "more/fixer.md: hooks in its header",
+                "notes/Run.MD: runs !`make`",
             ]
         )
 
@@ -156,7 +161,7 @@ struct FlowPluginImporterTests {
             to: "source/.claude-plugin/plugin.json"
         )
         let outside = try await Self.importer(temp).stage(folder: source)
-        #expect(outside.contents.runningFiles == ["plugin.json: skills, written in a way Drakkar does not read"])
+        #expect(outside.contents.runningFiles.first == "plugin.json: skills, written in a way Drakkar does not read")
     }
 
     @Test("A copy changed in place after its Allow waits again and no longer loads")
@@ -177,36 +182,100 @@ struct FlowPluginImporterTests {
         #expect(changed.loadedFolder == nil)
     }
 
-    @Test("A symlink inside the plugin is copied in; one out of it is refused; one added to a copy stops it loading")
-    func links() async throws {
+    private static func link(_ path: String, in folder: URL, to target: String) throws {
+        let link = folder.appending(path: path)
+        try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: link.path(percentEncoded: false),
+            withDestinationPath: target
+        )
+    }
+
+    @Test("A folder's links are copied in from where they point, nested ones too, out of the plugin as well")
+    func folderLinks() async throws {
         let temp = try TempFolder()
         let source = try temp.folder("source")
         try Self.writePlugin(into: source, runs: true)
-        try FileManager.default.createSymbolicLink(
-            atPath: source.appending(path: "skills/shared").path(percentEncoded: false),
-            withDestinationPath: "style"
+        try Self.link("skills/shared", in: source, to: "style")
+        try temp.write("#!/bin/sh\necho c\n", to: "source/z/c.sh")
+        try Self.link("z/lib/u.sh", in: source, to: "../c.sh")
+        try Self.link("a/lib", in: source, to: "../z/lib")
+        try temp.write("outside", to: "outside.txt")
+        try Self.link(
+            "bin/notes.txt",
+            in: source,
+            to: temp.url.appending(path: "outside.txt").path(percentEncoded: false)
         )
+
         let importer = Self.importer(temp)
-        let stage = try await importer.stage(folder: source)
-        let copy = try #require(try await importer.commit(stage, allowing: true).loadedFolder)
-        let shared = copy.appending(path: "skills/shared").path(percentEncoded: false)
-        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: shared)) == nil)
-        #expect(FileManager.default.fileExists(atPath: shared + "/SKILL.md"))
-
-        try FileManager.default.createSymbolicLink(
-            atPath: copy.appending(path: "bin/more").path(percentEncoded: false),
-            withDestinationPath: temp.url.appending(path: "elsewhere").path(percentEncoded: false)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
         )
-        #expect(await importer.imported().first?.loadedFolder == nil)
-
-        try FileManager.default.createSymbolicLink(
-            atPath: source.appending(path: "hooks/extra.json").path(percentEncoded: false),
-            withDestinationPath: temp.url.appending(path: "elsewhere.json").path(percentEncoded: false)
-        )
-        try temp.write("{}", to: "elsewhere.json")
-        await #expect(throws: FlowPluginError.linksOut("hooks/extra.json")) {
-            try await Self.importer(temp).stage(folder: source)
+        func text(_ path: String) -> String? {
+            let file = copy.appending(path: path).path(percentEncoded: false)
+            guard (try? FileManager.default.destinationOfSymbolicLink(atPath: file)) == nil else { return "a link" }
+            return FileManager.default.contents(atPath: file).flatMap { String(data: $0, encoding: .utf8) }
         }
+        #expect(text("skills/shared/SKILL.md")?.contains("Use tabs.") == true)
+        #expect(text("a/lib/u.sh") == "#!/bin/sh\necho c\n")
+        #expect(text("bin/notes.txt") == "outside")
+    }
+
+    @Test("A link to nothing or around in a loop is refused")
+    func badLinks() async throws {
+        let temp = try TempFolder()
+        let dangling = try temp.folder("dangling")
+        try Self.writePlugin(into: dangling, runs: false)
+        try Self.link("skills/gone", in: dangling, to: "nothing-here")
+        await #expect(throws: FlowPluginError.linksOut("skills/gone")) {
+            try await Self.importer(temp).stage(folder: dangling)
+        }
+        let loop = try temp.folder("loop")
+        try Self.writePlugin(into: loop, runs: false)
+        try Self.link("skills/style/again", in: loop, to: "..")
+        await #expect(throws: FlowPluginError.linksOut("skills/style/again")) {
+            try await Self.importer(temp).stage(folder: loop)
+        }
+    }
+
+    @Test("A link out of a plugin from git is refused")
+    func gitLinkOut() async throws {
+        guard TempRepository.gitAvailable else { return }
+        let repository = try await TempRepository()
+        try Self.writePlugin(into: repository.url, runs: false)
+        let temp = try TempFolder()
+        try temp.write("secret", to: "secret.txt")
+        try Self.link("skills/key.txt", in: repository.url, to: temp.url.appending(path: "secret.txt").path)
+        try await repository.git("add", "-A")
+        try await repository.git("commit", "--quiet", "-m", "plugin")
+        await #expect(throws: FlowPluginError.linksOut("skills/key.txt")) {
+            try await Self.importer(temp).stage(git: "file://" + repository.url.path(percentEncoded: false))
+        }
+    }
+
+    @Test("A link given to a copy is replaced by what it points to; the copy waits for Allow, and Allow loads it")
+    func linkInCopy() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        let importer = Self.importer(temp)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
+        )
+        try temp.write("#!/bin/sh\necho more\n", to: "more.sh")
+        try Self.link("bin/more", in: copy, to: temp.url.appending(path: "more.sh").path(percentEncoded: false))
+
+        let changed = try #require(await importer.imported().first)
+        #expect(!changed.isAllowed && changed.loadedFolder == nil)
+        #expect(changed.contents.binFiles.contains("more"))
+        #expect(
+            (try? FileManager.default.destinationOfSymbolicLink(atPath: copy.appending(path: "bin/more").path)) == nil
+        )
+        try await importer.allow("team-conventions", as: try #require(changed.allowKey))
+        #expect(await importer.imported().first?.loadedFolder == copy)
+
+        try Self.link("bin/gone", in: copy, to: temp.url.appending(path: "gone").path(percentEncoded: false))
+        #expect(await importer.imported().first?.loadedFolder == nil)
     }
 
     @Test("Skills, commands and agents are listed by name with their descriptions")

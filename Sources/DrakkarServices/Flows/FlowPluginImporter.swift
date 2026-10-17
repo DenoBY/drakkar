@@ -136,6 +136,10 @@ package actor FlowPluginImporter: FlowPluginImports {
     private func plugin(_ slug: String, record: Record) throws(FlowPluginError) -> ImportedFlowPlugin {
         let current = folder(record.currentName(slug))
         guard exists(current) else { throw .notImported(slug) }
+        // A copy made before links were followed, or given a link since: the link is replaced by
+        // what it points to now, so the key covers it and Allow can take it.
+        let mayLeave = if case .folder = record.source { true } else { false }
+        try? Self.copyLinkTargets(in: current, mayLeave: mayLeave)
         let contents = try Self.contents(of: current)
         let key = contents.needsAllow ? Self.allowKey(of: current) : nil
         let allowed = mayLoad(current, key: key)
@@ -149,8 +153,10 @@ package actor FlowPluginImporter: FlowPluginImports {
             isAllowed: allowed,
             loadedFolder: loaded.map(folder).flatMap { copy in
                 // The copy as it is on disk now: one changed in place since its Allow waits again.
+                // Scripts it runs may still change while a session has it loaded; the next read sees it.
                 guard exists(copy) else { return nil }
                 if copy == current { return allowed ? copy : nil }
+                try? Self.copyLinkTargets(in: copy, mayLeave: mayLeave)
                 guard let read = try? Self.contents(of: copy) else { return nil }
                 return mayLoad(copy, key: read.needsAllow ? Self.allowKey(of: copy) : nil) ? copy : nil
             }
@@ -171,10 +177,17 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard FileManager.default.fileExists(atPath: manifest.path(percentEncoded: false)) else { throw .noManifest }
         let staging = try newStage()
         do {
-            try FileManager.default.copyItem(at: source, to: staging)
+            // Links are followed where they are, in the user's folder, and may lead out of it: the
+            // copy holds what they point to, and the Allow key covers it.
+            try Self.copyFollowingLinks(
+                source.path(percentEncoded: false),
+                to: staging,
+                within: nil,
+                skipping: [".git"]
+            )
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw .writeFailed(error.localizedDescription)
+            throw error
         }
         var path = source.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
@@ -224,7 +237,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     {
         try? FileManager.default.removeItem(at: staging.appending(path: ".git", directoryHint: .isDirectory))
         do {
-            try Self.copyLinkTargets(in: staging)
+            try Self.copyLinkTargets(in: staging, mayLeave: false)
             let contents = try Self.contents(of: staging)
             let slug = fixed ?? FlowSlug.make(from: contents.name, fallback: "plugin")
             if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
@@ -463,18 +476,14 @@ package actor FlowPluginImporter: FlowPluginImports {
             contents.servers += FlowPluginContents.servers(from: config, kind: .lsp)
         }
         contents.binFiles = files(in: folder.appending(path: "bin", directoryHint: .isDirectory))
-        // The standard folders, and the files and folders plugin.json adds: Claude Code loads both.
-        var loaded = ["skills", "commands", "agents"]
-        for key in ["skills", "commands", "agents"] {
-            guard let paths = FlowPluginContents.componentPaths(key, inManifest: manifest) else {
-                contents.runningFiles.append("plugin.json: \(key), written in a way Drakkar does not read")
-                continue
-            }
-            loaded += paths
+        for key in ["skills", "commands", "agents"]
+        where FlowPluginContents.componentPaths(key, inManifest: manifest) == nil {
+            contents.runningFiles.append("plugin.json: \(key), written in a way Drakkar does not read")
         }
+        // Claude Code loads these from the standard folders and from any path plugin.json adds,
+        // and the disk ignores case (`Commands/`): every Markdown file of the plugin is checked.
         for path in files(in: folder) where path.lowercased().hasSuffix(".md") {
-            guard loaded.contains(where: { $0.isEmpty || path == $0 || path.hasPrefix($0 + "/") }),
-                let data = data(folder, path), let text = String(data: data, encoding: .utf8),
+            guard let data = data(folder, path), let text = String(data: data, encoding: .utf8),
                 let runs = FlowPluginContents.runs(markdown: text)
             else { continue }
             contents.runningFiles.append("\(path): \(runs)")
@@ -493,10 +502,9 @@ package actor FlowPluginImporter: FlowPluginImports {
             found.append(inline)
         case .files(let paths):
             for path in paths {
-                let relative = path.hasPrefix("./") ? String(path.dropFirst(2)) : path
                 // A path out of the plugin is not the plugin's; claude would not load it either.
-                guard !relative.hasPrefix("/"), !relative.split(separator: "/").contains(".."), relative != standard,
-                    let file = data(folder, relative)
+                guard let relative = FlowPluginContents.standardPath(path),
+                    relative.lowercased() != standard.lowercased(), let file = data(folder, relative)
                 else { continue }
                 found.append(file)
             }
@@ -521,33 +529,91 @@ package actor FlowPluginImporter: FlowPluginImports {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// How many rounds of links inside link targets ``copyLinkTargets(in:)`` follows.
-    private static let linkRounds = 4
+    /// How deep folders reached through links may nest before a copy gives up on them.
+    private static let linkDepth = 32
 
-    /// Replaces each symlink in the staged copy `folder` with a copy of its target, as Claude Code
+    /// Replaces each symlink in the copy `folder` with a copy of what it points to, as Claude Code
     /// itself does when it installs a plugin, so the Allow key covers what claude reads.
     ///
-    /// - Throws: `FlowPluginError.linksOut` for a link to outside the copy, to nothing, or to a
-    ///   folder holding the link itself: its target is not the plugin's, or it never ends.
-    private static func copyLinkTargets(in folder: URL) throws(FlowPluginError) {
+    /// Each link, and each link inside what it points to, is followed from where it is, so a link
+    /// in a linked folder keeps pointing where it did.
+    ///
+    /// - Parameters:
+    ///   - folder: The copy.
+    ///   - mayLeave: Whether a link may point out of `folder`: a plugin from the user's folder, not
+    ///     one from git.
+    /// - Throws: `FlowPluginError.linksOut` for a link to nothing, around in a loop, or out of the
+    ///   copy when it may not leave.
+    private static func copyLinkTargets(in folder: URL, mayLeave: Bool) throws(FlowPluginError) {
+        let found = links(in: folder)
+        guard !found.isEmpty else { return }
         guard let base = realPath(folder) else { throw .writeFailed(folder.lastPathComponent) }
-        for _ in 0..<linkRounds {
-            let found = links(in: folder)
-            guard !found.isEmpty else { return }
-            for path in found {
-                let link = folder.appending(path: path, directoryHint: .notDirectory)
-                guard let target = realPath(link), target.hasPrefix(base + "/"),
-                    !(base + "/" + path).hasPrefix(target + "/")
-                else { throw .linksOut(path) }
-                do {
-                    try FileManager.default.removeItem(at: link)
-                    try FileManager.default.copyItem(at: URL(filePath: target), to: link)
-                } catch {
-                    throw .writeFailed(error.localizedDescription)
-                }
+        for path in found {
+            let link = folder.appending(path: path, directoryHint: .notDirectory)
+            // A link inside what it points to is a loop; caught here, before its copy grows into itself.
+            if let target = realPath(link), (base + "/" + path).hasPrefix(target + "/") { throw .linksOut(path) }
+            let temporary = link.deletingLastPathComponent().appending(path: ".drakkar-link-\(UUID().uuidString)")
+            do {
+                try copyFollowingLinks(
+                    link.path(percentEncoded: false),
+                    to: temporary,
+                    within: mayLeave ? nil : base,
+                    shown: path
+                )
+                try FileManager.default.removeItem(at: link)
+                try FileManager.default.moveItem(at: temporary, to: link)
+            } catch {
+                try? FileManager.default.removeItem(at: temporary)
+                throw error as? FlowPluginError ?? .writeFailed(error.localizedDescription)
             }
         }
         if let left = links(in: folder).first { throw .linksOut(left) }
+    }
+
+    /// Copies the file or folder at `path` to `destination`, following every link from where it is.
+    ///
+    /// - Parameters:
+    ///   - path: Where the file, folder or link is.
+    ///   - destination: Where its copy goes; it does not exist yet.
+    ///   - within: A folder no link may lead out of; `nil` lets them go anywhere.
+    ///   - shown: The path the error names, inside the plugin.
+    ///   - skipping: Names left out at the top, such as `.git`.
+    ///   - chain: The folders being copied around this one: a link back into one is a loop.
+    /// - Throws: `FlowPluginError.linksOut`, `writeFailed`.
+    private static func copyFollowingLinks(
+        _ path: String,
+        to destination: URL,
+        within: String?,
+        shown: String = "",
+        skipping: Set<String> = [],
+        chain: [String] = []
+    ) throws(FlowPluginError) {
+        guard chain.count < linkDepth, let real = realPath(URL(filePath: path)) else { throw .linksOut(shown) }
+        if let within, real != within, !real.hasPrefix(within + "/") { throw .linksOut(shown) }
+        guard !chain.contains(where: { $0 == real || $0.hasPrefix(real + "/") }) else { throw .linksOut(shown) }
+        let manager = FileManager.default
+        do {
+            let type = try manager.attributesOfItem(atPath: real)[.type] as? FileAttributeType
+            if type == .typeRegular {
+                try manager.copyItem(atPath: real, toPath: destination.path(percentEncoded: false))
+                return
+            }
+            guard type == .typeDirectory else { return }
+            try manager.createDirectory(at: destination, withIntermediateDirectories: false)
+            for name in try manager.contentsOfDirectory(atPath: real).sorted() where !skipping.contains(name) {
+                try copyFollowingLinks(
+                    real + "/" + name,
+                    to: destination.appending(path: name),
+                    within: within,
+                    shown: shown.isEmpty ? name : shown + "/" + name,
+                    chain: chain + [real]
+                )
+            }
+        } catch let error as FlowPluginError {
+            throw error
+        } catch {
+            throw .writeFailed(error.localizedDescription)
+        }
     }
 
     /// The path of `url` with every symlink resolved, `nil` when it leads to nothing.

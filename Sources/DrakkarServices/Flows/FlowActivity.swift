@@ -55,6 +55,9 @@ struct FlowActivity: Sendable, Hashable {
 
     /// The activity kept in `folder`, `nil` when there is none yet or it cannot be read: then the
     /// flows on disk are taken as known.
+    ///
+    /// Failing open is deliberate: the file sits next to `flow-approvals.json`, and whatever can
+    /// break or delete this one can write approvals into that one.
     static func read(folder: AppSupportFolder) -> FlowActivity? {
         let file = folder.file(fileName)
         do {

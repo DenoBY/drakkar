@@ -55,7 +55,38 @@ struct FlowPluginContentsTests {
                 == "hooks in its header"
         )
         #expect(FlowPluginContents.runs(markdown: "---\nmcpServers: [db]\n---\nx") == "mcpServers in its header")
-        #expect(FlowPluginContents.runs(markdown: "---\nsomething-new: yes\n---\nx") == "something-new in its header")
+        #expect(
+            FlowPluginContents.runs(markdown: "---\nsomething-new: yes\n---\nx") == "unknown header key something-new"
+        )
+        #expect(FlowPluginContents.runs(markdown: "---\nauthor: me\ntags: [a, b]\n---\nx") == nil)
+        #expect(
+            FlowPluginContents.runs(markdown: "---\nallowed-tools:\n- Bash(git:*)\n---\nx")
+                == "allowed-tools: Bash(git:*)"
+        )
+        #expect(FlowPluginContents.runs(markdown: "---\nname: a\ntools:\n- Read\n---\nx") == nil)
+    }
+
+    @Test("A header this reader does not understand counts as running something")
+    func unreadableHeaders() {
+        let odd = [
+            "---\n? hooks\n: x\n---\nx",
+            "---\n  hooks: x\nname: a\n---\nx",
+            "---\nname: a\rhooks: x\n---\nx",
+            "---\nname: a\u{2028}hooks: x\n---\nx",
+            "---\n\"hooks\": x\n---\nx",
+            "---\nname:hooks\n---\nx",
+            "---\n- a\n---\nx",
+            "---\nname: a\njust words\n---\nx",
+        ]
+        for text in odd {
+            #expect(
+                FlowPluginContents.runs(markdown: text) == "a header Drakkar cannot read",
+                "\(text.debugDescription)"
+            )
+        }
+        #expect(
+            FlowPluginContents.runs(markdown: "---\n# a comment\nname: a\n\ndescription: |\n  b\n  c\n---\nx") == nil
+        )
         #expect(FlowPluginContents.runs(markdown: "Run !`date`") == "runs !`date`")
     }
 

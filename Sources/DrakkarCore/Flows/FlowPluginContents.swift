@@ -71,10 +71,15 @@ package struct FlowPluginContents: Sendable, Hashable {
     package static func runs(markdown text: String) -> String? {
         let (header, body) = Frontmatter.split(text)
         if let tools = header.value("allowed-tools") { return "allowed-tools: \(tools)" }
+        guard header.isPlain else { return "a header Drakkar cannot read" }
         // Hooks and servers are nested YAML Drakkar does not read; the key alone says it runs.
-        if let key = header.keys.first(where: { !quietHeaderKeys.contains($0) }) { return "\(key) in its header" }
+        if let key = header.keys.first(where: runningHeaderKeys.contains) { return "\(key) in its header" }
+        if let key = header.keys.first(where: { !quietHeaderKeys.contains($0) }) { return "unknown header key \(key)" }
         return runs(body: body)
     }
+
+    /// Header keys that run or allow something by themselves.
+    private static let runningHeaderKeys: Set<String> = ["allowed-tools", "hooks", "mcpServers", "permissionMode"]
 
     /// Header keys of skills, commands and agents that only describe the file or what claude may do
     /// when it asks as usual; any other key, a new one included, asks Allow.
@@ -82,7 +87,8 @@ package struct FlowPluginContents: Sendable, Hashable {
         "name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation",
         "user-invocable", "model", "effort", "context", "agent", "paths", "shell", "license", "version",
         "metadata", "compatibility", "tools", "disallowedTools", "maxTurns", "skills", "memory", "background",
-        "isolation", "color", "initialPrompt",
+        "isolation", "color", "initialPrompt", "author", "tags", "category", "title", "keywords", "globs",
+        "homepage", "repository",
     ]
 
     /// The first `` !`command` `` (or ` ```! ` block) in the text below a header, `nil` for none.
@@ -193,24 +199,28 @@ package struct FlowPluginContents: Sendable, Hashable {
     }
 
     /// The files and folders `plugin.json` adds for `key` (`skills`, `commands`, `agents`), relative
-    /// to the plugin without `./` or a trailing `/`, `""` for the plugin itself; `nil` when the value
-    /// is not a path or a list of them, or names something out of the plugin.
+    /// to the plugin as ``standardPath(_:)`` writes them, `""` for the plugin itself; `nil` when the
+    /// value is not a path or a list of them, or names something out of the plugin.
     package static func componentPaths(_ key: String, inManifest data: Data) -> [String]? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let value = object[key]
         else { return [] }
         guard let paths = (value as? [String]) ?? (value as? String).map({ [$0] }) else { return nil }
         var relative: [String] = []
         for path in paths {
-            var path = path.trimmingCharacters(in: .whitespaces)
-            while path.hasPrefix("./") { path.removeFirst(2) }
-            while path.hasSuffix("/") { path.removeLast() }
-            if path == "." { path = "" }
-            guard !path.hasPrefix("/"), !path.hasPrefix("~"), !path.split(separator: "/").contains("..") else {
-                return nil
-            }
-            relative.append(path)
+            guard let standard = standardPath(path) else { return nil }
+            relative.append(standard)
         }
         return relative
+    }
+
+    /// `path` inside a plugin without `.`, empty parts or a trailing `/`: `./Extra//a/./b/` is
+    /// `Extra/a/b`, `.` is `""`; `nil` for a path that leaves the plugin (`/…`, `~…`, `..`).
+    package static func standardPath(_ path: String) -> String? {
+        let path = path.trimmingCharacters(in: .whitespaces)
+        guard !path.hasPrefix("/"), !path.hasPrefix("~") else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }
+        guard !parts.contains("..") else { return nil }
+        return parts.joined(separator: "/")
     }
 
     /// Where the manifest puts `key` (`hooks`, `mcpServers`, `lspServers`).
@@ -427,7 +437,8 @@ package enum FlowPluginError: Error, Sendable, Hashable {
     case notImported(String)
     /// What runs changed after it was shown.
     case changedSince
-    /// A symlink in the plugin, by path, points out of it, to nothing, or around in a loop.
+    /// A symlink in the plugin, by path, leads to nothing, around in a loop, or out of a plugin
+    /// from git.
     case linksOut(String)
     case exportExists(String)
     case writeFailed(String)
@@ -445,7 +456,8 @@ package enum FlowPluginError: Error, Sendable, Hashable {
         case .notFromGit: "It came from a folder; import it again to update."
         case .notImported(let name): "“\(name)” is not imported on this Mac."
         case .changedSince: "It changed since it was shown; look at it again."
-        case .linksOut(let path): "Not imported: \(path) links to something outside the plugin."
+        case .linksOut(let path):
+            "Not imported: the link \(path) leads nowhere, around in a loop, or out of a plugin from git."
         case .exportExists(let path): "\(path) is there already; pick another name."
         case .writeFailed(let reason): "Couldn’t write it: \(reason)"
         }

@@ -311,6 +311,15 @@ package final class NoticeView: Surface {
         return result
     }
 
+    /// Whether `title` fits on the title line of a notice `width` wide without being cut.
+    package static func titleFits(_ title: String, width: CGFloat = Metrics.noticeWidth) -> Bool {
+        let room =
+            width - NoticeMetrics.paddingRight - NoticeMetrics.close - NoticeMetrics.paddingLeft
+            - NoticeMetrics.titleRight
+        let used = (title as NSString).size(withAttributes: [.font: DesignTokens.Text.bodyStrong.nsFont]).width
+        return ceil(used) <= room
+    }
+
     /// Width of one line of the detail in a notice `width` wide.
     package static func detailRoom(width: CGFloat) -> CGFloat {
         max(0, width - NoticeMetrics.paddingLeft - NoticeMetrics.textX - NoticeMetrics.paddingRight - 1)
