@@ -394,13 +394,13 @@ private struct FlowLineEditor: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if isSaved, let folder = model.flowsFolder {
                         SettingsLink(title: "Reveal in Finder") {
-                            model.reveal(folder.appending(path: flow.slug).appending(path: current.id))
+                            model.reveal(folder.appending(path: flow.slug).appending(path: flow.itemPath(of: current)))
                         }
                         .help("The skill’s folder: SKILL.md and the files next to it")
                     }
                 }
                 // Symlinks are not part of the skill: say which were left out.
-                ForEach(FlowsPage.skipped(current.id, in: flow.slug, issues: model.app.flows.issues), id: \.self) {
+                ForEach(FlowsPage.skipped(current, in: flow, issues: model.app.flows.issues), id: \.self) {
                     Text($0)
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.statusWaiting.color)
@@ -415,14 +415,12 @@ private struct FlowLineEditor: View {
     private var skillFile: some View {
         field("File", hint: "The skill’s text is in this file; claude reads it when the task fits.") {
             HStack(spacing: DesignTokens.Space.s12) {
-                Text("\(flow.slug)/\(FlowFile.fileName(of: current.id))")
+                Text("\(flow.slug)/\(flow.filePath(of: current))")
                     .font(fonts.mono)
                     .foregroundStyle(Theme.Color.textBody.color)
                 if isSaved, let folder = model.flowsFolder {
                     SettingsLink(title: "Reveal in Finder") {
-                        model.reveal(
-                            folder.appending(path: flow.slug).appending(path: FlowFile.fileName(of: current.id))
-                        )
+                        model.reveal(folder.appending(path: flow.slug).appending(path: flow.filePath(of: current)))
                     }
                     .help("The skill’s file: its header and its SKILL.md text")
                 }

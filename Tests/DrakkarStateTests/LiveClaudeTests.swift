@@ -1002,7 +1002,7 @@ struct LiveClaudeTests {
             in: "default",
             approvedByUser: true
         )
-        let file = fixture.support.appending(path: "flows/default/plan-gate.md").path(percentEncoded: false)
+        let file = fixture.support.appending(path: "flows/default/planning/plan-gate.md").path(percentEncoded: false)
         #expect(FileManager.default.fileExists(atPath: file))
         #expect(flows.runnableLine("plan-gate", inFlow: "default") != nil)
         let folder = try #require(await flows.preparePluginFolder(forProject: fixture.project.project.root))

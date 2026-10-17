@@ -129,3 +129,24 @@ struct FlowTests {
         #expect(before.needsAllowAgain(from: before).isEmpty)
     }
 }
+
+@Suite("Flow paths")
+struct FlowPathTests {
+    @Test("A line's path is in the set folder it was read from; a skill folder's file is its SKILL.md")
+    func paths() {
+        let skill = FlowLine(
+            id: "plan",
+            title: "Plan",
+            set: "planning",
+            kind: .skill(FlowSkill(name: "plan", when: "Planning", body: "Plan."))
+        )
+        var file = skill
+        file.kind = .skill(FlowSkill(name: "plan", when: "Planning", body: "Plan.", isFolder: false))
+        let keep = rule("keep")
+        let flow = Flow(slug: "default", name: "Default", lines: [skill, keep], folders: ["plan": "planning"])
+        #expect(flow.itemPath(of: skill) == "planning/plan")
+        #expect(flow.filePath(of: skill) == "planning/plan/SKILL.md")
+        #expect(flow.filePath(of: file) == "planning/plan.md")
+        #expect(flow.itemPath(of: keep) == "keep.md" && flow.filePath(of: keep) == "keep.md")
+    }
+}

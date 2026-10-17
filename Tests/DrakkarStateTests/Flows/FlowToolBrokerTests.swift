@@ -28,14 +28,16 @@ struct FlowToolBrokerTests {
         kind: .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .sonnet))
     )
 
-    private func fixture() async throws -> Fixture {
-        let store = FakeFlowStore(
-            [
-                Flow(slug: "default", name: "Default"),
-                Flow(slug: "strict", name: "Strict review", lines: [Self.reviewer]),
-            ],
-            tracksApprovals: true
-        )
+    private func fixture(store: (any FlowStore)? = nil) async throws -> Fixture {
+        let store =
+            store
+            ?? FakeFlowStore(
+                [
+                    Flow(slug: "default", name: "Default"),
+                    Flow(slug: "strict", name: "Strict review", lines: [Self.reviewer]),
+                ],
+                tracksApprovals: true
+            )
         let harness = Harness(flowStore: store)
         let project = await harness.open()
         let pane = try #require(project.newTab(.claude).orderedPanes.first)
@@ -309,6 +311,31 @@ struct FlowToolBrokerTests {
         let line = try #require(fixture.flows.flow("default")?.line("tests"))
         #expect(line.set == nil && line.enabled)
         #expect(!fixture.flows.isAwaitingApproval("tests", in: "default"))
+    }
+
+    @Test("A command a tool adds into a set is written in the set's folder and waits for Allow")
+    func lineIntoSetOnDisk() async throws {
+        let support = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-flow-tools-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let fixture = try await fixture(
+            store: FileFlowStore(folder: AppSupportFolder(url: support), watcher: FakeWatcher())
+        )
+        let created = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning"])
+        #expect(!created.isError, "\(created.text)")
+        let added = await fixture.call(
+            FlowMCPTools.flowLineSave,
+            ["kind": "message-command", "title": "Say hi", "text": "echo hi", "about": "Says hi", "set": "planning"]
+        )
+        #expect(!added.isError, "\(added.text)")
+
+        let flow = support.appending(path: "flows/default", directoryHint: .isDirectory)
+        let file = flow.appending(path: "planning/say-hi.md").path(percentEncoded: false)
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect(!FileManager.default.fileExists(atPath: flow.appending(path: "say-hi.md").path(percentEncoded: false)))
+        #expect(await eventually { fixture.flows.flow("default")?.folders["say-hi"] == "planning" })
+        #expect(fixture.flows.isAwaitingApproval("say-hi", in: "default"))
+        withExtendedLifetime(fixture.harness) {}
     }
 
     @Test("An agent turns a set off but never on; Undo turns it back on with its Allows")

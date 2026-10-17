@@ -248,6 +248,22 @@ struct FlowsPageTests {
         #expect(FlowsPage.skillFilesText(skill) == "SKILL.md, scripts/collect.sh, template.md, a.md, b.md +2 more")
     }
 
+    @Test("The files left out of a skill folder are found in the folder of its set")
+    func skippedInSetFolder() {
+        let line = FlowLine(
+            id: "notes",
+            title: "Notes",
+            set: "docs",
+            kind: .skill(FlowSkill(name: "notes", when: "", body: ""))
+        )
+        let flow = Flow(slug: "default", name: "Default", lines: [line], folders: ["notes": "docs"])
+        let issues = [
+            FlowIssue.skipped("secret (a symlink)", inSkill: "default/docs/notes"),
+            FlowIssue.skipped("other (a symlink)", inSkill: "default/notes"),
+        ]
+        #expect(FlowsPage.skipped(line, in: flow, issues: issues) == ["skipped: secret (a symlink)"])
+    }
+
     @Test("Time limits offer the line's own; names of new flows do not repeat")
     func choices() {
         let message = FlowsPage.blank(.messageCommand, id: "m")
