@@ -105,6 +105,15 @@ struct ConflictComparisonTests {
         #expect(document.conflictStarts.isEmpty)
     }
 
+    @Test("The comparison closes once the file has no text to resolve")
+    func closesWithoutText() async {
+        let (store, document) = await open()
+        await store.compareConflicts(document)
+        #expect(document.conflictComparison != nil)
+        document.content = .unreadable("a.py is not on disk")
+        #expect(document.conflictComparison == nil)
+    }
+
     @Test("The bars and the side titles say what stopped and what each side holds, as the board writes it")
     func texts() {
         #expect(

@@ -22,7 +22,7 @@ private enum OperationMetrics {
 /// Continue.
 ///
 /// The Commit window shows it above its files, the Git log under its header; Continue stays grey while
-/// a file still holds conflict markers, Skip while git stopped on no commit.
+/// a file still holds conflict markers, Skip while there is no commit to leave out.
 final class OperationBar: Surface {
     var onAbort: (() -> Void)?
     var onSkip: (() -> Void)?

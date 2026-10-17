@@ -23,6 +23,9 @@ package struct GitOperation: Sendable, Hashable {
     /// The commit a rebase stopped on (`REBASE_HEAD`), the one Skip leaves out; `nil` for a merge and at a
     /// rebase's `exec` or `break` line, where no commit is being replayed.
     package var replayed: ReplayedCommit?
+    /// True at a stop after the step already made its commit, as `edit`: `rebase --skip` there only resets
+    /// to HEAD, which holds the replayed commit, so nothing would be left out.
+    package var isCommitted: Bool
     /// Files git could not merge, whether resolved in the work tree or not: an abort loses their resolutions.
     package var unmergedPaths: [String]
     /// The ones of ``unmergedPaths`` not resolved yet: Continue waits for them.
@@ -42,6 +45,7 @@ package struct GitOperation: Sendable, Hashable {
         origHead: String? = nil,
         headName: String? = nil,
         replayed: ReplayedCommit? = nil,
+        isCommitted: Bool = false,
         unmergedPaths: [String],
         conflictedPaths: [String],
         terminalPaths: [String] = []
@@ -53,6 +57,7 @@ package struct GitOperation: Sendable, Hashable {
         self.origHead = origHead
         self.headName = headName
         self.replayed = replayed
+        self.isCommitted = isCommitted
         self.unmergedPaths = unmergedPaths
         self.conflictedPaths = conflictedPaths
         self.terminalPaths = terminalPaths
@@ -77,8 +82,8 @@ package struct GitOperation: Sendable, Hashable {
             && headName == other.headName && replayed?.hash == other.replayed?.hash
     }
 
-    /// True for a rebase stopped on a commit: Skip can leave that commit out.
-    package var canSkip: Bool { !isMerge && replayed != nil }
+    /// True for a rebase stopped on a commit it has not made yet: Skip can leave that commit out.
+    package var canSkip: Bool { !isMerge && replayed != nil && !isCommitted }
 
     /// True for a merge, false for a rebase.
     package var isMerge: Bool { kind == .merge }

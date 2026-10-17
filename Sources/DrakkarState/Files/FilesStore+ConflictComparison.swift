@@ -61,8 +61,9 @@ extension FilesStore {
             project?.notice = .failure(title: "Cannot compare \(document.name)", detail: Self.describe(error))
             return
         }
-        // Re-check after await: the tab may be closed, the stop gone or another comparison opened.
-        guard tabs.contains(where: { $0 === document }), document.merge == nil,
+        // Re-check after await: the tab may be closed, its file gone, the stop gone or another comparison
+        // opened.
+        guard tabs.contains(where: { $0 === document }), document.content == .text, document.merge == nil,
             conflictOperation(of: document)?.isSameStop(as: operation) == true
         else { return }
         guard let head, let incoming else {

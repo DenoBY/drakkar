@@ -33,7 +33,10 @@ package final class EditorDocument: Identifiable {
     package let copy: URL
     /// Path relative to the copy's root.
     package internal(set) var path: String
-    package internal(set) var content: Content = .loading
+    package internal(set) var content: Content = .loading {
+        // The comparison stands in for the file's text: with no text left there is nothing to resolve.
+        didSet { if content != .text { conflictComparison = nil } }
+    }
     package internal(set) var format = TextFormat()
     package internal(set) var language: SyntaxLanguage?
     package internal(set) var isDirty = false

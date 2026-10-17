@@ -112,6 +112,9 @@ package enum OperationText {
     /// The tooltip of the bar's Skip: what it leaves out, or why there is nothing to leave out.
     package static func skipHint(_ operation: GitOperation) -> String {
         guard operation.canSkip else {
+            if operation.replayed != nil {
+                return "Nothing to skip: the commit is already made at this stop; Continue goes on"
+            }
             return "Nothing to skip: git stopped at an exec or break line, not on a commit"
         }
         return "Leaves \(commit(operation)) out and goes on: git rebase --skip"

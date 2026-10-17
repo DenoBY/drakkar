@@ -468,6 +468,36 @@ struct GitOperationTests {
         }
     }
 
+    @Test("An edit stop has made its commit already: nothing to skip, Skip is refused and the commit stays")
+    func skipRefusedAtEditStop() async throws {
+        let branch = try await replaying(conflicting: false)
+        let repo = branch.repo
+        try await rebase(repo, todo: "edit \(branch.replayed)\npick \(branch.next)\n")
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.replayed?.hash == branch.replayed)
+        #expect(operation.isCommitted)
+        #expect(!operation.canSkip)
+        await #expect(throws: GitError.operationChanged(isMerge: false)) { try await git.skip(operation, in: repo.url) }
+        #expect(try await git.operationInProgress(in: repo.url) == operation)
+        #expect(try await repo.git("log", "-1", "--format=%s") == "a and x")
+    }
+
+    @Test("Skip that leaves the commit out and stops at a failing exec line returns that stop")
+    func skipStopsAtFailingExec() async throws {
+        let branch = try await replaying(conflicting: true)
+        let repo = branch.repo
+        await #expect(throws: GitError.self) {
+            try await self.rebase(repo, todo: "pick \(branch.replayed)\nexec false\npick \(branch.next)\n")
+        }
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.canSkip)
+        #expect(!operation.isCommitted)
+        let next = try #require(try await git.skip(operation, in: repo.url))
+        #expect(next.replayed == nil)
+        #expect(next.unmergedPaths.isEmpty)
+        #expect(try await repo.git("log", "-1", "--format=%s") == "main")
+    }
+
     @Test("The sides of a conflicted file are read from the index stages")
     func conflictStages() async throws {
         let repo = try await forked()

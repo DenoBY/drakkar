@@ -191,7 +191,7 @@ final class FilesWorkArea: FlippedView {
     /// comparison while that is open; the agent's comparison goes first.
     private func renderConflictBars(_ active: EditorDocument?) {
         let operation = active.flatMap(store.conflictOperation(of:))
-        if let active, active.merge == nil, let comparison = active.conflictComparison {
+        if let active, active.content == .text, active.merge == nil, let comparison = active.conflictComparison {
             compareBar.show(comparison)
             compareBar.isHidden = false
         } else {

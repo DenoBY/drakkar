@@ -331,6 +331,13 @@ struct OperationTextTests {
         #expect(OperationText.skipEffect(last).sentence.hasSuffix("is left out of main; the rebase finishes."))
         #expect(OperationText.skipLoss(last, changes: 0) == "Its changes are lost.")
 
+        var edit = last
+        edit.isCommitted = true
+        #expect(!edit.canSkip)
+        #expect(
+            OperationText.skipHint(edit) == "Nothing to skip: the commit is already made at this stop; Continue goes on"
+        )
+
         rebase.replayed = nil
         #expect(
             OperationText.skipHint(rebase) == "Nothing to skip: git stopped at an exec or break line, not on a commit"
