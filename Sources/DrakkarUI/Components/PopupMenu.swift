@@ -63,8 +63,11 @@ package struct MenuItem {
     /// A text glyph instead of an icon, such as `✻` or `❯`.
     package var glyph: String?
     package var iconColor: RGBA = Theme.Color.textBody
-    /// Fill of the icon, such as the star of the current branch.
-    package var iconFill: RGBA?
+    /// A star that takes the icon's place while on or under the pointer; a click on it toggles it
+    /// without picking the row, as favourite branches have.
+    package var star: MenuStar?
+    /// A count after the title, in mono and its own colour: `↓3` of Update project.
+    package var titleCount: (text: String, color: RGBA)?
     /// Shortcut on the right, in mono: `⌘K`.
     package var key: String?
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
@@ -135,6 +138,23 @@ package struct MenuItem {
         self.key = key
         self.hint = hint
         self.action = action
+    }
+}
+
+/// The star of a menu row (``MenuItem/star``).
+package struct MenuStar {
+    /// Whether the star is on; asked again whenever a star of the menu was clicked, as one branch
+    /// can show in Recent and in Local.
+    package var isOn: () -> Bool
+    /// Filled while on, as the star of the current branch.
+    package var isFilled: Bool
+    /// Puts the star on or takes it off.
+    package var toggle: () -> Void
+
+    package init(isOn: @escaping () -> Bool, isFilled: Bool, toggle: @escaping () -> Void) {
+        self.isOn = isOn
+        self.isFilled = isFilled
+        self.toggle = toggle
     }
 }
 
@@ -637,6 +657,9 @@ package final class PopupMenu: Surface, OverlayMenu {
             guard let self, let row else { return }
             self.pick(row, shifted: shifted)
         }
+        row.onStarToggle = { [weak self] in
+            self?.made.values.forEach { ($0 as? MenuRowView)?.showStar() }
+        }
         list.addSubview(row)
         return row
     }
@@ -870,8 +893,13 @@ final class MenuRowView: Surface {
     var onHover: (() -> Void)?
     /// Called on a click, with whether ⇧ was held.
     var onPick: ((Bool) -> Void)?
+    /// Called after a click on the row's star toggled it.
+    var onStarToggle: (() -> Void)?
     var isHighlighted = false {
-        didSet { background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil }
+        didSet {
+            background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil
+            showStar()
+        }
     }
     private let disclosure: IconView?
     private let iconView: NSView?
@@ -879,6 +907,9 @@ final class MenuRowView: Surface {
     private let note: TextLabel?
     private let more: TextLabel?
     private let tick: TextLabel?
+    /// The tooltip over the star.
+    private var starTip = ""
+    private var starTipTag: NSView.ToolTipTag?
 
     init(item: MenuItem, entryIndex: Int) {
         self.item = item
@@ -897,12 +928,7 @@ final class MenuRowView: Surface {
             disabled ?? (item.isDestructive ? Theme.Color.statusError : item.titleColor ?? Theme.Color.textPrimary)
         let iconColor = disabled ?? (item.isDestructive ? Theme.Color.statusError : item.iconColor)
         if let icon = item.icon {
-            iconView = IconView(
-                icon,
-                size: MenuMetrics.icon,
-                color: iconColor,
-                fill: item.iconFill.map { disabled ?? $0 }
-            )
+            iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor)
         } else if let glyph = item.glyph {
             let label = TextLabel(glyph, font: Typography.glyph, color: iconColor)
             label.alignment = .center
@@ -916,6 +942,22 @@ final class MenuRowView: Surface {
             : (item.isGroup
                 ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
+        if let count = item.titleCount {
+            let text = NSMutableAttributedString(
+                string: item.title + " ",
+                attributes: [.font: font, .foregroundColor: foreground.nsColor]
+            )
+            text.append(
+                NSAttributedString(
+                    string: count.text,
+                    attributes: [
+                        .font: DesignTokens.Text.monoSmall.nsFont,
+                        .foregroundColor: (disabled ?? count.color).nsColor,
+                    ]
+                )
+            )
+            title.attributedStringValue = text
+        }
         let noteText = item.key ?? item.note
         note = noteText.map {
             TextLabel(
@@ -935,6 +977,40 @@ final class MenuRowView: Surface {
         [disclosure, iconView, title, note, more, tick].compactMap(\.self).forEach(addSubview)
         background = item.isSelected ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
+        showStar()
+    }
+
+    /// The star in the icon column: on, or offered under the pointer; otherwise the item's icon.
+    func showStar() {
+        guard let star = item.star, let icon = iconView as? IconView else { return }
+        let isOn = star.isOn()
+        let disabled = item.isEnabled ? nil : Theme.Color.textDisabled
+        if isOn {
+            icon.icon = .star
+            icon.color = disabled ?? Theme.Color.accentText
+            icon.fill = star.isFilled ? disabled ?? Theme.Color.accentText : nil
+        } else if isHighlighted, item.isEnabled {
+            icon.icon = .star
+            icon.color = Theme.Color.textBody
+            icon.fill = nil
+        } else {
+            icon.icon = item.icon ?? .star
+            icon.color = disabled ?? item.iconColor
+            icon.fill = nil
+        }
+        starTip = isOn ? "Remove from favourites" : "Add to favourites"
+    }
+
+    /// Where a click toggles the star: the icon column, a little wider, the row's full height.
+    private var starArea: NSRect? {
+        guard item.star != nil, item.isEnabled, let iconView else { return nil }
+        let slack = DesignTokens.Space.s4
+        return NSRect(
+            x: iconView.frame.minX - slack,
+            y: 0,
+            width: iconView.frame.width + slack * 2,
+            height: bounds.height
+        )
     }
 
     @available(*, unavailable)
@@ -976,6 +1052,8 @@ final class MenuRowView: Surface {
             right -= width + DesignTokens.Space.s8
         }
         place(title, x: x, height: height, width: max(0, right - x))
+        if let starTipTag { removeToolTip(starTipTag) }
+        starTipTag = starArea.map { addToolTip($0, owner: self, userData: nil) }
     }
 
     override func updateTrackingAreas() {
@@ -1001,11 +1079,28 @@ final class MenuRowView: Surface {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        if let star = item.star, starArea?.contains(point) == true {
+            star.toggle()
+            onStarToggle?()
+            return
+        }
         onPick?(event.modifierFlags.contains(.shift))
     }
 
     override func mouseDown(with event: NSEvent) {}
+}
+
+extension MenuRowView: NSViewToolTipOwner {
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        starTip
+    }
 }
 
 /// The caps header of a menu.

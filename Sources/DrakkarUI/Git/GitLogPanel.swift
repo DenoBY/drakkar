@@ -136,6 +136,8 @@ final class GitLogPanel: FlippedView {
         detailsScroll.documentView = details
         detailsScroll.tracksContentWidth = true
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
+        tree.onToggleFavourite = { [weak self] branch in self?.project?.toggleFavourite(branch) }
+        tree.onMenu = { [weak self] branch in self?.showMenu(of: branch) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
             self.folds[group] = !self.isOpen(group)
@@ -345,6 +347,7 @@ final class GitLogPanel: FlippedView {
         let refs = store.refs
         var rows = [BranchTree.Row(title: "HEAD (current branch)", depth: 0, icon: nil, ref: nil)]
         let locals = refs.filter { $0.kind == .local }
+        // Favourites lead Local and Remote under their full name, out of their folder, as in the branch menu.
         if !locals.isEmpty {
             rows.append(
                 BranchTree.Row(
@@ -356,7 +359,11 @@ final class GitLogPanel: FlippedView {
                     isOpen: isOpen("Local")
                 )
             )
-            if isOpen("Local") { rows += folderRows(locals.map(\.name), depth: 1) }
+            if isOpen("Local") {
+                let parts = project?.favouritesFirst(locals) ?? (favourites: [], others: locals)
+                rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
+                rows += folderRows(parts.others, depth: 1)
+            }
         }
         let remotes = refs.filter { $0.kind == .remote }
         if !remotes.isEmpty {
@@ -371,8 +378,12 @@ final class GitLogPanel: FlippedView {
                 )
             )
             if isOpen("Remote") {
+                let parts = project?.favouritesFirst(remotes) ?? (favourites: [], others: remotes)
+                rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1) }
                 let known = store.remotes
-                let byRemote = Dictionary(grouping: remotes) { GitText.remoteBranch($0.name, remotes: known).remote }
+                let byRemote = Dictionary(grouping: parts.others) {
+                    GitText.remoteBranch($0.name, remotes: known).remote
+                }
                 for remote in byRemote.keys.sorted() {
                     let key = "Remote/\(remote)"
                     rows.append(
@@ -388,12 +399,7 @@ final class GitLogPanel: FlippedView {
                     if !isOpen(key) { continue }
                     for ref in byRemote[remote] ?? [] {
                         rows.append(
-                            BranchTree.Row(
-                                title: GitText.remoteBranch(ref.name, remotes: known).branch,
-                                depth: 2,
-                                icon: .branch,
-                                ref: ref.name
-                            )
+                            branchRow(ref, title: GitText.remoteBranch(ref.name, remotes: known).branch, depth: 2)
                         )
                     }
                 }
@@ -403,49 +409,57 @@ final class GitLogPanel: FlippedView {
     }
 
     /// Local branches grouped by the folder before their first slash: `feature/x` under `feature`.
-    private func folderRows(_ names: [String], depth: Int) -> [BranchTree.Row] {
+    private func folderRows(_ branches: [BranchRef], depth: Int) -> [BranchTree.Row] {
         var rows: [BranchTree.Row] = []
-        var folders: [String: [String]] = [:]
-        var order: [String] = []
-        for name in names {
-            if let slash = name.firstIndex(of: "/") {
-                let folder = String(name[..<slash])
-                if folders[folder] == nil { order.append(folder) }
-                folders[folder, default: []].append(name)
+        var folders: [String: [BranchRef]] = [:]
+        var order: [(name: String, leaf: BranchRef?)] = []
+        for branch in branches {
+            if let slash = branch.name.firstIndex(of: "/") {
+                let folder = String(branch.name[..<slash])
+                if folders[folder] == nil { order.append((folder, nil)) }
+                folders[folder, default: []].append(branch)
             } else {
-                order.append(name)
+                order.append((branch.name, branch))
             }
         }
         for item in order {
-            if let inside = folders[item] {
-                let key = "Local/\(item)"
-                rows.append(
-                    BranchTree.Row(
-                        title: item,
-                        depth: depth,
-                        icon: .folder,
-                        ref: nil,
-                        group: key,
-                        isOpen: isOpen(key)
-                    )
+            if let leaf = item.leaf {
+                rows.append(branchRow(leaf, title: leaf.name, depth: depth))
+                continue
+            }
+            let key = "Local/\(item.name)"
+            rows.append(
+                BranchTree.Row(
+                    title: item.name,
+                    depth: depth,
+                    icon: .folder,
+                    ref: nil,
+                    group: key,
+                    isOpen: isOpen(key)
                 )
-                if !isOpen(key) { continue }
-                for name in inside {
-                    rows.append(
-                        BranchTree.Row(
-                            title: String(name.dropFirst(item.count + 1)),
-                            depth: depth + 1,
-                            icon: .branch,
-                            ref: name
-                        )
-                    )
-                }
-            } else {
-                let favourite = ["main", "master"].contains(item)
-                rows.append(BranchTree.Row(title: item, depth: depth, icon: favourite ? .star : .branch, ref: item))
+            )
+            if !isOpen(key) { continue }
+            for branch in folders[item.name] ?? [] {
+                rows.append(
+                    branchRow(branch, title: String(branch.name.dropFirst(item.name.count + 1)), depth: depth + 1)
+                )
             }
         }
         return rows
+    }
+
+    private func branchRow(_ branch: BranchRef, title: String, depth: Int) -> BranchTree.Row {
+        var row = BranchTree.Row(title: title, depth: depth, icon: .branch, ref: branch.name)
+        row.branch = branch
+        row.isFavourite = project?.isFavourite(branch) ?? false
+        return row
+    }
+
+    /// The right-click menu of a branch row: Add to or Remove from favourites.
+    private func showMenu(of branch: BranchRef) {
+        guard let project, let window else { return }
+        let menu = PopupMenu([.item(GitFeature.favouriteItem(project, ref: branch))], width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
     }
 
     private func toggleBranch(_ ref: String) {
@@ -508,12 +522,12 @@ final class GitLogPanel: FlippedView {
             guard !refs.isEmpty else { continue }
             rows.append(.label(title))
             for ref in refs {
-                let favourite = kind == .local && ["main", "master"].contains(ref.name)
+                let favourite = project?.isFavourite(ref) ?? false
                 rows.append(
                     .option(
                         title: ref.name,
                         icon: kind == .tag ? .tag : (favourite ? .star : .branch),
-                        iconColor: favourite ? Theme.Color.statusWaiting : Theme.Color.statusRemote,
+                        iconColor: favourite ? Theme.Color.accentText : Theme.Color.statusRemote,
                         note: ref.isCurrent ? "HEAD" : nil,
                         isOn: current == ref.name
                     ) { [weak self] in self?.store.filters.branch = ref.name }
@@ -865,10 +879,17 @@ final class BranchTree: FlippedView, ClipWidthDocument {
         /// Folders are keyed `Local/feature`, `Remote/origin`.
         var group: String?
         var isOpen = true
+        /// The branch of a branch row, which a star or the right click can make a favourite.
+        var branch: BranchRef?
+        var isFavourite = false
     }
 
     var onPick: ((String) -> Void)?
     var onToggleGroup: ((String) -> Void)?
+    /// A click on a branch row's star.
+    var onToggleFavourite: ((BranchRef) -> Void)?
+    /// A right click on a branch row.
+    var onMenu: ((BranchRef) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
     private var shown: (rows: [Row], selected: String?)?
@@ -883,6 +904,10 @@ final class BranchTree: FlippedView, ClipWidthDocument {
             view.onClick = { [weak self] in
                 if let group = row.group { self?.onToggleGroup?(group) }
                 if let ref = row.ref { self?.onPick?(ref) }
+            }
+            if let branch = row.branch {
+                view.onStar = { [weak self] in self?.onToggleFavourite?(branch) }
+                view.onMenu = { [weak self] in self?.onMenu?(branch) }
             }
             addSubview(view)
             return view
@@ -905,14 +930,26 @@ final class BranchTree: FlippedView, ClipWidthDocument {
 }
 
 /// A row of the branches column: `☆ main`, `▾ Local`, `📁 origin`.
+///
+/// A branch row's icon is its star: lit on a favourite, offered under the pointer, and a click on it
+/// toggles the star instead of filtering.
 private final class TreeRowView: ClickableSurface {
+    /// A click on the star.
+    var onStar: (() -> Void)?
+    /// A right click, or a ⌃-click.
+    var onMenu: (() -> Void)?
+    private let row: BranchTree.Row
     private let chevron: IconView?
-    private let icon: NSView?
+    private let icon: GitIconView?
     private let title: TextLabel
-    private let depth: Int
+    /// The ⌃-click opened the menu; its mouse-up must not filter.
+    private var isMenuClick = false
+    private var isHovered = false {
+        didSet { showStar() }
+    }
 
     init(row: BranchTree.Row, isSelected: Bool) {
-        depth = row.depth
+        self.row = row
         chevron =
             row.group == nil
             ? nil
@@ -921,20 +958,16 @@ private final class TreeRowView: ClickableSurface {
                 size: LogPanelMetrics.treeChevron,
                 color: Theme.Color.textMuted
             )
-        if let symbol = row.icon {
-            icon = GitIconView(symbol, color: symbol == .star ? Theme.Color.statusWaiting : Theme.Color.textMuted)
-        } else {
-            icon = nil
-        }
+        icon = row.icon.map { GitIconView($0, color: Theme.Color.textMuted) }
         let color =
             isSelected || (row.ref == nil && row.group == nil && row.icon == nil)
             ? Theme.Color.textPrimary : Theme.Color.textBody
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
         super.init(background: isSelected ? Theme.Color.surfaceSelected : nil)
-        if let ref = row.ref { toolTip = "Show commits of \(ref)" }
         if let chevron { addSubview(chevron) }
         if let icon { addSubview(icon) }
         addSubview(title)
+        showStar()
     }
 
     @available(*, unavailable)
@@ -942,10 +975,85 @@ private final class TreeRowView: ClickableSurface {
         fatalError("init(coder:) is not supported")
     }
 
+    private func showStar() {
+        guard let icon, let branch = row.branch else { return }
+        if row.isFavourite {
+            icon.icon = .star
+            icon.color = Theme.Color.accentText
+            icon.fill = branch.isCurrent ? Theme.Color.accentText : nil
+        } else if isHovered {
+            icon.icon = .star
+            icon.color = Theme.Color.textBody
+            icon.fill = nil
+        } else {
+            icon.icon = row.icon ?? .branch
+            icon.color = Theme.Color.textMuted
+            icon.fill = nil
+        }
+    }
+
+    /// Where a click toggles the star: the icon, a little wider, the row's full height.
+    private var starArea: NSRect? {
+        guard row.branch != nil, let icon else { return nil }
+        let slack = DesignTokens.Space.s4
+        return NSRect(x: icon.frame.minX - slack, y: 0, width: icon.frame.width + slack * 2, height: bounds.height)
+    }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        if row.branch != nil {
+            addTrackingArea(
+                NSTrackingArea(
+                    rect: .zero,
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                    owner: self
+                )
+            )
+            // A star click rebuilds the rows; the new one under the pointer gets no mouseEntered.
+            isHovered = isPointerInside
+        }
+        super.updateTrackingAreas()
+    }
+
+    private var isPointerInside: Bool {
+        guard let window, window.isKeyWindow else { return false }
+        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+    }
+
+    // ⌃-click is the Mac's right click: open the menu on the way down and swallow the mouse-up.
+    override func mouseDown(with event: NSEvent) {
+        isMenuClick = event.modifierFlags.contains(.control) && onMenu != nil
+        if isMenuClick { onMenu?() }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if isMenuClick {
+            isMenuClick = false
+            return
+        }
+        if let onStar, starArea?.contains(convert(event.locationInWindow, from: nil)) == true {
+            onStar()
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let onMenu { onMenu() } else { super.rightMouseDown(with: event) }
+    }
+
     override func layout() {
         super.layout()
         typealias Dims = LogPanelMetrics
-        var x = DesignTokens.Space.s8 + CGFloat(depth) * Dims.treeIndent
+        var x = DesignTokens.Space.s8 + CGFloat(row.depth) * Dims.treeIndent
         let size = Dims.treeIcon
         if let chevron {
             let side = Dims.treeChevron
@@ -957,6 +1065,34 @@ private final class TreeRowView: ClickableSurface {
             x += size + DesignTokens.Space.s6
         }
         place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
+        // Two tooltip areas: the star says what a click on it does, the rest of the row what it filters.
+        removeAllToolTips()
+        guard row.ref != nil else { return }
+        if let star = starArea {
+            addToolTip(star, owner: self, userData: nil)
+            addToolTip(
+                NSRect(x: star.maxX, y: 0, width: max(0, bounds.width - star.maxX), height: bounds.height),
+                owner: self,
+                userData: nil
+            )
+            addToolTip(NSRect(x: 0, y: 0, width: star.minX, height: bounds.height), owner: self, userData: nil)
+        } else {
+            addToolTip(bounds, owner: self, userData: nil)
+        }
+    }
+}
+
+extension TreeRowView: NSViewToolTipOwner {
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        if starArea?.contains(point) == true {
+            return row.isFavourite ? "Remove from favourites" : "Add to favourites"
+        }
+        return row.ref.map { "Show commits of \($0)" } ?? ""
     }
 }
 

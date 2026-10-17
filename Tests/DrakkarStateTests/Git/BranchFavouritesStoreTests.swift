@@ -1,0 +1,78 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@MainActor
+struct BranchFavouritesStoreTests {
+    private static func local(_ name: String) -> BranchRef {
+        BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "abc")
+    }
+
+    @Test("main is a favourite from the start; stars are saved per project and come back")
+    func savedStars() async {
+        let harness = Harness(repository: FakeRepository(branches: ["main", "feature/x", "release"]))
+        let project = await harness.open()
+        let refs = await project.branchRefs()
+        #expect(refs.filter(project.isFavourite).map(\.name) == ["main"])
+        project.toggleFavourite(Self.local("feature/x"))
+        project.toggleFavourite(Self.local("main"))
+        #expect(refs.filter(project.isFavourite).map(\.name) == ["feature/x"])
+        let saved = harness.store.preferences(for: project.project.root)
+        #expect(saved.favouriteBranches == ["refs/heads/feature/x"])
+        #expect(saved.unstarredBranches == ["refs/heads/main"])
+
+        let again = ProjectStore(project: project.project, services: project.services, app: harness.store)
+        #expect(refs.filter(again.isFavourite).map(\.name) == ["feature/x"])
+    }
+
+    @Test("Favourites come first, the default branch ahead of the others")
+    func order() async {
+        let harness = Harness(repository: FakeRepository(branches: ["feature/x", "main", "release"]))
+        let project = await harness.open()
+        project.toggleFavourite(Self.local("feature/x"))
+        let parts = project.favouritesFirst(await project.branchRefs())
+        #expect(parts.favourites.map(\.name) == ["main", "feature/x"])
+        #expect(parts.others.map(\.name) == ["release"])
+    }
+
+    @Test("A deleted branch loses its star when the branches are read again")
+    func deletedBranch() async {
+        let harness = Harness(repository: FakeRepository(branches: ["main", "old"]))
+        let project = await harness.open()
+        project.toggleFavourite(Self.local("old"))
+        harness.git.repository.withLock { $0.branches = ["main"] }
+        _ = await project.branchRefs()
+        #expect(project.branchFavourites.starred.isEmpty)
+        #expect(harness.store.preferences(for: project.project.root).favouriteBranches.isEmpty)
+        harness.git.repository.withLock { $0.branches = ["main", "old"] }
+        #expect(!project.isFavourite(Self.local("old")))
+    }
+
+    @Test("Tooltip line of the branch: both counts, one, none, no upstream, a gone one, status not read yet")
+    func upstreamHint() {
+        let main = UpstreamState.tracking("origin/main")
+        #expect(
+            UpstreamText.branchHint(main, ahead: 2, behind: 3, branch: "main")
+                == "2 commits to push to origin/main, 3 to pull from it"
+        )
+        #expect(UpstreamText.branchHint(main, ahead: 1, behind: 0, branch: "main") == "1 commit to push to origin/main")
+        #expect(
+            UpstreamText.branchHint(main, ahead: 0, behind: 3, branch: "main")
+                == "3 commits to pull from origin/main: Update project (⌥⌘T)"
+        )
+        #expect(UpstreamText.branchHint(main, ahead: 0, behind: 0, branch: "main") == "Up to date with origin/main")
+        #expect(
+            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x")
+                == "Not on origin yet: Push… (⇧⌘K) puts it there"
+        )
+        #expect(UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: nil) == nil)
+        #expect(UpstreamText.branchHint(nil, ahead: 0, behind: 0, branch: "main") == nil)
+        #expect(
+            UpstreamText.branchHint(.gone("origin/ghostty-pin"), ahead: 0, behind: 0, branch: "ghostty-pin")
+                == "origin/ghostty-pin is gone from origin"
+        )
+    }
+}

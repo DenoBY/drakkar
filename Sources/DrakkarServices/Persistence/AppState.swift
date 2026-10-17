@@ -127,6 +127,12 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var favouriteSessions: [String]
     /// Whether the Sessions list shows only the favourites.
     package var favouritesOnly: Bool
+    /// Full names of the branches starred in the branch menu and the Git log, sorted.
+    ///
+    /// Drakkar keeps them itself: nothing is written into git.
+    package var favouriteBranches: [String]
+    /// Full names of default branches whose star the user took off, sorted.
+    package var unstarredBranches: [String]
     /// The branch type chosen for the project's last new workspace, such as `feature`.
     package var lastBranchType: String?
     /// The user chose "Don't show again" on the warning that `.env` points at the main database.
@@ -148,7 +154,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
-        case languageServersAllowed
+        case languageServersAllowed, favouriteBranches, unstarredBranches
     }
 
     package init(
@@ -164,7 +170,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         lastBranchType: String? = nil,
         hideSharedDatabaseWarning: Bool = false,
         flow: String? = nil,
-        languageServersAllowed: Bool = false
+        languageServersAllowed: Bool = false,
+        favouriteBranches: [String] = [],
+        unstarredBranches: [String] = []
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -179,6 +187,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
         self.flow = flow
         self.languageServersAllowed = languageServersAllowed
+        self.favouriteBranches = favouriteBranches
+        self.unstarredBranches = unstarredBranches
     }
 
     package init(from decoder: any Decoder) throws {
@@ -202,6 +212,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // An unreadable answer is asked again: one click, and no server runs without the user knowing.
         languageServersAllowed =
             (try? container.decodeIfPresent(Bool.self, forKey: .languageServersAllowed)) ?? false
+        favouriteBranches = (try? container.decodeIfPresent([String].self, forKey: .favouriteBranches)) ?? []
+        unstarredBranches = (try? container.decodeIfPresent([String].self, forKey: .unstarredBranches)) ?? []
     }
 
     /// True when there is nothing to keep.
@@ -209,6 +221,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
+            && favouriteBranches.isEmpty && unstarredBranches.isEmpty
     }
 }
 
