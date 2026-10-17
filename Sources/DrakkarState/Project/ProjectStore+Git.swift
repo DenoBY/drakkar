@@ -306,7 +306,8 @@ extension ProjectStore {
         case GitError.updateConflicted(let paths):
             "The update conflicts in \(listed(paths)); it was undone and nothing changed."
         case GitError.unresolvedConflicts(let paths):
-            "Conflict markers are still in \(listed(paths)): resolve them before committing."
+            "Conflict markers are still in \(listed(paths)): resolve them before committing, or mark "
+                + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."
         case WorktreeError.git(let gitError): message(of: gitError)
         default: String(describing: error)
         }

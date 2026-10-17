@@ -52,6 +52,18 @@ struct GitSafetyTests {
         #expect(try await git.status(in: worktree).upstream == nil)
     }
 
+    @Test("A branch or workspace started from the remote branch of its own name tracks it")
+    func upstreamFromSameName() async throws {
+        let (mine, _) = try await clones()
+        try await mine.git("push", "--quiet", "origin", "main:feature-x", "main:ws-2")
+        try await git.fetch(in: mine.url)
+        try await git.createBranch("feature-x", at: "origin/feature-x", checkout: true, in: mine.url)
+        #expect(try await git.status(in: mine.url).upstream == "origin/feature-x")
+        let worktree = mine.sibling("ws-2")
+        try await git.addWorktree(at: worktree, newBranch: "ws-2", base: "origin/ws-2", in: mine.url)
+        #expect(try await git.status(in: worktree).upstream == "origin/ws-2")
+    }
+
     // MARK: - Paths
 
     @Test("Paths are literal: a bracket in a file name is no pattern")
@@ -73,6 +85,25 @@ struct GitSafetyTests {
         #expect(repo.read("routes/[id].ts") == "two\n")
         #expect(repo.read("routes/d.ts") == "two\n")
         #expect(try await git.status(in: repo.url).changes.map(\.path) == ["routes/d.ts"])
+        _ = try await git.commit(message: "d only", paths: ["routes/d.ts"], amend: false, in: repo.url)
+        let log = try await git.log(LogQuery(scope: .head, paths: ["routes/[id].ts"]), in: repo.url)
+        #expect(log.map(\.subject) == ["id only", "init"])
+        #expect(try await git.log(LogQuery(scope: .head, paths: ["routes/"]), in: repo.url).count == 3)
+    }
+
+    @Test("The user's hooks still match patterns: literal paths are Drakkar's own")
+    func hooksKeepPatterns() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.swift", "one\n")
+        try await repo.commitAll("init")
+        try repo.write(".git/hooks/pre-commit", "#!/bin/sh\ngit diff --cached --name-only -- '*.swift' > .git/hooked\n")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: repo.url.appending(path: ".git/hooks/pre-commit").path(percentEncoded: false)
+        )
+        try repo.write("a.swift", "two\n")
+        _ = try await git.commit(message: "change", paths: ["a.swift"], amend: false, in: repo.url)
+        #expect(repo.read(".git/hooked") == "a.swift\n")
     }
 
     // MARK: - Push
@@ -144,6 +175,51 @@ struct GitSafetyTests {
         #expect(try await mine.git("stash", "list").isEmpty)
     }
 
+    @Test("A merge something else started while the pull ran is left alone")
+    func othersMergeIsLeftAlone() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await mine.git("switch", "--quiet", "-c", "topic")
+        try mine.write("a.txt", "topic\n")
+        let topic = try await mine.commitAll("topic")
+        try await mine.git("switch", "--quiet", "main")
+        try mine.write("a.txt", "main\n")
+        try await mine.commitAll("main")
+        // The pull fetches, then someone else's merge stops on its conflict and the pull fails.
+        let client = CLIGitClient(
+            runner: PullStandIn { request in
+                let folder = try #require(request.currentDirectory)
+                try await TempRepository.git(["fetch", "--quiet", "origin", "main"], in: folder)
+                await #expect(throws: GitError.self) {
+                    try await TempRepository.git(["merge", "--quiet", "topic"], in: folder)
+                }
+                return ProcessResult(status: 1)
+            }
+        )
+
+        await #expect(throws: GitError.commandFailed(command: "pull", status: 1, message: "")) {
+            try await client.pull(.merge, from: nil, in: mine.url)
+        }
+        #expect(try await mine.git("rev-parse", "MERGE_HEAD") == topic)
+    }
+
+    @Test("A stash entry someone else made while the pull ran is not taken for the autostash")
+    func othersStashIsNoAutostash() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        let client = CLIGitClient(
+            runner: PullStandIn { request in
+                let result = try await TempRepository.runner.run(request)
+                let folder = try #require(request.currentDirectory)
+                try Data("someone's\n".utf8).write(to: folder.appending(path: "a.txt"))
+                try await TempRepository.git(["stash", "push", "--quiet", "-m", "someone"], in: folder)
+                return result
+            }
+        )
+        #expect(try await client.pull(.merge, from: nil, in: mine.url) == .nothingToRestore)
+        #expect(try await mine.git("stash", "list", "--format=%gs") == "On main: someone")
+    }
+
     @Test("Pull brings in a named remote branch when the branch has no upstream")
     func pullFromNamedBranch() async throws {
         let (mine, theirs) = try await clones()
@@ -198,5 +274,37 @@ struct GitSafetyTests {
         #expect(try await repo.git("rev-list", "--parents", "-1", "HEAD").split(separator: " ").count == 3)
         #expect(try await repo.git("show", "HEAD:a.txt") == "resolved")
         #expect(try await git.isMerging(in: repo.url) == false)
+    }
+
+    @Test("A conflicted file too large to scan is taken as resolved")
+    func largeConflictedFile() async throws {
+        let repo = try await TempRepository()
+        let lines = String(repeating: "line\n", count: CLIGitClient.markerScanLimit / 5)
+        try repo.write("big.txt", "base\n" + lines)
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "topic")
+        try repo.write("big.txt", "topic\n" + lines)
+        try await repo.commitAll("topic")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("big.txt", "main\n" + lines)
+        try await repo.commitAll("main")
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+
+        _ = try await git.commit(message: "Merge topic", paths: ["big.txt"], amend: false, in: repo.url)
+        #expect(try await git.isMerging(in: repo.url) == false)
+    }
+}
+
+/// Runs git as the tests do, except `git pull`, which `pull` stands in for: something else working in the
+/// folder while a pull runs.
+private struct PullStandIn: ProcessRunner {
+    let pull: @Sendable (ProcessRequest) async throws -> ProcessResult
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        request.arguments.contains("pull") ? try await pull(request) : try await TempRepository.runner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        TempRepository.runner.stream(request)
     }
 }

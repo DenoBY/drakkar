@@ -81,6 +81,82 @@ struct GitSafetyStoreTests {
         )
     }
 
+    @Test("Push keeps an upstream chosen under another name and leaves it as the upstream")
+    func pushKeepsAChosenUpstream() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "my-feature", in: pushed.repo)
+        try pushed.disk.write("feature.txt", "one\n", in: pushed.repo)
+        try await pushed.disk.commitAll("first", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "--set-upstream", "origin", "my-feature:feature", in: pushed.repo)
+        try pushed.disk.write("feature.txt", "two\n", in: pushed.repo)
+        try await pushed.disk.commitAll("second", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.target == "origin/feature")
+        #expect(store.outgoing.map(\.subject) == ["second"])
+        #expect(await store.push() != nil)
+        #expect(try await pushed.remoteSubject("feature") == "second")
+        #expect(try await pushed.disk.git("branch", "--list", "my-feature", in: pushed.remote).isEmpty)
+        #expect(
+            try await pushed.disk.git("rev-parse", "--abbrev-ref", "my-feature@{upstream}", in: pushed.repo)
+                == "origin/feature"
+        )
+    }
+
+    @Test("A push remote of its own takes the branch, and the upstream stays for pulls")
+    func pushToPushRemote() async throws {
+        let pushed = try await Pushed()
+        let fork = pushed.disk.base.appending(path: "fork.git", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: fork, withIntermediateDirectories: true)
+        try await pushed.disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: fork)
+        try await pushed.disk.git("remote", "add", "fork", fork.path(percentEncoded: false), in: pushed.repo)
+        try await pushed.disk.git("config", "remote.pushDefault", "fork", in: pushed.repo)
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.target == "fork/main")
+        #expect(await store.push() != nil)
+        #expect(try await pushed.disk.git("log", "-1", "--format=%s", "main", in: fork) == "mine")
+        #expect(try await pushed.remoteSubject() == "initial")
+        #expect(
+            try await pushed.disk.git("rev-parse", "--abbrev-ref", "main@{upstream}", in: pushed.repo)
+                == "origin/main"
+        )
+    }
+
+    @Test("Destination: a chosen upstream stays, an accidental one gives way, a push remote takes the branch")
+    func destinations() {
+        let main = UpstreamRef(remote: "origin", branch: "main")
+        let release = UpstreamRef(remote: "origin", branch: "release/1.2")
+        let remotes = ["origin", "fork"]
+        #expect(
+            PushStore.destination(
+                of: "hotfix",
+                upstream: release,
+                isAccidental: false,
+                pushRemote: nil,
+                remotes: remotes
+            )
+                == PushStore.Destination(remote: "origin", branch: "release/1.2", isUpstream: true, setsUpstream: false)
+        )
+        #expect(
+            PushStore.destination(of: "feature", upstream: main, isAccidental: true, pushRemote: nil, remotes: remotes)
+                == PushStore.Destination(remote: "origin", branch: "feature", isUpstream: false, setsUpstream: true)
+        )
+        #expect(
+            PushStore.destination(of: "main", upstream: main, isAccidental: false, pushRemote: "fork", remotes: remotes)
+                == PushStore.Destination(remote: "fork", branch: "main", isUpstream: false, setsUpstream: false)
+        )
+        #expect(
+            PushStore.destination(of: "x", upstream: nil, isAccidental: false, pushRemote: nil, remotes: ["backup"])
+                == PushStore.Destination(remote: "backup", branch: "x", isUpstream: false, setsUpstream: true)
+        )
+        #expect(PushStore.destination(of: "x", upstream: nil, isAccidental: false, pushRemote: nil, remotes: []) == nil)
+    }
+
     @Test("A forced push after an amend stops at a commit a fetch brought, and Update then pushes")
     func forcedPushAfterFetch() async throws {
         let pushed = try await Pushed()
@@ -264,7 +340,11 @@ struct GitSafetyStoreTests {
         #expect(store.checked.isEmpty)
         store.toggle(["shared.txt"])
         #expect(await store.commit() == false)
-        #expect(store.error == "Conflict markers are still in shared.txt: resolve them before committing.")
+        #expect(
+            store.error
+                == "Conflict markers are still in shared.txt: resolve them before committing, or mark it resolved "
+                + "with git add in a terminal."
+        )
         #expect(try await pushed.disk.git("status", "--porcelain", in: pushed.repo) == "UU shared.txt")
     }
 }

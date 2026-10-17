@@ -32,7 +32,7 @@ package struct CLIGitClient: GitClient {
         accepting: Set<Int32> = [0],
         environment: [String: String] = [:]
     ) async throws -> ProcessResult {
-        var base = [
+        let base = [
             // No credential prompt: there is no terminal to answer it, the command would hang.
             "GIT_TERMINAL_PROMPT": "0",
             // Merges and rebases must never wait for an editor.
@@ -40,11 +40,6 @@ package struct CLIGitClient: GitClient {
             // Background status calls must not take index.lock from the user's own git.
             "GIT_OPTIONAL_LOCKS": "0",
         ]
-        if arguments.contains("--") {
-            // Paths after `--` come from file lists, not patterns: `routes/[id].ts` must not also match
-            // `routes/d.ts`. Only there: `stash pop` does not bring untracked files back under it.
-            base["GIT_LITERAL_PATHSPECS"] = "1"
-        }
         let request = ProcessRequest(
             executable: executable,
             // Non-ASCII paths come out as they are instead of octal escapes.
@@ -90,10 +85,17 @@ package struct CLIGitClient: GitClient {
         result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Ends options so paths starting with `-` are not read as flags; ``git(_:in:input:timeout:accepting:)``
-    /// then takes the paths literally.
+    /// Ends options so paths starting with `-` are not read as flags, and marks each path literal.
     static func pathspec(_ paths: [String]) -> [String] {
-        paths.isEmpty ? [] : ["--"] + paths
+        paths.isEmpty ? [] : ["--"] + paths.map(literal)
+    }
+
+    /// A path git matches as it is: `routes/[id].ts` must not also match `routes/d.ts`.
+    ///
+    /// Per path rather than `GIT_LITERAL_PATHSPECS`, which the user's hooks would inherit, so that their own
+    /// `git diff -- '*.swift'` would match nothing.
+    static func literal(_ path: String) -> String {
+        ":(literal)\(path)"
     }
 
     // MARK: - Repository
@@ -215,7 +217,7 @@ package struct CLIGitClient: GitClient {
             arguments += revisions
         }
         // Always end with `--` so a revision named like a file is not read as a path.
-        return arguments + ["--"] + query.paths
+        return arguments + ["--"] + query.paths.map(literal)
     }
 
     package func refs(in repository: URL) async throws -> [BranchRef] {
@@ -265,15 +267,20 @@ package struct CLIGitClient: GitClient {
         let chosen = Set(paths)
         let unmerged = status.changes.filter { $0.kind == .conflicted && chosen.contains($0.path) }.map(\.path)
         let marked = unmerged.filter { path in
-            // A side that deleted the file leaves nothing to read, and so no markers.
             let file = repository.appending(path: path).path(percentEncoded: false)
-            guard let data = FileManager.default.contents(atPath: file) else {
-                return false
-            }
+            // A side that deleted the file leaves nothing to read, and so no markers. A very large file is
+            // not read into memory: it is taken as resolved, as git itself would take it on `add`.
+            guard let size = try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int,
+                size <= Self.markerScanLimit,
+                let data = FileManager.default.contents(atPath: file)
+            else { return false }
             return ConflictMarkers.present(in: data)
         }
         if !marked.isEmpty { throw GitError.unresolvedConflicts(paths: marked) }
     }
+
+    /// Size up to which an unmerged file is read to look for conflict markers.
+    static let markerScanLimit = 8 << 20
 
     /// Returns true while a merge stopped halfway: `MERGE_HEAD` exists.
     func isMerging(in repository: URL) async throws -> Bool {
@@ -330,10 +337,21 @@ package struct CLIGitClient: GitClient {
     // MARK: - Branches
 
     package func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {
-        // With git's default `branch.autoSetupMerge`, a remote start point would become the upstream, and
-        // Push would then send the new branch's commits into `origin/main`.
-        let command = checkout ? ["switch", "--no-track", "--create", name] : ["branch", "--no-track", name]
+        let track = try await tracking(name, from: startPoint, in: repository)
+        let command = checkout ? ["switch", track, "--create", name] : ["branch", track, name]
         try await git(command + (startPoint.map { [$0] } ?? []), in: repository)
+    }
+
+    /// `--track` when `startPoint` is the remote branch of the same name, as for `feature-x` from
+    /// `origin/feature-x`; `--no-track` otherwise.
+    ///
+    /// With git's default `branch.autoSetupMerge`, `origin/main` would become the upstream of a new `feature`,
+    /// and Push would then send its commits into `main`.
+    private func tracking(_ name: String, from startPoint: String?, in repository: URL) async throws -> String {
+        guard let startPoint, startPoint.hasSuffix("/\(name)"),
+            try await refExists("refs/remotes/\(startPoint)", in: repository)
+        else { return "--no-track" }
+        return "--track"
     }
 
     package func checkout(_ branch: String, track: Bool, in repository: URL) async throws {
@@ -413,31 +431,64 @@ package struct CLIGitClient: GitClient {
                 timeout: Self.networkTimeout
             )
         } catch {
-            try await undoStoppedUpdate(mode, in: repository)
+            // Exit status 1 is a merge or rebase that stopped on conflicts; any other failure changed nothing.
+            if case GitError.commandFailed(_, 1, _) = error { try await undoStoppedUpdate(mode, in: repository) }
             throw error
         }
         // git exits 0 when the update went through but putting the changes back clashed: the stash
-        // keeps them under a new entry.
+        // keeps them under a new entry of its own.
         let stashAfter = try await stashTop(in: repository)
-        if let stashAfter, stashAfter != stashBefore { return .keptInStash(commit: stashAfter) }
+        if let stashAfter, stashAfter != stashBefore, try await stashSubject(in: repository) == "autostash" {
+            return .keptInStash(commit: stashAfter)
+        }
         return hasStashable ? .restored : .nothingToRestore
     }
 
-    /// Undoes a merge or rebase that `pull` left halfway, which also puts the autostashed changes back.
+    /// The reflog subject of `stash@{0}`: `autostash` for the entry `pull --autostash` leaves behind.
+    private func stashSubject(in repository: URL) async throws -> String {
+        Self.trimmed(
+            try await git(["log", "--walk-reflogs", "-1", "--format=%gs", "refs/stash", "--"], in: repository)
+        )
+    }
+
+    /// Undoes the merge or rebase that this pull left halfway on conflicts, which also puts the autostashed
+    /// changes back.
     ///
-    /// - Throws: `GitError.updateConflicted` once it is undone; nothing when the pull did not stop halfway.
+    /// Only its own: the stopped merge must be of what the pull fetched (`MERGE_HEAD` is `FETCH_HEAD`), the
+    /// stopped rebase onto it. One that something else started meanwhile is left as it is.
+    /// - Throws: `GitError.updateConflicted` once it is undone; nothing when there is nothing of its own to undo.
     private func undoStoppedUpdate(_ mode: PullMode, in repository: URL) async throws {
-        let stopped = mode == .rebase ? try await isRebasing(in: repository) : try await isMerging(in: repository)
-        guard stopped else { return }
+        guard let fetched = try await revision("FETCH_HEAD", in: repository) else { return }
+        let stoppedAt =
+            mode == .rebase ? try await rebaseOnto(in: repository) : try await revision("MERGE_HEAD", in: repository)
+        guard stoppedAt == fetched else { return }
         let conflicted = try await status(in: repository).changes.filter { $0.kind == .conflicted }.map(\.path)
+        // A stop without conflicts is not one this pull can explain; the user decides what to do with it.
+        guard !conflicted.isEmpty else { return }
         let abort = mode == .rebase ? ["rebase", "--abort"] : ["merge", "--abort"]
         let undo = try await git(abort, in: repository, accepting: [0, 1, 128])
         guard undo.succeeded else {
             Self.log.error("git \(abort.joined(separator: " "), privacy: .public) after a stopped pull failed")
             return
         }
-        // A pull stopped by its timeout has no conflicts to name; the original error says what happened.
-        if !conflicted.isEmpty { throw GitError.updateConflicted(paths: conflicted) }
+        throw GitError.updateConflicted(paths: conflicted)
+    }
+
+    /// The commit `name` points to, such as `FETCH_HEAD`; `nil` when there is none.
+    private func revision(_ name: String, in repository: URL) async throws -> String? {
+        let result = try await git(["rev-parse", "--verify", "--quiet", name], in: repository, accepting: [0, 1])
+        return result.succeeded ? Self.trimmed(result) : nil
+    }
+
+    /// The commit a stopped rebase replays onto, from its state folder; `nil` when no rebase stopped.
+    private func rebaseOnto(in repository: URL) async throws -> String? {
+        for folder in ["rebase-merge", "rebase-apply"] {
+            let file = try await gitPath("\(folder)/onto", in: repository).path(percentEncoded: false)
+            if let data = FileManager.default.contents(atPath: file), let text = String(bytes: data, encoding: .utf8) {
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
     }
 
     package func push(_ request: PushRequest, in repository: URL) async throws {
@@ -479,9 +530,9 @@ package struct CLIGitClient: GitClient {
     }
 
     package func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {
-        // `--no-track`: a remote base such as `origin/main` must not become the workspace branch's upstream.
+        let track = try await tracking(branch, from: base, in: repository)
         try await git(
-            ["worktree", "add", "--quiet", "--no-track", "-b", branch, path.path(percentEncoded: false), base],
+            ["worktree", "add", "--quiet", track, "-b", branch, path.path(percentEncoded: false), base],
             in: repository
         )
     }

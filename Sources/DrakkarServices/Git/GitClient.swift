@@ -92,8 +92,8 @@ package protocol GitClient: Sendable {
 
     /// Creates `name` at `startPoint` (HEAD when `nil`) and optionally switches to it.
     ///
-    /// The branch gets no upstream even from a remote start point such as `origin/main`, so its first push
-    /// goes to a branch of its own name.
+    /// The branch tracks a remote start point only of its own name (`feature-x` from `origin/feature-x`);
+    /// from `origin/main` it gets no upstream, so its first push goes to a branch of its own name.
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws
 
     /// Switches to a local branch, or creates a tracking branch for a remote one (`origin/x`).
@@ -134,7 +134,8 @@ package protocol GitClient: Sendable {
 
     /// Brings a remote branch into the current branch; uncommitted changes are stashed and put back.
     ///
-    /// A merge or rebase that stops on conflicts is undone, changes put back, and nothing changes.
+    /// The pull's own merge or rebase that stops on conflicts is undone, changes put back, and nothing
+    /// changes; one something else started meanwhile is left as it is.
     /// - Parameters:
     ///   - mode: Merge or rebase.
     ///   - source: The remote branch to bring in; the upstream when `nil`.
@@ -175,7 +176,8 @@ package protocol GitClient: Sendable {
     /// Returns the working copies of the repository, the main checkout first.
     func worktrees(in repository: URL) async throws -> [Worktree]
 
-    /// Creates a worktree at `path` on a new branch `branch` started from `base`; the branch gets no upstream.
+    /// Creates a worktree at `path` on a new branch `branch` started from `base`; the branch tracks `base` only when
+    /// that is the remote branch of its own name, as ``createBranch(_:at:checkout:in:)`` does.
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws
 
     /// Removes a worktree folder; `force` says which safety checks to override.

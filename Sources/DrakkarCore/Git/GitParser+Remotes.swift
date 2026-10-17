@@ -42,6 +42,20 @@ extension GitParser {
             .filter { !$0.isEmpty }
     }
 
+    /// Parses the reflog subjects of a branch (`git log --walk-reflogs --format=%gs`, newest first) for
+    /// what it was created from.
+    ///
+    /// - Returns: The start point of `branch: Created from <start>`, the oldest entry; `nil` when the oldest
+    ///   entry is something else, as after the reflog expired.
+    package static func createdFrom(_ output: String) -> String? {
+        let prefix = "branch: Created from "
+        guard let oldest = fields(output, separator: UInt8(ascii: "\n")).last(where: { !$0.isEmpty }),
+            oldest.hasPrefix(prefix)
+        else { return nil }
+        let start = oldest.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        return start.isEmpty ? nil : start
+    }
+
     /// The remote to push a branch without an upstream to: `origin` when there is one, else the first.
     package static func defaultRemote(_ remotes: [String]) -> String? {
         remotes.contains("origin") ? "origin" : remotes.first
