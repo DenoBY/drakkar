@@ -91,6 +91,20 @@ extension DesignTokens {
         package static let codeLink = RGBA(hex: 0x589DF6)
         /// Pill of the current search hit — the selection colour, so the hit reads as selected; the text on it keeps its own colour.
         package static let searchMatchCurrent = RGBA(hex: 0x214283)
+        /// Tool output in the session transcript. 7.3:1 on its background.
+        package static let transcriptOutput = RGBA(hex: 0xB4BBC3)
+        /// Line numbers and rules in the session transcript. 4.9:1: text-faint (3:1) is too dim for a transcript.
+        package static let transcriptFaint = RGBA(hex: 0x8A9096)
+        /// Copy of a pane header while it is dragged, and the Swap chip. Lighter than any surface token so it reads above the panes.
+        package static let dragGhostFill = RGBA(hex: 0x3A3D40)
+        /// Border of that copy and the rule inside it.
+        package static let dragGhostBorder = RGBA(hex: 0x5C6166)
+        /// Scroller knob at rest, in the app and in the Markdown preview. No track.
+        package static let scrollerKnob = RGBA(hex: 0xFFFFFF, alpha: 0.27)
+        /// Scroller knob under the mouse.
+        package static let scrollerKnobHover = RGBA(hex: 0xFFFFFF, alpha: 0.45)
+        /// Scroller track, shown only under the mouse.
+        package static let scrollerSlot = RGBA(hex: 0xFFFFFF, alpha: 0.05)
         /// Keywords, None, def.
         package static let syntaxKeyword = RGBA(hex: 0xCC7832)
         /// Function names at definition.
@@ -236,6 +250,14 @@ extension DesignTokens {
         package static let titlebar: Double = 40
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static let row: Double = 52
+        /// Width of a scroller knob at rest; its corners are fully round.
+        package static let scrollerKnob: Double = 6
+        /// Width of a scroller knob under the mouse.
+        package static let scrollerKnobHover: Double = 8
+        /// Width of the scroller track under the mouse.
+        package static let scrollerSlot: Double = 9
+        /// Gap between a scroller knob or track and the edge of its view.
+        package static let scrollerInset: Double = 2
     }
 
     package enum Terminal {

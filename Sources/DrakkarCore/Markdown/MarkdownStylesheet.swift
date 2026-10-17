@@ -31,9 +31,9 @@ package enum MarkdownStylesheet {
         static let ruleGap = 22
         static let missingHeight = 30
         static let emptyRise = 72
-        /// The thin knob of ``ChromeScroller``: 6 wide, white at 27 %.
-        static let knob = 6
-        static let knobAlpha = 0.27
+        /// The thin knob of ``ChromeScroller``, an inset off the edge of its track.
+        static let knob = Int(DesignTokens.Size.scrollerKnob)
+        static let knobInset = Int(DesignTokens.Size.scrollerInset)
     }
 
     /// The `class` of a syntax role in fenced code.
@@ -147,9 +147,10 @@ package enum MarkdownStylesheet {
             body.empty #md-empty { display: flex; }
             #md-empty .title { \(Text.body.css) color: \(Color.textBody.css); }
             #md-empty .hint { \(Text.small.css) color: \(Color.textMuted.css); }
-            ::-webkit-scrollbar { width: \(Metrics.knob + 4)px; height: \(Metrics.knob + 4)px; background: transparent; }
-            ::-webkit-scrollbar-thumb { border-radius: \(Metrics.knob)px; border: 2px solid transparent;
-              background-clip: padding-box; background-color: rgba(255, 255, 255, \(Metrics.knobAlpha)); }
+            ::-webkit-scrollbar { width: \(Metrics.knob + 2 * Metrics.knobInset)px;
+              height: \(Metrics.knob + 2 * Metrics.knobInset)px; background: transparent; }
+            ::-webkit-scrollbar-thumb { border-radius: \(Metrics.knob)px; border: \(Metrics.knobInset)px solid transparent;
+              background-clip: padding-box; background-color: \(Color.scrollerKnob.css); }
             ::-webkit-scrollbar-corner { background: transparent; }
             """
     }
