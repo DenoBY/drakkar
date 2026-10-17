@@ -67,14 +67,89 @@ struct TabScrollerTests {
         #expect(StripScroll.hint(noun: "tabs", hidden: 2, statuses: [.idle, .idle]) == "All tabs: 2 out of sight")
     }
 
-    @Test("The active tab scrolls into view when another becomes active or the room changes")
+    @Test("Red states share one word: a single one keeps its own, several read as errors")
+    func hintFailures() {
+        #expect(
+            StripScroll.hint(noun: "tabs", hidden: 3, statuses: [.error, .exited(code: 1), .working])
+                == "All tabs: 3 out of sight, 2 errors"
+        )
+        #expect(
+            StripScroll.hint(noun: "tabs", hidden: 2, statuses: [.exited(code: 1), .working])
+                == "All tabs: 2 out of sight, 1 exited"
+        )
+    }
+
+    /// Ten tabs 100 wide; the strip is 300 before a plain ▾ and 291 before one with a dot.
+    private let spans: [ClosedRange<CGFloat>] = (0..<10).map { CGFloat($0 * 100)...CGFloat($0 * 100 + 100) }
+    private let viewports: (plain: CGFloat, withDot: CGFloat) = (300, 291)
+
+    private func fit(_ statuses: [AgentStatus], offset: CGFloat, revealing active: Int? = nil) -> StripScroll.Fit {
+        StripScroll.Row(spans: spans, content: 1000, statuses: statuses)
+            .fit(offset: offset, revealing: active, viewports: viewports)
+    }
+
+    @Test("Without a status out of sight the ▾ has no dot and the strip takes its whole room")
+    func fitWithoutDot() {
+        let fit = fit(Array(repeating: .idle, count: 10), offset: 900)
+        #expect(fit.viewport == 300)
+        #expect(fit.offset == 700)
+        #expect(fit.status == nil)
+        #expect(fit.hidden == Array(0...6))
+    }
+
+    @Test("A status out of sight narrows the strip for the dot")
+    func fitWithDot() {
+        let statuses: [AgentStatus] = Array(repeating: .idle, count: 9) + [.working]
+        let fit = fit(statuses, offset: 0)
+        #expect(fit.viewport == 291)
+        #expect(fit.status == .working)
+    }
+
+    @Test("Scrolled to the end beside a ▾ with a dot, the strip stays at the end on the next layout")
+    func fitKeepsEnd() {
+        let statuses: [AgentStatus] = [.working] + Array(repeating: .idle, count: 9)
+        let scroller = TabScroller()
+        scroller.place(NSRect(x: 0, y: 0, width: 291, height: 36), content: 1000, offset: 0)
+        scroller.scroll(by: 1000)
+        #expect(scroller.offset == 709)
+        for _ in 0..<2 {
+            let fit = fit(statuses, offset: scroller.offset)
+            scroller.place(NSRect(x: 0, y: 0, width: fit.viewport, height: 36), content: 1000, offset: fit.offset)
+            #expect(scroller.offset == 709)
+            #expect(!fit.hidden.contains(9))
+        }
+    }
+
+    @Test("A revealed last tab stays whole on the layouts after the reveal")
+    func fitRevealSurvives() {
+        let statuses: [AgentStatus] = [.needsYou] + Array(repeating: .idle, count: 9)
+        let revealed = fit(statuses, offset: 0, revealing: 9)
+        #expect(revealed.viewport == 291)
+        #expect(revealed.offset == 709)
+        let next = fit(statuses, offset: revealed.offset)
+        #expect(next.offset == 709)
+        #expect(!next.hidden.contains(9))
+    }
+
+    @Test("The active tab scrolls into view when another becomes active, it grows or moves, or the room changes")
     func revealTrigger() {
         var trigger = RevealTrigger<Int>()
-        #expect(trigger.isDue(id: 1, room: 300))
-        trigger.done(id: 1, room: 300)
-        #expect(!trigger.isDue(id: 1, room: 300))
-        #expect(trigger.isDue(id: 2, room: 300))
-        #expect(trigger.isDue(id: 1, room: 280))
+        #expect(trigger.isDue(id: 1, span: 100...200, room: 300))
+        trigger.done(id: 1, span: 100...200, room: 300)
+        #expect(!trigger.isDue(id: 1, span: 100...200, room: 300))
+        #expect(trigger.isDue(id: 2, span: 100...200, room: 300))
+        #expect(trigger.isDue(id: 1, span: 100...200, room: 280))
+        // "2 panes" after its name, or a tab before it grew.
+        #expect(trigger.isDue(id: 1, span: 100...250, room: 300))
+        #expect(trigger.isDue(id: 1, span: 140...240, room: 300))
+    }
+
+    @Test("Picking the active tab again from the ▾ scrolls it into view")
+    func revealTriggerReset() {
+        var trigger = RevealTrigger<Int>()
+        trigger.done(id: 1, span: 100...200, room: 300)
+        trigger.reset()
+        #expect(trigger.isDue(id: 1, span: 100...200, room: 300))
     }
 
     @Test("The scroller shifts its bounds, clamps, and reveals")
@@ -92,9 +167,11 @@ struct TabScrollerTests {
         #expect(scroller.offset == 200)
         #expect(!scroller.scroll(by: 10))
         #expect(scrolls == 2)
-        scroller.reveal(NSRect(x: 20, y: 0, width: 40, height: 36))
+        // A narrower frame on the way does not pull back the offset asked for.
+        scroller.place(NSRect(x: 0, y: 0, width: 90, height: 36), content: 300, offset: 210)
+        #expect(scroller.offset == 210)
+        scroller.place(NSRect(x: 0, y: 0, width: 100, height: 36), content: 300, offset: 20)
         #expect(scroller.offset == 20)
-        #expect(scroller.hidden([0...20, 20...60, 60...120, 120...300]) == [0, 3])
         // Fewer tabs: the offset comes back to show the end.
         scroller.scroll(by: 180)
         scroller.contentWidth = 150

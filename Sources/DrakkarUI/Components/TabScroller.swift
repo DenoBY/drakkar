@@ -75,27 +75,93 @@ enum StripScroll {
         var text = "All \(noun): \(hidden) out of sight"
         if let top = hiddenStatus(statuses) {
             let count = statuses.count(where: { $0.rollupRank == top.rollupRank })
-            text += ", \(count) \(top.word)"
+            // Error, exited and not found share a rank; several of them read as errors, as in the
+            // status bar.
+            let word = top.isFailure && count > 1 ? "errors" : top.word
+            text += ", \(count) \(word)"
         }
         return text
     }
-}
 
-/// When a strip scrolls its active tab into view: each time another tab becomes active or the
-/// strip gets more or less room; in between the wheel moves the strip away from it freely.
-struct RevealTrigger<ID: Equatable> {
-    private var id: ID?
-    private var room: CGFloat?
+    /// How a strip that scrolls is laid out: its width, how far it is scrolled, what is out of sight.
+    struct Fit: Equatable {
+        let viewport: CGFloat
+        let offset: CGFloat
+        /// Indices of the tabs out of sight.
+        let hidden: [Int]
+        /// Statuses of the tabs out of sight.
+        let hiddenStatuses: [AgentStatus]
 
-    /// True when the active tab `id` of a strip with `room` has not been scrolled into view yet.
-    func isDue(id: ID?, room: CGFloat) -> Bool {
-        id != self.id || room != self.room
+        /// The dot of the ▾.
+        var status: AgentStatus? { StripScroll.hiddenStatus(hiddenStatuses) }
     }
 
-    /// Notes that the active tab `id` is in view in a strip with `room`.
-    mutating func done(id: ID?, room: CGFloat) {
+    /// The tabs of a strip that scrolls, as its layout sees them.
+    struct Row {
+        /// The tabs along the strip, from 0.
+        let spans: [ClosedRange<CGFloat>]
+        /// Width of all the tabs, with any gap opened among them.
+        let content: CGFloat
+        /// The status of each tab.
+        let statuses: [AgentStatus]
+
+        /// Lays the row out: the ▾ is wider with a dot, which may hide one more tab, so the strip
+        /// is as wide as `viewports.plain` unless a tab out of sight at that width shows a status.
+        ///
+        /// Every width starts from the same `offset`, so a narrower strip keeps an offset a wider
+        /// one would have to pull back.
+        ///
+        /// - Parameters:
+        ///   - offset: How far the strip is scrolled now.
+        ///   - active: The tab to scroll into view, or `nil` to leave the offset alone.
+        ///   - viewports: Widths of the strip before a ▾ without and with a dot.
+        /// - Returns: The width, offset and tabs out of sight.
+        func fit(offset: CGFloat, revealing active: Int?, viewports: (plain: CGFloat, withDot: CGFloat)) -> Fit {
+            let plain = fit(offset: offset, revealing: active, viewport: viewports.plain)
+            return plain.status == nil ? plain : fit(offset: offset, revealing: active, viewport: viewports.withDot)
+        }
+
+        private func fit(offset: CGFloat, revealing active: Int?, viewport width: CGFloat) -> Fit {
+            let viewport = max(0, width)
+            var shift = clamp(offset, content: content, viewport: viewport)
+            if let active, spans.indices.contains(active) {
+                shift = clamp(
+                    revealing(spans[active], offset: shift, viewport: viewport),
+                    content: content,
+                    viewport: viewport
+                )
+            }
+            let hidden = hidden(spans, offset: shift, viewport: viewport)
+            let hiddenStatuses = hidden.compactMap { statuses.indices.contains($0) ? statuses[$0] : nil }
+            return Fit(viewport: viewport, offset: shift, hidden: hidden, hiddenStatuses: hiddenStatuses)
+        }
+    }
+}
+
+/// When a strip scrolls its active tab into view: each time another tab becomes active, the active
+/// one grows, shrinks or moves along the strip, or the strip gets more or less room; in between the
+/// wheel, which moves no tab, takes the strip away from it freely.
+struct RevealTrigger<ID: Equatable> {
+    private var id: ID?
+    private var span: ClosedRange<CGFloat>?
+    private var room: CGFloat?
+
+    /// True when the active tab `id`, at `span` of a strip with `room`, has not been scrolled into
+    /// view yet.
+    func isDue(id: ID?, span: ClosedRange<CGFloat>?, room: CGFloat) -> Bool {
+        id != self.id || span != self.span || room != self.room
+    }
+
+    /// Notes that the active tab `id` at `span` is in view in a strip with `room`.
+    mutating func done(id: ID?, span: ClosedRange<CGFloat>?, room: CGFloat) {
         self.id = id
+        self.span = span
         self.room = room
+    }
+
+    /// Makes the next layout scroll the active tab into view, as when it is picked again from the ▾.
+    mutating func reset() {
+        self = RevealTrigger()
     }
 }
 
@@ -126,14 +192,13 @@ package final class TabScroller: FlippedView {
     /// True when the tabs do not fit and the strip scrolls.
     var overflows: Bool { contentWidth > bounds.width + 0.5 }
 
-    /// Indices of the spans not wholly in sight.
-    func hidden(_ spans: [ClosedRange<CGFloat>]) -> [Int] {
-        StripScroll.hidden(spans, offset: offset, viewport: bounds.width)
-    }
-
-    /// Scrolls just enough to show `frame`, a tab's frame, whole.
-    func reveal(_ frame: NSRect) {
-        apply(StripScroll.revealing(frame.minX...frame.maxX, offset: offset, viewport: bounds.width))
+    /// Sets the frame, the width of the tabs and the offset at once; the offset is kept inside them.
+    func place(_ frame: NSRect, content: CGFloat, offset: CGFloat) {
+        // Each step clamps the offset to what it allows so far; the offset asked for comes last,
+        // so a narrower frame set on the way does not pull it back for good.
+        self.frame = frame
+        contentWidth = content
+        apply(offset)
     }
 
     /// Moves the strip `delta` points towards its end; true when it moved.
@@ -174,7 +239,12 @@ package final class TabScroller: FlippedView {
 /// the most important status among the tabs out of sight.
 package final class TabOverflowButton: ChromeButton {
     private let dot = StatusDotView(diameter: Metrics.dotSmall)
-    private let chevron = IconView(.chevronDown, size: TabOverflowMetrics.chevron, color: Theme.Color.textBody)
+    private let chevron = IconView(.chevronDown, size: TabOverflowMetrics.chevron, color: Theme.Color.textMuted)
+
+    // Muted while closed and lit while the list is open, as the other toolbar icons.
+    override package var isOn: Bool {
+        didSet { chevron.color = isOn ? Theme.Color.textBody : Theme.Color.textMuted }
+    }
 
     init() {
         super.init(style: .toolbar)

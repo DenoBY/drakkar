@@ -61,15 +61,16 @@ final class FileTabStrip: FlippedView {
             tab.frame = NSRect(x: x, y: 0, width: width, height: bounds.height)
             x += width
         }
-        scroller.contentWidth = x
         let fits = x <= bounds.width
         let cluster = 1 + TabOverflowMetrics.leadingPadding * 2 + TabOverflowButton.width(withDot: false)
-        scroller.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: fits ? bounds.width : max(0, bounds.width - cluster),
-            height: bounds.height
-        )
+        let viewport = fits ? bounds.width : max(0, bounds.width - cluster)
+        let active = tabs.first { $0.document.id == store.activeID }.map { $0.frame.minX...$0.frame.maxX }
+        var offset = StripScroll.clamp(scroller.offset, content: x, viewport: viewport)
+        if reveal.isDue(id: store.activeID, span: active, room: bounds.width), viewport > 0 {
+            reveal.done(id: store.activeID, span: active, room: bounds.width)
+            if let active { offset = StripScroll.revealing(active, offset: offset, viewport: viewport) }
+        }
+        scroller.place(NSRect(x: 0, y: 0, width: viewport, height: bounds.height), content: x, offset: offset)
         overflowLine.isHidden = fits
         overflowButton.isHidden = fits
         if !fits {
@@ -81,10 +82,6 @@ final class FileTabStrip: FlippedView {
                 height: FilesMetrics.overflowButtonHeight
             )
         }
-        if reveal.isDue(id: store.activeID, room: bounds.width), scroller.bounds.width > 0 {
-            reveal.done(id: store.activeID, room: bounds.width)
-            if let active = tabs.first(where: { $0.document.id == store.activeID }) { scroller.reveal(active.frame) }
-        }
     }
 
     /// The ▾ of a row that scrolls: every open file in tab order, the active one highlighted; 1–9
@@ -95,9 +92,12 @@ final class FileTabStrip: FlippedView {
         var entries: [MenuEntry] = [.header("OPEN FILES", trailing: "\(documents.count)")]
         for (index, document) in documents.enumerated() {
             let key = index < 9 ? String(index + 1) : nil
-            var item = MenuItem(document.name, key: key) { [weak store, weak document] in
+            var item = MenuItem(document.name, key: key) { [weak self, weak store, weak document] in
                 guard let store, let document else { return }
                 store.activate(document)
+                // ↵ right away picks the active file, which the wheel may have taken out of sight.
+                self?.reveal.reset()
+                self?.needsLayout = true
             }
             let content = FileIconContent(fileName: document.name)
             item.makeLeading = {

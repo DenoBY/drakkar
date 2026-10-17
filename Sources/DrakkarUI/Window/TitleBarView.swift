@@ -184,17 +184,21 @@ package final class TitleBarView: Surface {
             x += width
         }
         if dropIndex == tabs.count { x += Dims.dropGap }
-        scroller.contentWidth = x
         if left + x + Dims.openGap + Dims.button <= right {
-            scroller.frame = NSRect(x: left, y: 0, width: x, height: height)
+            scroller.place(NSRect(x: left, y: 0, width: x, height: height), content: x, offset: 0)
             openButton.frame = NSRect(x: left + x + Dims.openGap, y: buttonTop, width: Dims.button, height: Dims.button)
             overflowLine.isHidden = true
             overflowButton.isHidden = true
             if bounds.width > 0 {
-                reveal.done(id: model.selectedProject.map(ObjectIdentifier.init), room: right - left)
+                let selected = model.selectedProject
+                reveal.done(
+                    id: selected.map(ObjectIdentifier.init),
+                    span: span(of: selected, in: spans),
+                    room: right - left
+                )
             }
         } else {
-            layoutOverflow(spans: spans, from: left, to: right, height: height)
+            layoutOverflow(spans: spans, content: x, from: left, to: right, height: height)
         }
         if !branchButton.isHidden {
             branchButton.frame = NSRect(
@@ -216,37 +220,49 @@ package final class TitleBarView: Surface {
         positionTrafficLights()
     }
 
+    /// Where the tab of `project` lies among `spans`, the tabs in project order.
+    private func span(of project: ProjectStore?, in spans: [ClosedRange<CGFloat>]) -> ClosedRange<CGFloat>? {
+        guard let index = model.projects.firstIndex(where: { $0 === project }), spans.indices.contains(index)
+        else { return nil }
+        return spans[index]
+    }
+
     /// Lays out project tabs that do not fit between `left` and `right`: they scroll up to a line,
     /// then come ▾ and "+".
-    ///
-    /// The ▾ is wider with a dot, which may hide one more tab: its dot is the one of the projects out
-    /// of sight at that width.
-    private func layoutOverflow(spans: [ClosedRange<CGFloat>], from left: CGFloat, to right: CGFloat, height: CGFloat) {
+    private func layoutOverflow(
+        spans: [ClosedRange<CGFloat>],
+        content: CGFloat,
+        from left: CGFloat,
+        to right: CGFloat,
+        height: CGFloat
+    ) {
         typealias Dims = TitleBarMetrics
         let selected = model.selectedProject
         let active = model.projects.firstIndex { $0 === selected }
         let selectedID = selected.map(ObjectIdentifier.init)
-        let reveals = reveal.isDue(id: selectedID, room: right - left) && dropIndex == nil
-        var hidden: [Int] = []
-        var statuses: [AgentStatus] = []
-        for withDot in [false, true] {
-            let cluster =
-                1 + TabOverflowMetrics.leadingPadding + TabOverflowButton.width(withDot: withDot)
-                + TabOverflowMetrics.gap + Dims.button + Dims.overflowTrailing
-            scroller.frame = NSRect(x: left, y: 0, width: max(0, right - left - cluster), height: height)
-            if reveals, let active, active < spans.count {
-                let span = spans[active]
-                scroller.reveal(NSRect(x: span.lowerBound, y: 0, width: span.upperBound - span.lowerBound, height: 0))
-            }
-            hidden = scroller.hidden(spans)
-            statuses = hidden.compactMap { $0 < model.projects.count ? Self.status(of: model.projects[$0]) : nil }
-            if StripScroll.hiddenStatus(statuses) == nil { break }
+        let selectedSpan = span(of: selected, in: spans)
+        let reveals = reveal.isDue(id: selectedID, span: selectedSpan, room: right - left) && dropIndex == nil
+        func viewport(withDot: Bool) -> CGFloat {
+            right - left
+                - (1 + TabOverflowMetrics.leadingPadding + TabOverflowButton.width(withDot: withDot)
+                    + TabOverflowMetrics.gap + Dims.button + Dims.overflowTrailing)
         }
-        if reveals, scroller.bounds.width > 0 { reveal.done(id: selectedID, room: right - left) }
+        let row = StripScroll.Row(spans: spans, content: content, statuses: model.projects.map(Self.status(of:)))
+        let fit = row.fit(
+            offset: scroller.offset,
+            revealing: reveals ? active : nil,
+            viewports: (viewport(withDot: false), viewport(withDot: true))
+        )
+        scroller.place(NSRect(x: left, y: 0, width: fit.viewport, height: height), content: content, offset: fit.offset)
+        if reveals, fit.viewport > 0 { reveal.done(id: selectedID, span: selectedSpan, room: right - left) }
         overflowLine.isHidden = false
         overflowButton.isHidden = false
-        overflowButton.show(status: StripScroll.hiddenStatus(statuses))
-        overflowButton.toolTip = StripScroll.hint(noun: "projects", hidden: hidden.count, statuses: statuses)
+        overflowButton.show(status: fit.status)
+        overflowButton.toolTip = StripScroll.hint(
+            noun: "projects",
+            hidden: fit.hidden.count,
+            statuses: fit.hiddenStatuses
+        )
         let x = scroller.frame.maxX
         overflowLine.frame = NSRect(x: x, y: 0, width: 1, height: height)
         let buttonTop = (height - Dims.button) / 2
@@ -280,6 +296,9 @@ package final class TitleBarView: Surface {
             var item = MenuItem(project.project.name, key: key) { [weak self, weak project] in
                 guard let self, let project else { return }
                 self.store.select(project)
+                // ↵ right away picks the selected project, which the wheel may have taken out of sight.
+                self.reveal.reset()
+                self.needsLayout = true
             }
             let dot = Self.status(of: project).dotStyle
             item.makeLeading = { StatusDotView(dot, diameter: Metrics.dotLarge) }
