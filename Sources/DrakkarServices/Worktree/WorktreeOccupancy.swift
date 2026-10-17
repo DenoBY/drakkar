@@ -11,6 +11,9 @@ package enum DrakkarProcesses: Sendable, Hashable {
     /// Those its tabs run, such as an agent's `npm run test:watch` in a subagent's copy, which no tab of
     /// the copy shows; only the commands Drakkar runs itself (git, setup), its direct children, are not.
     case tabProcesses
+    /// Only what quitting Drakkar stops: the processes its tabs run and the Claude locks of a `claude`
+    /// they run. Anyone else's process or lock is left out, since that work goes on without Drakkar.
+    case stoppedByQuit
 }
 
 /// Finds what keeps worktrees busy: processes inside them and the locks on them.
@@ -64,6 +67,9 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             switch own {
             case .ignored: !Self.descends(process.pid, from: ownPID, parents: snapshot.parents)
             case .tabProcesses: process.pid != ownPID && snapshot.parents[process.pid] != ownPID
+            case .stoppedByQuit:
+                process.pid != ownPID && snapshot.parents[process.pid] != ownPID
+                    && Self.descends(process.pid, from: ownPID, parents: snapshot.parents)
             }
         }
         var lockAlive: [ClaudeLockKey: Bool] = [:]
@@ -75,6 +81,8 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
                 .filter { $0.directory == folder || $0.directory.hasPrefix(folder + "/") }
                 .map { .process(pid: $0.pid, name: $0.name) }
             switch entry.lock {
+            case .claude(_, _, let pid, _) where own == .stoppedByQuit && !holds(pid, snapshot.parents):
+                break
             case .claude(_, _, let pid, let start):
                 let key = ClaudeLockKey(pid: pid, start: start)
                 if let known = lockAlive[key] {
@@ -84,6 +92,8 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
                     lockAlive[key] = alive
                     found.append(.claudeLock(alive: alive))
                 }
+            case .other where own == .stoppedByQuit:
+                break
             case .other(let reason):
                 found.append(.foreignLock(reason: reason))
             case .drakkar, nil:
@@ -93,6 +103,12 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             reasons[entry.worktree.path] = found
         }
         return reasons
+    }
+
+    /// True when the `claude` with `pid` that took a lock runs in one of Drakkar's tabs.
+    private func holds(_ pid: Int, _ parents: [Int32: Int32]) -> Bool {
+        guard let pid = Int32(exactly: pid) else { return false }
+        return Self.descends(pid, from: ownPID, parents: parents)
     }
 
     /// Returns whether the Claude Code process that took a lock still runs.

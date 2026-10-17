@@ -121,6 +121,71 @@ struct WorktreeServicesTests {
         #expect(counted == [.process(pid: started, name: "sleep")])
     }
 
+    @Test("What quitting stops is only what Drakkar's children started and the locks of its own claude")
+    func stoppedByQuit() async throws {
+        let fixture = try await WorktreeFixture()
+        // A shell in place of a tab's, with a sleep it started inside the workspace.
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!; wait"#, "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        defer { shell.terminate() }
+        let text = String(bytes: output.fileHandleForReading.availableData, encoding: .utf8) ?? ""
+        let started = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(started, SIGTERM) }
+        // A sleep that outlived its shell belongs to launchd: someone else's, it goes on after a quit.
+        let leaving = Process()
+        leaving.executableURL = URL(filePath: "/bin/sh")
+        leaving.arguments = [
+            "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
+            fixture.workspace.path(percentEncoded: false),
+        ]
+        let leftOutput = Pipe()
+        leaving.standardOutput = leftOutput
+        try leaving.run()
+        leaving.waitUntilExit()
+        let left = String(bytes: leftOutput.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let outside = try #require(Int32(left.trimmingCharacters(in: .whitespacesAndNewlines)))
+        defer { kill(outside, SIGTERM) }
+        // The claude that locked the copy, a child of this test as a pane's claude is of Drakkar.
+        let holder = Process()
+        holder.executableURL = URL(filePath: "/bin/sleep")
+        holder.arguments = ["30"]
+        try holder.run()
+        defer { holder.terminate() }
+        try await fixture.lockCopy(
+            pid: holder.processIdentifier,
+            start: try await startTime(of: holder.processIdentifier)
+        )
+        try await fixture.repo.git(
+            "worktree",
+            "lock",
+            "--reason",
+            "someone",
+            fixture.external.path(percentEncoded: false)
+        )
+
+        let inventory = try await fixture.inventory()
+        let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
+        let copy = try #require(inventory.entry(fixture.copy)).worktree.path
+        let external = try #require(inventory.entry(fixture.external)).worktree.path
+        let own = await SystemWorktreeOccupancy(runner: TempRepository.runner)
+            .busyReasons(of: inventory.entries, own: .stoppedByQuit)
+        #expect(own[workspace] == [.process(pid: started, name: "sleep")])
+        #expect(own[copy] == [.claudeLock(alive: true)])
+        #expect(own[external] == [])
+        // With a pid of no process as Drakkar's, all of it is someone else's.
+        let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+            .busyReasons(of: inventory.entries, own: .stoppedByQuit)
+        #expect(others[workspace] == [])
+        #expect(others[copy] == [])
+    }
+
     @Test("A process descends from itself and its parents' chain; a loop in the chain ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]

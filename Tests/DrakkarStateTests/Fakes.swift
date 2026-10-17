@@ -477,11 +477,13 @@ final class FakeHold: Sendable {
 /// Busy reasons by worktree path; every asked worktree gets an entry, as the real check gives.
 final class FakeOccupancy: WorktreeOccupancy, Sendable {
     let reasons = Mutex<[URL: [BusyReason]]>([:])
+    /// What Drakkar's own tabs keep busy, the answer to `.stoppedByQuit`.
+    let drakkarWork = Mutex<[URL: [BusyReason]]>([:])
     /// The paths asked about, per call.
     let asked = Mutex<[[URL]]>([])
 
     func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
-        let known = reasons.withLock { $0 }
+        let known = own == .stoppedByQuit ? drakkarWork.withLock { $0 } : reasons.withLock { $0 }
         asked.withLock { $0.append(worktrees.map(\.worktree.path)) }
         return Dictionary(uniqueKeysWithValues: worktrees.map { ($0.worktree.path, known[$0.worktree.path] ?? []) })
     }

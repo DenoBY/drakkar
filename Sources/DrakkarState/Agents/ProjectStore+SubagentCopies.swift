@@ -122,6 +122,13 @@ struct SubagentActivity {
         return !earlierCopies.contains(PathKey.normalized(path))
     }
 
+    /// Returns whether the agent the copy at `path` with `marker` was made for started and has not stopped.
+    ///
+    /// Unlike ``mayWork(in:at:liveSessions:)``, an agent Drakkar has not heard of does not count.
+    func runs(in marker: DrakkarWorktreeMarker, at path: URL) -> Bool {
+        agentID(of: marker, at: path).map(running.contains) ?? false
+    }
+
     /// Returns whether a workflow agent started in the copy at `path` and has not stopped.
     ///
     /// Such a copy may have no marker: Claude Code made it before Drakkar's hook was set up.

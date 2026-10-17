@@ -11,7 +11,7 @@ package struct BusyAgent: Sendable, Hashable {
     package var status: AgentStatus
 }
 
-/// An agent's copy a process or a live Claude lock keeps busy, for the quit confirmation.
+/// An agent's copy where quitting stops Drakkar's own work, for the quit confirmation.
 package struct WorkingCopy: Sendable, Hashable {
     package var project: String
     package var name: String
@@ -205,23 +205,16 @@ extension AppStore {
         }
     }
 
-    /// Agents' copies of the open projects that a process or a live Claude lock keeps busy.
+    /// Agents' copies of the open projects where quitting stops Drakkar's own work: a subagent of its
+    /// panes, a process its tabs run or a live Claude lock of a `claude` they run.
     ///
-    /// By the last check, ``refreshWorkingCopies(timeout:)``. Copies kept busy only by a Drakkar tab are
-    /// not here: their agents are in ``busyAgents``.
+    /// By the last check, ``refreshWorkingCopies(timeout:)``. Someone else's `claude` or process in a
+    /// copy is not here: it goes on after Drakkar quits. Nor are copies with a Drakkar tab: their agents
+    /// are in ``busyAgents``.
     package var workingCopies: [WorkingCopy] {
         projects.flatMap { project in
-            project.agentWorktrees.values.flatMap(\.self).filter { Self.isWorking($0) }.map {
+            project.agentWorktrees.values.flatMap(\.self).filter(project.isStoppedByQuit).map {
                 WorkingCopy(project: project.project.name, name: $0.name)
-            }
-        }
-    }
-
-    private static func isWorking(_ copy: WorkspaceModel) -> Bool {
-        (copy.busyReasons ?? []).contains { reason in
-            switch reason {
-            case .process, .claudeLock(alive: true): true
-            case .claudeLock(alive: false), .foreignLock, .drakkarTab: false
             }
         }
     }
@@ -243,9 +236,10 @@ extension AppStore {
         projects.contains { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
     }
 
-    /// Checks which agents' copies work, on a quit request.
+    /// Checks which agents' copies hold Drakkar's own work, on a quit request.
     ///
-    /// The sidebar's last check may be old or missing. Gives up after `timeout` and goes on with what is known.
+    /// Only a look at the processes tells whose work runs there. Gives up after `timeout` and goes on
+    /// with what is known.
     package func refreshWorkingCopies(timeout: Duration) async {
         let checked = projects.filter { !$0.agentWorktrees.values.allSatisfy(\.isEmpty) }
         guard !checked.isEmpty else { return }
@@ -257,7 +251,7 @@ extension AppStore {
                 continuation.resume()
             }
             Task { @MainActor in
-                for project in checked { await project.refreshBusy() }
+                for project in checked { await project.checkCopiesStoppedByQuit() }
                 answer()
             }
             Task { @MainActor in
