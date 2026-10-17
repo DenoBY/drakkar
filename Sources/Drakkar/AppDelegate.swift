@@ -135,11 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updates = updates
         coordinator.start()
         followDockBadge(store)
+        // Before the store loads Settings: the terminals restored with the windows must start with
+        // the user's cursor and fonts, and the shell features they launch with stay with them.
+        screens.start()
         let launchDirectory = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
         Task {
             await store.start(launchDirectory: launchDirectory)
-            // Terminal fonts, behaviour and shortcuts follow Settings once they are loaded.
-            screens.start()
             updates.start()
         }
         NSApp.activate()
@@ -297,10 +298,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// Contents of a file in a working copy, `nil` when there is none; read off the main actor.
-    @concurrent nonisolated static func readFile(_ url: URL) async throws -> Data? {
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
-        return try Data(contentsOf: url)
+    /// Contents of a file in a working copy, `nil` when there is none.
+    nonisolated static func readFile(_ url: URL) async throws -> Data? {
+        try await SystemFileReader().contents(of: url)
     }
 
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not
@@ -319,12 +319,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// `Contents/Resources/ghostty` in the bundle, `Vendor/ghostty-resources/ghostty` in `swift run`.
+    /// `Contents/Resources/ghostty` in the bundle, `Vendor/ghostty-resources/ghostty` in a debug `swift run`.
     private static func ghosttyResources() -> URL? {
-        let bundled = Bundle.main.resourceURL?.appendingPathComponent("ghostty")
-        let source = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Vendor/ghostty-resources/ghostty")
-        return [bundled, source].compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+        var candidates = [Bundle.main.resourceURL?.appendingPathComponent("ghostty")]
+        #if DEBUG
+            // The build machine's checkout: a release app must never find resources outside itself.
+            candidates.append(
+                URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("Vendor/ghostty-resources/ghostty")
+            )
+        #endif
+        return candidates.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 }
