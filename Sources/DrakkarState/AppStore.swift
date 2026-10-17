@@ -170,6 +170,8 @@ package final class AppStore {
             (self?.settings ?? Settings(), self?.projects.map(\.project.root) ?? [])
         }
         isReady = true
+        // Changes made while the windows were restored were not saved yet.
+        scheduleSave()
     }
 
     /// Stops background work and saves the state, before the app quits.
@@ -235,8 +237,11 @@ package final class AppStore {
         target.projects.append(store)
         target.selectedProjectID = store.id
         remember(store.project)
+        // Taken before the load: a save while it runs, or closing the project, keeps it.
+        let layout = takeSavedLayout(for: root)
+        store.layoutToRestore = layout
         await store.load()
-        if let layout = takeSavedLayout(for: root) { store.restore(layout) }
+        if let layout, store.layoutToRestore != nil { store.restore(layout) }
         scheduleSave()
         return store
     }
@@ -825,6 +830,9 @@ package final class AppStore {
     }
 
     private func save() async {
+        // Until the restore ends the windows hold only part of the saved state; the file still
+        // has all of it.
+        guard isReady else { return }
         do {
             try await services.appState.save(snapshot())
         } catch {
@@ -858,11 +866,17 @@ package final class AppStore {
         defer { restoring = false }
         for windowLayout in state.windows {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
-            for projectLayout in windowLayout.projects where services.files.kind(of: projectLayout.root) == .folder {
+            for projectLayout in windowLayout.projects {
+                // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
+                guard services.files.kind(of: projectLayout.root) == .folder else {
+                    keepLayouts([projectLayout])
+                    continue
+                }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
+                store.layoutToRestore = projectLayout
                 window.projects.append(store)
                 await store.load()
-                store.restore(projectLayout)
+                if store.layoutToRestore != nil { store.restore(projectLayout) }
             }
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }

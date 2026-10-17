@@ -417,8 +417,9 @@ extension ProjectStore {
 extension ProjectStore {
     /// The tabs and panes to restore on the next launch.
     func layout() -> ProjectLayout {
+        if let layoutToRestore { return layoutToRestore }
         let copies = [main] + workspaces
-        let workspaceLayouts: [WorkspaceLayout] = copies.compactMap { workspace in
+        var workspaceLayouts: [WorkspaceLayout] = copies.compactMap { workspace in
             let workspaceTabs = orderedTabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
             let tabLayouts: [(UUID, TabLayout)] = workspaceTabs.compactMap { tab in
                 guard let content = tab.tree?.layout({ tab.panes[$0]?.persistedState }) else { return nil }
@@ -431,6 +432,8 @@ extension ProjectStore {
                 selectedTab: tabLayouts.firstIndex { $0.0 == activeTabID }
             )
         }
+        let placed = Set(workspaceLayouts.map { PathKey.normalized($0.path) })
+        workspaceLayouts += unplacedLayouts.filter { !placed.contains(PathKey.normalized($0.path)) }
         return ProjectLayout(
             root: project.root,
             workspaces: workspaceLayouts,
@@ -446,6 +449,7 @@ extension ProjectStore {
     /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
     /// Review is a mode now, restored from `mode` and `review`.
     func restore(_ layout: ProjectLayout) {
+        layoutToRestore = nil
         restoreTabs(layout)
         reviewPosition = layout.review
         // After the tabs: activating one switches to Workspaces.
@@ -455,29 +459,59 @@ extension ProjectStore {
     private func restoreTabs(_ layout: ProjectLayout) {
         var activeCandidate: TabModel?
         for workspaceLayout in layout.workspaces {
-            let path = workspace(at: workspaceLayout.path)?.path
-            guard let path else { continue }
-            for (index, tabLayout) in workspaceLayout.tabs.enumerated() {
-                let tab = TabModel(workspacePath: path)
-                var panes: [(PaneModel, PaneState)] = []
-                tab.tree = PaneTree.restore(tabLayout.content) { state in
-                    let pane = PaneModel(kind: state.kind, directory: state.directory)
-                    tab.panes[pane.id] = pane
-                    panes.append((pane, state))
-                    return pane.id
-                }
-                tab.focusedPaneID = tab.tree?.firstLeaf
-                tab.rename(tabLayout.title)
-                tabs.append(tab)
-                for (pane, state) in panes {
-                    pane.isQuietAfterRestore = pane.kind == .claude
-                    launch(pane, start: pane.kind == .claude ? state.sessionID.map { .resume(sessionID: $0) } : nil)
-                }
-                if workspaceLayout.path == layout.selectedWorkspace, index == workspaceLayout.selectedTab {
-                    activeCandidate = tab
-                }
+            guard let path = workspace(at: workspaceLayout.path)?.path else {
+                unplacedLayouts.append(workspaceLayout)
+                continue
+            }
+            let restored = reopenTabs(of: workspaceLayout, in: path)
+            if workspaceLayout.path == layout.selectedWorkspace, let selected = workspaceLayout.selectedTab,
+                restored.indices.contains(selected)
+            {
+                activeCandidate = restored[selected]
             }
         }
         if let tab = activeCandidate ?? openTabs.first { activate(tab) }
+    }
+
+    /// Opens the saved tabs of copies that git lists again; drops those of copies it no longer
+    /// lists at all, as their tabs would be for a copy removed while Drakkar was running.
+    func placeUnplacedLayouts(listed: Set<String>) {
+        let waiting = unplacedLayouts
+        guard !waiting.isEmpty else { return }
+        unplacedLayouts = []
+        for workspaceLayout in waiting {
+            if let path = workspace(at: workspaceLayout.path)?.path {
+                _ = reopenTabs(of: workspaceLayout, in: path)
+            } else if listed.contains(PathKey.normalized(workspaceLayout.path)) {
+                unplacedLayouts.append(workspaceLayout)
+            }
+        }
+        if unplacedLayouts.count != waiting.count { app?.scheduleSave() }
+    }
+
+    /// Opens the tabs of one saved workspace, agents resuming their sessions.
+    ///
+    /// - Returns: The tabs, in the saved order.
+    private func reopenTabs(of workspaceLayout: WorkspaceLayout, in path: URL) -> [TabModel] {
+        var restored: [TabModel] = []
+        for tabLayout in workspaceLayout.tabs {
+            let tab = TabModel(workspacePath: path)
+            var panes: [(PaneModel, PaneState)] = []
+            tab.tree = PaneTree.restore(tabLayout.content) { state in
+                let pane = PaneModel(kind: state.kind, directory: state.directory)
+                tab.panes[pane.id] = pane
+                panes.append((pane, state))
+                return pane.id
+            }
+            tab.focusedPaneID = tab.tree?.firstLeaf
+            tab.rename(tabLayout.title)
+            tabs.append(tab)
+            for (pane, state) in panes {
+                pane.isQuietAfterRestore = pane.kind == .claude
+                launch(pane, start: pane.kind == .claude ? state.sessionID.map { .resume(sessionID: $0) } : nil)
+            }
+            restored.append(tab)
+        }
+        return restored
     }
 }

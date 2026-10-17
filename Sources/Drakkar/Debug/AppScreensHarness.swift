@@ -5,6 +5,7 @@ import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
 import Foundation
+import os
 
 /// Welcome, the first run and Settings in the states the boards draw, for comparing screenshots.
 ///
@@ -23,9 +24,11 @@ import Foundation
 /// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
-/// Ruby's command). Projects come from `~/Projects`; nothing of the real support folder is read or written.
+/// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
+/// real support folder or projects is read or written.
 @MainActor
 final class AppScreensHarness {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private let state: String
     private let folder: AppSupportFolder
     private let store: AppStore
@@ -193,8 +196,13 @@ final class AppScreensHarness {
     private func prepareSettings() async {
         let projects = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects")
         if state == "settings-git" {
+            // Throwaway repositories under the real names: opened projects get Drakkar's sweeps of
+            // agents' copies and branches, which must not reach the user's own repositories.
+            let demo = folder.url.appending(path: "Projects", directoryHint: .isDirectory)
             for name in ["drakkar", "kitty"] {
-                await store.open(projects.appending(path: name, directoryHint: .isDirectory))
+                let repository = demo.appending(path: name, directoryHint: .isDirectory)
+                await Self.makeRepository(at: repository)
+                await store.open(repository)
             }
         }
         if state.hasPrefix("settings-flows") {
@@ -207,6 +215,27 @@ final class AppScreensHarness {
                 project: "drakkar",
                 tabID: UUID()
             )
+        }
+    }
+
+    /// Creates an empty repository with one commit at `folder`.
+    private static func makeRepository(at folder: URL) async {
+        let request = ProcessRequest(
+            executable: "/bin/zsh",
+            arguments: [
+                "-c",
+                "git init -q -b main && git -c user.name=Demo -c user.email=demo@drakkar.dev commit -q --allow-empty -m Start",
+            ],
+            currentDirectory: folder
+        )
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let result = try await SystemProcessRunner().run(request)
+            if result.status != 0 {
+                log.error("Demo repository: \(String(bytes: result.stderr, encoding: .utf8) ?? "", privacy: .public)")
+            }
+        } catch {
+            log.error("Demo repository: \(String(describing: error), privacy: .public)")
         }
     }
 

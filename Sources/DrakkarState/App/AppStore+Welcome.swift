@@ -64,7 +64,7 @@ extension AppStore {
     package func removeKnownProject(_ root: URL) {
         let key = PathKey.normalized(root)
         knownProjects.removeAll { PathKey.normalized($0.root) == key }
-        _ = takeSavedLayout(for: root)
+        // Its saved tabs stay: Open folder brings the project back with them.
         scheduleSave()
     }
 

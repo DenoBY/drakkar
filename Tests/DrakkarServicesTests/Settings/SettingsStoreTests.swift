@@ -38,11 +38,16 @@ struct SettingsStoreTests {
         #expect(await FileSettingsStore(file: file).load() == expected)
     }
 
-    @Test("A file that is not JSON gives the defaults")
+    @Test("A file that is not JSON gives the defaults and is moved aside before a save replaces it")
     func broken() async throws {
         let folder = try TempFolder()
         let file = try folder.write("not json", to: "settings.json")
-        #expect(await FileSettingsStore(file: file).load() == Settings())
+        let store = FileSettingsStore(file: file)
+        #expect(await store.load() == Settings())
+        let aside = folder.url.appending(path: "settings.broken.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == "not json")
+        try await store.save(Settings())
+        #expect(try String(contentsOf: aside, encoding: .utf8) == "not json")
     }
 
     @Test("Change streams start with the current settings and get every save")

@@ -176,7 +176,11 @@ final class LinkedHarness {
     /// already has `feature/login-redirect`.
     private static let script = #"""
         set -e
-        rm -rf "$DEMO"; mkdir -p "$DEMO/wt"; cd "$DEMO"
+        # Only a folder this script made, or an empty one: DRAKKAR_DEMO_ROOT may name a real repository.
+        if [ -n "$(ls -A "$DEMO" 2>/dev/null)" ] && [ ! -e "$DEMO/.drakkar-harness" ]; then
+          echo "Not a harness folder, left as is: $DEMO" >&2; exit 1
+        fi
+        rm -rf "$DEMO"; mkdir -p "$DEMO/wt"; touch "$DEMO/.drakkar-harness"; cd "$DEMO"
         printf '#!/bin/sh\nprintf "\\033[38;5;173m✻\\033[0m claude (stand-in)\\n> "\nexec cat\n' > fake-claude.sh
         chmod +x fake-claude.sh
         git init -q -b main backend; cd backend

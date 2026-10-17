@@ -653,13 +653,15 @@ package actor FileFlowStore: FlowStore {
     /// Removes the file or skill folder of line `id`, keeping its text in the history.
     private func removeLine(_ id: String, in flow: String) throws(FlowStoreError) {
         let folder = flowFolder(flow).appending(path: id, directoryHint: .isDirectory)
-        // A skill folder goes whole; only its SKILL.md is kept in the history.
+        // A skill folder goes whole: its SKILL.md is a version in the history, the folder itself
+        // is kept there too, scripts and all.
         let isFolder = isSkillFolder(folder)
         let file = isFolder ? skillFile(in: folder) : lineFile(flow: flow, line: id)
         guard let old = try? Data(contentsOf: file) else { throw .noSuchLine(flow: flow, line: id) }
         try keepInHistory(old, flow: flow, entry: id)
         if isFolder {
-            try remove(folder, key: key(flow, "\(id)/\(FlowFile.skillFileName)"))
+            try keepFolderInHistory(folder, flow: flow, entry: id)
+            ownWrites[key(flow, "\(id)/\(FlowFile.skillFileName)")] = .some(nil)
         } else {
             try remove(file, key: key(flow, FlowFile.fileName(of: id)))
         }
@@ -797,6 +799,7 @@ package actor FileFlowStore: FlowStore {
         for skill in visibleItems(in: folder) where isSkillFolder(skill) {
             guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
             try keepInHistory(old, flow: flow, entry: skill.lastPathComponent)
+            try keepFolderInHistory(skill, flow: flow, entry: skill.lastPathComponent)
         }
         do {
             try FileManager.default.removeItem(at: folder)
@@ -1053,6 +1056,33 @@ package actor FileFlowStore: FlowStore {
             try? FileManager.default.removeItem(at: old)
         }
     }
+
+    /// Moves a removed skill folder into the history of `entry`, as `.files-<stamp>`: hidden, so it
+    /// is neither a version nor counted against the limit, but its scripts and other files stay.
+    private func keepFolderInHistory(_ folder: URL, flow: String, entry: String) throws(FlowStoreError) {
+        let history = historyFolder(flow: flow, line: entry)
+        var date = now()
+        var kept = history.appending(path: ".files-\(Self.stamp(date))", directoryHint: .isDirectory)
+        while FileManager.default.fileExists(atPath: kept.path(percentEncoded: false)) {
+            date += 0.001
+            kept = history.appending(path: ".files-\(Self.stamp(date))", directoryHint: .isDirectory)
+        }
+        do {
+            try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: folder, to: kept)
+        } catch {
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+        let folders =
+            ((try? FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))) ?? [])
+            .filter { $0.hasPrefix(".files-") }.sorted()
+        for old in folders.dropLast(Self.keptFolderLimit) {
+            try? FileManager.default.removeItem(at: history.appending(path: old, directoryHint: .isDirectory))
+        }
+    }
+
+    /// Removed skill folders kept per line; each holds every file of the skill, so fewer than versions.
+    private static let keptFolderLimit = 5
 
     /// History files of one line or `flow.json`, oldest first.
     private func historyFiles(in folder: URL) -> [URL] {

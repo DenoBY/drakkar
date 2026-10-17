@@ -36,7 +36,7 @@ enum Harnesses {
         "app": { app in AppScreensHarness(terminalApp: app).shown() },
     ]
 
-    /// Shows the harness named `name`; returns false when there is no such harness.
+    /// Shows the harness named `name`; returns false when there is no such harness or it failed to open.
     static func show(_ name: String, terminalApp: TerminalApp) -> Bool {
         guard let harness = builders[name]?(terminalApp) else {
             log.error("No harness named \(name, privacy: .public)")

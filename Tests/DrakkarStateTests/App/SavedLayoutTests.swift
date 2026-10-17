@@ -1,0 +1,123 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@MainActor
+@Suite("Saved layouts")
+struct SavedLayoutTests {
+    private static func shellTab(_ title: String, in folder: URL) -> TabLayout {
+        TabLayout(title: title, content: .pane(PaneState(kind: .shell, directory: folder)))
+    }
+
+    /// A saved state with one window showing the project of `harness`, with `workspaces` tabs.
+    private static func save(_ workspaces: [WorkspaceLayout], root: URL? = nil, in harness: Harness) -> ProjectLayout {
+        let layout = ProjectLayout(root: root ?? harness.root, workspaces: workspaces)
+        harness.appState.saved.withLock {
+            $0 = AppState(windows: [WindowLayout(projects: [layout], selectedProject: layout.root)])
+        }
+        return layout
+    }
+
+    @Test("Tabs of a workspace git did not list at launch are saved as they were and open once it is listed")
+    func unlistedWorkspace() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let folder = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
+        let saved = WorkspaceLayout(path: folder, tabs: [Self.shellTab("server", in: folder)], selectedTab: 0)
+        _ = Self.save([saved], in: harness)
+        harness.worktrees.failList.withLock { $0 = true }
+        await harness.store.start(launchDirectory: nil)
+        let project = try #require(harness.store.projects.first)
+        #expect(project.tabs.isEmpty)
+        #expect(harness.store.snapshot().windows.first?.projects.first?.workspaces == [saved])
+
+        harness.worktrees.failList.withLock { $0 = false }
+        await project.refreshGit()
+        #expect(project.tabs.map(\.customTitle) == ["server"])
+        #expect(project.unplacedLayouts.isEmpty)
+    }
+
+    @Test("Tabs of a workspace git no longer lists at all are dropped, as for a workspace removed meanwhile")
+    func removedWorkspace() async throws {
+        let harness = Harness()
+        let folder = harness.root.appending(path: ".worktrees/ws-7", directoryHint: .isDirectory)
+        _ = Self.save([WorkspaceLayout(path: folder, tabs: [Self.shellTab("old", in: folder)])], in: harness)
+        await harness.store.start(launchDirectory: nil)
+        let project = try #require(harness.store.projects.first)
+        // Restored after the load's own refresh: the next one tells it is gone for good.
+        await project.refreshGit()
+        #expect(project.unplacedLayouts.isEmpty)
+        #expect(harness.store.snapshot().windows.first?.projects.first?.workspaces.isEmpty == true)
+    }
+
+    @Test("A project whose folder is missing at launch keeps its tabs for when it opens again")
+    func missingFolder() async throws {
+        let harness = Harness()
+        let gone = URL(filePath: "/Volumes/Backup/sundial/", directoryHint: .isDirectory)
+        let layout = Self.save(
+            [WorkspaceLayout(path: gone, tabs: [Self.shellTab("logs", in: gone)])],
+            root: gone,
+            in: harness
+        )
+        await harness.store.start(launchDirectory: nil)
+        #expect(harness.store.windows.isEmpty)
+        #expect(harness.store.snapshot().closedProjects == [layout])
+    }
+
+    @Test("A project closed while it still loads keeps its saved tabs and opens none")
+    func closedWhileLoading() async throws {
+        let harness = Harness()
+        let saved = WorkspaceLayout(path: harness.root, tabs: [Self.shellTab("build", in: harness.root)])
+        await harness.store.start(launchDirectory: nil)
+        harness.store.keepLayouts([ProjectLayout(root: harness.root, workspaces: [saved])])
+        harness.worktrees.beforeList.withLock { hook in
+            hook = {
+                guard let project = harness.store.projects.first else { return }
+                harness.store.closeProject(project)
+            }
+        }
+        let project = await harness.store.open(harness.root)
+        #expect(project.tabs.isEmpty)
+        #expect(harness.store.snapshot().closedProjects.first?.workspaces == [saved])
+    }
+
+    @Test("A repository check git failed leaves the project unchecked, not a plain folder, and asks again")
+    func failedRepositoryCheck() async {
+        let harness = Harness()
+        harness.git.failsRepositoryCheck.withLock { $0 = true }
+        let project = await harness.open()
+        #expect(project.repository == .unknown)
+        #expect(project.repositoryRetry != nil)
+
+        harness.git.failsRepositoryCheck.withLock { $0 = false }
+        await project.refreshRepository()
+        #expect(project.repository == .git(hasCommits: true))
+        harness.store.closeProject(project)
+        #expect(project.repositoryRetry == nil)
+    }
+
+    @Test("Quitting before the launch ends leaves the saved state as it was")
+    func quitBeforeReady() async {
+        let harness = Harness()
+        let layout = Self.save(
+            [WorkspaceLayout(path: harness.root, tabs: [Self.shellTab("a", in: harness.root)])],
+            in: harness
+        )
+        await harness.store.shutdown()
+        #expect(harness.appState.saved.withLock { $0?.windows.first?.projects } == [layout])
+    }
+
+    @Test("Remove from list keeps the project's saved tabs: Open folder brings them back")
+    func removeKeepsTabs() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.newTab(.shell)
+        harness.store.closeProject(project)
+        harness.store.removeKnownProject(harness.root)
+        #expect(harness.store.knownProjects.isEmpty)
+        let reopened = await harness.store.open(harness.root)
+        #expect(reopened.tabs.count == 1)
+    }
+}

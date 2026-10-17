@@ -35,8 +35,20 @@ private struct Fixture {
     }
 
     func historyCount(flow: String, line: String) -> Int {
+        historyItems(flow: flow, line: line).count { !$0.hasPrefix(".") }
+    }
+
+    /// The text of `path` in each removed skill folder the history of `line` keeps, oldest first.
+    func keptFolders(flow: String, line: String, file path: String) -> [String?] {
+        historyItems(flow: flow, line: line).filter { $0.hasPrefix(".files-") }.sorted().map { folder in
+            let file = temp.url.appending(path: "flow-history/\(flow)/\(line)/\(folder)/\(path)")
+            return (try? Data(contentsOf: file)).flatMap { String(bytes: $0, encoding: .utf8) }
+        }
+    }
+
+    private func historyItems(flow: String, line: String) -> [String] {
         let folder = temp.url.appending(path: "flow-history/\(flow)/\(line)", directoryHint: .isDirectory)
-        return (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).count) ?? 0
+        return (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
     }
 
     /// Tells the store that `path` inside `flows/` changed.
@@ -592,7 +604,9 @@ struct FlowStoreSkillFolderTests {
         }
     }
 
-    @Test("Deleting a skill removes its folder and keeps SKILL.md in history; a copy of the flow copies it")
+    @Test(
+        "Deleting a skill or its flow keeps SKILL.md as a version and the whole folder in history; a copy of the flow copies it"
+    )
     func deleteAndDuplicate() async throws {
         let fixture = try Fixture()
         try await fixture.store.saveLine(notes, in: "default", approvedByUser: true)
@@ -604,9 +618,11 @@ struct FlowStoreSkillFolderTests {
         try await fixture.store.deleteLine("notes", in: "default")
         #expect(!FileManager.default.fileExists(atPath: fixture.file("default/notes").path(percentEncoded: false)))
         #expect(await fixture.store.history(of: "notes", in: "default").map(\.text) == [FlowFile.serialize(notes)])
+        #expect(fixture.keptFolders(flow: "default", line: "notes", file: "template.md") == ["## Notes\n"])
 
         try await fixture.store.deleteFlow(copy)
         #expect(fixture.historyCount(flow: copy, line: "notes") == 1)
+        #expect(fixture.keptFolders(flow: copy, line: "notes", file: "template.md") == ["## Notes\n"])
     }
 
     @Test("Only a skill is saved into a skill folder, and a symlink in it is left out")

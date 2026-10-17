@@ -58,6 +58,25 @@ enum JSONFile {
         }
     }
 
+    /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an
+    /// older one, so a save does not erase what may still be fixed by hand.
+    ///
+    /// - Returns: Where the file went; `nil` when it could not be moved.
+    static func setAside(_ url: URL) -> URL? {
+        let name = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        let broken = url.deletingLastPathComponent().appending(
+            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)"
+        )
+        do {
+            try? FileManager.default.removeItem(at: broken)
+            try FileManager.default.moveItem(at: url, to: broken)
+            return broken
+        } catch {
+            return nil
+        }
+    }
+
     /// Encodes `value` for a file people may open: stable key order, readable layout.
     static func encode(_ value: some Encodable, for url: URL) throws(PersistenceError) -> Data {
         let encoder = JSONEncoder()
