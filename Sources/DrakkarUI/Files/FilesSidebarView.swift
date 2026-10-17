@@ -328,8 +328,7 @@ package final class FilesSidebarView: FlippedView {
 
     /// ⇧⌘F on a folder searches in it, as Find in folder says.
     private func isFindInFiles(_ event: NSEvent, keymap: [String: String]) -> Bool {
-        guard let command = Keymap.commands.first(where: { $0.id == "findInFiles" }) else { return false }
-        return Shortcut(event: event).map { $0 == Shortcut(Keymap.keys(of: command, in: keymap)) } ?? false
+        Keymap.command("findInFiles", isPressedBy: event, in: keymap)
     }
 
     private func perform(_ fold: TreeFoldCommand) {
@@ -437,9 +436,7 @@ package final class FilesSidebarView: FlippedView {
             self.actions.findInFiles(project, folder: row.path)
         }
         let keymap = store.project?.app?.settings.keymap ?? [:]
-        let findKeys = Keymap.commands.first { $0.id == "findInFiles" }.flatMap {
-            Shortcut(Keymap.keys(of: $0, in: keymap))?.text
-        }
+        let findKeys = Keymap.keys(ofCommand: "findInFiles", in: keymap)
         var entries: [MenuEntry] = [
             .item(MenuItem("New file…", icon: .newFile, hint: "A name field appears in \(row.path)/", action: newFile)),
             .item(

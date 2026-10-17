@@ -174,12 +174,16 @@ package struct Shortcut: Sendable, Hashable {
     /// Whether this press triggers `shortcut` as a menu item would.
     ///
     /// `⌘}` is pressed as ⇧⌘], whose Shift only types the `}`. A letter keeps its Shift apart:
-    /// ⇧⌘F is not ⌘F.
+    /// ⇧⌘F is not ⌘F, and so does a named key, whose Shift types nothing: ⇧⌘← is not ⌘←.
     package func presses(_ shortcut: Shortcut) -> Bool {
         if self == shortcut { return true }
-        guard modifiers.contains(.shift), key.count == 1, key.uppercased() == key.lowercased() else { return false }
+        guard modifiers.contains(.shift), key.count == 1, key.uppercased() == key.lowercased(),
+            !Self.namedKeySet.contains(key)
+        else { return false }
         return Shortcut(modifiers: modifiers.subtracting(.shift), key: key) == shortcut
     }
+
+    private static let namedKeySet = Set(namedKeys.values)
 
     /// This press as other layouts or keys report it: `+` shares the `=` key and needs Shift on many
     /// layouts, so ⌘= and ⇧⌘= also press ⌘+, as they do for a menu's ⌘+.
@@ -406,7 +410,7 @@ package enum Keymap {
     /// clashes with a shortcut placed before it, or with a fixed key of the window's menu, is dropped.
     /// Replace in Settings › Keymap clears the other command, so this settles only keymaps saved
     /// before it or edited by hand.
-    package static func shortcuts(in keymap: [String: String], fixed: [FixedKey] = []) -> [String: Shortcut] {
+    package static func shortcuts(in keymap: [String: String], fixed: [FixedKey]) -> [String: Shortcut] {
         var placed: [(command: KeyCommand, shortcut: Shortcut)] = []
         let ordered = commands.filter { keymap[$0.id] != nil } + commands.filter { keymap[$0.id] == nil }
         for command in ordered {
@@ -418,46 +422,73 @@ package enum Keymap {
         return Dictionary(uniqueKeysWithValues: placed.map { ($0.command.id, $0.shortcut) })
     }
 
-    /// The shortcut of `command` as the user set it, `nil` when it has none.
-    package static func shortcut(of command: KeyCommand, in keymap: [String: String]) -> Shortcut? {
-        shortcuts(in: keymap)[command.id]
+    /// The fixed keys of the app's main menu, which ``apply(_:to:)`` settles the keymap against.
+    package static var menuFixedKeys: [FixedKey] {
+        fixedKeys(in: NSApp?.mainMenu)
     }
 
-    /// The shortcut of `command` as a row shows it, as `⇧⌘K`; empty when it has none.
-    package static func keys(of command: KeyCommand, in keymap: [String: String]) -> String {
-        shortcut(of: command, in: keymap)?.text ?? ""
+    /// The shortcut of `command` once clashes are settled, as the menu has it; `nil` when it has none.
+    ///
+    /// `fixed` is the app menu's fixed keys unless given, as ``apply(_:to:)`` settles with, so a
+    /// window command whose saved key is one of them is not pressed by it here either.
+    package static func shortcut(
+        of command: KeyCommand,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> Shortcut? {
+        shortcuts(in: keymap, fixed: fixed)[command.id]
+    }
+
+    /// The shortcut of `command` as a row shows it, as `⇧⌘K`; `nil` when it has none.
+    package static func keys(
+        of command: KeyCommand,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> String? {
+        shortcut(of: command, in: keymap, fixed: fixed)?.text
     }
 
     /// The shortcut of the app menu command `id` as a menu row shows it, as `⌃⌘T`.
-    package static func keys(ofCommand id: String, in keymap: [String: String]) -> String? {
+    package static func keys(
+        ofCommand id: String,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> String? {
         guard let command = commands.first(where: { $0.id == id }) else { return nil }
-        return shortcut(of: command, in: keymap)?.text
+        return keys(of: command, in: keymap, fixed: fixed)
     }
 
-    /// The shortcut of a tree command as its menu item shows it, as `⌘C`; empty when it has none.
-    package static func keys(of command: TreeCommand, in keymap: [String: String]) -> String {
-        keys(of: command.command, in: keymap)
+    /// The shortcut of a tree command as its menu item shows it, as `⌘C`; `nil` when it has none.
+    package static func keys(of command: TreeCommand, in keymap: [String: String]) -> String? {
+        keys(of: command.command, in: keymap, fixed: [])
     }
 
-    /// Whether `event` presses the shortcut of the app menu command `id`, as the user set it.
-    package static func command(_ id: String, isPressedBy event: NSEvent, in keymap: [String: String]) -> Bool {
+    /// Whether `event` presses the shortcut of the app menu command `id`, once clashes are settled.
+    package static func command(
+        _ id: String,
+        isPressedBy event: NSEvent,
+        in keymap: [String: String],
+        fixed: [FixedKey] = menuFixedKeys
+    ) -> Bool {
         guard let command = commands.first(where: { $0.id == id }), let pressed = Shortcut(event: event),
-            let shortcut = shortcut(of: command, in: keymap)
+            let shortcut = shortcut(of: command, in: keymap, fixed: fixed)
         else { return false }
         return pressed.presses(shortcut)
     }
 
     /// The tree command whose shortcut `event` presses.
+    ///
+    /// The window menu's fixed keys do not settle a tree's shortcuts, so neither lookup reads them.
     package static func treeCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeCommand? {
         guard let pressed = Shortcut(event: event) else { return nil }
-        let shortcuts = shortcuts(in: keymap)
+        let shortcuts = shortcuts(in: keymap, fixed: [])
         return TreeCommand.allCases.first { shortcuts[$0.rawValue] == pressed }
     }
 
     /// The fold command whose shortcut `event` presses.
     package static func foldCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeFoldCommand? {
         guard let pressed = Shortcut(event: event)?.equivalents else { return nil }
-        let shortcuts = shortcuts(in: keymap)
+        let shortcuts = shortcuts(in: keymap, fixed: [])
         return TreeFoldCommand.allCases.first { command in
             shortcuts[command.rawValue].map(pressed.contains) ?? false
         }
@@ -510,11 +541,13 @@ package enum Keymap {
     }
 
     /// The keys of the menu's items that are not Keymap commands, as Edit › Copy's ⌘C.
+    ///
+    /// An item that needs fn, as the Window menu's Fill fn⌃F, is left out: ⌃F does not press it.
     package static func fixedKeys(in menu: NSMenu?) -> [FixedKey] {
         let selectors = Set(commands.map(\.selector))
         return items(of: menu).compactMap { item in
             guard let action = item.action, !selectors.contains(NSStringFromSelector(action)),
-                let shortcut = Shortcut(menuItem: item)
+                !item.keyEquivalentModifierMask.contains(.function), let shortcut = Shortcut(menuItem: item)
             else { return nil }
             return FixedKey(name: item.title, shortcut: shortcut)
         }

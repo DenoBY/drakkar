@@ -55,10 +55,12 @@ package final class SettingsModel {
     package var openMenu: String?
     /// The command waiting for its new shortcut.
     package var recording: String? {
-        didSet { keyConflict = nil }
+        get { keyRecording.command }
+        set { keyRecording.command = newValue }
     }
     /// The taken shortcut the recording row shows, with Replace.
-    private(set) var keyConflict: KeyConflict?
+    var keyConflict: KeyConflict? { keyRecording.conflict }
+    private var keyRecording = KeyRecording()
     /// Where `claude` is, once looked up.
     private(set) var claude: ClaudeCheck?
     /// The command of the user's own `statusLine` in Claude Code's settings: `nil` until looked up,
@@ -305,51 +307,113 @@ package final class SettingsModel {
 
     /// Each command's shortcut as the app menu has it, by command id.
     var keyShortcuts: [String: Shortcut] {
-        Keymap.shortcuts(in: settings.keymap, fixed: fixedKeys)
-    }
-
-    /// The keys of the app menu that Keymap does not change; the trees' commands may reuse them.
-    private var fixedKeys: [FixedKey] {
-        Keymap.fixedKeys(in: NSApp?.mainMenu)
+        Keymap.shortcuts(in: settings.keymap, fixed: Keymap.menuFixedKeys)
     }
 
     /// Handles a key pressed while the row of `command` is recording.
     func record(_ key: RecordedKey, for command: KeyCommand) {
+        save(keyRecording.record(key, for: command, in: settings.keymap, fixed: Keymap.menuFixedKeys))
+    }
+
+    /// Replace: the command being recorded takes the shortcut, and the command that has it is left without one.
+    func replace() {
+        save(keyRecording.replace(in: settings.keymap, fixed: Keymap.menuFixedKeys))
+    }
+
+    /// Reset to default of a command left without a shortcut.
+    func resetToDefault(_ command: KeyCommand) {
+        save(keyRecording.resetToDefault(command, in: settings.keymap, fixed: Keymap.menuFixedKeys))
+    }
+
+    private func save(_ keymap: [String: String]?) {
+        guard let keymap else { return }
+        update { $0.keymap = keymap }
+    }
+}
+
+/// The Keymap row waiting for new keys and the taken shortcut it shows: what a press there saves.
+struct KeyRecording: Equatable {
+    /// The id of the command whose row is recording.
+    var command: String? {
+        didSet { conflict = nil }
+    }
+    /// The taken shortcut the row shows, with Replace when another command has it.
+    private(set) var conflict: KeyConflict?
+
+    /// Handles a key pressed while the row of `command` is recording.
+    ///
+    /// - Parameters:
+    ///   - key: The key pressed.
+    ///   - command: The command of the row.
+    ///   - keymap: The user's keymap.
+    ///   - fixed: The fixed keys of the window's menu.
+    /// - Returns: The keymap to save, `nil` when the press saves nothing.
+    mutating func record(
+        _ key: RecordedKey,
+        for command: KeyCommand,
+        in keymap: [String: String],
+        fixed: [FixedKey]
+    ) -> [String: String]? {
         switch key {
-        case .cancel: recording = nil
-        case .confirm: replace()
-        case .shortcut(let shortcut): offer(shortcut, to: command)
+        case .cancel:
+            self.command = nil
+            return nil
+        case .confirm: return replace(in: keymap, fixed: fixed)
+        case .shortcut(let shortcut): return offer(shortcut, to: command, in: keymap, fixed: fixed)
         }
     }
 
     /// Gives `command` the shortcut when it is free; otherwise its row names what uses it and waits
     /// for Replace, Esc or other keys.
-    func offer(_ shortcut: Shortcut, to command: KeyCommand) {
-        guard let owner = Keymap.owner(of: shortcut, for: command, in: settings.keymap, fixed: fixedKeys) else {
-            save(shortcut, to: command, takingFrom: nil)
-            return
+    ///
+    /// - Returns: The keymap to save, `nil` while the shortcut is taken.
+    mutating func offer(
+        _ shortcut: Shortcut,
+        to command: KeyCommand,
+        in keymap: [String: String],
+        fixed: [FixedKey]
+    ) -> [String: String]? {
+        guard let owner = Keymap.owner(of: shortcut, for: command, in: keymap, fixed: fixed) else {
+            self.command = nil
+            return Keymap.assigning(shortcut, to: command, in: keymap)
         }
-        if recording != command.id { recording = command.id }
-        keyConflict = KeyConflict(shortcut: shortcut, owner: owner)
+        if self.command != command.id { self.command = command.id }
+        conflict = KeyConflict(shortcut: shortcut, owner: owner)
+        return nil
     }
 
-    /// Replace: the command being recorded takes the shortcut, and the command that had it is left without one.
-    func replace() {
-        guard let conflict = keyConflict, case .command(let owner) = conflict.owner,
-            let command = Keymap.commands.first(where: { $0.id == recording })
-        else { return }
-        save(conflict.shortcut, to: command, takingFrom: owner)
+    /// Replace: the command being recorded takes the shortcut from what has it now.
+    ///
+    /// The settings may have changed on disk since the row named the owner, so it is asked again: a
+    /// shortcut that is free now is just saved, and one a fixed key has now cannot be taken.
+    ///
+    /// - Returns: The keymap to save, `nil` when there is nothing to replace.
+    mutating func replace(in keymap: [String: String], fixed: [FixedKey]) -> [String: String]? {
+        guard let shortcut = conflict?.shortcut, let command = Keymap.commands.first(where: { $0.id == self.command })
+        else { return nil }
+        switch Keymap.owner(of: shortcut, for: command, in: keymap, fixed: fixed) {
+        case .fixed(let name):
+            conflict = KeyConflict(shortcut: shortcut, owner: .fixed(name))
+            return nil
+        case .command(let owner):
+            self.command = nil
+            return Keymap.assigning(shortcut, to: command, in: keymap, takingFrom: owner)
+        case nil:
+            self.command = nil
+            return Keymap.assigning(shortcut, to: command, in: keymap)
+        }
     }
 
-    /// Reset to default of a command left without a shortcut.
-    func resetToDefault(_ command: KeyCommand) {
-        guard let shortcut = Shortcut(command.defaultKeys) else { return }
-        offer(shortcut, to: command)
-    }
-
-    private func save(_ shortcut: Shortcut, to command: KeyCommand, takingFrom owner: KeyCommand?) {
-        recording = nil
-        update { $0.keymap = Keymap.assigning(shortcut, to: command, in: $0.keymap, takingFrom: owner) }
+    /// Reset to default of a command left without a shortcut: its default is offered as if pressed.
+    ///
+    /// - Returns: The keymap to save, `nil` while the default is taken.
+    mutating func resetToDefault(
+        _ command: KeyCommand,
+        in keymap: [String: String],
+        fixed: [FixedKey]
+    ) -> [String: String]? {
+        guard let shortcut = Shortcut(command.defaultKeys) else { return nil }
+        return offer(shortcut, to: command, in: keymap, fixed: fixed)
     }
 }
 

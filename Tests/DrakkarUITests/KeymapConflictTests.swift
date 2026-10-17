@@ -24,7 +24,7 @@ struct KeymapConflictTests {
 
     @Test("The default shortcuts do not clash within a scope")
     func defaultsDoNotClash() {
-        let shortcuts = Keymap.shortcuts(in: [:])
+        let shortcuts = Keymap.shortcuts(in: [:], fixed: [])
         #expect(shortcuts.count == Keymap.commands.count)
         for command in Keymap.commands {
             let clashing = Keymap.commands.filter { other in
@@ -64,9 +64,10 @@ struct KeymapConflictTests {
         let commit = try command("commit")
         let replaced = Keymap.assigning(try shortcut("⌘K"), to: push, in: [:], takingFrom: commit)
         #expect(replaced == ["push": "⌘K", "commit": ""])
-        #expect(Keymap.keys(of: commit, in: replaced) == "")
-        #expect(Keymap.keys(of: push, in: replaced) == "⌘K")
-        #expect(Keymap.keys(ofCommand: "commit", in: replaced) == nil)
+        #expect(Keymap.keys(of: commit, in: replaced, fixed: []) == nil)
+        #expect(Keymap.keys(of: push, in: replaced, fixed: []) == "⌘K")
+        #expect(Keymap.keys(ofCommand: "commit", in: replaced, fixed: []) == nil)
+        #expect(Keymap.keys(of: .copyPath, in: ["treeCopyPath": ""]) == nil)
         // Its default is taken now: Reset to default asks again.
         #expect(Keymap.owner(of: try shortcut("⌘K"), for: commit, in: replaced, fixed: []) == .command(push))
         let back = Keymap.assigning(try shortcut("⇧⌘K"), to: push, in: replaced)
@@ -76,11 +77,11 @@ struct KeymapConflictTests {
 
     @Test("A keymap saved with one shortcut twice keeps the user's own and drops the default")
     func settlesOldKeymaps() throws {
-        let shortcuts = Keymap.shortcuts(in: ["push": "⌘K"])
+        let shortcuts = Keymap.shortcuts(in: ["push": "⌘K"], fixed: [])
         #expect(shortcuts["push"] == Shortcut("⌘K"))
         #expect(shortcuts["commit"] == nil)
         // Two of the user's own: the first in the list keeps it.
-        let both = Keymap.shortcuts(in: ["push": "⌘J", "update": "⌘J"])
+        let both = Keymap.shortcuts(in: ["push": "⌘J", "update": "⌘J"], fixed: [])
         #expect(both["push"] == Shortcut("⌘J"))
         #expect(both["update"] == nil)
     }
@@ -103,6 +104,40 @@ struct KeymapConflictTests {
         #expect(Keymap.owner(of: copy, for: try command("push"), in: [:], fixed: fixed) == .fixed("Copy"))
         #expect(Keymap.owner(of: copy, for: try command("treeCopyPath"), in: [:], fixed: fixed) == nil)
         #expect(Keymap.shortcuts(in: ["push": "⇧⌘W"], fixed: fixed)["push"] == nil)
+    }
+
+    @Test("A window command whose saved key is a fixed menu key is not pressed by it, as the menu has none")
+    func fixedKeyIsNotPressed() throws {
+        let save = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: .command,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: "s",
+                charactersIgnoringModifiers: "s",
+                isARepeat: false,
+                keyCode: 1
+            )
+        )
+        let fixed = [FixedKey(name: "Save", shortcut: try shortcut("⌘S"))]
+        #expect(Keymap.command("nextTab", isPressedBy: save, in: ["nextTab": "⌘S"], fixed: []))
+        #expect(!Keymap.command("nextTab", isPressedBy: save, in: ["nextTab": "⌘S"], fixed: fixed))
+        #expect(Keymap.keys(ofCommand: "openFile", in: ["openFile": "⌘S"], fixed: fixed) == nil)
+    }
+
+    @Test("Shift keeps a named key apart, as it does a letter; it only types a symbol")
+    func shiftWithNamedKeys() throws {
+        #expect(!(try shortcut("⌘←")).clashes(with: try shortcut("⇧⌘←")))
+        #expect(!(try shortcut("⌃⌘←")).clashes(with: try shortcut("⌃⇧⌘←")))
+        #expect(!(try shortcut("⇧⌘⌫")).clashes(with: try shortcut("⌘⌫")))
+        #expect((try shortcut("⌘}")).clashes(with: try shortcut("⇧⌘}")))
+        #expect(Keymap.owner(of: try shortcut("⌘←"), for: try command("previousTab"), in: [:], fixed: []) == nil)
+        let settled = Keymap.shortcuts(in: ["previousTab": "⌘←"], fixed: [])
+        #expect(settled["previousTab"] == Shortcut("⌘←"))
+        #expect(settled["focusPaneLeft"] == Shortcut("⇧⌘←"))
     }
 
     @Test("Applying a keymap never puts one key on two menu items")
