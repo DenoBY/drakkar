@@ -147,7 +147,8 @@ struct ProjectStoreTests {
         project.answerClose(.stop, dontAskAgain: true)
         #expect(project.tab(for: workspace) == nil)
         #expect(project.note(for: workspace) == "claude · stopped")
-        #expect(await eventually { harness.settings.current.withLock { !$0.askBeforeClosingRunningPane } })
+        #expect(await eventually { harness.settings.current.withLock { !$0.askBeforeClosingWorkingAgent } })
+        #expect(harness.settings.current.withLock { $0.askBeforeClosingRunningPane })
     }
 
     @Test("Close other tabs closes idle ones at once and asks about the busy ones")
@@ -254,9 +255,9 @@ struct ProjectStoreTests {
         let right = project.split(.sideBySide, kind: .shell)
         let below = project.split(.stacked, kind: .shell)
         #expect(tab.orderedPanes.map(\.id) == [first.id, right?.id, below?.id].compactMap(\.self))
-        project.requestCloseFocusedPane()
-        project.requestCloseFocusedPane()
-        project.requestCloseFocusedPane()
+        project.requestCloseFocusedPane(.prompt)
+        project.requestCloseFocusedPane(.prompt)
+        project.requestCloseFocusedPane(.prompt)
         #expect(project.tabs.isEmpty)
         #expect(project.activeTabID == nil)
     }

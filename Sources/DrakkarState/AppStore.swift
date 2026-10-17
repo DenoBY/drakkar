@@ -441,8 +441,16 @@ package final class AppStore {
         }
     }
 
-    /// Busy tabs close without asking from now on ("Don't ask again").
-    func stopAskingBeforeClose() {
+    /// Tabs with a working agent close without asking from now on ("Don't ask again" in Close ✻ name?).
+    func stopAskingBeforeClosingTab() {
+        var updated = settings
+        updated.askBeforeClosingWorkingAgent = false
+        Task { await saveSettings(updated) }
+    }
+
+    /// ⌘W closes a pane with a running program without asking from now on ("Don't ask again" in
+    /// Close the pane?).
+    func stopAskingBeforeClosingPane() {
         var updated = settings
         updated.askBeforeClosingRunningPane = false
         Task { await saveSettings(updated) }

@@ -414,6 +414,15 @@ final class FakeOccupancy: WorktreeOccupancy, Sendable {
     }
 }
 
+/// The arguments of made-up processes, by pid; an unknown pid reads as gone.
+final class FakeCommandLines: ProcessCommandLines, Sendable {
+    let arguments = Mutex<[Int32: [String]]>([:])
+
+    func arguments(of pid: Int32) -> [String]? {
+        arguments.withLock { $0[pid] }
+    }
+}
+
 /// Records the gitdirs of the worktree entries Forget drops; `failure` makes the next drop throw.
 final class FakeEntryDropper: Sendable {
     let dropped = Mutex<[URL]>([])
@@ -536,6 +545,7 @@ struct Harness {
     let worktrees: FakeWorktrees
     let inventory: FakeInventory
     let occupancy = FakeOccupancy()
+    let commandLines = FakeCommandLines()
     let entries = FakeEntryDropper()
     let locator = FakeLocator()
     let notifier = FakeNotifier()
@@ -590,7 +600,8 @@ struct Harness {
                 dropWorktreeEntry: { try entries.drop($0) },
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
-                flowCommands: flowCommands
+                flowCommands: flowCommands,
+                commandLines: commandLines
             )
         )
     }

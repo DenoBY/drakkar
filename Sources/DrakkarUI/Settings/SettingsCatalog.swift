@@ -35,7 +35,7 @@ struct SettingsEntry: Hashable {
 /// A page draws such a row by its key, with the label from
 /// ``SettingsCatalog``, so a new row cannot miss the search.
 enum SettingsKey: String, CaseIterable {
-    case start, quit, pane, sleep, updates
+    case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
     case claude, statusLine, statusLineShow, notifyWait, notifyDone, dock
@@ -73,7 +73,15 @@ enum SettingsKey: String, CaseIterable {
                 "CLOSING",
                 "Close pane",
                 "Ask before ⌘W closes a pane with a running program",
-                words: ["confirm", "split"]
+                words: ["confirm", "split", "shell"]
+            )
+        case .tab:
+            row(
+                .general,
+                "CLOSING",
+                "Close tab",
+                "Ask before closing a tab with a working agent",
+                words: ["confirm", "Keep running in the background", "claude", "stop"]
             )
         case .sleep:
             row(

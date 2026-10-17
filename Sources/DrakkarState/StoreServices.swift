@@ -45,6 +45,8 @@ package struct StoreServices: Sendable {
     package var flowImports: (any FlowPluginImports)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
+    /// Reads the command line of the program running in a pane, for "Close the pane?".
+    package var commandLines: any ProcessCommandLines
 
     package init(
         git: any GitClient,
@@ -69,7 +71,8 @@ package struct StoreServices: Sendable {
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner()
+        flowCommands: any ProcessRunner = SystemProcessRunner(),
+        commandLines: any ProcessCommandLines = SystemProcessCommandLines()
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -95,6 +98,7 @@ package struct StoreServices: Sendable {
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
         self.flowCommands = flowCommands
+        self.commandLines = commandLines
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
@@ -321,6 +325,23 @@ package struct CloseRequest: Sendable, Hashable {
     package var forgetting: URL?
 }
 
+/// What "Close the pane?" asks about: a shell pane with a program running in front of the shell.
+package struct PaneCloseRequest: Sendable, Hashable {
+    package var tabID: UUID
+    package var paneID: UUID
+    /// The program's command line without its folder, such as `nvim src/main.py`; `nil` when it
+    /// could not be read.
+    package var program: String?
+}
+
+/// What runs in a pane's terminal when ⌘W is pressed, as the terminal tells it.
+package enum PaneForeground: Sendable, Hashable {
+    /// The shell waits at its prompt, or nothing runs any more: closing interrupts nothing.
+    case prompt
+    /// A program runs in front of the shell; its pid when the terminal knows it.
+    case program(pid: Int32?)
+}
+
 /// The user's answer in the close dialog.
 package enum CloseAnswer: Sendable, Hashable {
     /// Close the tab; the agent goes on and the sidebar keeps its row.
@@ -333,6 +354,8 @@ package enum CloseAnswer: Sendable, Hashable {
 /// A dialog the project window shows.
 package enum ProjectDialog: Sendable, Hashable {
     case close(CloseRequest)
+    /// "Close the pane?": a program runs in it, and closing stops it.
+    case closePane(PaneCloseRequest)
     /// New workspace in a repository without commits: commit first.
     case firstCommit(agent: AgentKind, request: NewWorkspaceRequest)
 }

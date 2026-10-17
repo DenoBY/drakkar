@@ -551,7 +551,7 @@ extension ProjectStore {
     /// Forgets a missing copy, asking first with the close dialog when one of its tabs is busy.
     package func requestForget(_ copy: WorkspaceModel) {
         let busy = tabs.filter { $0.workspacePath == copy.path && $0.isBusy }
-        guard !busy.isEmpty, app?.settings.askBeforeClosingRunningPane ?? true else {
+        guard !busy.isEmpty, app?.settings.askBeforeClosingWorkingAgent ?? true else {
             forgetMissing(copy)
             return
         }

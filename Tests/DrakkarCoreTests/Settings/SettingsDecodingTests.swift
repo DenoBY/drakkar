@@ -95,6 +95,29 @@ struct SettingsDecodingTests {
         #expect(trimmed.branchTypes == ["feature", "fix"])
     }
 
+    @Test("Close tab starts from the one closing switch of older files, then is read on its own")
+    func closeTabFromOldSwitch() throws {
+        let off = try decode(#"{"askBeforeClosingRunningPane": false}"#)
+        #expect(!off.askBeforeClosingRunningPane)
+        #expect(!off.askBeforeClosingWorkingAgent)
+        let on = try decode(#"{"askBeforeClosingRunningPane": true}"#)
+        #expect(on.askBeforeClosingRunningPane && on.askBeforeClosingWorkingAgent)
+        let none = try decode("{}")
+        #expect(none.askBeforeClosingRunningPane && none.askBeforeClosingWorkingAgent)
+        let apart = try decode(#"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": true}"#)
+        #expect(!apart.askBeforeClosingRunningPane)
+        #expect(apart.askBeforeClosingWorkingAgent)
+        let broken = try decode(#"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": "yes"}"#)
+        #expect(!broken.askBeforeClosingWorkingAgent)
+
+        var settings = Settings()
+        settings.askBeforeClosingWorkingAgent = false
+        let data = try JSONEncoder().encode(settings)
+        let saved = try JSONDecoder().decode(Settings.self, from: data)
+        #expect(saved.askBeforeClosingRunningPane)
+        #expect(!saved.askBeforeClosingWorkingAgent)
+    }
+
     @Test("Data that is not an object fails")
     func notAnObject() {
         #expect(throws: DecodingError.self) { try decode("[1, 2]") }

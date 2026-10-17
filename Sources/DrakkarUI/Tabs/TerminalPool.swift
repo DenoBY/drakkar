@@ -88,6 +88,14 @@ package final class TerminalPool {
         terminals[paneID]?.view
     }
 
+    /// Returns what runs in the terminal of the focused pane, for ⌘W to ask before it stops a program.
+    package func foregroundOfFocusedPane(in project: ProjectStore) -> PaneForeground {
+        guard let pane = project.activeTab?.focusedPane, let view = existingTerminal(for: pane.id),
+            view.needsConfirmQuit
+        else { return .prompt }
+        return .program(pid: view.foregroundProcessID)
+    }
+
     private func prune() {
         let alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
         for (id, entry) in terminals where !alive.contains(id) {

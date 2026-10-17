@@ -84,6 +84,13 @@ package final class TerminalView: NSView {
         return ghostty_surface_needs_confirm_quit(surface)
     }
 
+    /// The pid of the program in front of the terminal's shell; `nil` when libghostty does not know it.
+    package var foregroundProcessID: Int32? {
+        guard let surface else { return nil }
+        let pid = ghostty_surface_foreground_pid(surface)
+        return pid > 0 && pid <= UInt64(Int32.max) ? Int32(pid) : nil
+    }
+
     /// Sends text as a paste: bracketed when the program asked for bracketed paste.
     ///
     /// - Parameters:

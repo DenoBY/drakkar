@@ -307,9 +307,17 @@ struct SettingsPageView: View {
                 switchRow(
                     .pane,
                     text: "Ask before ⌘W closes a pane with a running program",
-                    hint: "Names what runs in it. A pane at the shell prompt closes without asking.",
+                    hint: "Names the program. A pane at the shell prompt closes without asking.",
                     value: settings.askBeforeClosingRunningPane
                 ) { $0.askBeforeClosingRunningPane = $1 }
+                switchRow(
+                    .tab,
+                    text: "Ask before closing a tab with a working agent",
+                    hint:
+                        "Keep running in the background, Stop, or Cancel. "
+                        + "Off: the tab closes and its agent keeps running.",
+                    value: settings.askBeforeClosingWorkingAgent
+                ) { $0.askBeforeClosingWorkingAgent = $1 }
             }
             SettingsGroup(title: "SLEEP") {
                 switchRow(

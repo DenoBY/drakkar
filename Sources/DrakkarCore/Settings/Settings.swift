@@ -10,7 +10,11 @@ package struct Settings: Sendable, Hashable, Codable {
     // General
     package var onStart: StartBehavior = .reopen
     package var askBeforeQuitWhileWorking = true
+    /// ⌘W on a shell pane asks first while a program runs in front of the shell (Close pane).
     package var askBeforeClosingRunningPane = true
+    /// Closing a tab whose agent works or waits asks first, as does ⌘W on such an agent in a split
+    /// (Close tab).
+    package var askBeforeClosingWorkingAgent = true
     package var checkForUpdates = true
     /// Pauses idle system sleep while an agent is working; the display can still turn off.
     package var keepAwakeWhileWorking = true

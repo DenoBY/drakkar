@@ -10,7 +10,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
-/// main, close, ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
+/// main, close, closepane (Close the pane? over a shell running `npm run dev`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
@@ -225,6 +225,11 @@ final class WindowHarness {
         }
         if state == "tabdrag" {
             await dragTab(project)
+            return
+        }
+        if state == "closepane" {
+            project.newTab(.shell)
+            project.requestCloseFocusedPane(.program(pid: 1))
             return
         }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
@@ -624,7 +629,8 @@ private final class DemoServices: Sendable {
             files: SystemFileProbe(),
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
             inventory: worktrees,
-            occupancy: DemoOccupancy()
+            occupancy: DemoOccupancy(),
+            commandLines: DemoCommandLines()
         )
     }
 
@@ -1091,4 +1097,9 @@ private struct DemoWatcher: FileWatcher {
     func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
         AsyncThrowingStream { _ in }
     }
+}
+
+/// Every demo process runs `npm run dev`, as on the board of Close the pane?.
+nonisolated private struct DemoCommandLines: ProcessCommandLines {
+    func arguments(of pid: Int32) -> [String]? { ["/usr/local/bin/npm", "run", "dev"] }
 }
