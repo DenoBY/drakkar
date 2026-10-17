@@ -36,8 +36,8 @@ package final class GitFeature {
         hooks.checkoutRevision = { [weak self] project in
             Task { await self?.showCheckout(project) }
         }
-        hooks.branchActions = { [weak self] project, ref in
-            self?.showBranchActions(project, ref: ref)
+        hooks.branchActions = { [weak self] project, ref, placement in
+            self?.showBranchActions(project, ref: ref, placement: placement)
         }
         hooks.gitLogPanel = { [weak self] project in
             guard let self else { return NSView() }
@@ -407,8 +407,9 @@ package final class GitFeature {
     /// The `›` menu of a branch row in the branch menu: Checkout…, New branch from it, Show in Git log.
     ///
     /// Checkout… opens Checkout tag or revision with the branch highlighted, so the note on what
-    /// happens and the Checkout button come first.
-    func showBranchActions(_ project: ProjectStore, ref: BranchRef) {
+    /// happens and the Checkout button come first. `placement` is beside the branch row when ↵ picked
+    /// it, at the pointer for a click.
+    func showBranchActions(_ project: ProjectStore, ref: BranchRef, placement: PopupMenu.Placement) {
         guard let window = window(for: project) else { return }
         let hint = "Switch your main checkout to \(ref.name)"
         var checkout = MenuItem("Checkout…", icon: .branch, hint: hint) { [weak self, weak project] in
@@ -431,7 +432,7 @@ package final class GitFeature {
             .item(Self.favouriteItem(project, ref: ref)),
         ]
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+        menu.show(in: window, anchor: nil, placement: placement)
     }
 
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.

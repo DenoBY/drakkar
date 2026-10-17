@@ -124,6 +124,9 @@ package struct MenuItem {
     package var commandKey: Character?
     /// Runs after the menu closed.
     package var action: (() -> Void)?
+    /// Runs after the menu closed in place of ``action``, for an item that opens another menu: it gets
+    /// where that menu goes, beside the row when the keyboard picked it, at the pointer for a click.
+    package var menuAction: ((PopupMenu.Placement) -> Void)?
     /// Makes a menu that opens beside the item, to its left, instead of running ``action``; this menu
     /// stays open with the item highlighted, and a pick in the submenu closes both.
     ///
@@ -203,13 +206,15 @@ package struct MenuKeyHints {
 /// and Return picks it.
 package final class PopupMenu: Surface, OverlayMenu {
     /// Where the menu sits relative to its anchor.
-    package enum Placement {
+    package enum Placement: Equatable {
         /// Under the anchor, left edges aligned.
         case belowLeading
         /// Under the anchor, right edges aligned.
         case belowTrailing
         /// At a point, such as the mouse for a context menu.
         case at(NSPoint)
+        /// Beside a row, in window coordinates, as a submenu opens (``origin(beside:width:in:)``).
+        case beside(NSRect)
     }
 
     private var entries: [MenuEntry]
@@ -406,6 +411,8 @@ package final class PopupMenu: Surface, OverlayMenu {
             origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + MenuMetrics.anchorGap)
         case .at(let point):
             origin = host.convert(point, from: nil)
+        case .beside(let row):
+            origin = Self.origin(beside: host.convert(row, from: nil), width: menuWidth, in: host.bounds)
         }
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
         if let current = rows.firstIndex(where: { $0.item.isCurrent && $0.item.isEnabled }) {
@@ -437,6 +444,25 @@ package final class PopupMenu: Surface, OverlayMenu {
             dismissOnOutsideClick: onOutsideClick,
             focus: takesFocus ? searchField ?? self : nil
         )
+    }
+
+    /// Returns where a menu `width` wide opens beside `row`, as a submenu does: to the row's left as on
+    /// the board, to its right when the left has no room, under it when neither side has.
+    ///
+    /// - Parameters:
+    ///   - row: The row's frame in the flipped coordinates of `bounds`.
+    ///   - width: The menu's width.
+    ///   - bounds: The overlay host's bounds; ``present(in:at:height:takesFocus:onOutsideClick:)``
+    ///     keeps the menu inside them afterwards.
+    /// - Returns: The menu's top-left corner.
+    static func origin(beside row: NSRect, width: CGFloat, in bounds: NSRect) -> NSPoint {
+        let margin = DesignTokens.Space.s8
+        let top = row.minY - MenuMetrics.submenuRise
+        let left = row.minX - MenuMetrics.submenuGap - width
+        if left >= bounds.minX + margin { return NSPoint(x: left, y: top) }
+        let right = row.maxX + MenuMetrics.submenuGap
+        if right + width <= bounds.maxX - margin { return NSPoint(x: right, y: top) }
+        return NSPoint(x: row.minX, y: row.maxY + MenuMetrics.anchorGap)
     }
 
     /// Opens the submenu of the row at `index` beside it, or closes the open one: ↩ and → do.
@@ -476,9 +502,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         openSubmenu = child
         let row = host.convert(rows[index].bounds, from: rows[index])
         let height = min(child.contentHeight, host.bounds.height - DesignTokens.Space.s16 * 2)
-        // To the left as on the board; to the right when the window has no room there.
-        let left = row.minX - MenuMetrics.submenuGap - child.menuWidth
-        let x = left >= DesignTokens.Space.s8 ? left : row.maxX + MenuMetrics.submenuGap
         let outsideClick: () -> Void = { [weak self, weak child] in
             guard let self, let event = NSApp.currentEvent else {
                 child?.close()
@@ -487,7 +510,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             self.parentClicked(atWindowPoint: event.locationInWindow, type: event.type, modifiers: event.modifierFlags)
         }
         child.host = host
-        let origin = NSPoint(x: x, y: row.minY - MenuMetrics.submenuRise)
+        let origin = Self.origin(beside: row, width: child.menuWidth, in: host.bounds)
         // Typing in this menu's search goes on while the pointer opens a submenu on its way down.
         let isTyping = !byKeyboard && searchField?.currentEditor() != nil
         child.present(in: host, at: origin, height: height, takesFocus: !isTyping, onOutsideClick: outsideClick)
@@ -797,10 +820,27 @@ package final class PopupMenu: Surface, OverlayMenu {
             if byKeyboard { toggleSubmenu(submenu, at: index) } else { ensureSubmenuOpen(submenu, at: index) }
             return
         }
+        // Taken before the menu closes, while the row is still in the window.
+        let opened = item.menuAction == nil ? nil : placement(after: row, byKeyboard: byKeyboard)
         let parent = parentMenu
         close()
         parent?.close()
-        ((shifted ? item.shiftAction : nil) ?? item.action)?()
+        if let menuAction = item.menuAction, let opened {
+            menuAction(opened)
+        } else {
+            ((shifted ? item.shiftAction : nil) ?? item.action)?()
+        }
+    }
+
+    /// Where a menu that `row` opens goes: beside the row after ↵ or an access key, where the pointer
+    /// is after a click.
+    private func placement(after row: MenuRowView, byKeyboard: Bool) -> Placement? {
+        guard let window = row.window else { return nil }
+        if byKeyboard {
+            // Only the shown part: a row at the list's edge may be scrolled partly out of sight.
+            return .beside(row.convert(row.visibleRect, to: nil))
+        }
+        return .at(window.mouseLocationOutsideOfEventStream)
     }
 
     private func moveHighlight(by offset: Int) {
