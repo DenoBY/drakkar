@@ -56,32 +56,89 @@ extension CLIGitClient {
                 operation.terminalPaths.append(entry.path)
             }
         }
-        if operationCache.snapshot(of: repository, key: operation.stopKey) == nil {
-            do {
-                let snapshot = try await snapshot(unmerged: Set(operation.unmergedPaths), in: repository)
-                operationCache.setSnapshot(snapshot, of: repository, key: operation.stopKey)
-            } catch {
-                // Without it Abort names no changes since the stop; the stop itself is still shown.
-                Self.log.error("Snapshot of a stop failed: \(String(describing: error), privacy: .private)")
+        if operation.isMerge {
+            // Off the caller's path, once per stop: the refresh that found the stop does not wait for it.
+            let client = self
+            let key = operation.stopKey
+            operationCache.startSnapshot(of: repository, key: key) {
+                await client.mergeSnapshot(key: key, incoming: stopped.incoming, in: repository)
             }
         }
         return operation
     }
 
     package func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
-        guard let before = operationCache.snapshot(of: repository, key: operation.stopKey) else { return [] }
-        let now = try await snapshot(unmerged: Set(operation.unmergedPaths), in: repository)
-        let tracked = Set(before.index.keys).union(now.index.keys)
-        let skipped = before.unmerged.union(now.unmerged)
-        let changed = Set(before.index.keys).union(now.index.keys).union(before.workTree.keys).union(now.workTree.keys)
-            .filter { before.index[$0] != now.index[$0] || before.workTree[$0] != now.workTree[$0] }
-        return changed.filter { tracked.contains($0) && !skipped.contains($0) }.sorted()
+        let unmerged = Set(operation.unmergedPaths)
+        let staged = try await changedFromHead(staged: true, in: repository)
+        guard operation.isMerge else {
+            // A rebase starts from a clean tree, and `rebase --abort` resets it hard: every change from HEAD
+            // but the replayed commit's and the conflicts' was made since the stop.
+            let onDisk = try await changedFromHead(staged: false, in: repository)
+            let replayed = try await replayedFiles(in: repository)
+            return staged.union(onDisk).subtracting(unmerged).subtracting(replayed).sorted()
+        }
+        // `merge --abort` keeps unstaged edits of files the merge left alone; it loses what is staged beyond
+        // the merge's own, and later edits of the files the merge brought.
+        let brought = try await broughtFiles(of: operation, in: repository)
+        var lost = staged.subtracting(unmerged).subtracting(brought)
+        if let before = await operationCache.snapshot(of: repository, key: operation.stopKey) {
+            let now = try await snapshot(of: brought, in: repository)
+            lost.formUnion(
+                brought.subtracting(unmerged).filter {
+                    before.index[$0] != now.index[$0] || before.workTree[$0] != now.workTree[$0]
+                }
+            )
+        }
+        return lost.sorted()
     }
 
-    /// The index and the work tree as they are now.
-    private func snapshot(unmerged: Set<String>, in repository: URL) async throws -> OperationCache.Snapshot {
+    /// Tracked files whose index (`staged`) or work-tree content differs from HEAD.
+    private func changedFromHead(staged: Bool, in repository: URL) async throws -> Set<String> {
+        let arguments = ["diff", "--name-only", "-z", "--no-renames"] + (staged ? ["--cached"] : []) + ["HEAD", "--"]
+        return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
+    }
+
+    /// The files of the commit a rebase is replaying (`REBASE_HEAD`); none when it is not there.
+    private func replayedFiles(in repository: URL) async throws -> Set<String> {
+        guard let replayed = try await revision("REBASE_HEAD", in: repository) else { return [] }
+        let arguments = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", replayed]
+        return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
+    }
+
+    /// The files a stopped merge brings: changed from the merge base to `MERGE_HEAD`; read once per stop.
+    private func broughtFiles(of operation: GitOperation, in repository: URL) async throws -> Set<String> {
+        try await broughtFiles(key: operation.stopKey, incoming: operation.incomingCommit, in: repository)
+    }
+
+    private func broughtFiles(key: String, incoming: String, in repository: URL) async throws -> Set<String> {
+        if let known = operationCache.brought(of: repository, key: key) { return known }
+        guard let base = try await mergeBase("HEAD", incoming, in: repository) else { return [] }
+        let printed = try await git(
+            ["diff", "--name-only", "-z", "--no-renames", base, incoming, "--"],
+            in: repository
+        )
+        let paths = Set(GitParser.pathList(printed.stdoutText))
+        operationCache.setBrought(paths, of: repository, key: key)
+        return paths
+    }
+
+    /// The files a merge brought as they are when Drakkar first reads its stop; `nil` when that failed.
+    private func mergeSnapshot(key: String, incoming: String, in repository: URL) async -> OperationCache.Snapshot? {
+        do {
+            let brought = try await broughtFiles(key: key, incoming: incoming, in: repository)
+            return try await snapshot(of: brought, in: repository)
+        } catch {
+            // Without it Abort names only the staged changes since the stop.
+            Self.log.error("Snapshot of a stop failed: \(String(describing: error), privacy: .private)")
+            return nil
+        }
+    }
+
+    /// The index entries and the work-tree content of `paths` as they are now.
+    private func snapshot(of paths: Set<String>, in repository: URL) async throws -> OperationCache.Snapshot {
+        guard !paths.isEmpty else { return OperationCache.Snapshot(index: [:], workTree: [:]) }
         let index = GitParser.indexEntries(try await git(GitParser.indexEntryArguments, in: repository).stdoutText)
-        let workTree = try await withWorkTreeIndex(in: repository) { environment in
+        let workTree = try await withWorkTreeIndex(in: repository, trackedOnly: true) { environment in
             GitParser.indexEntries(
                 try await git(
                     GitParser.indexEntryArguments,
@@ -93,14 +150,13 @@ extension CLIGitClient {
         }
         return OperationCache.Snapshot(
             index: Dictionary(
-                index.map { ($0.path, "\($0.mode) \($0.object) \($0.stage)") },
+                index.filter { paths.contains($0.path) }.map { ($0.path, "\($0.mode) \($0.object) \($0.stage)") },
                 uniquingKeysWith: { first, second in first + " " + second }
             ),
             workTree: Dictionary(
-                workTree.map { ($0.path, "\($0.mode) \($0.object)") },
+                workTree.filter { paths.contains($0.path) }.map { ($0.path, "\($0.mode) \($0.object)") },
                 uniquingKeysWith: { first, _ in first }
-            ),
-            unmerged: unmerged
+            )
         )
     }
 

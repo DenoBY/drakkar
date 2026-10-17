@@ -35,6 +35,11 @@ extension GitParser {
         return values
     }
 
+    /// Parses a list of paths printed with `--name-only -z`, such as `git diff --name-only -z`.
+    package static func pathList(_ output: String) -> [String] {
+        nulFields(output).filter { !$0.isEmpty }
+    }
+
     private static let simpleEscapes: [UInt8: UInt8] = [
         UInt8(ascii: "a"): 0x07, UInt8(ascii: "b"): 0x08, UInt8(ascii: "f"): 0x0C, UInt8(ascii: "n"): 0x0A,
         UInt8(ascii: "r"): 0x0D, UInt8(ascii: "t"): 0x09, UInt8(ascii: "v"): 0x0B,

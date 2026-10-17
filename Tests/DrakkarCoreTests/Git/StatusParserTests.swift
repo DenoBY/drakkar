@@ -102,7 +102,8 @@ struct StatusParserTests {
             UnmergedEntry.mergesWithMarkers(attribute: values[$0])
         }
         #expect(markers == [true, true, false, false, false, true])
-        #expect(UnmergedEntry.mergesWithMarkers(attribute: nil))
+        // A path git printed nothing for is not trusted to hold markers.
+        #expect(UnmergedEntry.mergesWithMarkers(attribute: nil) == false)
     }
 
     @Test("Repository without commits has no head")

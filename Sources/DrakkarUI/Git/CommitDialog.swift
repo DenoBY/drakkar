@@ -91,14 +91,10 @@ enum CommitDialog {
             finish(false, false)
             onResolve(path)
         }
-        body.onAbort = { [weak dialog] operation in
-            Task {
-                let changes = await store.changesSinceStop(operation)
-                // Re-check after await: the window may have closed meanwhile.
-                guard let window = dialog?.window else { return }
-                OperationAbortQuestion.ask(operation, changes: changes, in: window) {
-                    Task { await store.abortOperation(operation) }
-                }
+        body.onAbort = { [weak dialog] operation, changes in
+            guard let window = dialog?.window else { return }
+            OperationAbortQuestion.ask(operation, changes: changes, in: window) {
+                Task { await store.abortOperation(operation) }
             }
         }
         commit.onPress = { run(false) }
@@ -178,8 +174,10 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     var onRender: (() -> Void)?
     /// Runs with a conflicted file whose Resolve… was clicked.
     var onResolve: ((String) -> Void)?
-    /// Runs when the bar's Abort is clicked, to ask first.
-    var onAbort: ((GitOperation) -> Void)?
+    /// Runs when the bar's Abort is clicked, to ask first, with the files changed since the stop.
+    var onAbort: ((GitOperation, Int) -> Void)?
+    /// True while Abort counts the changes since the stop: the bar's buttons wait.
+    private var isCountingChanges = false
     private let store: CommitStore
     private let operationBar = OperationBar()
     private let split = Surface()
@@ -256,10 +254,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         [noteDot, note, error].forEach(addSubview)
         addSubview(operationBar)
-        operationBar.onAbort = { [weak self] in
-            guard let self, let operation = store.operation else { return }
-            onAbort?(operation)
-        }
+        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk() }
         operationBar.onContinue = { [weak store] in
             guard let store, let operation = store.operation else { return }
             Task { await store.continueOperation(operation) }
@@ -269,6 +264,22 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     }
 
     private var listEdgeView: Surface?
+
+    /// Counts what Abort loses besides the resolutions, with the bar's buttons grey, then asks.
+    private func countChangesThenAsk() {
+        guard let operation = store.operation, !isCountingChanges else { return }
+        isCountingChanges = true
+        render()
+        Task { [weak self] in
+            guard let store = self?.store else { return }
+            let changes = await store.changesSinceStop(operation)
+            // Re-check after await: the window may have closed meanwhile.
+            guard let self else { return }
+            isCountingChanges = false
+            render()
+            onAbort?(operation, changes)
+        }
+    }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -337,7 +348,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             selected: store.selectedPath,
             conflicted: store.resolveHints
         )
-        if let operation = store.operation { operationBar.show(operation, isBusy: store.phase != .ready) }
+        if let operation = store.operation {
+            operationBar.show(operation, isBusy: store.phase != .ready || isCountingChanges)
+        }
         operationBar.isHidden = store.operation == nil
         if let file = store.selected {
             let folder = file.folder.isEmpty ? "" : file.folder + "/"

@@ -132,9 +132,10 @@ package struct UnmergedEntry: Sendable, Hashable {
     /// merge it line by line with conflict markers: unspecified, set, or the `text` driver.
     ///
     /// `unset` (`-merge`, `binary`), the `binary` driver or a driver of the user's own leave one side
-    /// in the file without markers, so the file cannot show whether it was resolved.
+    /// in the file without markers, so the file cannot show whether it was resolved; so does a path git
+    /// printed no value for (`nil`), which is not trusted either.
     package static func mergesWithMarkers(attribute value: String?) -> Bool {
-        guard let value else { return true }
+        guard let value else { return false }
         return ["unspecified", "set", "text"].contains(value)
     }
 

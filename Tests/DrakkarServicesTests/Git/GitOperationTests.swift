@@ -162,22 +162,38 @@ struct GitOperationTests {
         #expect(repo.read("one.txt") == "1\n")
     }
 
-    @Test("Abort counts an auto-merged file edited again since a merge stopped")
-    func changesSinceMergeStop() async throws {
-        let repo = try await forked()
-        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
-        let operation = try #require(try await git.operationInProgress(in: repo.url))
-        try repo.write("c.txt", "edited after the merge brought it\n")
-        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["c.txt"])
+    @Test("A rebase's changes since the stop do not depend on when the stop was first read")
+    func changesSinceRebaseStopFreshClient() async throws {
+        let repo = try await rebasing()
+        try repo.write("one.txt", "edited before Drakkar looked\n")
+        // A client that never read the stop, as after a restart of Drakkar.
+        let fresh = CLIGitClient(runner: TempRepository.runner)
+        let operation = try #require(try await fresh.operationInProgress(in: repo.url))
+        #expect(try await fresh.changesSinceStop(operation, in: repo.url) == ["one.txt"])
     }
 
-    @Test("A stop never read has no changes to name")
-    func changesOfUnreadStop() async throws {
-        let repo = try await rebasing()
-        var other = try #require(try await git.operationInProgress(in: repo.url))
-        other.incomingCommit = "0000000000000000000000000000000000000000"
-        try repo.write("one.txt", "edited\n")
-        #expect(try await git.changesSinceStop(other, in: repo.url) == [])
+    @Test("A merge's abort loses staged changes and later edits of its files, not unstaged edits of others")
+    func changesSinceMergeStop() async throws {
+        let repo = try await forked()
+        try repo.write("untouched.txt", "base\n")
+        try repo.write("staged.txt", "base\n")
+        try await repo.commitAll("more files")
+        await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        // The snapshot of the merge's files is taken in its own task; wait for it before editing.
+        #expect(await git.operationCache.snapshot(of: repo.url, key: operation.stopKey) != nil)
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == [])
+
+        try repo.write("untouched.txt", "unstaged edit, kept by merge --abort\n")
+        try repo.write("staged.txt", "staged edit\n")
+        try await repo.git("add", "staged.txt")
+        try repo.write("c.txt", "edited after the merge brought it\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["c.txt", "staged.txt"])
+
+        // git refuses to abort over an unstaged edit of a merged file; put it back to see the rest kept.
+        try await repo.git("checkout", "--", "c.txt")
+        try await git.abort(operation, in: repo.url)
+        #expect(repo.read("untouched.txt") == "unstaged edit, kept by merge --abort\n")
     }
 
     @Test("Cached state paths are dropped once the git directory is gone")

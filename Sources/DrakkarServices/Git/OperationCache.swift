@@ -11,14 +11,13 @@ final class OperationCache: Sendable {
         var value: Value
     }
 
-    /// The index and the work tree as they were when Drakkar first read a stop.
+    /// The files a stopped merge brought, as the index and the work tree had them when Drakkar first read
+    /// the stop: a later edit of one of them is lost by an abort, an earlier one is the merge's.
     struct Snapshot: Sendable {
         /// Mode, object and stage of each index entry, by path; several stages joined.
         var index: [String: String]
-        /// Mode and object of each file of the work tree, ignored ones left out, by path.
+        /// Mode and object of each tracked file of the work tree, by path.
         var workTree: [String: String]
-        /// The files git stopped on: their resolutions are counted apart.
-        var unmerged: Set<String>
     }
 
     /// Where git keeps `rebase-merge`, `rebase-apply` and `MERGE_HEAD`.
@@ -27,7 +26,10 @@ final class OperationCache: Sendable {
     private let incomingNames = Mutex<[String: Keyed<String>]>([:])
     /// The `merge` attribute of the unmerged paths, by stop and paths.
     private let attributes = Mutex<[String: Keyed<[String: String]>]>([:])
-    private let snapshots = Mutex<[String: Keyed<Snapshot>]>([:])
+    /// The files a merge brings, by stop.
+    private let brought = Mutex<[String: Keyed<Set<String>>]>([:])
+    /// The snapshot of a merge's files, taken once per stop in its own task.
+    private let snapshots = Mutex<[String: Keyed<Task<Snapshot?, Never>>]>([:])
 
     private static func slot(_ repository: URL) -> String {
         repository.path(percentEncoded: false)
@@ -66,12 +68,27 @@ final class OperationCache: Sendable {
         attributes.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: values) }
     }
 
-    func snapshot(of repository: URL, key: String) -> Snapshot? {
-        Self.value(snapshots, repository, key)
+    func brought(of repository: URL, key: String) -> Set<String>? {
+        Self.value(brought, repository, key)
     }
 
-    func setSnapshot(_ snapshot: Snapshot, of repository: URL, key: String) {
-        snapshots.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: snapshot) }
+    func setBrought(_ paths: Set<String>, of repository: URL, key: String) {
+        brought.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: paths) }
+    }
+
+    /// Starts the snapshot of a stop with `take` unless one was started for it already.
+    func startSnapshot(of repository: URL, key: String, _ take: @escaping @Sendable () async -> Snapshot?) {
+        snapshots.withLock { snapshots in
+            let slot = Self.slot(repository)
+            guard snapshots[slot]?.key != key else { return }
+            snapshots[slot] = Keyed(key: key, value: Task { await take() })
+        }
+    }
+
+    /// The snapshot of a stop, waiting for it while it is being taken; `nil` when none was started.
+    func snapshot(of repository: URL, key: String) async -> Snapshot? {
+        guard let task = Self.value(snapshots, repository, key) else { return nil }
+        return await task.value
     }
 
     private static func value<Value>(_ store: borrowing Mutex<[String: Keyed<Value>]>, _ repository: URL, _ key: String)

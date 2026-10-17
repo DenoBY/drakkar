@@ -672,7 +672,7 @@ package struct CLIGitClient: GitClient {
     static let snapshotTimeout = Duration.seconds(60)
 
     package func worktreeTree(in repository: URL) async throws -> String {
-        try await withWorkTreeIndex(in: repository) { environment in
+        try await withWorkTreeIndex(in: repository, trackedOnly: false) { environment in
             Self.trimmed(
                 try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: environment)
             )
@@ -680,12 +680,13 @@ package struct CLIGitClient: GitClient {
     }
 
     /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
-    /// tracked and untracked files, ignored ones left out.
+    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out.
     ///
     /// The index is a copy and new objects go to a scratch store, so the user's index, staging,
     /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.
     func withWorkTreeIndex<Result>(
         in repository: URL,
+        trackedOnly: Bool,
         _ body: ([String: String]) async throws -> Result
     ) async throws -> Result {
         let index = try await gitPath("index", in: repository)
@@ -711,7 +712,12 @@ package struct CLIGitClient: GitClient {
             "GIT_OBJECT_DIRECTORY": store.path(percentEncoded: false),
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": Self.quotedAlternate(objects.path(percentEncoded: false)),
         ]
-        try await git(["add", "-A"], in: repository, timeout: Self.snapshotTimeout, environment: own)
+        try await git(
+            ["add", trackedOnly ? "-u" : "-A"],
+            in: repository,
+            timeout: Self.snapshotTimeout,
+            environment: own
+        )
         return try await body(own)
     }
 

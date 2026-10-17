@@ -215,11 +215,13 @@ package protocol GitClient: Sendable {
     /// - Throws: `GitError`.
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation?
 
-    /// Returns the tracked files whose index entry or work-tree content changed since this client first
-    /// read the stop of `operation`; the files git stopped on are left out, their resolutions are counted
-    /// apart.
+    /// Returns the tracked files changed since `operation` stopped that an abort loses too, the files git
+    /// stopped on left out: their resolutions are counted apart.
     ///
-    /// An abort loses these too: it resets the index and the work tree. Empty when the stop was never read.
+    /// A rebase started from a clean tree and its abort resets hard: every change from HEAD but the
+    /// replayed commit's counts. A merge's abort keeps unstaged edits of files it left alone: changes staged
+    /// beyond the merge's own count, and edits of the files it brought made after this client first read
+    /// the stop.
     func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String]
 
     /// Undoes the stopped merge or rebase: `git merge --abort` or `git rebase --abort`.
