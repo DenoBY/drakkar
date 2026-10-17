@@ -21,6 +21,7 @@ import os
 /// plan check before approving a plan open), settings-flows-when (that check's When menu shown),
 /// settings-flows-sets (Strict review with its Swift set expanded), settings-flows-set-open (that set
 /// open, its ⋯ menu shown), settings-flows-plugin (its team-conventions plugin expanded),
+/// settings-flows-unread (that plugin's copy with a broken `plugin.json`),
 /// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
 /// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
 /// settings-flows-delete, -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review),
@@ -113,7 +114,9 @@ final class AppScreensHarness {
                 : state.hasPrefix("settings-flows")
                     ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
         )
-        if state.hasPrefix("settings-flows") { FlowsHarnessFixture.write(into: flowsFolder) }
+        if state.hasPrefix("settings-flows") {
+            FlowsHarnessFixture.write(into: flowsFolder, brokenPlugin: state == "settings-flows-unread")
+        }
         manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
         guard !state.hasPrefix("firstrun") else { return }
         let home = FileManager.default.homeDirectoryForCurrentUser.appending(
@@ -327,7 +330,7 @@ final class AppScreensHarness {
             if state == "settings-flows-when" {
                 model.openMenu = "flows.select.When"
             }
-        case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin":
+        case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin", "settings-flows-unread":
             model.flowsPage.flow = "strict-review"
             if state == "settings-flows-plugin" {
                 model.flowsPage.toggleExpanded("plugin:team", in: "strict-review")

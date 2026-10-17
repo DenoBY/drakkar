@@ -44,6 +44,19 @@ struct FlowPluginContentsTests {
         #expect(throws: FlowPluginError.badManifest("plugin.json has no name")) {
             try FlowPluginContents.name(fromManifest: Data("{}".utf8))
         }
+        #expect(throws: FlowPluginError.badManifest("plugin.json is not a JSON object")) {
+            try FlowPluginContents.name(fromManifest: Data("[1]".utf8))
+        }
+    }
+
+    @Test("plugin.json that is not JSON says where it breaks")
+    func manifestSyntax() {
+        #expect {
+            try FlowPluginContents.name(fromManifest: Data("{\n  \"name\": \"x\",,\n}".utf8))
+        } throws: { error in
+            guard case .badManifest(let reason) = error as? FlowPluginError else { return false }
+            return reason.hasPrefix("plugin.json: ") && reason.contains("line 2") && !reason.hasSuffix(".")
+        }
     }
 
     @Test("A header that runs or allows something, or that Drakkar does not know, makes a file run")

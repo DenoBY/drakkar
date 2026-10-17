@@ -371,6 +371,7 @@ struct FlowPluginBlockView: View {
                 Text(status.map(FlowsPage.pluginSummary) ?? "")
                     .foregroundStyle(summaryColor.color)
                     .lineLimit(1)
+                    .help(status.flatMap(FlowsPage.pluginProblem) ?? "")
                 if isWaiting {
                     Text(status.map(FlowsPage.pluginDetail) ?? "")
                         .foregroundStyle(Theme.Color.statusWaiting.color)
@@ -396,18 +397,20 @@ struct FlowPluginBlockView: View {
     }
 
     private var summaryColor: RGBA {
-        if case .clash = status { return Theme.Color.statusError }
-        return Theme.Color.textMuted
+        switch status {
+        case .clash, .notLoaded: Theme.Color.statusError
+        default: Theme.Color.textMuted
+        }
     }
 
     private var isGit: Bool {
-        if case .git = status?.plugin?.source { return true }
+        if case .git = status?.source { return true }
         return false
     }
 
     private var sourceText: String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return status?.plugin?.source.text(home: String(home.dropLast(home.hasSuffix("/") ? 1 : 0)))
+        return status?.source?.text(home: String(home.dropLast(home.hasSuffix("/") ? 1 : 0)))
     }
 
     private var menuItems: [SettingsMenuItem] {

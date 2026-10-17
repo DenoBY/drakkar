@@ -39,6 +39,48 @@ package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A plugin imported on this Mac whose newest copy can't be read, so nothing of it loads.
+package struct UnreadableFlowPlugin: Sendable, Hashable, Identifiable {
+    package var slug: String
+    package var source: FlowPluginSource
+    package var problem: Problem
+
+    package var id: String { slug }
+
+    /// Why its copy can't be read.
+    package enum Problem: Sendable, Hashable {
+        /// The copy's folder is gone, by path.
+        case copyMissing(String)
+        /// Its `plugin.json` is missing or not a plugin's: `noManifest` or `badManifest`.
+        case manifest(FlowPluginError)
+    }
+
+    package init(slug: String, source: FlowPluginSource, problem: Problem) {
+        self.slug = slug
+        self.source = source
+        self.problem = problem
+    }
+
+    /// The full error, for the tooltip of its line.
+    package var message: String {
+        switch problem {
+        case .copyMissing(let path): "Its copy \(path) is missing."
+        case .manifest(let error): error.message
+        }
+    }
+}
+
+/// Every plugin imported on this Mac: the ones that read, and the ones whose copy can't be read.
+package struct ImportedFlowPlugins: Sendable, Hashable {
+    package var readable: [ImportedFlowPlugin]
+    package var unreadable: [UnreadableFlowPlugin]
+
+    package init(readable: [ImportedFlowPlugin] = [], unreadable: [UnreadableFlowPlugin] = []) {
+        self.readable = readable
+        self.unreadable = unreadable
+    }
+}
+
 /// A plugin copied in but not added to a flow yet: what the import question shows.
 package struct FlowPluginStage: Sendable, Hashable, Identifiable {
     /// Its hidden folder in `flow-plugins/imported/`.

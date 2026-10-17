@@ -5,8 +5,8 @@ import os
 
 /// The plugins imported into flows, the agents and skills of `~/.claude`, and Export.
 package protocol FlowPluginImports: Sendable {
-    /// Every imported plugin, read from disk.
-    func imported() async -> [ImportedFlowPlugin]
+    /// Every imported plugin, read from disk; one whose copy can't be read says why.
+    func imported() async -> ImportedFlowPlugins
 
     /// Copies the plugin in `folder` to a hidden staging folder and reads what it holds.
     ///
@@ -151,20 +151,30 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     // MARK: - Imported
 
-    package func imported() -> [ImportedFlowPlugin] {
+    package func imported() -> ImportedFlowPlugins {
         removeUnusedCopies()
         let records = loadedRecords()
-        return records.keys.sorted().compactMap { slug -> ImportedFlowPlugin? in
-            guard let record = records[slug] else { return nil }
-            do {
-                return try plugin(slug, record: record)
-            } catch {
-                Self.log.error(
-                    "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: error), privacy: .private)"
-                )
-                return nil
+        var found = ImportedFlowPlugins()
+        for slug in records.keys.sorted() {
+            guard let record = records[slug] else { continue }
+            let current = folder(record.currentName(slug))
+            let problem: UnreadableFlowPlugin.Problem
+            if exists(current) {
+                do {
+                    found.readable.append(try plugin(slug, record: record))
+                    continue
+                } catch {
+                    problem = .manifest(error)
+                }
+            } else {
+                problem = .copyMissing(current.path(percentEncoded: false))
             }
+            Self.log.error(
+                "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: problem), privacy: .private)"
+            )
+            found.unreadable.append(UnreadableFlowPlugin(slug: slug, source: record.source, problem: problem))
         }
+        return found
     }
 
     private func plugin(_ slug: String, record: Record) throws(FlowPluginError) -> ImportedFlowPlugin {

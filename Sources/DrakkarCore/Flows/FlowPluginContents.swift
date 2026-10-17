@@ -191,12 +191,27 @@ package struct FlowPluginContents: Sendable, Hashable {
     ///
     /// - Throws: `FlowPluginError.badManifest` when the file is not a JSON object with a name.
     package static func name(fromManifest data: Data) throws(FlowPluginError) -> String {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw .badManifest(syntaxProblem(error))
+        }
+        guard let object = parsed as? [String: Any] else {
             throw .badManifest("plugin.json is not a JSON object")
         }
         guard let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
         else { throw .badManifest("plugin.json has no name") }
         return name
+    }
+
+    /// Where `plugin.json` stops being JSON: `plugin.json: unexpected end of file around line 1,
+    /// column 9`, so the user knows what to fix in it.
+    private static func syntaxProblem(_ error: any Error) -> String {
+        guard var detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String, !detail.isEmpty
+        else { return "plugin.json is not a JSON object" }
+        if detail.hasSuffix(".") { detail.removeLast() }
+        return "plugin.json: " + detail.prefix(1).lowercased() + detail.dropFirst()
     }
 
     /// Where `plugin.json` puts one kind of component: nothing, inline JSON, or files in the plugin.
