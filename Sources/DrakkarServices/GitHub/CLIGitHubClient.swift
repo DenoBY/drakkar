@@ -37,13 +37,80 @@ package struct CLIGitHubClient: GitHubClient {
         let created = try await gh(Self.createArguments(draft), in: repository)
         // `gh pr create` prints the URL of the new pull request as its last line.
         let url = created.stdoutText.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
-        let viewed = try await gh(Self.viewArguments(url), in: repository)
-        return try Self.decode(PullRequest.self, from: viewed.stdout, command: "pr view")
+        do {
+            let viewed = try await gh(Self.viewArguments(url), in: repository)
+            return try Self.decode(PullRequest.self, from: viewed.stdout, command: "pr view")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The pull request is made: a failed read of it afterwards must not say it was not.
+            guard let made = Self.created(draft, at: url) else { throw error }
+            Self.log.error("gh pr view after create failed: \(String(describing: error), privacy: .private)")
+            return made
+        }
     }
 
-    package func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? {
+    /// The pull request `gh pr create` reported at `url`, as the draft describes it; `nil` when `url` is not
+    /// one of a pull request (`…/pull/12`).
+    static func created(_ draft: PullRequestDraft, at url: String) -> PullRequest? {
+        guard let link = URL(string: url), link.pathComponents.dropLast().last == "pull",
+            let number = Int(link.lastPathComponent)
+        else { return nil }
+        return PullRequest(
+            number: number,
+            url: link,
+            title: draft.title,
+            state: .open,
+            isDraft: draft.isDraft,
+            base: draft.base,
+            head: draft.head
+        )
+    }
+
+    package func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws
+        -> PullRequest?
+    {
         let listed = try await gh(Self.listArguments(branch: branch), in: repository)
-        return try Self.decode([PullRequest].self, from: listed.stdout, command: "pr list").first
+        return Self.pick(try Self.decode([ListedPullRequest].self, from: listed.stdout, command: "pr list"), head: head)
+    }
+
+    /// A pull request as `pr list` prints it, with where its head comes from.
+    struct ListedPullRequest: Decodable {
+        var pullRequest: PullRequest
+        /// The head branch is in a fork, not in the repository the pull request goes into.
+        var isCrossRepository: Bool
+        /// The commit the head branch was at.
+        var headCommit: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case isCrossRepository
+            case headCommit = "headRefOid"
+        }
+
+        init(pullRequest: PullRequest, isCrossRepository: Bool, headCommit: String?) {
+            self.pullRequest = pullRequest
+            self.isCrossRepository = isCrossRepository
+            self.headCommit = headCommit
+        }
+
+        init(from decoder: any Decoder) throws {
+            pullRequest = try PullRequest(from: decoder)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            isCrossRepository = try container.decodeIfPresent(Bool.self, forKey: .isCrossRepository) ?? false
+            headCommit = try container.decodeIfPresent(String.self, forKey: .headCommit)
+        }
+    }
+
+    /// The pull request of the branch among those `pr list` found by its name, newest first.
+    ///
+    /// `--head` matches the name alone: a fork's branch of the same name, or an older branch that had it, comes
+    /// too. One at `head`, the commit the branch is at on the remote, is the branch's own; without it, one from
+    /// the repository itself, an open one first. A fork's is never taken on its name alone.
+    static func pick(_ listed: [ListedPullRequest], head: String?) -> PullRequest? {
+        let atHead = listed.filter { head != nil && $0.headCommit == head }
+        if let own = atHead.first(where: { $0.pullRequest.state == .open }) ?? atHead.first { return own.pullRequest }
+        let local = listed.filter { !$0.isCrossRepository }
+        return (local.first { $0.pullRequest.state == .open } ?? local.first)?.pullRequest
     }
 
     // MARK: - Arguments
@@ -66,8 +133,12 @@ package struct CLIGitHubClient: GitHubClient {
         ["pr", "view", pullRequest, "--json", pullRequestFields]
     }
 
+    /// How many pull requests of a branch name are looked through for the branch's own.
+    static let listLimit = 20
+
     static func listArguments(branch: String) -> [String] {
-        ["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", pullRequestFields]
+        let fields = pullRequestFields + ",isCrossRepository,headRefOid"
+        return ["pr", "list", "--head", branch, "--state", "all", "--limit", "\(listLimit)", "--json", fields]
     }
 
     // MARK: - Running gh

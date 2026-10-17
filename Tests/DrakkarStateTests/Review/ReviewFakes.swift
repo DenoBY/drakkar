@@ -405,7 +405,7 @@ struct ReviewGitHub: GitHubClient {
     /// The fake repository whose ``ReviewRepository/pullRequest`` every branch has.
     var git: ReviewGit?
 
-    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? {
+    func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws -> PullRequest? {
         git?.state.withLock {
             $0.pullRequestLookups += 1
             return $0.pullRequest

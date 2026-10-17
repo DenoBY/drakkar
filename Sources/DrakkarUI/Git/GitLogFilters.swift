@@ -140,8 +140,8 @@ enum PopoverRow {
         toggle: () -> Void,
         expand: () -> Void
     )
-    /// From and To fields with Apply, for a range of days.
-    case range(from: String, to: String, apply: (String, String) -> Void)
+    /// From and To fields with Apply, for a range of days; Apply passes the two days once both read as days.
+    case range(from: String, to: String, apply: (Date, Date) -> Void)
     case hint(String)
 }
 
@@ -290,9 +290,9 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
             return (view, Dims.checkRow)
         case .range(let from, let to, let apply):
             let view = RangeRow(from: from, to: to)
-            view.onApply = { [weak self] from, to in
+            view.onApply = { [weak self] start, end in
                 self?.close()
-                apply(from, to)
+                apply(start, end)
             }
             return (view, Dims.rangeInsets.top + Dims.rangeLabel + Dims.rangeField.height + Dims.rangeInsets.bottom)
         case .hint(let text):
@@ -501,8 +501,9 @@ private final class CheckRow: ClickableSurface {
 }
 
 /// From and To fields of the date range, with Apply.
-private final class RangeRow: FlippedView {
-    var onApply: ((String, String) -> Void)?
+private final class RangeRow: FlippedView, NSTextFieldDelegate {
+    /// Called with both days once they read as days; a field that does not gets a red border instead.
+    var onApply: ((Date, Date) -> Void)?
     private let fromLabel = TextLabel("From", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let toLabel = TextLabel("To", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let from: FieldBox
@@ -515,11 +516,24 @@ private final class RangeRow: FlippedView {
         self.to = FieldBox(text: to, placeholder: "dd.mm.yy", font: font, padding: DesignTokens.Space.s6)
         super.init(frame: .zero)
         apply.textFont = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size)
-        apply.onPress = { [weak self] in
-            guard let self else { return }
-            self.onApply?(self.from.field.stringValue, self.to.field.stringValue)
-        }
+        apply.onPress = { [weak self] in self?.submit() }
+        self.from.field.delegate = self
+        self.to.field.delegate = self
         [fromLabel, toLabel, self.from, self.to, apply].forEach(addSubview)
+    }
+
+    private func submit() {
+        let start = GitFormat.parseDay(from.field.stringValue)
+        let end = GitFormat.parseDay(to.field.stringValue)
+        from.isInvalid = start == nil
+        to.isInvalid = end == nil
+        guard let start, let end else { return }
+        onApply?(start, end)
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        for box in [from, to] where box.field === field { box.isInvalid = false }
     }
 
     @available(*, unavailable)

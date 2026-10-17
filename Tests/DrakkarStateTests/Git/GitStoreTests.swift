@@ -11,6 +11,7 @@ struct FakeDetails: GitDetails {
     func userName(in repository: URL) async throws -> String? { "me" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
+    func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
     func remotes(in repository: URL) async throws -> [String] { ["origin"] }
     func pushRemote(of branch: String, in repository: URL) async throws -> String? { nil }
@@ -190,6 +191,7 @@ struct CheckoutTargetsTests {
         let targets = CheckoutStore.targets(from: refs, subjects: ["1": "init"], inWorkspace: ["worktree-ws-1": "ws-1"])
         #expect(targets.map(\.name) == ["v0.2", "v0.1", "worktree-ws-1"])
         #expect(targets[0].subject == "init")
+        #expect(targets[0].revision == "refs/tags/v0.2")
         #expect(targets[2].isAvailable == false)
     }
 }
@@ -246,5 +248,26 @@ struct GitLogQueryTests {
         #expect(GitText.remoteBranch("fork/main", remotes: ["origin"]) == UpstreamRef(remote: "", branch: "fork/main"))
         #expect(GitText.count(1, "commit") == "1 commit")
         #expect(GitText.count(3, "file") == "3 files")
+    }
+}
+
+@Suite("Git error messages")
+@MainActor
+struct GitErrorMessageTests {
+    @Test("A git error without stderr names its command and status; a timeout and a detached HEAD read as text")
+    func messages() {
+        #expect(
+            ProjectStore.message(of: GitError.commandFailed(command: "pull", status: 1, message: ""))
+                == "git pull failed with exit status 1."
+        )
+        #expect(ProjectStore.message(of: GitError.commandFailed(command: "pull", status: 1, message: "x")) == "x")
+        #expect(
+            ProjectStore.message(of: GitError.timedOut(command: "fetch")) == "git fetch took too long and was stopped."
+        )
+        #expect(ProjectStore.message(of: GitError.detachedHead).hasPrefix("HEAD is detached"))
+        #expect(
+            ProjectStore.message(of: GitError.pushRejected(.remote(reason: "protected branch")))
+                == "The remote refused the push: protected branch"
+        )
     }
 }

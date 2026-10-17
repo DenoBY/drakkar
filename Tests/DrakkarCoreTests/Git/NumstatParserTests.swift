@@ -23,6 +23,25 @@ struct NumstatParserTests {
         #expect(!stats[0].isBinary)
     }
 
+    @Test("Changed files come from raw records with the counts beside them, binary and renamed ones too")
+    func changedFiles() {
+        // Captured from `git show --format= --raw --numstat -z --find-renames HEAD`.
+        let output =
+            ":100644 100644 bdc955b 8835708 M\0bin.dat\0" + ":100644 000000 1191247 0000000 D\0gone.txt\0"
+            + ":000000 100644 0000000 3e75765 A\0n.txt\0" + ":100644 100644 0fdf397 f9d9a01 R085\0x.txt\0y.txt\0"
+            + "-\t-\tbin.dat\0" + "0\t2\tgone.txt\0" + "1\t0\tn.txt\0" + "1\t0\t\0x.txt\0y.txt\0"
+        #expect(
+            GitParser.changedFiles(output) == [
+                FileChange(path: "bin.dat", kind: .modified),
+                FileChange(path: "gone.txt", kind: .deleted, additions: 0, deletions: 2),
+                FileChange(path: "n.txt", kind: .added, additions: 1, deletions: 0),
+                FileChange(path: "y.txt", oldPath: "x.txt", kind: .renamed, additions: 1, deletions: 0),
+            ]
+        )
+        #expect(GitParser.changedFiles(":100644 100644 a b R100\0only-old.txt\0").isEmpty)
+        #expect(GitParser.changedFiles("").isEmpty)
+    }
+
     @Test("Garbage and a truncated rename are skipped")
     func tolerant() {
         #expect(GitParser.numstat("warning: something\0" + "3\t1\ta.txt\0" + "1\t1\t\0only-old.txt\0").count == 1)

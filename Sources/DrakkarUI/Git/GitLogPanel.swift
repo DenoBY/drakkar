@@ -573,8 +573,7 @@ final class GitLogPanel: FlippedView {
         rows.append(selectRangeRow(isOn: isRange))
         if rangeOpen || isRange {
             rows.append(
-                .range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] fromText, toText in
-                    guard let start = Self.parseDay(fromText), let end = Self.parseDay(toText) else { return }
+                .range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] start, end in
                     self?.store.filters.date = .range(from: min(start, end), to: max(start, end))
                 }
             )
@@ -590,14 +589,6 @@ final class GitLogPanel: FlippedView {
             note: rangeOpen || isOn ? nil : "a range of days",
             isOn: isOn
         ) { [weak self] in self?.rangeOpen.toggle() }
-    }
-
-    /// `11.10.26` as a day.
-    private static func parseDay(_ text: String) -> Date? {
-        let parts = text.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        let year = parts[2] < 100 ? 2000 + parts[2] : parts[2]
-        return Calendar.current.date(from: DateComponents(year: year, month: parts[1], day: parts[0]))
     }
 
     private func pathRows(_ query: String) -> [PopoverRow] {

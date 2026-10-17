@@ -83,7 +83,11 @@ extension ReviewStore {
         pullRequestTask?.cancel()
         pullRequestTask = Task { [weak self] in
             do {
-                let found = try await github.pullRequest(forBranch: branch, in: workspace.path)
+                let found = try await github.pullRequest(
+                    forBranch: branch,
+                    head: lookup.behind == 0 ? lookup.pushedHead : nil,
+                    in: workspace.path
+                )
                 guard let self, !Task.isCancelled else { return }
                 if let found, !workspace.isMain { self.pullRequests[key] = ReviewPullRequest(found) }
                 self.usePullRequestBase(found, of: workspace)

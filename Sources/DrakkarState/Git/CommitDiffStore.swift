@@ -55,9 +55,9 @@ package final class CommitDiffStore {
         if filesHash != commit.hash {
             files = []
             do {
-                let all = try await git.diff(.commit(commit.hash), paths: [], contextLines: 0, in: root)
+                let all = try await git.changedFiles(.commit(commit.hash), in: root)
                 guard current == generation else { return }
-                files = all.map(GitFileEntry.init(diff:))
+                files = all.map(GitFileEntry.init(change:))
                 filesHash = commit.hash
             } catch {
                 guard current == generation else { return }

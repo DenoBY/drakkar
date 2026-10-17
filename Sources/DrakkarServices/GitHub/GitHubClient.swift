@@ -84,6 +84,14 @@ package protocol GitHubClient: Sendable {
     /// Opens a pull request; the head branch must already be pushed.
     func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest
 
-    /// Returns the most recent pull request from `branch`, `nil` when there is none.
-    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest?
+    /// Returns the pull request of `branch`, `nil` when there is none.
+    ///
+    /// - Parameters:
+    ///   - branch: The branch on the remote.
+    ///   - head: The commit the branch is at on the remote, when known: a pull request at it is the branch's
+    ///     own, even from a fork; others of the same name are taken only from the repository itself.
+    ///   - repository: A working copy of the repository.
+    /// - Returns: The pull request, `nil` when none is the branch's.
+    /// - Throws: `GitHubError`.
+    func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws -> PullRequest?
 }

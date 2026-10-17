@@ -42,6 +42,18 @@ struct GitFormatTests {
         #expect(GitFormat.date(older, now: now, calendar: calendar) == "11.10.26, 20:53")
     }
 
+    @Test("A typed day reads only when it is one: 31.02 and garbage do not roll over into another day")
+    func parsedDays() throws {
+        let calendar = Calendar.current
+        let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 11)))
+        #expect(GitFormat.parseDay("11.10.26", calendar: calendar) == day)
+        #expect(GitFormat.parseDay(" 11.10.2026 ", calendar: calendar) == day)
+        #expect(GitFormat.parseDay(GitFormat.day(day, calendar: calendar), calendar: calendar) == day)
+        for wrong in ["31.02.26", "00.10.26", "11.13.26", "11.10", "11..26", "a.b.c", "11.10.26.1", ""] {
+            #expect(GitFormat.parseDay(wrong, calendar: calendar) == nil, "\(wrong)")
+        }
+    }
+
     @Test("Counts leave out a zero side and say binary when git has no counts")
     func counts() {
         let font = DesignTokens.Text.monoSmall.nsFont

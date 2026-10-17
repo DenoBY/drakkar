@@ -41,6 +41,9 @@ package protocol GitClient: Sendable {
     /// Returns added and removed line counts per file for `target`.
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat]
 
+    /// Returns the files `target` changes with their kind and line counts, without reading the patch.
+    func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange]
+
     /// Returns the best common ancestor of two revisions, `nil` when they share no history.
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String?
 
@@ -269,4 +272,11 @@ package protocol GitClient: Sendable {
     /// `index.lock` and `.git/objects` are untouched.
     /// Two calls give the same id exactly when no file changed in between.
     func worktreeTree(in repository: URL) async throws -> String
+}
+
+extension GitClient {
+    /// Returns the changes of the parsed diff: clients without a cheaper way, such as test fakes, read it.
+    package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {
+        try await diff(target, paths: [], contextLines: 0, in: repository).map(\.change)
+    }
 }

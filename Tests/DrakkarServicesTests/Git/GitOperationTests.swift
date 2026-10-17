@@ -245,6 +245,37 @@ struct GitOperationTests {
         #expect(repo.read("x.txt") == "x\n")
     }
 
+    @Test("An amend at an edit stop counts its files beyond the stop's own, before Drakkar looked too")
+    func changesSinceAmendAtEditStop() async throws {
+        let branch = try await replaying(conflicting: false)
+        let repo = branch.repo
+        try await rebase(repo, todo: "edit \(branch.replayed)\npick \(branch.next)\n")
+        try repo.write("other.txt", "new at the stop\n")
+        try repo.write("main.txt", "changed at the stop\n")
+        try await repo.git("add", "other.txt", "main.txt")
+        try await repo.git("commit", "--quiet", "--amend", "--no-edit")
+        // A client that never read the stop, as after a restart of Drakkar.
+        let fresh = CLIGitClient(runner: TempRepository.runner)
+        let operation = try #require(try await fresh.operationInProgress(in: repo.url))
+        #expect(try await fresh.changesSinceStop(operation, in: repo.url) == ["main.txt", "other.txt"])
+
+        // Taking the commit apart leaves its changes on disk: nothing beyond them is lost.
+        try await repo.git("reset", "--quiet", "--soft", "HEAD~1")
+        try await repo.git("restore", "--quiet", "--staged", "--worktree", "--source=HEAD", "--", "main.txt")
+        try await repo.git("rm", "--quiet", "--force", "other.txt")
+        #expect(try await fresh.changesSinceStop(operation, in: repo.url) == [])
+    }
+
+    @Test("Only moves of HEAD after the rebase's last step name where that step left it")
+    func headBeforeOwnCommits() {
+        let rebaseOnly = "b2\0rebase (edit): y\0" + "a1\0rebase (start): checkout main\0"
+        #expect(GitParser.headBeforeOwnCommits(rebaseOnly) == nil)
+        let amended = "c3\0commit (amend): y amended\0" + rebaseOnly
+        #expect(GitParser.headBeforeOwnCommits(amended) == "b2")
+        #expect(GitParser.headBeforeOwnCommits("c3\0commit: x\0") == nil)
+        #expect(GitParser.headBeforeOwnCommits("") == nil)
+    }
+
     @Test("A failed exec after an edit stop leaves no REBASE_HEAD: an edit before the first read counts")
     func changesSinceExecStop() async throws {
         let branch = try await replaying(conflicting: false)

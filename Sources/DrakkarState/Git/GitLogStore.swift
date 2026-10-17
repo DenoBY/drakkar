@@ -240,13 +240,8 @@ package final class GitLogStore {
     private func loadFiles(of hash: String) async -> [GitFileEntry] {
         guard let project else { return [] }
         do {
-            return try await project.services.git.diff(
-                .commit(hash),
-                paths: [],
-                contextLines: 0,
-                in: project.project.root
-            )
-            .map(GitFileEntry.init(diff:))
+            return try await project.services.git.changedFiles(.commit(hash), in: project.project.root)
+                .map(GitFileEntry.init(change:))
         } catch is CancellationError {
             return []
         } catch {

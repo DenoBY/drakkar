@@ -71,4 +71,24 @@ extension GitParser {
             )
         }
     }
+
+    /// Arguments of `git log` that `headBeforeOwnCommits(_:)` reads: HEAD's reflog, newest first, up to `depth`
+    /// entries.
+    package static func headReflogArguments(depth: Int) -> [String] {
+        ["log", "--walk-reflogs", "-z", "--format=%H%x00%gs", "--max-count=\(depth)", "HEAD", "--"]
+    }
+
+    /// Parses HEAD's reflog during a stopped rebase for where its last step left HEAD, when something else
+    /// moved HEAD since, such as `commit --amend` at the stop.
+    ///
+    /// Every move a rebase makes is logged as `rebase (pick): …`, `rebase (edit): …` and the like.
+    /// - Parameter output: The text git printed for ``headReflogArguments(depth:)``.
+    /// - Returns: The commit of the newest `rebase` entry when newer entries are not the rebase's; `nil` when the
+    ///   newest entry is the rebase's own, or no entry is.
+    package static func headBeforeOwnCommits(_ output: String) -> String? {
+        let tokens = nulFields(output)
+        let entries = stride(from: 0, to: tokens.count - 1, by: 2).map { (commit: tokens[$0], subject: tokens[$0 + 1]) }
+        guard let step = entries.firstIndex(where: { $0.subject.hasPrefix("rebase") }), step > 0 else { return nil }
+        return entries[step].commit
+    }
 }

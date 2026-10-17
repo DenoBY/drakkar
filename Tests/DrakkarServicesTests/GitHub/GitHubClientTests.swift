@@ -55,20 +55,63 @@ struct GitHubClientTests {
         #expect(runner.requests.allSatisfy { $0.environment["GH_PROMPT_DISABLED"] == "1" })
     }
 
-    @Test("Pull request for a branch: the latest one or nil")
+    @Test("A pull request read back after create that fails still counts as made, from the printed URL")
+    func createdWithoutView() async throws {
+        let runner = FakeProcessRunner { request in
+            if request.arguments.starts(with: ["pr", "create"]) {
+                return ProcessResult(status: 0, stdout: Data("https://github.com/o/r/pull/12\n".utf8))
+            }
+            return ProcessResult(status: 1, stderr: Data("HTTP 502\n".utf8))
+        }
+        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "", isDraft: true)
+        let pullRequest = try await CLIGitHubClient(runner: runner).createPullRequest(draft, in: repository)
+        #expect(pullRequest.number == 12)
+        #expect(pullRequest.url.absoluteString == "https://github.com/o/r/pull/12")
+        #expect(pullRequest.state == .open && pullRequest.isDraft && pullRequest.base == "main")
+        #expect(CLIGitHubClient.created(draft, at: "Creating pull request") == nil)
+    }
+
+    @Test("Pull request for a branch: the branch's own, else the repository's latest, never a fork's by name")
     func pullRequestForBranch() async throws {
         let found = FakeProcessRunner { _ in ProcessResult(status: 0, stdout: Data("[\(Self.pullRequestJSON)]".utf8)) }
         #expect(
-            try await CLIGitHubClient(runner: found).pullRequest(forBranch: "fix-login", in: repository)?.state == .open
+            try await CLIGitHubClient(runner: found).pullRequest(forBranch: "fix-login", head: nil, in: repository)?
+                .state == .open
         )
         #expect(
             found.requests.first?.arguments == [
-                "pr", "list", "--head", "fix-login", "--state", "all", "--limit", "1",
-                "--json", CLIGitHubClient.pullRequestFields,
+                "pr", "list", "--head", "fix-login", "--state", "all", "--limit", "20",
+                "--json", CLIGitHubClient.pullRequestFields + ",isCrossRepository,headRefOid",
             ]
         )
         let none = FakeProcessRunner { _ in ProcessResult(status: 0, stdout: Data("[]".utf8)) }
-        #expect(try await CLIGitHubClient(runner: none).pullRequest(forBranch: "x", in: repository) == nil)
+        #expect(try await CLIGitHubClient(runner: none).pullRequest(forBranch: "x", head: nil, in: repository) == nil)
+
+        func listed(_ number: Int, _ state: PullRequest.State, fork: Bool = false, head: String = "")
+            -> CLIGitHubClient.ListedPullRequest
+        {
+            let pullRequest = PullRequest(
+                number: number,
+                url: URL(filePath: "/o/r/pull/\(number)"),
+                title: "",
+                state: state,
+                isDraft: false,
+                base: "main",
+                head: "main"
+            )
+            return CLIGitHubClient.ListedPullRequest(
+                pullRequest: pullRequest,
+                isCrossRepository: fork,
+                headCommit: head
+            )
+        }
+        let forks = [listed(9, .open, fork: true, head: "f1"), listed(8, .open, fork: true, head: "f2")]
+        #expect(CLIGitHubClient.pick(forks, head: nil) == nil)
+        #expect(CLIGitHubClient.pick(forks, head: "f2")?.number == 8)
+        let local = [listed(7, .merged, head: "old"), listed(5, .open, head: "now"), listed(3, .closed)]
+        #expect(CLIGitHubClient.pick(local, head: nil)?.number == 5)
+        #expect(CLIGitHubClient.pick(local, head: "old")?.number == 7)
+        #expect(CLIGitHubClient.pick(forks + [listed(3, .closed)], head: "other")?.number == 3)
     }
 
     @Test("Availability: not installed, signed out, ready")
@@ -94,15 +137,15 @@ struct GitHubClientTests {
     func errors() async {
         let auth = FakeProcessRunner { _ in ProcessResult(status: 4) }
         await #expect(throws: GitHubError.signedOut) {
-            try await CLIGitHubClient(runner: auth).pullRequest(forBranch: "x", in: repository)
+            try await CLIGitHubClient(runner: auth).pullRequest(forBranch: "x", head: nil, in: repository)
         }
         let failing = FakeProcessRunner { _ in ProcessResult(status: 1, stderr: Data("\nno git remotes found\n".utf8)) }
         await #expect(throws: GitHubError.commandFailed(command: "pr list", message: "no git remotes found")) {
-            try await CLIGitHubClient(runner: failing).pullRequest(forBranch: "x", in: repository)
+            try await CLIGitHubClient(runner: failing).pullRequest(forBranch: "x", head: nil, in: repository)
         }
         let garbage = FakeProcessRunner { _ in ProcessResult(status: 0, stdout: Data("not json".utf8)) }
         await #expect(throws: GitHubError.unexpectedOutput(command: "pr list")) {
-            try await CLIGitHubClient(runner: garbage).pullRequest(forBranch: "x", in: repository)
+            try await CLIGitHubClient(runner: garbage).pullRequest(forBranch: "x", head: nil, in: repository)
         }
     }
 }

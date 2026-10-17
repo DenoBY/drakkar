@@ -20,6 +20,8 @@ final class NewWorkspaceDialog {
     private let create = ChromeButton("Create workspace", style: .primary)
     /// The caller does not hold the dialog, yet its buttons and resizing run through it.
     private var openSelf: NewWorkspaceDialog?
+    /// Create waits for the branch check; a second ⌘↵ meanwhile does nothing.
+    private var isSubmitting = false
 
     /// Creates the form; `request` fills it again, as Try again… on a rolled back card does.
     init(
@@ -76,9 +78,18 @@ final class NewWorkspaceDialog {
     }
 
     private func submit() {
-        guard let project, let request = body.request() else { return }
-        close()
-        Task { await project.newWorkspace(request) }
+        guard project != nil, !isSubmitting else { return }
+        isSubmitting = true
+        Task { [weak self] in
+            // A branch still being checked is checked first: a taken name keeps the form open with what was typed.
+            let request = await self?.body.checkedRequest()
+            // Re-check after await: the form may have closed meanwhile.
+            guard let self, self.openSelf != nil else { return }
+            self.isSubmitting = false
+            guard let request, let project = self.project else { return }
+            self.close()
+            await project.newWorkspace(request)
+        }
     }
 }
 
@@ -347,23 +358,46 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         checkTask = Task { [weak self] in
             try? await Task.sleep(for: Self.checkDelay)
             guard !Task.isCancelled, let project = self?.project else { return }
-            let others = input.alsoIn.map { [$0] } ?? []
-            let problem = await project.branchNameProblem(type: input.type, name: input.name, alsoIn: others)
-            var suggestion: String?
-            switch problem {
-            case .taken, .takenIn:
-                if let name = input.name {
-                    suggestion = await project.freeBranchName(type: input.type, name: name, alsoIn: others)
-                }
-            case .noLetters, .invalid, nil:
-                break
-            }
+            let check = await Self.check(input, in: project)
             // Re-check after await: the fields may have changed or the form closed.
             guard !Task.isCancelled, let self, self.input == input else { return }
-            self.checked = BranchCheck(input: input, problem: problem, suggestion: suggestion)
-            self.update()
-            self.onResize?()
+            self.show(check)
         }
+    }
+
+    /// The request once the branch in the fields is checked, without waiting for typing to pause; `nil`
+    /// while it cannot be used, with its problem shown, or when the fields changed meanwhile.
+    func checkedRequest() async -> NewWorkspaceRequest? {
+        let input = input
+        if input.name != nil, checked?.input != input, let project {
+            checkTask?.cancel()
+            let check = await Self.check(input, in: project)
+            // Re-check after await: the fields may have changed or the form closed.
+            guard self.input == input, self.project != nil else { return nil }
+            show(check)
+        }
+        return request()
+    }
+
+    private static func check(_ input: BranchInput, in project: ProjectStore) async -> BranchCheck {
+        let others = input.alsoIn.map { [$0] } ?? []
+        let problem = await project.branchNameProblem(type: input.type, name: input.name, alsoIn: others)
+        var suggestion: String?
+        switch problem {
+        case .taken, .takenIn:
+            if let name = input.name {
+                suggestion = await project.freeBranchName(type: input.type, name: name, alsoIn: others)
+            }
+        case .noLetters, .invalid, nil:
+            break
+        }
+        return BranchCheck(input: input, problem: problem, suggestion: suggestion)
+    }
+
+    private func show(_ check: BranchCheck) {
+        checked = check
+        update()
+        onResize?()
     }
 
     private static let checkDelay = Duration.milliseconds(250)

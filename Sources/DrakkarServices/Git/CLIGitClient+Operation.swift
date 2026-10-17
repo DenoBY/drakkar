@@ -83,7 +83,37 @@ extension CLIGitClient {
                 }
             )
         }
+        // `rebase --abort` goes back to where the rebase started: what a commit made at the stop changed, as
+        // `commit --amend` at an edit stop, is lost too. The stop's own files differ from that HEAD by the stop
+        // itself; their later edits are the snapshot's.
+        if !operation.isMerge {
+            lost.formUnion(try await committedAtStop(in: repository).subtracting(unmerged).subtracting(own))
+        }
         return lost.sorted()
+    }
+
+    /// How far back HEAD's reflog is read for the rebase's last step.
+    private static let stopReflogDepth = 100
+
+    /// The files that differ on disk from where the rebase's last step left HEAD, once something else moved
+    /// HEAD at the stop; none when nothing did, or the reflog does not reach that step.
+    ///
+    /// Against the work tree rather than the new HEAD: a `reset` that only takes a commit apart, its changes
+    /// left on disk, loses nothing that `rebase --abort` would not bring back. Unstaged edits come too; they
+    /// count from HEAD anyway.
+    private func committedAtStop(in repository: URL) async throws -> Set<String> {
+        // Exit status 128: HEAD has no reflog.
+        let reflog = try await git(
+            GitParser.headReflogArguments(depth: Self.stopReflogDepth),
+            in: repository,
+            accepting: [0, 128]
+        )
+        guard reflog.succeeded, let stepHead = GitParser.headBeforeOwnCommits(reflog.stdoutText) else { return [] }
+        let printed = try await git(
+            ["diff", "--name-only", "-z", "--no-renames", stepHead, "--"],
+            in: repository
+        )
+        return Set(GitParser.pathList(printed.stdoutText))
     }
 
     /// Tracked files whose index (`staged`) or work-tree content differs from HEAD.

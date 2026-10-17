@@ -42,10 +42,12 @@ package struct CLIGitClient: GitClient {
             throw Self.gitError(error, arguments)
         }
         guard accepting.contains(result.status) else {
+            // Some refusals go to stdout only, such as `commit`'s "nothing to commit".
+            let stderr = Self.firstLine(result.stderrText)
             let error = GitError.commandFailed(
                 command: Self.commandName(arguments),
                 status: result.status,
-                message: Self.firstLine(result.stderrText)
+                message: stderr.isEmpty ? Self.firstLine(result.stdoutText) : stderr
             )
             Self.log.error("git \(Self.commandName(arguments), privacy: .public) failed: \(result.stderrText)")
             throw error
@@ -162,6 +164,12 @@ package struct CLIGitClient: GitClient {
     package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
         GitParser.numstat(
             try await diffOutput(target, format: GitOutput.numstatArguments, paths: paths, in: repository)
+        )
+    }
+
+    package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {
+        GitParser.changedFiles(
+            try await diffOutput(target, format: GitOutput.changedFilesArguments, paths: [], in: repository)
         )
     }
 
@@ -411,7 +419,8 @@ package struct CLIGitClient: GitClient {
     }
 
     package func checkout(_ branch: String, track: Bool, in repository: URL) async throws {
-        try await git(["checkout", "--quiet"] + (track ? ["--track"] : []) + [branch], in: repository)
+        // `--` keeps a name git cannot resolve from being taken for a file to restore over its edits.
+        try await git(["checkout", "--quiet"] + (track ? ["--track"] : []) + [branch, "--"], in: repository)
     }
 
     package func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {
