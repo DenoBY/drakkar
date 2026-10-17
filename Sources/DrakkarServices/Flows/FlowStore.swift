@@ -357,7 +357,8 @@ package actor FileFlowStore: FlowStore {
             }
         }
         // Only where a line was read, or its last good version kept.
-        folders = folders.filter { id, _ in lines.contains { $0.id == id } }
+        let read = Set(lines.map(\.id))
+        folders = folders.filter { id, _ in read.contains(id) }
         let flow = Flow(slug: slug, manifest: manifest, lines: lines, folders: folders)
         for line in flow.lines {
             guard let set = line.set, flow.set(set) == nil else { continue }
@@ -481,6 +482,8 @@ package actor FileFlowStore: FlowStore {
                 try recordChange(approval, by: author)
             }
         }
+        // Also when a write fails after the line moved: the snapshot shows where it is.
+        defer { refresh() }
         try writeLine(line, at: place, stored: stored, in: flow)
         if !manifest.lines.contains(line.id) {
             manifest.lines.append(line.id)
@@ -489,7 +492,6 @@ package actor FileFlowStore: FlowStore {
         known[flow]?.put(stored)
         // The "when the role finishes" lines of a role are in its set, so they follow it.
         arrange(after.finishingLines(of: line.id), in: flow, as: after, manifest: manifest)
-        refresh()
     }
 
     /// Withdraws the Allow of each line of `flow` in `lines` that runs something, noting `author` as
@@ -575,15 +577,20 @@ package actor FileFlowStore: FlowStore {
     ///
     /// A line is in the folder of its set (a "when the role finishes" line in its role's); a set that
     /// is not in `manifest`, or whose folder's name a skill folder or a file has, keeps it at the root.
+    ///
+    /// The name is compared exactly: on a case-insensitive disk a hand-made `Planning/` is where
+    /// `planning/` would be, and reading skips it, so a line saved there would vanish.
     private func targetFolder(of line: FlowLine, in flow: String, as after: Flow, manifest: FlowManifest)
         -> String?
     {
         guard let set = after.setOf(line), manifest.sets.contains(where: { $0.id == set }) else { return nil }
-        let url = flowFolder(flow).appending(path: set, directoryHint: .isDirectory)
-        let taken =
-            FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
-            && (!FlowLayout.isFolder(url) || FlowLayout.isSkillFolder(url))
-        return taken ? nil : set
+        let root = flowFolder(flow)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(root))) ?? []
+        if names.contains(set) {
+            let url = root.appending(path: set, directoryHint: .notDirectory)
+            return FlowLayout.isFolder(url) && !FlowLayout.isSkillFolder(url) ? set : nil
+        }
+        return names.contains { $0.lowercased() == set.lowercased() } ? nil : set
     }
 
     /// Moves `item` of `flow` into `folder` and returns where it is; when it cannot move, it is
@@ -780,6 +787,8 @@ package actor FileFlowStore: FlowStore {
         guard let set = manifest.sets.first(where: { $0.id == id }) else { throw .noSuchLine(flow: flow, line: id) }
         let base = known[flow] ?? current
         let members = base.lines.filter { base.setOf($0) == id }
+        // Also when a write fails after lines moved: the snapshot shows where they are.
+        defer { refresh() }
         if keepLines {
             // Off on disk or as last read: either way its lines did not work, and must not start.
             let wasOn = set.enabled && base.set(id)?.enabled == true
@@ -815,7 +824,6 @@ package actor FileFlowStore: FlowStore {
         try writeManifest(manifest, flow: flow)
         known[flow]?.sets.removeAll { $0.id == id }
         FlowLayout.removeIfEmpty(flowFolder(flow).appending(path: id, directoryHint: .isDirectory))
-        refresh()
     }
 
     package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {
@@ -894,8 +902,13 @@ package actor FileFlowStore: FlowStore {
         for place in [folder] + others {
             try keepLinesInHistory(in: place, flow: flow)
         }
+        // What is left, such as folders inside a set's or files that are no lines, goes to the
+        // history whole: deleting a flow never loses a file of the user's.
+        let history = historyRoot.appending(path: flow, directoryHint: .isDirectory)
+        let kept = history.appending(path: ".folder-\(Self.stamp(now()))", directoryHint: .notDirectory)
         do {
-            try FileManager.default.removeItem(at: folder)
+            try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(atPath: FlowLayout.plainPath(folder), toPath: FlowLayout.plainPath(kept))
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
@@ -1177,6 +1190,8 @@ package actor FileFlowStore: FlowStore {
 
     /// Moves a removed skill folder into the history of `entry`, as `.files-<stamp>`: hidden, so it
     /// is neither a version nor counted against the limit, but its scripts and other files stay.
+    ///
+    /// A symlinked folder moves as the link: the user's real folder stays where it is.
     private func keepFolderInHistory(_ folder: URL, flow: String, entry: String) throws(FlowStoreError) {
         let history = historyFolder(flow: flow, line: entry)
         var date = now()
@@ -1187,7 +1202,7 @@ package actor FileFlowStore: FlowStore {
         }
         do {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: folder, to: kept)
+            try FileManager.default.moveItem(atPath: FlowLayout.plainPath(folder), toPath: FlowLayout.plainPath(kept))
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
@@ -1195,7 +1210,10 @@ package actor FileFlowStore: FlowStore {
             ((try? FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))) ?? [])
             .filter { $0.hasPrefix(".files-") }.sorted()
         for old in folders.dropLast(Self.keptFolderLimit) {
-            try? FileManager.default.removeItem(at: history.appending(path: old, directoryHint: .isDirectory))
+            // A kept symlink goes as the link, never its target.
+            try? FileManager.default.removeItem(
+                atPath: FlowLayout.plainPath(history.appending(path: old, directoryHint: .notDirectory))
+            )
         }
     }
 

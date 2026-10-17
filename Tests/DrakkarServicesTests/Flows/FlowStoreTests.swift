@@ -883,7 +883,9 @@ struct FlowStoreSetTests {
         await recorder.stop()
     }
 
-    @Test("A set removed from flow.json by hand leaves its lines doing nothing; added back on, they wait")
+    @Test(
+        "A set removed from flow.json by hand hides the lines in its folder and stops the rest; added back on, they wait"
+    )
     func setRemovedByHand() async throws {
         let fixture = try Fixture()
         let recorder = Recorder()
@@ -909,7 +911,8 @@ struct FlowStoreSetTests {
             removed.issues == [
                 FlowIssue(
                     file: "default/review",
-                    message: "the folder has no SKILL.md and is not a set in flow.json, so nothing in it is read",
+                    message: "the folder is not a set in flow.json, so its 1 line is not read; it is still on disk — "
+                        + "add the set back or move it out",
                     isSkippedFile: true
                 ),
                 FlowIssue(

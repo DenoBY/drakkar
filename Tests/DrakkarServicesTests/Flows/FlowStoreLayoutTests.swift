@@ -66,59 +66,60 @@ private struct LayoutFixture {
 }
 
 /// The user's flow, as written before sets had folders: two lines in no set, and the set planning
-/// with a skill folder and a check at the root.
+/// with a skill folder and a check at the root; Finder's `.DS_Store` here and there.
 private enum Example {
     static let manifest = FlowManifest(
         name: "Default",
-        lines: ["derzi-osnovnoj-kontekst-cistym", "plan", "deli-nezavisimuu-rabotu", "plan-gate"],
-        sets: [FlowSet(id: "planning", name: "Planning", about: "Plan before coding")]
+        lines: ["derzi-osnovnoj-kontekst-cistym", "deli-nezavisimuu-rabotu", "plan", "plan-gate"],
+        sets: [FlowSet(id: "planning", name: "Планирование", about: "План до кода: шаблон, критики, проверка")]
     )
 
     static let keep = """
         ---
         kind: rule
-        title: Keep the main context clean
+        title: Держи основной контекст чистым
         enabled: true
         ---
 
-        Hand long searches to subagents.
+        Длинные поиски отдавай субагентам.
         """
 
     static let split = """
         ---
         kind: rule-when-fits
-        title: Split independent work
+        title: Дели независимую работу
         enabled: true
-        when: The task has parts that do not depend on each other
+        when: В задаче есть части, не зависящие друг от друга
         ---
 
-        Give each independent part its own subagent.
+        Каждой независимой части — свой субагент.
         """
 
     static let plan = """
         ---
         kind: skill
-        title: Plan
+        title: План
         enabled: true
         set: planning
         name: plan
-        when: Planning a task before coding
+        when: Планирование задачи до кода
         ---
 
-        Fill template.md, then give the plan to critic-code.md and critic-intent.md.
+        Заполни template.md, затем отдай план critic-code.md и critic-intent.md.
         """
 
-    static func gate(command: String = #"grep -q Critic "$FILE""#, enabled: Bool = true) -> String {
+    static func gate(command: String = #"grep -q Критик "$FILE""#, enabled: Bool = true) -> String {
         """
         ---
         kind: tool-check
-        title: Plan gate
+        title: Проверка плана перед утверждением
         enabled: \(enabled)
         set: planning
-        about: Lets a plan through only with its critic
+        about: Не пускает длинный план без шапки, задач, «Исполнение» и «Критик»
         timing: before
         tools: ExitPlanMode
         action: command
+        time-limit: 10
         ---
 
         \(command)
@@ -126,14 +127,17 @@ private enum Example {
     }
 
     static let planFiles = [
-        "template.md": "## Plan\n\n## Critic\n",
-        "critic-code.md": "Read the plan as a reviewer of the code.\n",
-        "critic-intent.md": "Read the plan as the user who asked for it.\n",
+        "template.md": "## План\n\n## Критик\n",
+        "critic-code.md": "Прочитай план как ревьюер кода.\n",
+        "critic-intent.md": "Прочитай план как пользователь, который его просил.\n",
     ]
 
-    /// Writes the flow at the root of `flows/default/`.
+    /// Writes the flow at the root of `flows/default/`; Finder already made `planning/` holding only
+    /// its `.DS_Store`.
     static func writeOldLayout(_ fixture: LayoutFixture, gate gateText: String = gate()) throws {
         try fixture.writeManifest(manifest)
+        try fixture.write("finder", "default/.DS_Store")
+        try fixture.write("finder", "default/planning/.DS_Store")
         try fixture.write(keep, "default/derzi-osnovnoj-kontekst-cistym.md")
         try fixture.write(split, "default/deli-nezavisimuu-rabotu.md")
         try fixture.write(plan, "default/plan/SKILL.md")
@@ -234,7 +238,11 @@ struct FlowStoreLayoutTests {
         #expect(after.lines.map(\.id) == Example.manifest.lines)
         #expect(after.sets == before.sets)
         #expect(snapshot.awaitingApproval.isEmpty && snapshot.issues.isEmpty)
+        // A move is no edit outside Drakkar.
+        #expect(snapshot.changedBy.isEmpty)
+        #expect(FlowApprovals.read(folder: fixture.support).changedBy.isEmpty)
         #expect(after.folders == ["plan": "planning", "plan-gate": "planning"])
+        #expect(fixture.exists("default/.DS_Store") && fixture.exists("default/planning/.DS_Store"))
         #expect(fixture.text("default/planning/plan-gate.md") == Example.gate())
         #expect(fixture.text("default/planning/plan/SKILL.md") == Example.plan)
         for (path, text) in Example.planFiles {
@@ -297,6 +305,7 @@ struct FlowStoreLayoutTests {
         try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
         #expect(fixture.text("default/planning/gate.md") == FlowFile.serialize(command("gate", set: "planning")))
         #expect(!fixture.exists("default/gate.md"))
+        try fixture.write("finder", "default/planning/.DS_Store")
 
         // The page's Set field: not what it runs, so no new Allow, and none lost.
         try await store.saveLine(command("gate"), in: "default", approvedByUser: false)
@@ -442,5 +451,172 @@ struct FlowStoreLayoutTests {
             try await store.saveLine(skill, in: "default", approvedByUser: true)
         }
         #expect(!fixture.exists("default/plan/SKILL.md") && fixture.exists("default/plan/gate.md"))
+    }
+
+    @Test("A symlinked skill folder or line file never moves, and deleting the skill leaves its real folder")
+    func symlinksStay() async throws {
+        let fixture = try LayoutFixture()
+        let dotfiles = try fixture.temp.folder("dotfiles")
+        try fixture.temp.write(Example.plan, to: "dotfiles/plan/SKILL.md")
+        try fixture.temp.write("## План\n", to: "dotfiles/plan/template.md")
+        try fixture.temp.write(FlowFile.serialize(command("gate", set: "planning")), to: "dotfiles/gate.md")
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
+        let manager = FileManager.default
+        try manager.createSymbolicLink(
+            at: fixture.url("default/plan"),
+            withDestinationURL: dotfiles.appending(path: "plan")
+        )
+        try manager.createSymbolicLink(
+            at: fixture.url("default/gate.md"),
+            withDestinationURL: dotfiles.appending(path: "gate.md")
+        )
+
+        let store = fixture.store()
+        let flow = try #require(await store.load().flow("default"))
+        #expect(flow.lines.map(\.id) == ["gate", "plan"] && flow.folders.isEmpty)
+        #expect(
+            FlowLayout.isSymlink(fixture.url("default/plan")) && FlowLayout.isSymlink(fixture.url("default/gate.md"))
+        )
+        #expect(!fixture.exists("default/planning/plan") && !fixture.exists("default/planning/gate.md"))
+
+        // A save writes through the link, which stays where it is.
+        try await store.saveLine(
+            command("gate", set: "planning", text: "echo edited"),
+            in: "default",
+            approvedByUser: true
+        )
+        #expect(FlowLayout.isSymlink(fixture.url("default/gate.md")))
+        let gate = try String(contentsOf: dotfiles.appending(path: "gate.md"), encoding: .utf8)
+        #expect(gate.contains("echo edited"))
+
+        try await store.deleteLine("plan", in: "default")
+        #expect(manager.fileExists(atPath: dotfiles.appending(path: "plan/SKILL.md").path(percentEncoded: false)))
+        #expect(manager.fileExists(atPath: dotfiles.appending(path: "plan/template.md").path(percentEncoded: false)))
+        #expect(!fixture.exists("default/plan"))
+    }
+
+    @Test("A set folder that is a symlink keeps its lines and gets none moved in")
+    func symlinkedSetFolder() async throws {
+        let fixture = try LayoutFixture()
+        let linked = try fixture.temp.folder("dotfiles/planning")
+        try fixture.temp.write(FlowFile.serialize(command("c", set: "planning")), to: "dotfiles/planning/c.md")
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
+        try fixture.write(FlowFile.serialize(command("b", set: "planning")), "default/b.md")
+        try FileManager.default.createSymbolicLink(at: fixture.url("default/planning"), withDestinationURL: linked)
+
+        let store = fixture.store()
+        let flow = try #require(await store.load().flow("default"))
+        #expect(flow.folders == ["c": "planning"])
+        #expect(fixture.exists("default/b.md") && !fixture.exists("default/planning/b.md"))
+
+        try await store.saveLine(command("c"), in: "default", approvedByUser: true)
+        #expect(!fixture.exists("default/c.md"))
+        let text = try String(contentsOf: linked.appending(path: "c.md"), encoding: .utf8)
+        #expect(!text.contains("set:"))
+        #expect(FlowLayout.isSymlink(fixture.url("default/planning")))
+    }
+
+    @Test("A folder named like a set but for its case is reported and never written into")
+    func folderCaseDiffers() async throws {
+        let fixture = try LayoutFixture()
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
+        try fixture.write(FlowFile.serialize(command("x", set: "planning")), "default/Planning/x.md")
+        let store = fixture.store()
+        let snapshot = await store.load()
+        #expect(
+            snapshot.issues == [
+                FlowIssue(
+                    file: "default/Planning",
+                    message: "the folder is named unlike the set planning in flow.json, so nothing in it is read; "
+                        + "rename it to planning",
+                    isSkippedFile: true
+                )
+            ]
+        )
+
+        try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
+        let inside = try FileManager.default.contentsOfDirectory(
+            atPath: FlowLayout.plainPath(fixture.url("default/Planning"))
+        )
+        #expect(inside == ["x.md"])
+        let flow = try #require(await store.load().flow("default"))
+        #expect(flow.line("gate") != nil && flow.line("x") == nil)
+    }
+
+    @Test("A SKILL.md put into a set's folder is reported: the set's lines in it are no longer read")
+    func setFolderBecomesSkill() async throws {
+        let fixture = try LayoutFixture()
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
+        try fixture.write(FlowFile.serialize(command("gate", set: "planning")), "default/planning/gate.md")
+        var skill = try FlowFile.parseLine(Example.plan, id: "planning")
+        skill.set = nil
+        try fixture.write(FlowFile.serialize(skill), "default/planning/SKILL.md")
+        let snapshot = await fixture.store().load()
+        #expect(snapshot.flow("default")?.line("gate") == nil)
+        #expect(
+            snapshot.issues.contains(
+                FlowIssue(
+                    file: "default/planning/SKILL.md",
+                    message:
+                        "this SKILL.md makes planning/ a skill, so the 1 line of the set planning in it is not read",
+                    isSkippedFile: true
+                )
+            )
+        )
+    }
+
+    @Test("Deleting a flow keeps everything in its folder, folders and files that are no lines too")
+    func deleteFlowKeepsAll() async throws {
+        let fixture = try LayoutFixture()
+        let store = fixture.store()
+        try await store.saveSet(FlowSet(id: "planning", name: "Planning"), in: "default", changedBy: nil)
+        try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
+        try fixture.write("notes", "default/notes/README.md")
+        try fixture.write("draft", "default/planning/drafts/x.txt")
+        try fixture.write("todo", "default/todo.txt")
+        try await store.deleteFlow("default")
+        #expect(!fixture.exists("default"))
+        let history = fixture.temp.url.appending(path: "flow-history/default", directoryHint: .isDirectory)
+        let kept = try #require(
+            try FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(history))
+                .first { $0.hasPrefix(".folder-") }
+        )
+        let folder = history.appending(path: kept, directoryHint: .isDirectory)
+        for (path, text) in ["notes/README.md": "notes", "planning/drafts/x.txt": "draft", "todo.txt": "todo"] {
+            #expect(try String(contentsOf: folder.appending(path: path), encoding: .utf8) == text)
+        }
+        #expect(await !store.history(of: "gate", in: "default").isEmpty)
+    }
+
+    @Test("Drakkar's own move is no edit outside: a waiting skill stays unmarked, an allowed command allowed")
+    func moveIsNoOutsideEdit() async throws {
+        let fixture = try LayoutFixture()
+        let store = fixture.store()
+        let stream = await store.snapshots()
+        try await store.saveSet(FlowSet(id: "planning", name: "Planning"), in: "default", changedBy: nil)
+        var skill = try FlowFile.parseLine(Example.plan, id: "plan")
+        if case .skill(var kind) = skill.kind {
+            kind.body = "Log: !`git log`"
+            skill.kind = .skill(kind)
+        }
+        try await store.saveLine(skill, in: "default", approvedByUser: false)
+        try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
+
+        var outside = skill
+        outside.set = nil
+        try await store.saveLine(outside, in: "default", approvedByUser: false)
+        try await store.saveLine(command("gate"), in: "default", approvedByUser: false)
+        for path in ["planning/plan/SKILL.md", "plan/SKILL.md", "planning/gate.md", "gate.md"] {
+            fixture.touch("default/\(path)")
+        }
+        try fixture.write(FlowFile.serialize(command("marker")), "default/marker.md")
+        fixture.touch("default/marker.md")
+        #expect(await eventually { await store.load().flow("default")?.line("marker") != nil })
+
+        let snapshot = await store.load()
+        #expect(snapshot.awaitingApproval.contains(FlowLineRef(flow: "default", line: "plan")))
+        #expect(!snapshot.isAwaitingApproval("gate", in: "default"))
+        #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "plan")] == nil)
+        withExtendedLifetime(stream) {}
     }
 }

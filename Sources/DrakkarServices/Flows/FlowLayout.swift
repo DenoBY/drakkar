@@ -19,15 +19,16 @@ struct FlowLayout {
         var url: URL
 
         /// The item `id` would be in `folder` of the flow folder `flowFolder`.
+        ///
+        /// `url` never ends in `/`, a skill folder's neither: with the slash a path names a
+        /// symlink's target, and a move or a removal would take the user's real folder.
         init(id: String, folder: String?, isSkillFolder: Bool, in flowFolder: URL) {
             self.id = id
             self.folder = folder
             self.isSkillFolder = isSkillFolder
             let parent = folder.map { flowFolder.appending(path: $0, directoryHint: .isDirectory) } ?? flowFolder
-            url =
-                isSkillFolder
-                ? parent.appending(path: id, directoryHint: .isDirectory)
-                : parent.appending(path: FlowFile.fileName(of: id), directoryHint: .notDirectory)
+            let name = isSkillFolder ? id : FlowFile.fileName(of: id)
+            url = parent.appending(path: name, directoryHint: .notDirectory)
         }
 
         /// Its path inside the flow's folder: `plan-gate.md`, `planning/plan`.
@@ -68,29 +69,72 @@ struct FlowLayout {
     init(folder: URL, sets: [String]) {
         var setFolders: [String: URL] = [:]
         var others: [URL] = []
-        for entry in Self.visibleItems(in: folder) where Self.isFolder(entry) && !Self.isSkillFolder(entry) {
-            if sets.contains(entry.lastPathComponent) {
-                setFolders[entry.lastPathComponent] = entry
+        for entry in Self.visibleItems(in: folder) where Self.isFolder(entry) {
+            let name = entry.lastPathComponent
+            if Self.isSkillFolder(entry) {
+                // A SKILL.md put into a set's folder hides the set's lines in it.
+                let lines = Self.lineCount(in: entry)
+                if sets.contains(name), lines > 0 {
+                    problems.append(
+                        Problem(
+                            path: "\(name)/\(FlowFile.skillFileName)",
+                            message: "this \(FlowFile.skillFileName) makes \(name)/ a skill, so the "
+                                + "\(Self.count(lines)) of the set \(name) in it \(lines == 1 ? "is" : "are") not read",
+                            isSkipped: true
+                        )
+                    )
+                }
+            } else if sets.contains(name) {
+                setFolders[name] = entry
             } else {
                 others.append(entry)
             }
         }
         add(in: folder, set: nil, flowFolder: folder)
         for other in others {
-            problems.append(
-                Problem(
-                    path: other.lastPathComponent,
-                    message:
-                        "the folder has no \(FlowFile.skillFileName) and is not a set in \(FlowFile.manifestName), "
-                        + "so nothing in it is read",
-                    isSkipped: true
-                )
-            )
+            problems.append(Self.unknownFolder(other, sets: sets))
         }
         for set in sets {
             guard let setFolder = setFolders[set] else { continue }
             add(in: setFolder, set: set, flowFolder: folder)
         }
+    }
+
+    /// The problem of a folder at the root that is neither a skill folder nor a set's.
+    private static func unknownFolder(_ folder: URL, sets: [String]) -> Problem {
+        let name = folder.lastPathComponent
+        let lines = lineCount(in: folder)
+        let message: String
+        if let set = sets.first(where: { $0.lowercased() == name.lowercased() }) {
+            // On a case-insensitive disk Planning/ is where planning/ would be; it is not read.
+            message =
+                "the folder is named unlike the set \(set) in \(FlowFile.manifestName), so nothing in it is read; "
+                + "rename it to \(set)"
+        } else if lines > 0 {
+            message =
+                "the folder is not a set in \(FlowFile.manifestName), so its \(count(lines)) "
+                + "\(lines == 1 ? "is" : "are") not read; \(lines == 1 ? "it is" : "they are") still on disk — "
+                + "add the set back or move \(lines == 1 ? "it" : "them") out"
+        } else {
+            message =
+                "the folder has no \(FlowFile.skillFileName) and is not a set in \(FlowFile.manifestName), "
+                + "so nothing in it is read"
+        }
+        return Problem(path: name, message: message, isSkipped: true)
+    }
+
+    /// How many line files and skill folders with kebab-case names `folder` holds; never `SKILL.md`.
+    private static func lineCount(in folder: URL) -> Int {
+        visibleItems(in: folder).count { entry in
+            if isFolder(entry) { return isSkillFolder(entry) && FlowSlug.isValid(entry.lastPathComponent) }
+            return entry.pathExtension == FlowFile.lineExtension
+                && FlowSlug.isValid(entry.deletingPathExtension().lastPathComponent)
+        }
+    }
+
+    /// `1 line`, `2 lines`.
+    private static func count(_ lines: Int) -> String {
+        lines == 1 ? "1 line" : "\(lines) lines"
     }
 
     /// The item of line `id`.
@@ -165,43 +209,62 @@ struct FlowLayout {
     /// `rename`, so the line is never in two places or none; the set folder it leaves is removed
     /// once empty.
     ///
-    /// A symlink stays where it is: a relative one would point elsewhere from another folder.
+    /// A symlink stays where it is, and so does a line in or for a set folder that is a symlink: a
+    /// relative link would point elsewhere from another folder, and a linked set folder (kept in
+    /// dotfiles) is the user's to arrange.
     ///
     /// - Returns: The item where it is now.
     /// - Throws: `MoveError` when it cannot move; it is then where it was.
     static func move(_ item: Item, to folder: String?, in flowFolder: URL) throws(MoveError) -> Item {
         guard item.folder != folder else { return item }
         let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
-        let source = item.url.path(percentEncoded: false)
-        if (try? FileManager.default.destinationOfSymbolicLink(atPath: source)) != nil {
-            throw MoveError(reason: "\(item.path) is a symlink")
-        }
+        let source = plainPath(item.url)
+        guard !isSymlink(item.url) else { throw MoveError(reason: "\(item.path) is a symlink") }
+        let from = item.url.deletingLastPathComponent()
         let parent = moved.url.deletingLastPathComponent()
-        let created = !FileManager.default.fileExists(atPath: parent.path(percentEncoded: false))
+        for set in [from, parent] where set.standardizedFileURL != flowFolder.standardizedFileURL && isSymlink(set) {
+            throw MoveError(reason: "\(set.lastPathComponent)/ is a symlink")
+        }
+        let created = !FileManager.default.fileExists(atPath: plainPath(parent))
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         } catch {
             throw MoveError(reason: error.localizedDescription)
         }
         // Never over a file or folder already there.
-        guard renamex_np(source, moved.url.path(percentEncoded: false), UInt32(RENAME_EXCL)) == 0 else {
+        guard renamex_np(source, plainPath(moved.url), UInt32(RENAME_EXCL)) == 0 else {
             let reason = String(cString: strerror(errno))
             if created { removeIfEmpty(parent) }
             throw MoveError(reason: reason)
         }
         if item.folder != nil {
-            removeIfEmpty(item.url.deletingLastPathComponent())
+            removeIfEmpty(from)
         }
         return moved
     }
 
-    /// Removes `folder` when nothing is left in it but Finder's `.DS_Store`.
+    /// The path of `url` without a trailing `/`, so it names a symlink itself, not its target.
+    static func plainPath(_ url: URL) -> String {
+        var path = url.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") {
+            path.removeLast()
+        }
+        return path
+    }
+
+    /// Whether `url` itself is a symlink, not following it.
+    static func isSymlink(_ url: URL) -> Bool {
+        let type = (try? FileManager.default.attributesOfItem(atPath: plainPath(url)))?[.type] as? FileAttributeType
+        return type == .typeSymbolicLink
+    }
+
+    /// Removes `folder` when nothing is left in it but Finder's `.DS_Store`; never a symlink.
     static func removeIfEmpty(_ folder: URL) {
-        let path = folder.path(percentEncoded: false)
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: path),
+        let path = plainPath(folder)
+        guard !isSymlink(folder), let names = try? FileManager.default.contentsOfDirectory(atPath: path),
             names.allSatisfy({ $0 == ".DS_Store" })
         else { return }
-        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(atPath: path)
     }
 
     // MARK: - Files
@@ -223,12 +286,13 @@ struct FlowLayout {
     }
 
     /// The items of `folder` but hidden ones, by name.
+    ///
+    /// A symlinked `folder` is listed at its target, the items named inside `folder` as it is.
     static func visibleItems(in folder: URL) -> [URL] {
-        let items =
-            (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey]))
-            ?? []
-        return items.filter { !$0.lastPathComponent.hasPrefix(".") }.sorted {
-            $0.lastPathComponent < $1.lastPathComponent
+        let target = folder.resolvingSymlinksInPath().path(percentEncoded: false)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: target)) ?? []
+        return names.filter { !$0.hasPrefix(".") }.sorted().map {
+            folder.appending(path: $0, directoryHint: .notDirectory)
         }
     }
 }
