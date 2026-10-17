@@ -12,11 +12,11 @@ private enum TitleBarMetrics {
     static let logGap: CGFloat = 8
     static let openIcon: CGFloat = 14
     static let openGap: CGFloat = 8
-    /// Project tabs: smallest width while squeezed, room kept for "+", gap opened where a tab drops.
+    /// Project tabs: smallest width, gap opened where a tab drops.
     static let tabMinWidth: CGFloat = 160
-    static let squeezedTabWidth: CGFloat = 100
-    static let openButtonRoom: CGFloat = 44
     static let dropGap: CGFloat = 24
+    /// After "+" of project tabs that scroll (`Details.dc.html`, "Proposal: many tabs scroll").
+    static let overflowTrailing: CGFloat = 4
     /// The × of a project tab, the same as on the file tabs of `Editor.dc.html`: a 20-point button
     /// with a 12-point icon, 6 after the name, 8 from the right edge.
     static let closeButton: CGFloat = 20
@@ -50,6 +50,11 @@ package final class TitleBarView: Surface {
     private let projectList: WelcomeStore?
     private let sidebarButton = ChromeButton(icon: .sidebar, style: .toolbar)
     private var tabs: [ProjectTabButton] = []
+    /// The project tabs, scrolled sideways when they do not fit.
+    private let scroller = TabScroller()
+    private let overflowLine = Surface(background: Theme.Color.borderDivider)
+    private let overflowButton = TabOverflowButton()
+    private var reveal = RevealTrigger<ObjectIdentifier>()
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
     private let logButton = LogButton()
@@ -83,7 +88,9 @@ package final class TitleBarView: Surface {
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         logButton.onPress = { [weak self] in self?.model.selectedProject?.toggleGitLog() }
-        [sidebarButton, openButton, logButton, branchButton].forEach(addSubview)
+        overflowButton.onPress = { [weak self] in self?.showAllProjectsMenu() }
+        scroller.onScroll = { [weak self] in self?.needsLayout = true }
+        [sidebarButton, scroller, overflowLine, overflowButton, openButton, logButton, branchButton].forEach(addSubview)
         registerForDraggedTypes([Self.projectTabType])
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -110,7 +117,7 @@ package final class TitleBarView: Surface {
                 guard let self, let project else { return }
                 self.close(project)
             }
-            addSubview(tab)
+            scroller.addSubview(tab)
             return tab
         }
         let hidden = selected?.isSidebarHidden ?? false
@@ -162,18 +169,33 @@ package final class TitleBarView: Surface {
             ? Metrics.trafficLightInset
             : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
         sidebarButton.frame = NSRect(x: lightsWidth, y: buttonTop, width: Dims.button, height: Dims.button)
-        var x = lightsWidth + Dims.button + DesignTokens.Space.s8
+        let left = lightsWidth + Dims.button + DesignTokens.Space.s8
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let logRoom = logButton.isHidden ? 0 : Dims.button + Dims.logGap
         let right = bounds.width - (branchButton.isHidden ? 0 : branchWidth + DesignTokens.Space.s12 * 2) - logRoom
+        // Every tab as wide as its name needs; tabs that do not fit scroll.
+        var x: CGFloat = 0
+        var spans: [ClosedRange<CGFloat>] = []
         for (index, tab) in tabs.enumerated() {
             if dropIndex == index { x += Dims.dropGap }
-            let width = min(tab.fittingWidth, max(Dims.squeezedTabWidth, right - x - Dims.openButtonRoom))
+            let width = tab.fittingWidth
             tab.frame = NSRect(x: x, y: 0, width: width, height: height)
+            spans.append(x...x + width)
             x += width
         }
         if dropIndex == tabs.count { x += Dims.dropGap }
-        openButton.frame = NSRect(x: x + Dims.openGap, y: buttonTop, width: Dims.button, height: Dims.button)
+        scroller.contentWidth = x
+        if left + x + Dims.openGap + Dims.button <= right {
+            scroller.frame = NSRect(x: left, y: 0, width: x, height: height)
+            openButton.frame = NSRect(x: left + x + Dims.openGap, y: buttonTop, width: Dims.button, height: Dims.button)
+            overflowLine.isHidden = true
+            overflowButton.isHidden = true
+            if bounds.width > 0 {
+                reveal.done(id: model.selectedProject.map(ObjectIdentifier.init), room: right - left)
+            }
+        } else {
+            layoutOverflow(spans: spans, from: left, to: right, height: height)
+        }
         if !branchButton.isHidden {
             branchButton.frame = NSRect(
                 x: bounds.width - DesignTokens.Space.s12 - branchWidth,
@@ -192,6 +214,87 @@ package final class TitleBarView: Surface {
             )
         }
         positionTrafficLights()
+    }
+
+    /// Lays out project tabs that do not fit between `left` and `right`: they scroll up to a line,
+    /// then come ▾ and "+".
+    ///
+    /// The ▾ is wider with a dot, which may hide one more tab: its dot is the one of the projects out
+    /// of sight at that width.
+    private func layoutOverflow(spans: [ClosedRange<CGFloat>], from left: CGFloat, to right: CGFloat, height: CGFloat) {
+        typealias Dims = TitleBarMetrics
+        let selected = model.selectedProject
+        let active = model.projects.firstIndex { $0 === selected }
+        let selectedID = selected.map(ObjectIdentifier.init)
+        let reveals = reveal.isDue(id: selectedID, room: right - left) && dropIndex == nil
+        var hidden: [Int] = []
+        var statuses: [AgentStatus] = []
+        for withDot in [false, true] {
+            let cluster =
+                1 + TabOverflowMetrics.leadingPadding + TabOverflowButton.width(withDot: withDot)
+                + TabOverflowMetrics.gap + Dims.button + Dims.overflowTrailing
+            scroller.frame = NSRect(x: left, y: 0, width: max(0, right - left - cluster), height: height)
+            if reveals, let active, active < spans.count {
+                let span = spans[active]
+                scroller.reveal(NSRect(x: span.lowerBound, y: 0, width: span.upperBound - span.lowerBound, height: 0))
+            }
+            hidden = scroller.hidden(spans)
+            statuses = hidden.compactMap { $0 < model.projects.count ? Self.status(of: model.projects[$0]) : nil }
+            if StripScroll.hiddenStatus(statuses) == nil { break }
+        }
+        if reveals, scroller.bounds.width > 0 { reveal.done(id: selectedID, room: right - left) }
+        overflowLine.isHidden = false
+        overflowButton.isHidden = false
+        overflowButton.show(status: StripScroll.hiddenStatus(statuses))
+        overflowButton.toolTip = StripScroll.hint(noun: "projects", hidden: hidden.count, statuses: statuses)
+        let x = scroller.frame.maxX
+        overflowLine.frame = NSRect(x: x, y: 0, width: 1, height: height)
+        let buttonTop = (height - Dims.button) / 2
+        overflowButton.frame = NSRect(
+            x: x + 1 + TabOverflowMetrics.leadingPadding,
+            y: buttonTop,
+            width: overflowButton.fittingWidth,
+            height: Dims.button
+        )
+        openButton.frame = NSRect(
+            x: overflowButton.frame.maxX + TabOverflowMetrics.gap,
+            y: buttonTop,
+            width: Dims.button,
+            height: Dims.button
+        )
+    }
+
+    /// The status a project's tab shows: idle while it has no tabs.
+    fileprivate static func status(of project: ProjectStore) -> AgentStatus {
+        project.tabs.isEmpty ? .idle : project.status
+    }
+
+    /// The ▾ of project tabs that scroll: every project of the window in tab order, the selected
+    /// one highlighted; 1–9 pick the first nine while it is open.
+    package func showAllProjectsMenu() {
+        guard let nsWindow = window else { return }
+        let projects = model.projects
+        var entries: [MenuEntry] = [.header("PROJECTS", trailing: "\(projects.count)")]
+        for (index, project) in projects.enumerated() {
+            let key = index < 9 ? String(index + 1) : nil
+            var item = MenuItem(project.project.name, key: key) { [weak self, weak project] in
+                guard let self, let project else { return }
+                self.store.select(project)
+            }
+            let dot = Self.status(of: project).dotStyle
+            item.makeLeading = { StatusDotView(dot, diameter: Metrics.dotLarge) }
+            let count = project.openTabs.count
+            item.detail = count > 1 ? "\(count) tabs" : nil
+            item.accessKey = key?.first
+            item.isCurrent = project === model.selectedProject
+            entries.append(.item(item))
+        }
+        overflowButton.isOn = true
+        let anchor = overflowButton.convert(overflowButton.bounds, to: nil)
+        PopupMenu(entries, width: Metrics.allTabsMenuWidth)
+            .show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
+                self?.overflowButton.isOn = false
+            }
     }
 
     /// Centres the window buttons in the 40-point bar, 16 points from the left edge.
@@ -237,9 +340,17 @@ package final class TitleBarView: Surface {
         draggingUpdated(sender)
     }
 
+    // AppKit repeats this while the drag rests, so a tab held at a cut edge keeps the tabs moving.
     override package func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let point = convert(sender.draggingLocation, from: nil)
-        let index = tabs.firstIndex { point.x < $0.frame.midX } ?? tabs.count
+        let point = scroller.convert(sender.draggingLocation, from: nil)
+        let visible = point.x - scroller.bounds.minX
+        if visible < TabOverflowMetrics.edgeZone {
+            scroller.scroll(by: -TabOverflowMetrics.edgeStep)
+        } else if visible > scroller.bounds.width - TabOverflowMetrics.edgeZone {
+            scroller.scroll(by: TabOverflowMetrics.edgeStep)
+        }
+        let x = scroller.convert(sender.draggingLocation, from: nil).x
+        let index = tabs.firstIndex { x < $0.frame.midX } ?? tabs.count
         if dropIndex != index {
             dropIndex = index
             needsLayout = true
@@ -430,8 +541,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         super.init(background: isSelected ? Theme.Color.surfaceChrome : nil)
         showsPointingHand = true
         dividers = [.right]
-        dot.style = project.tabs.isEmpty ? .idle : project.status.dotStyle
-        if project.status == .idle || project.status == .stopped { dot.style = .idle }
+        dot.style = TitleBarView.status(of: project).dotStyle
         toolTip = project.project.root.path(percentEncoded: false)
         close.iconSize = TitleBarMetrics.closeIcon
         close.toolTip = "Close project"

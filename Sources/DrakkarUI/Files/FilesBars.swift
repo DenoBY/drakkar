@@ -5,16 +5,24 @@ import DrakkarState
 // MARK: - File tabs
 
 /// The row of file tabs: name, the copy it belongs to, a close button; the active one lit.
+///
+/// Tabs keep their width; when they do not fit the row scrolls and a ▾ after it lists them all.
 final class FileTabStrip: FlippedView {
     private let store: FilesStore
     private let background = TabStripBackground()
     private var tabs: [FileTabView] = []
+    private let scroller = TabScroller()
+    private let overflowLine = Surface(background: Theme.Color.borderDivider)
+    private let overflowButton = TabOverflowButton()
+    private var reveal = RevealTrigger<UUID>()
     private var loop: ObservationLoop?
 
     init(store: FilesStore) {
         self.store = store
         super.init(frame: .zero)
-        addSubview(background)
+        overflowButton.toolTip = "All open files"
+        overflowButton.onPress = { [weak self] in self?.showAllFilesMenu() }
+        [background, scroller, overflowLine, overflowButton].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -31,7 +39,7 @@ final class FileTabStrip: FlippedView {
                 let tab = FileTabView(document: document)
                 tab.onPick = { [weak store] in store?.activate(document) }
                 tab.onClose = { [weak store] in store?.closeTab(document) }
-                addSubview(tab)
+                scroller.addSubview(tab)
                 return tab
             }
         }
@@ -45,17 +53,70 @@ final class FileTabStrip: FlippedView {
     override package func layout() {
         super.layout()
         background.frame = bounds
+        // The bottom divider is not part of the row.
+        let height = bounds.height - 1
         var x: CGFloat = 0
-        let available = bounds.width
-        let widths = tabs.map(\.fittingWidth)
-        // Too many tabs share the width instead of scrolling off the right edge.
-        let total = widths.reduce(0, +)
-        let scale = total > available && total > 0 ? available / total : 1
-        for (tab, width) in zip(tabs, widths) {
-            let tabWidth = (width * scale).rounded(.down)
-            tab.frame = NSRect(x: x, y: 0, width: tabWidth, height: bounds.height)
-            x += tabWidth
+        for tab in tabs {
+            let width = ceil(tab.fittingWidth)
+            tab.frame = NSRect(x: x, y: 0, width: width, height: bounds.height)
+            x += width
         }
+        scroller.contentWidth = x
+        let fits = x <= bounds.width
+        let cluster = 1 + TabOverflowMetrics.leadingPadding * 2 + TabOverflowButton.width(withDot: false)
+        scroller.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: fits ? bounds.width : max(0, bounds.width - cluster),
+            height: bounds.height
+        )
+        overflowLine.isHidden = fits
+        overflowButton.isHidden = fits
+        if !fits {
+            overflowLine.frame = NSRect(x: scroller.frame.maxX, y: 0, width: 1, height: height)
+            overflowButton.frame = NSRect(
+                x: scroller.frame.maxX + 1 + TabOverflowMetrics.leadingPadding,
+                y: (height - FilesMetrics.overflowButtonHeight) / 2,
+                width: TabOverflowButton.width(withDot: false),
+                height: FilesMetrics.overflowButtonHeight
+            )
+        }
+        if reveal.isDue(id: store.activeID, room: bounds.width), scroller.bounds.width > 0 {
+            reveal.done(id: store.activeID, room: bounds.width)
+            if let active = tabs.first(where: { $0.document.id == store.activeID }) { scroller.reveal(active.frame) }
+        }
+    }
+
+    /// The ▾ of a row that scrolls: every open file in tab order, the active one highlighted; 1–9
+    /// pick the first nine while it is open.
+    private func showAllFilesMenu() {
+        guard let window else { return }
+        let documents = store.tabs
+        var entries: [MenuEntry] = [.header("OPEN FILES", trailing: "\(documents.count)")]
+        for (index, document) in documents.enumerated() {
+            let key = index < 9 ? String(index + 1) : nil
+            var item = MenuItem(document.name, key: key) { [weak store, weak document] in
+                guard let store, let document else { return }
+                store.activate(document)
+            }
+            let content = FileIconContent(fileName: document.name)
+            item.makeLeading = {
+                FileIconView(content, outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
+            }
+            let dirty = FileTabView.dirtyDot(of: document)
+            item.titleDot = dirty == .hidden ? nil : dirty
+            item.detail = store.name(of: document.copy)
+            item.monoDetail = true
+            item.accessKey = key?.first
+            item.isCurrent = document.id == store.activeID
+            entries.append(.item(item))
+        }
+        overflowButton.isOn = true
+        let anchor = overflowButton.convert(overflowButton.bounds, to: nil)
+        PopupMenu(entries, width: Metrics.allFilesMenuWidth)
+            .show(in: window, anchor: anchor, placement: .belowTrailing) { [weak self] in
+                self?.overflowButton.isOn = false
+            }
     }
 }
 
@@ -113,7 +174,7 @@ private final class FileTabView: Surface {
             guard let self else { return }
             self.name.stringValue = document.name
             self.icon.content = FileIconContent(fileName: document.name)
-            self.dirty.style = document.conflict != nil ? .waiting : (document.isDirty ? .idle : .hidden)
+            self.dirty.style = Self.dirtyDot(of: document)
             self.needsLayout = true
         }
     }
@@ -121,6 +182,11 @@ private final class FileTabView: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// The dot of a file: yellow while the disk changed under its edits, a ring while not saved.
+    static func dirtyDot(of document: EditorDocument) -> DotStyle {
+        document.conflict != nil ? .waiting : (document.isDirty ? .idle : .hidden)
     }
 
     var fittingWidth: CGFloat {

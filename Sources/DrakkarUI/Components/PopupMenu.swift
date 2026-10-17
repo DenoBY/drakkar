@@ -99,6 +99,18 @@ package struct MenuItem {
     package var searchText: String?
     /// Title in mono, as branch names are.
     package var monoTitle = false
+    /// Makes the view of the left column in place of an icon or glyph, such as a project's status
+    /// dot or a file's type icon.
+    package var makeLeading: (() -> NSView)?
+    /// A status dot right after the title, as on a tab.
+    package var titleDot: DotStyle?
+    /// Small muted text after the title and its dot: `3 panes`, a file's copy.
+    package var detail: String?
+    /// ``detail`` in mono, as copy names are.
+    package var monoDetail = false
+    /// The current one of a list, such as the active tab: highlighted when the menu opens, title
+    /// semibold, detail and key in the body colour.
+    package var isCurrent = false
     /// Colour of an enabled title in place of the primary text colour, such as the body colour of
     /// All N sessions….
     package var titleColor: RGBA?
@@ -376,7 +388,11 @@ package final class PopupMenu: Surface, OverlayMenu {
             origin = host.convert(point, from: nil)
         }
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
-        if highlightsFirst { highlight(rows.firstIndex { $0.item.isEnabled }) }
+        if let current = rows.firstIndex(where: { $0.item.isCurrent && $0.item.isEnabled }) {
+            highlight(current)
+        } else if highlightsFirst {
+            highlight(rows.firstIndex { $0.item.isEnabled })
+        }
     }
 
     /// Puts the menu at `origin`, kept inside the host, and presents it there.
@@ -871,11 +887,13 @@ final class MenuRowView: Surface {
     /// Called on a click, with whether ⇧ was held.
     var onPick: ((Bool) -> Void)?
     var isHighlighted = false {
-        didSet { background = isHighlighted || item.isSelected ? Theme.Color.surfaceSelected : nil }
+        didSet { background = isHighlighted || item.isSelected || item.isCurrent ? Theme.Color.surfaceSelected : nil }
     }
     private let disclosure: IconView?
     private let iconView: NSView?
     private let title: TextLabel
+    private let titleDot: StatusDotView?
+    private let detail: TextLabel?
     private let note: TextLabel?
     private let more: TextLabel?
     private let tick: TextLabel?
@@ -896,7 +914,9 @@ final class MenuRowView: Surface {
         let foreground =
             disabled ?? (item.isDestructive ? Theme.Color.statusError : item.titleColor ?? Theme.Color.textPrimary)
         let iconColor = disabled ?? (item.isDestructive ? Theme.Color.statusError : item.iconColor)
-        if let icon = item.icon {
+        if let makeLeading = item.makeLeading {
+            iconView = makeLeading()
+        } else if let icon = item.icon {
             iconView = IconView(
                 icon,
                 size: MenuMetrics.icon,
@@ -913,15 +933,25 @@ final class MenuRowView: Surface {
         let font: NSFont =
             item.monoTitle
             ? Typography.monoRow
-            : (item.isGroup
+            : (item.isGroup || item.isCurrent
                 ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
+        titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
+        // The current row's detail and key are a step brighter, as on the board's active tab.
+        let quiet = disabled ?? (item.isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
+        detail = item.detail.map {
+            TextLabel(
+                $0,
+                style: item.monoDetail ? DesignTokens.Text.monoSmall : DesignTokens.Text.caption,
+                color: quiet
+            )
+        }
         let noteText = item.key ?? item.note
         note = noteText.map {
             TextLabel(
                 $0,
                 style: DesignTokens.Text.monoSmall,
-                color: disabled ?? (item.key != nil ? Theme.Color.textMuted : item.noteColor)
+                color: item.key != nil ? quiet : disabled ?? item.noteColor
             )
         }
         more =
@@ -932,8 +962,8 @@ final class MenuRowView: Surface {
         }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, note, more, tick].compactMap(\.self).forEach(addSubview)
-        background = item.isSelected ? Theme.Color.surfaceSelected : nil
+        [disclosure, iconView, title, titleDot, detail, note, more, tick].compactMap(\.self).forEach(addSubview)
+        background = item.isSelected || item.isCurrent ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
     }
 
@@ -975,7 +1005,35 @@ final class MenuRowView: Surface {
             place(note, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }
-        place(title, x: x, height: height, width: max(0, right - x))
+        layoutTitle(from: x, to: right, height: height)
+    }
+
+    /// The title, then its dot and detail right after it; a long title gives way to them.
+    private func layoutTitle(from start: CGFloat, to right: CGFloat, height: CGFloat) {
+        let gap = DesignTokens.Space.s8
+        let dotRoom = titleDot == nil ? 0 : gap + Metrics.dotMedium
+        let detailRoom = detail.map { gap + $0.fittingWidth } ?? 0
+        guard dotRoom + detailRoom > 0 else {
+            place(title, x: start, height: height, width: max(0, right - start))
+            return
+        }
+        let titleWidth = min(title.fittingWidth, max(0, right - start - dotRoom - detailRoom))
+        place(title, x: start, height: height, width: titleWidth)
+        var x = start + titleWidth
+        if let titleDot {
+            x += gap
+            titleDot.frame = NSRect(
+                x: x,
+                y: (height - Metrics.dotMedium) / 2,
+                width: Metrics.dotMedium,
+                height: Metrics.dotMedium
+            )
+            x += Metrics.dotMedium
+        }
+        if let detail {
+            x += gap
+            place(detail, x: x, height: height, width: min(detail.fittingWidth, max(0, right - x)))
+        }
     }
 
     override func updateTrackingAreas() {
