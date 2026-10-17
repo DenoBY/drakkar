@@ -306,8 +306,10 @@ struct SettingsPageView: View {
                 ) { $0.askBeforeQuitWhileWorking = $1 }
                 switchRow(
                     .pane,
-                    text: "Ask before ⌘W closes a pane with a running program",
-                    hint: "Names the program. A pane at the shell prompt closes without asking.",
+                    text: "Ask before closing a pane or tab with a running program",
+                    hint:
+                        "Names the program. ⌘W, the tab’s ×, Close tab and Close other tabs ask; "
+                        + "a pane at the shell prompt closes without asking.",
                     value: settings.askBeforeClosingRunningPane
                 ) { $0.askBeforeClosingRunningPane = $1 }
                 switchRow(

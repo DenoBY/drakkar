@@ -53,6 +53,8 @@ private struct TabDrag {
 package final class TabStripView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
+    /// Tells × and Close tab what runs in the tabs' terminals.
+    private let pool: TerminalPool
     private var tabButtons: [TabButton] = []
     private let newButton = ChromeButton(icon: .plus, style: .toolbar)
     private let splitRightButton = ChromeButton(icon: .splitRight, style: .toolbar)
@@ -65,8 +67,9 @@ package final class TabStripView: Surface {
     private var tabDrag: TabDrag?
     private var loop: ObservationLoop?
 
-    init(project: ProjectStore, hooks: WindowHooks) {
+    init(project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
         self.project = project
+        self.pool = pool
         self.hooks = hooks
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
@@ -103,7 +106,7 @@ package final class TabStripView: Surface {
             )
             button.onSelect = { [weak project] in project?.activate(tab) }
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
-            button.onClose = { [weak project] in project?.requestClose(tab) }
+            button.onClose = { [weak self] in self?.close(tab) }
             button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
             addSubview(button)
             return button
@@ -413,21 +416,22 @@ package final class TabStripView: Surface {
         project.repository.isGit ? ("IN YOUR BRANCH", .branch) : ("IN THIS FOLDER", .folder)
     }
 
-    /// The Shell and Claude rows of the "+" and split menus; `1` and `2` pick them, as shown on the right.
+    /// The Claude and Shell rows of the "+" and split menus; `1` and `2` pick them, as shown on the
+    /// right and as in the menu of a row without tabs.
     private func agentRows(
         shellHint: String,
         claudeHint: String,
         selectsShell: Bool = false,
         pick: @escaping (AgentKind) -> Void
     ) -> [MenuEntry] {
-        var shell = MenuItem("Shell", glyph: "❯", key: "1", hint: shellHint) { pick(.shell) }
-        shell.iconColor = Theme.Color.textMuted
-        shell.accessKey = "1"
-        shell.isSelected = selectsShell
-        var claude = MenuItem("Claude", glyph: "✻", key: "2", hint: claudeHint) { pick(.claude) }
+        var claude = MenuItem("Claude", glyph: "✻", key: "1", hint: claudeHint) { pick(.claude) }
         claude.iconColor = Theme.Color.accent
-        claude.accessKey = "2"
-        return [.item(shell), .item(claude)]
+        claude.accessKey = "1"
+        var shell = MenuItem("Shell", glyph: "❯", key: "2", hint: shellHint) { pick(.shell) }
+        shell.iconColor = Theme.Color.textMuted
+        shell.accessKey = "2"
+        shell.isSelected = selectsShell
+        return [.item(claude), .item(shell)]
     }
 
     func showNewTabMenu() {
@@ -468,6 +472,11 @@ package final class TabStripView: Surface {
         menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak button] in button?.isOn = false }
     }
 
+    /// × on a tab and Close tab: asks first when its agent is busy or programs run in it.
+    private func close(_ tab: TabModel) {
+        project?.requestClose(tab, foregrounds: pool.foregrounds(in: [tab]))
+    }
+
     private func showTabMenu(for tab: TabModel, at point: NSPoint) {
         guard let project, let window else { return }
         let isWorkspace = !project.workspace(of: tab).isMain
@@ -487,21 +496,29 @@ package final class TabStripView: Surface {
             project.activate(tab)
             self?.showSplitMenu(.stacked)
         }
+        let programs =
+            project.app?.settings.askBeforeClosingRunningPane ?? true
+            ? project.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
         let closeHint =
-            tab.isBusy
-            ? "Asks first: its agent is busy"
-            : (isWorkspace
-                ? "The workspace stays in the sidebar; click it to continue a session or open a new tab"
-                : "Closes without asking")
+            if tab.isBusy {
+                "Asks first: its agent is busy"
+            } else if let programs {
+                "Asks first: \(RunningPrograms.phrase(programs)) \(programs.count == 1 ? "is" : "are") running"
+            } else if isWorkspace {
+                "The workspace stays in the sidebar; click it to continue a session or open a new tab"
+            } else {
+                "Closes without asking"
+            }
         // Close pane's key closes the focused pane of the tab in front: this tab only when it is that tab
         // and has one pane.
         let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
         let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: project.app?.settings.keymap ?? [:]) : nil
-        let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak project] in
-            project?.requestClose(tab)
+        let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak self] in
+            self?.close(tab)
         }
-        let others = MenuItem("Close other tabs", hint: "Workspaces stay in the sidebar") { [weak project] in
-            project?.closeOtherTabs(than: tab)
+        let others = MenuItem("Close other tabs", hint: "Workspaces stay in the sidebar") { [weak self] in
+            guard let self, let project = self.project else { return }
+            project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
         }
         let glyph = tab.primaryKind == .claude ? "✻" : "❯"
         let entries: [MenuEntry] = [

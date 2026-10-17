@@ -322,6 +322,35 @@ package struct PaneCloseRequest: Sendable, Hashable {
     package var program: String?
 }
 
+/// The programs running in front of the shells of one tab.
+package struct TabPrograms: Sendable, Hashable {
+    package var tabID: UUID
+    /// Command lines without their folder, in pane order, such as `npm run dev`.
+    package var names: [String]
+    /// Programs whose command line could not be read.
+    package var unnamed: Int
+
+    /// The number of programs, named or not.
+    package var count: Int { names.count + unnamed }
+}
+
+/// What "Close the tab?" and "Close 2 tabs with running programs?" ask about: tabs with programs
+/// running in their shells, where closing stops them.
+package struct TabCloseRequest: Sendable, Hashable {
+    /// Where the question comes from, which sets its title.
+    package enum Origin: Sendable, Hashable {
+        /// × on a tab, or Close tab in its menu.
+        case tab
+        /// Close other tabs.
+        case otherTabs
+    }
+
+    package var tabs: [TabPrograms]
+    package var origin: Origin
+    /// The busy tabs Close other tabs also closes: the close dialog asks about them after this answer.
+    package var then: CloseRequest?
+}
+
 /// What runs in a pane's terminal when ⌘W is pressed, as the terminal tells it.
 package enum PaneForeground: Sendable, Hashable {
     /// The shell waits at its prompt, or nothing runs any more: closing interrupts nothing.
@@ -344,6 +373,8 @@ package enum ProjectDialog: Sendable, Hashable {
     case close(CloseRequest)
     /// "Close the pane?": a program runs in it, and closing stops it.
     case closePane(PaneCloseRequest)
+    /// "Close the tab?": programs run in its shells, and closing stops them.
+    case closeTabs(TabCloseRequest)
     /// New workspace in a repository without commits: commit first.
     case firstCommit(agent: AgentKind, request: NewWorkspaceRequest)
 }

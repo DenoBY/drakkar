@@ -674,12 +674,15 @@ package final class PopupMenu: Surface, OverlayMenu {
         submit(shifted: false)
     }
 
-    /// Picks the highlighted row, or the first one that is enabled.
+    /// Picks the highlighted row, else the selected one (Shell in the "+" menu, below Claude), else
+    /// the first one that is enabled.
     private func submit(shifted: Bool) {
         if let highlighted, highlighted < rows.count {
             pick(rows[highlighted], shifted: shifted, byKeyboard: true)
-        } else if let first = rows.first(where: { $0.item.isEnabled }) {
-            pick(first, shifted: shifted, byKeyboard: true)
+        } else if let row = rows.first(where: { $0.item.isEnabled && $0.item.isSelected })
+            ?? rows.first(where: { $0.item.isEnabled })
+        {
+            pick(row, shifted: shifted, byKeyboard: true)
         }
     }
 

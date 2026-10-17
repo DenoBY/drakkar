@@ -138,6 +138,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             switch wanted {
             case .close(let request): ProjectDialogs.close(request, project: project, hooks: hooks)
             case .closePane(let request): ProjectDialogs.closePane(request, project: project, hooks: hooks)
+            case .closeTabs(let request): ProjectDialogs.closeTabs(request, project: project, hooks: hooks)
             case .firstCommit: ProjectDialogs.firstCommit(project: project, hooks: hooks)
             }
         guard let dialog else { return }
