@@ -120,16 +120,28 @@ package final class TerminalPool {
 
     private func handle(_ event: TerminalEvent, pane: PaneModel, project: ProjectStore) {
         switch event {
-        case .titleChanged(let title):
-            pane.terminalTitle = title
-        case .gridSizeChanged(let size):
-            pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
+        case .started:
+            project.paneStarted(pane)
+        case .startFailed:
+            project.paneDidNotStart(pane)
         case .commandFinished:
             project.commandFinished(in: pane)
         case .childExited(let code, _):
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:
             project.paneRequestedClose(pane)
+        default:
+            handleScreenEvent(event, pane: pane, project: project)
+        }
+    }
+
+    /// What the program shows or asks for on screen, as opposed to its start and end.
+    private func handleScreenEvent(_ event: TerminalEvent, pane: PaneModel, project: ProjectStore) {
+        switch event {
+        case .titleChanged(let title):
+            pane.terminalTitle = title
+        case .gridSizeChanged(let size):
+            pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
         case .focusChanged(true):
             project.paneFocused(pane)
         case .openURL(let link):

@@ -25,8 +25,9 @@ package final class TerminalView: NSView {
     // Kept until the surface is freed (TERM-4), although libghostty copies them today.
     private var launchStrings: LaunchStrings?
     private var pendingText: [(text: String, submit: Bool)] = []
-    /// Set when libghostty refused the surface; the view tries once more when it is put in a window again.
-    private var surfaceFailed = false
+    /// Set when libghostty refused the surface; the view tries once more on ``retryStart()`` or when it is
+    /// put in a window again.
+    private(set) var surfaceFailed = false
     private static let pendingTextLimit = 16
     private var eventMonitor: Any?
     private var cursor = NSCursor.iBeam
@@ -107,8 +108,8 @@ package final class TerminalView: NSView {
     ///   - submit: Press Return after the text, e.g. to send a prompt to claude.
     package func sendText(_ text: String, submit: Bool = false) {
         guard let surface else {
-            // Kept across a refused surface, which is tried again in the next window; the cap keeps a
-            // pane that never gets one from collecting every prompt sent to it.
+            // Kept across a refused surface, which is tried again on Retry or in the next window; the cap
+            // keeps a pane that never gets one from collecting every prompt sent to it.
             if pendingText.count < Self.pendingTextLimit {
                 pendingText.append((text, submit))
             } else {
@@ -181,6 +182,16 @@ package final class TerminalView: NSView {
         _ = ghostty_surface_key(surface, key)
     }
 
+    /// Tries again to create a terminal libghostty refused; does nothing while one runs.
+    ///
+    /// Text sent meanwhile is typed once the terminal is up; a new refusal sends
+    /// ``TerminalEvent/startFailed`` again.
+    package func retryStart() {
+        guard surface == nil else { return }
+        surfaceFailed = false
+        updateSurfaceSize()
+    }
+
     // MARK: - Surface lifecycle
 
     /// Creates the surface on the first non-zero size: a zero-sized surface renders blank (TERM-3).
@@ -221,10 +232,12 @@ package final class TerminalView: NSView {
             // Retrying on every resize would only repeat the failure.
             Self.log.error("ghostty_surface_new failed")
             surfaceFailed = true
+            onEvent?(.startFailed)
             return
         }
         self.surface = surface
         launchStrings = strings
+        onEvent?(.started)
 
         updateContentScale()
         updateDisplay()

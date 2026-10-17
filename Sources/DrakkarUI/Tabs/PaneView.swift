@@ -4,7 +4,7 @@ import DrakkarState
 import DrakkarTerminal
 
 /// Sizes of a pane, from the panes of `Main.dc.html` (header `gap: 8px; padding: 0 12px`) and the
-/// exit strip of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
+/// exit and start strips of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
 enum PaneMetrics {
     /// The terminal icon of a shell's header: 12 points (`Main.dc.html`, the panes of fix-reattach).
     static let shellIconSize: CGFloat = 12
@@ -40,7 +40,8 @@ protocol PaneHeaderDelegate: AnyObject {
     func trackHeader(of pane: PaneModel, in view: PaneView, from event: NSEvent)
 }
 
-/// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited.
+/// One pane of a tab: header, terminal, and Drakkar's strip after an agent exited or when the terminal
+/// did not start.
 ///
 /// A pane whose `claude` is missing shows the "claude not found" message instead of a terminal.
 package final class PaneView: Surface {
@@ -58,6 +59,7 @@ package final class PaneView: Surface {
     private let status = StatusWordView(diameter: Metrics.dotSmall)
     private let content = FlippedView()
     private let exitStrip = ExitStrip()
+    private let startStrip = StartFailedStrip()
     private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
     private weak var terminal: TerminalView?
@@ -78,6 +80,7 @@ package final class PaneView: Surface {
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
+        addSubview(startStrip)
         addSubview(setupStrip)
         setupStrip.isHidden = true
         setupStrip.actions = makeSetupActions()
@@ -102,6 +105,7 @@ package final class PaneView: Surface {
             guard let self else { return }
             self.project?.openShell(in: self.pane)
         }
+        startStrip.onRetry = { [weak self] in self?.terminal?.retryStart() }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -152,7 +156,11 @@ package final class PaneView: Surface {
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
-        if isAgent {
+        if pane.startFailure != nil {
+            // Shells show no status otherwise; a pane where nothing runs says so either way.
+            self.status.isHidden = false
+            self.status.show(.idle, word: "not started", color: Theme.Color.textMuted)
+        } else if isAgent {
             self.status.isHidden = false
             let wordColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
             self.status.show(status, word: pane.statusWord, color: wordColor)
@@ -163,6 +171,8 @@ package final class PaneView: Surface {
         updateFrameMark()
         exitStrip.isHidden = pane.exit == nil
         if let exit = pane.exit { exitStrip.show(exit) }
+        startStrip.isHidden = pane.startFailure == nil
+        if let failure = pane.startFailure { startStrip.show(failure) }
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup) }
@@ -290,8 +300,11 @@ package final class PaneView: Surface {
         let headerHeight = header.isHidden ? 0 : Metrics.paneHeaderHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         layoutHeader()
-        let exitHeight: CGFloat = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
-        exitStrip.frame = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
+        // A pane whose terminal did not start has no process to exit, so the two strips share the bottom.
+        let exitHeight: CGFloat = exitStrip.isHidden && startStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
+        exitStrip.frame = bottom
+        startStrip.frame = bottom
         let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
         setupStrip.frame = NSRect(
             x: 0,
@@ -432,5 +445,59 @@ private final class ExitStrip: Surface {
         let keyWidth = key.fittingWidth
         place(key, x: right - keyWidth, height: height, width: keyWidth)
         note.isHidden = x > right - keyWidth
+    }
+}
+
+/// The strip under a pane whose terminal libghostty refused: Retry tries again in place.
+private final class StartFailedStrip: Surface {
+    var onRetry: (() -> Void)?
+    private let dot = StatusDotView(.error, diameter: Metrics.dotLarge)
+    private let title = TextLabel(
+        "Terminal didn’t start",
+        style: DesignTokens.Text.bodyStrong,
+        color: Theme.Color.textPrimary
+    )
+    private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let key = TextLabel("↵ retry", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let retry = ChromeButton("Retry", style: .primary)
+
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.top]
+        retry.toolTip = "Creates the terminal again in this pane"
+        retry.onPress = { [weak self] in self?.onRetry?() }
+        [dot, title, time, key, retry].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows when the last attempt failed.
+    func show(_ failure: Date) {
+        time.stringValue = failure.formatted(date: .omitted, time: .shortened)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        var x = DesignTokens.Space.s16
+        let side = Metrics.dotLarge
+        dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+        x += side + DesignTokens.Space.s10
+        for label in [title, time] {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + DesignTokens.Space.s10 - PaneMetrics.stripSlack
+        }
+        let width = retry.intrinsicContentSize.width
+        let buttonHeight = PaneMetrics.buttonHeight
+        let right = bounds.width - DesignTokens.Space.s12 - width
+        retry.frame = NSRect(x: right, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+        let keyWidth = key.fittingWidth
+        place(key, x: right - DesignTokens.Space.s10 - keyWidth, height: height, width: keyWidth)
+        key.isHidden = x > right - DesignTokens.Space.s10 - keyWidth
     }
 }

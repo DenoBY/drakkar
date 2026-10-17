@@ -42,6 +42,11 @@ package struct TerminalLaunch: Sendable, Hashable {
 
 /// Something the program in a terminal did that the app may show.
 package enum TerminalEvent: Sendable, Equatable {
+    /// libghostty created the terminal and started its program.
+    case started
+    /// libghostty refused to create the terminal; nothing runs until ``TerminalView/retryStart()``
+    /// or a move to another window succeeds.
+    case startFailed
     /// The title set by the program (OSC 0/2) or by shell integration.
     case titleChanged(String)
     /// The working directory reported by the shell (OSC 7).

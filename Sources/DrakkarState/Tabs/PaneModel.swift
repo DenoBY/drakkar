@@ -94,6 +94,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var claudeMissing: ClaudeMissing?
     /// Set after the agent process ended; its last screen stays visible.
     package internal(set) var exit: PaneExit?
+    /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
+    package internal(set) var startFailure: Date?
     /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
@@ -128,6 +130,12 @@ package final class PaneModel: Identifiable {
         if claudeMissing != nil { return .notFound }
         return isStarting ? .working : status
     }
+
+    /// True unless the terminal refused to start in the pane: such a pane runs nothing, though its
+    /// agent still reads as starting until Retry.
+    ///
+    /// Auto-cleanup leaves this aside and keeps counting a refused agent as busy: its task waits for Retry.
+    package var isRunning: Bool { startFailure == nil }
 
     /// The word next to the dot.
     package var statusWord: String {
