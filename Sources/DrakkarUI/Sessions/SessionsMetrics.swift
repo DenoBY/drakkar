@@ -77,7 +77,7 @@ enum SessionListMetrics {
     static let emptyIcon: CGFloat = 22
     static let emptyTitleHeight: CGFloat = 20
     static let emptyHintHeight: CGFloat = 16
-    /// The hint of No favourite sessions yet: at most 420 wide, 18-point lines.
+    /// Hints of No favourite sessions yet and No sessions yet: at most 420 wide, 18-point lines.
     static let emptyHintWidth: CGFloat = 420
     static let emptyHintLine: CGFloat = 18
     static let clearButtonHeight: CGFloat = 28

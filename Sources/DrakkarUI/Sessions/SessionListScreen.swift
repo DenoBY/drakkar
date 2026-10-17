@@ -197,7 +197,7 @@ private final class EmptyResult: NSView {
             title.stringValue = "No sessions yet"
             hint.attributedStringValue = Self.wrapped(
                 "Sessions of claude in this project show up here.",
-                lineHeight: SessionListMetrics.emptyHintHeight
+                lineHeight: SessionListMetrics.emptyHintLine
             )
             clear.isHidden = true
             needsLayout = true
