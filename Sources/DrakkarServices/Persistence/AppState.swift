@@ -135,6 +135,12 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     ///
     /// Kept here rather than in `flows/` because it names a folder on this Mac.
     package var flow: String?
+    /// The user answered Start to "Start them for this project?": the project's language servers,
+    /// which can run its build scripts and plugins, start without asking.
+    ///
+    /// Covers every copy of the project, its workspaces and agent copies alike. A project saved by
+    /// an earlier Drakkar has none and is asked once.
+    package var languageServersAllowed: Bool
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
@@ -142,6 +148,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
+        case languageServersAllowed
     }
 
     package init(
@@ -156,7 +163,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         favouritesOnly: Bool = false,
         lastBranchType: String? = nil,
         hideSharedDatabaseWarning: Bool = false,
-        flow: String? = nil
+        flow: String? = nil,
+        languageServersAllowed: Bool = false
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -170,6 +178,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.lastBranchType = lastBranchType
         self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
         self.flow = flow
+        self.languageServersAllowed = languageServersAllowed
     }
 
     package init(from decoder: any Decoder) throws {
@@ -190,13 +199,16 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             (try? container.decodeIfPresent(Bool.self, forKey: .hideSharedDatabaseWarning)) ?? false
         // An unreadable choice falls back to the default flow, not a lost project entry.
         flow = try? container.decodeIfPresent(String.self, forKey: .flow)
+        // An unreadable answer is asked again: one click, and no server runs without the user knowing.
+        languageServersAllowed =
+            (try? container.decodeIfPresent(Bool.self, forKey: .languageServersAllowed)) ?? false
     }
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
-            && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil
+            && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
     }
 }
 

@@ -76,6 +76,8 @@ package final class ProjectStore: Identifiable {
     package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
     /// The latest notice; the window shows it and calls ``noticeShown()``.
     package internal(set) var notice: ProjectNotice?
+    /// True once the user let the project's language servers run; mirrors its saved preferences.
+    package internal(set) var languageServersAllowed = false
 
     /// The app the project belongs to.
     @ObservationIgnored package internal(set) weak var app: AppStore?
@@ -152,6 +154,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var shownRefresh = 0
     /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
     @ObservationIgnored weak var review: ReviewStore?
+    /// The project's Files mode, once it was made; it runs the language servers.
+    @ObservationIgnored weak var files: FilesStore?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
@@ -160,7 +164,9 @@ package final class ProjectStore: Identifiable {
         self.services = services
         self.app = app
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
-        setupCommand = app?.preferences(for: project.root).setupCommand
+        let preferences = app?.preferences(for: project.root)
+        setupCommand = preferences?.setupCommand
+        languageServersAllowed = preferences?.languageServersAllowed ?? false
     }
 
     isolated deinit {

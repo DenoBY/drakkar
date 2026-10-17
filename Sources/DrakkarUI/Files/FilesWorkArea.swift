@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarState
 
 /// The Files work area: file tabs, then right under them the agent's or the failed save's
-/// banner, the find bar while finding, and the editor; or "No file open".
+/// banner, the question whether the project's language servers may start, the find bar while
+/// finding, and the editor; or "No file open".
 ///
 /// No bar stands over the code: the path, the changes and the save state live in the status bar
 /// (`Editor.dc.html`, `EditorStates.dc.html`).
@@ -20,6 +21,7 @@ final class FilesWorkArea: FlippedView {
     private let failedBanner = SaveFailedBanner()
     private let conflictBar = ConflictFileBar()
     private let compareBar = ConflictCompareBar()
+    private let permissionBar = ServerPermissionBar()
     let findBar = FindBar()
     private let noFile = NoFileView()
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
@@ -44,7 +46,7 @@ final class FilesWorkArea: FlippedView {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         unreadable.alignment = .center
-        [tabStrip, banner, mergeBar, failedBanner, conflictBar, compareBar, findBar, noFile, unreadable]
+        [tabStrip, banner, mergeBar, failedBanner, conflictBar, compareBar, permissionBar, findBar, noFile, unreadable]
             .forEach(addSubview)
         wireBars()
         noFile.onOpenFile = { [weak self] in
@@ -106,6 +108,8 @@ final class FilesWorkArea: FlippedView {
             Task { await self.store.applyComparison(active) }
         }
         wireConflictBars()
+        permissionBar.onStart = { [weak self] in self?.store.project?.allowLanguageServers() }
+        permissionBar.onNotNow = { [weak self] in self?.store.project?.postponeLanguageServers() }
         findBar.onChange = { [weak self] in self?.updateMatches(moveToNearest: true) }
         findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
         findBar.onClose = { [weak self] in self?.closeFindBar() }
@@ -148,6 +152,8 @@ final class FilesWorkArea: FlippedView {
             failedBanner.isHidden = true
         }
         renderConflictBars(active)
+        permissionBar.isHidden = active == nil || !store.asksToStartServers
+        if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
         let comparing = merge != nil || active?.conflictComparison != nil
         findBar.isHidden = !findBar.isOpen || active == nil || comparing || active?.content != .text
         let view = contentView(for: active)
@@ -299,7 +305,8 @@ final class FilesWorkArea: FlippedView {
             tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
             y += Metrics.tabStripHeight
         }
-        for bar in [banner, mergeBar, failedBanner, conflictBar, compareBar] as [NSView] where !bar.isHidden {
+        for bar in [banner, mergeBar, failedBanner, conflictBar, compareBar, permissionBar] as [NSView]
+        where !bar.isHidden {
             bar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.bannerHeight)
             y += FilesMetrics.bannerHeight
         }

@@ -127,6 +127,20 @@ struct AppStateStoreTests {
         #expect(try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8)).flow == nil)
     }
 
+    @Test("Start for a project's language servers survives a save and load; entries without it are asked")
+    func languageServersAllowed() throws {
+        let entry = ProjectPreferences(root: Self.root, languageServersAllowed: true)
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded.languageServersAllowed)
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync"}"#
+        #expect(try !JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8)).languageServersAllowed)
+        let wrongType = #"{"root": "file:///Users/dev/Projects/sundial/", "languageServersAllowed": "yes"}"#
+        let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8))
+        #expect(!unreadable.languageServersAllowed)
+    }
+
     @Test("Tabs of closed projects survive a save and load")
     func closedProjects() async throws {
         let folder = try TempFolder()

@@ -71,6 +71,7 @@ struct ClosedTabServerTests {
 
     private func openReady() async throws -> (FilesStore, EditorDocument) {
         let project = await harness.open()
+        project.allowLanguageServers()
         let servers = servers
         let store = FilesStore(
             project: project,

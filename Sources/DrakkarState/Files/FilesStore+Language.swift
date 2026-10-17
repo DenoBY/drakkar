@@ -72,28 +72,45 @@ extension FilesStore {
             return
         case .available(_, let executable):
             let name = Self.shortName(executable)
-            document.languageStatus = .starting(name)
-            do {
-                let session = try await servers.session(forFile: path, firstLine: firstLine)
-                let capabilities = await session.capabilities()
-                // Re-check after await: the tab may have closed while the server started; a tab
-                // without a server has nothing to close later.
-                guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
-                let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
-                document.server = server
-                try await session.synchronize(path: path, text: document.buffer)
-                // Re-check after await: a close or another start took the tab's server meanwhile.
-                guard document.server?.id == server.id else { return }
-                document.languageStatus = Self.status(await session.state(), name: name)
-            } catch is CancellationError {
+            // A server can run the repository's code, so it waits for the project's Start.
+            guard serversAllowed else {
+                document.languageStatus = .off(name)
                 return
-            } catch {
-                // A crash during a restart has its next restart waiting already: it is still starting.
-                if let key = document.server?.key, serverRestarts[key] != nil {
-                    document.languageStatus = .starting(name)
-                } else {
-                    document.languageStatus = .failed(name, reason: Self.describe(error))
-                }
+            }
+            await startInstalledServer(name, for: document, path: path, firstLine: firstLine)
+        }
+    }
+
+    /// Starts the installed server `name` of a tab and opens its file on it.
+    private func startInstalledServer(_ name: String, for document: EditorDocument, path: String, firstLine: String)
+        async
+    {
+        document.languageStatus = .starting(name)
+        do {
+            let session = try await servers.session(forFile: path, firstLine: firstLine)
+            let capabilities = await session.capabilities()
+            // Re-check after await: the tab may have closed while the server started; a tab
+            // without a server has nothing to close later.
+            guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
+            // Re-check after await: Revoke stops the servers and takes the tabs off them.
+            guard serversAllowed else {
+                document.languageStatus = .off(name)
+                return
+            }
+            let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
+            document.server = server
+            try await session.synchronize(path: path, text: document.buffer)
+            // Re-check after await: a close or another start took the tab's server meanwhile.
+            guard document.server?.id == server.id else { return }
+            document.languageStatus = Self.status(await session.state(), name: name)
+        } catch is CancellationError {
+            return
+        } catch {
+            // A crash during a restart has its next restart waiting already: it is still starting.
+            if let key = document.server?.key, serverRestarts[key] != nil {
+                document.languageStatus = .starting(name)
+            } else {
+                document.languageStatus = .failed(name, reason: Self.describe(error))
             }
         }
     }
@@ -151,10 +168,13 @@ extension FilesStore {
     }
 
     /// Starts the server of `document` from a click on its status: one the pool stopped, and the
-    /// server used least recently among the others stops in its place; or one that crashed too
-    /// often, whose crashes are forgotten, in every tab it serves.
+    /// server used least recently among the others stops in its place; one that crashed too
+    /// often, whose crashes are forgotten, in every tab it serves; or one the project has not
+    /// allowed yet, which the click allows as Start does.
     package func startServer(of document: EditorDocument) async {
         switch document.languageStatus {
+        case .off:
+            project?.allowLanguageServers()
         case .stoppedByPool:
             _ = await liveServer(of: document)
         case .crashedRepeatedly:
@@ -227,6 +247,50 @@ extension FilesStore {
         // Another tab may show the same file; the server keeps it then.
         guard !tabs.contains(where: { $0.url == document.url && $0 !== document }) else { return }
         try? await server.session.close(path: Self.serverPath(of: document))
+    }
+
+    // MARK: - Permission
+
+    /// True while Files asks whether the project's language servers may start: a tab has a server
+    /// waiting for it and the user has not answered (`EditorStates.dc.html`, B166).
+    ///
+    /// One question for the project: every tab shows the same bar until Start or Not now.
+    package var asksToStartServers: Bool {
+        guard project?.languageServerTrust == .undecided else { return false }
+        return tabs.contains { $0.languageStatus.isOff }
+    }
+
+    private var serversAllowed: Bool {
+        project?.languageServersAllowed ?? false
+    }
+
+    /// Starts a server in each tab that waited for the project's permission.
+    func startWaitingServers() {
+        let waiting = tabs.filter(\.languageStatus.isOff)
+        for document in waiting {
+            if case .off(let name) = document.languageStatus { document.languageStatus = .starting(name) }
+        }
+        Task {
+            for document in waiting where tabs.contains(where: { $0 === document }) {
+                await openLanguageServer(for: document)
+            }
+        }
+    }
+
+    /// Stops the project's servers after Revoke: each tab a server served says `· off` again, and
+    /// its squiggles go with the server.
+    func languageServersRevoked() async {
+        serverRestarts.values.forEach { $0.cancel() }
+        serverRestarts = [:]
+        crashedSessions = [:]
+        for document in tabs {
+            guard let name = document.languageStatus.runningServerName else { continue }
+            document.syncTask?.cancel()
+            document.server = nil
+            document.diagnostics = []
+            document.languageStatus = .off(name)
+        }
+        await languageServers?.stopAll()
     }
 
     /// Stops the project's language servers, as the project closes.

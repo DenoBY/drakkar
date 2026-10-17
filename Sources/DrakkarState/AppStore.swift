@@ -93,6 +93,10 @@ package final class AppStore {
     package internal(set) var links: [WorkspaceLink] = []
     /// What the last check of each link found, by link id; a link not checked yet counts as linked.
     package internal(set) var linkStates: [UUID: LinkState] = [:]
+    /// Roots, normalized, of the projects whose language servers the user answered with Not now.
+    ///
+    /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
+    package internal(set) var postponedLanguageServers: Set<String> = []
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
     /// Runs the checks of the flows when claude's hooks post them.

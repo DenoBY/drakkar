@@ -95,11 +95,11 @@ package final class FilesStatusBar: Surface {
             language.stringValue =
                 document.language?.displayName ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
-            server.show(document.languageStatus)
+            server.show(document.languageStatus, project: project.project.name)
         } else {
             fullPath = ""
             stat.isHidden = true
-            server.show(.none)
+            server.show(.none, project: project.project.name)
         }
         needsLayout = true
     }
@@ -135,7 +135,7 @@ package final class FilesStatusBar: Surface {
             view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
-        case .stoppedByPool, .crashedRepeatedly:
+        case .stoppedByPool, .crashedRepeatedly, .off:
             Task { [store] in await store.startServer(of: document) }
             return
         default:
@@ -292,7 +292,8 @@ private final class ServerStatus: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ status: LanguageStatus) {
+    /// Shows `status`; `project` is the name the tooltip of a server not allowed yet gives.
+    func show(_ status: LanguageStatus, project: String) {
         isHidden = false
         label.color = Theme.Color.textMuted
         switch status {
@@ -327,6 +328,10 @@ private final class ServerStatus: FlippedView {
             label.color = Theme.Color.statusError
             label.stringValue = "\(name) crashed \(FilesStore.crashLimit) times · Click to restart"
             hint = reason + " · click to start it again"
+        case .off(let name):
+            dot.color = Theme.Color.textFaint
+            label.stringValue = "\(name) · off"
+            hint = "Not started for \(project): it can run code from this folder. Click to start."
         }
         updateToolTip()
         needsLayout = true
