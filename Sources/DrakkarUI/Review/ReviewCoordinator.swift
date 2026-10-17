@@ -387,10 +387,18 @@ private final class Presenter {
 
     /// Show full output on the Deleted notice: the detail keeps the teardown's last line, the rest of
     /// what it printed is a click away.
+    ///
+    /// The notice stays under the output with its Undo: the board keeps it until it is closed.
     private static func outputLink(_ output: TeardownOutput, in window: NSWindow) -> NoticeLink {
-        NoticeLink("Show full output") { [weak window] in
+        NoticeLink("Show full output", closesNotice: false) { [weak window] in
             guard let window else { return }
-            RunSetupDialog.output(output.text, title: "Teardown output", workspace: output.workspace).show(in: window)
+            RunSetupDialog.output(
+                output.text,
+                title: "Teardown output",
+                emptyText: "The teardown printed nothing.",
+                workspace: output.workspace
+            )
+            .show(in: window)
         }
     }
 

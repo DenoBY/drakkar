@@ -2,6 +2,25 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
+/// How the pane menus name a pane: `claude`, or a shell by its folder (`PaneToTab.dc.html`).
+enum PaneNames {
+    /// The last part of the path a pane's header shows: `tests` for `drakkar/.worktrees/fix-reattach/tests`.
+    static func folder(of directory: URL, root: URL, name: String) -> String {
+        let path = StatusBarView.locationPath(of: directory, root: root, name: name)
+        return path.split(separator: "/").last.map(String.init) ?? path
+    }
+
+    /// Names in order; a name two panes share is replaced by the pane's terminal title, when it has
+    /// one that tells it apart.
+    static func distinct(_ panes: [(name: String, title: String?)]) -> [String] {
+        let counts = Dictionary(panes.map { ($0.name, 1) }, uniquingKeysWith: +)
+        return panes.map { pane in
+            let title = pane.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (counts[pane.name] ?? 0) > 1 && !title.isEmpty ? title : pane.name
+        }
+    }
+}
+
 /// Sizes and colours of moving a pane, from `PaneToTab.dc.html`.
 enum PaneDragMetrics {
     /// The mouse moves this far with the button down before a press on the header becomes a drag,
@@ -135,7 +154,7 @@ private final class PaneDragGhost: Surface {
     private var parts: [NSView] { [glyph, name, path, rule, hint] }
 
     private func width(of view: NSView) -> CGFloat {
-        if view is IconView { return PaneHeaderParts.shellIconSize }
+        if view is IconView { return PaneMetrics.shellIconSize }
         return (view as? TextLabel)?.fittingWidth ?? 1
     }
 
@@ -290,7 +309,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         let targets = project.moveTargets(for: pane)
         if !targets.isEmpty { entries.append(.divider) }
         for (index, target) in targets.enumerated() {
-            let names = target.orderedPanes.map { name(of: $0, in: project) }.joined(separator: ", ")
+            let names = names(of: target.orderedPanes, in: project).joined(separator: ", ")
             let key = index < 9 ? String(index + 1) : nil
             let title = "\(project.title(of: target)) · \(names)"
             var item = MenuItem(title, key: key) { [weak project, weak pane, weak target] in
@@ -301,9 +320,14 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 guard let project, let pane, let target else { return }
                 project.move(pane, to: .tabBottom(target.id))
             }
-            // Menus mark a shell with ❯, as the Tab and New tab menus do (`Main.dc.html`).
-            item.glyph = target.primaryKind == .claude ? "✻" : "❯"
-            item.iconColor = target.primaryKind == .claude ? Theme.Color.accent : Theme.Color.textMuted
+            // The terminal icon, as the Move to list of `PaneToTab.dc.html` draws a shell's tab.
+            if target.primaryKind == .claude {
+                item.glyph = "✻"
+                item.iconColor = Theme.Color.accent
+            } else {
+                item.icon = .terminal
+                item.iconColor = Theme.Color.textMuted
+            }
             item.accessKey = key?.first
             item.isSelected = index == 0
             entries.append(.item(item))
@@ -336,16 +360,20 @@ extension WorkspacesArea: PaneHeaderDelegate {
         let name = name(of: pane, in: project)
         return pane.kind == .claude
             ? .header(title, trailingGlyph: "✻", glyphColor: Theme.Color.accent, trailing: name)
-            : .header(title, trailingGlyph: "❯", glyphColor: Theme.Color.textMuted, trailing: name)
+            : .header(title, trailingIcon: .terminal, trailing: name)
     }
 
-    /// `claude`, or what a shell runs: the title it set (`swift build`), its shell's name before it set one.
-    ///
-    /// Two shells of a tab then read apart in the Move to list, not as `zsh, zsh`.
+    /// `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests` on
+    /// `PaneToTab.dc.html`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
         guard pane.kind == .shell else { return "claude" }
-        let title = pane.terminalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? PaneView.shellName(project.app?.settings.shell) : title
+        return PaneNames.folder(of: pane.directory, root: project.project.root, name: project.project.name)
+    }
+
+    /// The names of a tab's panes in the Move to list, `claude, tests`; shells in one folder go by
+    /// their terminal titles.
+    private func names(of panes: [PaneModel], in project: ProjectStore) -> [String] {
+        PaneNames.distinct(panes.map { (name(of: $0, in: project), $0.kind == .shell ? $0.terminalTitle : nil) })
     }
 
     // MARK: - Dragging

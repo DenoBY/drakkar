@@ -149,7 +149,8 @@ struct StatusBarFit: Equatable {
         guard parts.count > 1, let name = parts.last else { return [] }
         var forms: [String] = []
         if parts.count > 2 {
-            let first = parts[0]
+            // A path outside the home folder keeps its root: `/Volumes/…/ws-3`.
+            let first = path.hasPrefix("/") ? "/" + parts[0] : parts[0]
             for start in 2..<parts.count {
                 forms.append(([first, "…"] + parts[start...]).joined(separator: "/"))
             }

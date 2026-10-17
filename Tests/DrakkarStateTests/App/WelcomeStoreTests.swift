@@ -121,6 +121,18 @@ struct WelcomeStoreTests {
         #expect(reopened.tabs.flatMap(\.orderedPanes).map(\.lastActivity) == [worked])
     }
 
+    @Test("A restored claude that retitles itself as its session loads keeps the tab's saved age")
+    func resumedClaudeTitleKeepsAge() {
+        let saved = Date(timeIntervalSinceNow: -3600)
+        let pane = PaneModel(kind: .claude, directory: URL(filePath: "/tmp/app", directoryHint: .isDirectory))
+        pane.lastActivity = saved
+        pane.isQuietAfterRestore = true
+        pane.terminalTitle = "✳ Claude Code"
+        pane.firstTitle = (pane.generation, Date(timeIntervalSinceNow: -10))
+        pane.terminalTitle = "✳ Fix the reattach test"
+        #expect(pane.lastActivity == saved)
+    }
+
     @Test("A project whose tabs were all closed opens with none from Welcome Open and from the picker")
     func allTabsClosedStayClosed() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))

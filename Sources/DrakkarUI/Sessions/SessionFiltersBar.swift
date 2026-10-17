@@ -175,7 +175,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
             let ranInWorkspace = inWorkspace.contains(name)
             let icon: Icon = isCurrent ? .star : (ranInWorkspace ? .workspaces : .branch)
             let hint =
-                isCurrent ? "Current branch" : (ranInWorkspace ? "Branch of a workspace" : "Sessions on \(name)")
+                isCurrent ? "Current branch" : (ranInWorkspace ? "Branch of workspace \(name)" : "Sessions on \(name)")
             return choice(
                 name,
                 icon: icon,

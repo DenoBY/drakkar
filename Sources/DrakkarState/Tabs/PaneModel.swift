@@ -62,10 +62,12 @@ package final class PaneModel: Identifiable {
     /// Title the program set in the terminal.
     package var terminalTitle = "" {
         didSet {
-            guard terminalTitle != oldValue else { return }
+            // claude retitles itself as a resumed session loads, long after it starts; its hooks and its
+            // exit tell when it works.
+            guard terminalTitle != oldValue, kind == .shell else { return }
             let now = Date()
-            // Titles a process sets as it starts (the shell's first prompt) come with the start, not with
-            // work in it: a restored tab keeps the age it was saved with.
+            // Titles a shell sets as it starts (its first prompt) come with the start, not with work in
+            // it: a restored tab keeps the age it was saved with.
             guard let first = firstTitle, first.generation == generation else {
                 firstTitle = (generation, now)
                 return
@@ -79,9 +81,9 @@ package final class PaneModel: Identifiable {
     private static let startTitleWindow: TimeInterval = 2
     /// When the pane last did something; `nil` until then.
     ///
-    /// An agent's status changed, the program set a new title, or the agent exited. Welcome shows it
-    /// as the tab's age. Not observed: it moves with the status and title, which redraw Welcome.
-    @ObservationIgnored package internal(set) var lastActivity: Date?
+    /// An agent's status changed, a shell set a new title, or the agent exited. Welcome shows it as
+    /// the tab's age.
+    package internal(set) var lastActivity: Date?
     /// Columns and rows of the pane's terminal, once it is on screen.
     package var terminalGrid: TerminalGrid?
     /// What to run; `nil` while it is being prepared or when it cannot start.

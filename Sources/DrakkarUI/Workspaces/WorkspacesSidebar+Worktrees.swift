@@ -48,7 +48,7 @@ extension WorkspacesSidebar {
         let isOpen = openGroups.contains(parent.path)
         let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
         // "N clean · Clean up" shows whenever there are clean copies, open or closed (`Details.dc.html`,
-        // clean copies at once); on a closed row it takes the place of the state word.
+        // clean copies at once); a closed row keeps telling first who works or what is left.
         group.show(
             count: copies.count,
             isOpen: isOpen,

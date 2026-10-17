@@ -35,4 +35,10 @@ struct StatusBarTests {
         let shown = StatusBarFit.shown("~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3", width: 25) { CGFloat($0.count) }
         #expect(shown == "~/…/drakkar-1a2b3c4d/ws-3")
     }
+
+    @Test("A path outside the home folder keeps its leading slash when it is cut")
+    func cutKeepsRoot() {
+        let forms = StatusBarFit.shortenings(of: "/Volumes/ssd/wt/ws-3")
+        #expect(forms == ["/Volumes/…/wt/ws-3", "/Volumes/…/ws-3", "ws-3"])
+    }
 }

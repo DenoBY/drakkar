@@ -5,7 +5,9 @@ import DrakkarTerminal
 
 /// Sizes of a pane, from the panes of `Main.dc.html` (header `gap: 8px; padding: 0 12px`) and the
 /// exit strip of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
-private enum PaneMetrics {
+enum PaneMetrics {
+    /// The terminal icon of a shell's header: 12 points (`Main.dc.html`, the panes of fix-reattach).
+    static let shellIconSize: CGFloat = 12
     static let exitStripHeight: CGFloat = 44
     static let buttonHeight: CGFloat = 28
     /// Labels carry a little slack on the right; the gaps take it back.
@@ -21,14 +23,11 @@ struct PaneHeaderParts {
     var name: String
     var path: String
 
-    /// The terminal icon of a shell's header: 12 points (`Main.dc.html`, the panes of fix-reattach).
-    static let shellIconSize: CGFloat = 12
-
     /// The mark before the name: ✻ in the accent for claude, the muted terminal icon for a shell.
     func mark() -> NSView {
         kind == .claude
             ? TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
-            : IconView(.terminal, size: Self.shellIconSize, color: Theme.Color.textMuted)
+            : IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     }
 }
 
@@ -53,7 +52,7 @@ package final class PaneView: Surface {
     private let hooks: WindowHooks
     private let header = PaneHeader()
     private let glyph = TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
-    private let shellIcon = IconView(.terminal, size: PaneHeaderParts.shellIconSize, color: Theme.Color.textMuted)
+    private let shellIcon = IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
@@ -277,11 +276,7 @@ package final class PaneView: Surface {
     }
 
     private func displayPath(in project: ProjectStore) -> String {
-        let root = project.project.root.path(percentEncoded: false)
-        let directory = pane.directory.path(percentEncoded: false)
-        guard directory.hasPrefix(root) else { return (directory as NSString).abbreviatingWithTildeInPath }
-        let relative = directory.dropFirst(root.count).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return relative.isEmpty ? project.project.name : "\(project.project.name)/\(relative)"
+        StatusBarView.locationPath(of: pane.directory, root: project.project.root, name: project.project.name)
     }
 
     /// `zsh` for `/bin/zsh`; the login shell when Settings has none.
@@ -324,7 +319,7 @@ package final class PaneView: Surface {
             header.place(glyph, x: x, height: height, width: width)
             x += width + DesignTokens.Space.s8 - PaneMetrics.headerSlack
         } else {
-            let side = PaneHeaderParts.shellIconSize
+            let side = PaneMetrics.shellIconSize
             shellIcon.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
             x += side + DesignTokens.Space.s8
         }

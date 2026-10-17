@@ -311,8 +311,12 @@ package final class StatusBarView: Surface {
             string: "⎇ ",
             attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
         )
+        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none.
         let name =
-            workspace.isMain ? project.mainName : "\(workspace.name) → \(project.mergeTarget(of: workspace).name)"
+            workspace.isMain
+            ? project.mainName
+            : workspace.isWorkspace
+                ? "\(workspace.name) → \(project.mergeTarget(of: workspace).name)" : workspace.name
         text.append(
             NSAttributedString(
                 string: name,

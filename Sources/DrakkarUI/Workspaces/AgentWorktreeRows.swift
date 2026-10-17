@@ -174,8 +174,11 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the count of copies with `rollup`, the state a closed row shows, or `clean`, the copies
-    /// Clean up would remove; `clean` wins when both are given and above zero.
+    /// Shows the count of copies with `rollup`, the state a closed row shows, and `clean`, the copies
+    /// Clean up would remove.
+    ///
+    /// The row shows its copies' most important state (`Main.dc.html`): one that outranks clean and
+    /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
     func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
         title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
@@ -184,7 +187,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         cleanUp.isHidden = !showsClean
         self.clean = clean ?? 0
         if showsClean { cleanCount.stringValue = "\(self.clean) clean ·" }
-        state.isHidden = rollup == nil || showsClean
+        let saysClean = rollup == .state(.clean) || rollup == .state(.merged)
+        state.isHidden = rollup == nil || (showsClean && saysClean)
         if let rollup { state.show(rollup) }
         toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
         needsLayout = true
@@ -203,15 +207,17 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
         let titleX = iconX + Dims.iconColumn + Dims.gap
         var right = bounds.width - Dims.rightPadding
+        let stateWidth = state.isHidden ? 0 : state.intrinsicContentSize.width
         if !cleanUp.isHidden {
             let width = cleanUp.intrinsicContentSize.width
             cleanUp.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + Dims.gap
             let countWidth = cleanCount.fittingWidth
-            // The title outranks `28 clean ·`: a narrow row keeps only the link, its tooltip the count.
+            // The title and the state outrank `28 clean ·`: a narrow row keeps only the link, its
+            // tooltip the count.
             let keepsCount = ByAgentFit.keeps(
                 name: title.fittingWidth,
-                others: width + Dims.gap,
+                others: width + Dims.gap + (state.isHidden ? 0 : stateWidth + Dims.gap),
                 byAgent: countWidth + Dims.gap,
                 available: bounds.width - Dims.rightPadding - titleX
             )
@@ -225,9 +231,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
             }
         }
         if !state.isHidden {
-            let width = state.intrinsicContentSize.width
-            state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-            right -= width + Dims.gap
+            state.frame = NSRect(x: right - stateWidth, y: 0, width: stateWidth, height: height)
+            right -= stateWidth + Dims.gap
         }
         place(title, x: titleX, height: height, width: max(0, right - titleX))
     }
