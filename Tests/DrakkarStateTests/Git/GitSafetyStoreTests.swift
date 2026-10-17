@@ -311,8 +311,12 @@ struct GitSafetyStoreTests {
         #expect(store.phase == .rejected)
         let report = await store.update(andPush: true)
         let stash = try await pushed.disk.git("rev-parse", "refs/stash", in: pushed.repo)
-        #expect(report == GitActionReport.keptInStash(stash, updated: "main"))
+        #expect(report == GitActionReport.keptInStash(stash, updated: "main", pushSkipped: true))
         #expect(report?.title == "Updated main · your changes stay in stash \(stash.prefix(7))")
+        #expect(
+            report?.detail
+                == "They conflict with the update: the clashing files have conflict markers. Nothing was pushed."
+        )
         #expect(store.error == nil)
         #expect(try await pushed.remoteSubject() == "theirs")
     }

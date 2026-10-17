@@ -32,11 +32,12 @@ package struct GitActionReport: Sendable, Hashable {
     }
 
     /// The notice of an update that went through while the uncommitted changes clashed with it and stay
-    /// in `stash`.
-    static func keptInStash(_ stash: String, updated branch: String) -> GitActionReport {
+    /// in `stash`; after Update and push, `pushSkipped` says that nothing was pushed.
+    static func keptInStash(_ stash: String, updated branch: String, pushSkipped: Bool = false) -> GitActionReport {
         GitActionReport(
             title: "Updated \(branch) · your changes stay in stash \(GitText.short(stash))",
-            detail: "They conflict with the update: the clashing files have conflict markers.",
+            detail: "They conflict with the update: the clashing files have conflict markers."
+                + (pushSkipped ? " Nothing was pushed." : ""),
             showsCommits: true,
             keptStash: stash
         )
@@ -369,7 +370,7 @@ package final class PushStore {
             // The branch is updated, but the changes are not back: no push, and the notice says where they are.
             phase = .rejected
             await project.refreshGit()
-            return GitActionReport.keptInStash(stash, updated: branch)
+            return GitActionReport.keptInStash(stash, updated: branch, pushSkipped: andPush)
         }
         guard andPush else {
             await project.refreshGit()
