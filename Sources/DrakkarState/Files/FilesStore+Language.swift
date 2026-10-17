@@ -133,6 +133,13 @@ extension FilesStore {
         return document.server
     }
 
+    /// Starts the server the pool stopped for `document`, from a click on its status; the server
+    /// used least recently among the others stops in its place.
+    package func startServer(of document: EditorDocument) async {
+        guard case .stoppedByPool = document.languageStatus else { return }
+        _ = await liveServer(of: document)
+    }
+
     /// The file's server while it runs, never a new one.
     func runningServer(of document: EditorDocument) async -> DocumentServer? {
         guard let server = document.server, await server.session.isAlive() else { return nil }
@@ -382,7 +389,8 @@ extension FilesStore {
         }
     }
 
-    /// Takes Ready off the tabs of a stopped server; the next request takes a new server.
+    /// Marks the tabs of a server the pool stopped (`Editor.dc.html`, "Language server остановлен
+    /// ради памяти"); the next request takes a new server.
     ///
     /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
     private func serverStopped(_ key: LanguageServerKey) {
@@ -399,7 +407,7 @@ extension FilesStore {
                 guard await !server.session.isAlive(), document.server?.id == server.id,
                     document.languageStatus == status
                 else { return }
-                document.languageStatus = .none
+                document.languageStatus = .stoppedByPool(server.name)
             }
         }
     }

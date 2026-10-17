@@ -111,11 +111,11 @@ struct StoppedServerTests {
         return (store, document)
     }
 
-    @Test("A server the pool stopped leaves Ready; the next request opens the file on a new one")
+    @Test("A server the pool stopped says so; the next request opens the file on a new one")
     func evictedServerComesBack() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .none })
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
         let list = await store.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
@@ -132,7 +132,7 @@ struct StoppedServerTests {
     func reloadLeavesStoppedServer() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .none })
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
         files.put(document.url, "x = 2\n")
         await store.checkDisk(document)
         #expect(document.buffer == "x = 2\n")
@@ -142,6 +142,22 @@ struct StoppedServerTests {
         #expect(servers.sessions.withLock { $0.count } == 1)
         store.edited(document, text: "x = 3\n")
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
+    }
+
+    @Test("A click on a server the pool stopped starts it; a crashed one keeps its failure")
+    func clickStartsStoppedServer() async {
+        let (store, document) = await openReady()
+        await servers.evict()
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        await store.startServer(of: document)
+        #expect(servers.sessions.withLock { $0.count } == 2)
+        #expect(document.languageStatus == .ready("pyright"))
+
+        await servers.crash()
+        #expect(await eventually { document.languageStatus == .failed("pyright", reason: "exited") })
+        await store.startServer(of: document)
+        #expect(servers.sessions.withLock { $0.count } == 2)
+        #expect(document.languageStatus == .failed("pyright", reason: "exited"))
     }
 
     @Test("Requests count as use of the server")

@@ -135,6 +135,9 @@ package final class FilesStatusBar: Surface {
             view = .serverNotInstalled(name, message: message, installInTerminal: installInTerminal)
         case .failed(let name, let reason):
             view = NoticeView(dot: .error, title: "\(name) stopped", detail: reason)
+        case .stoppedByPool:
+            Task { [store] in await store.startServer(of: document) }
+            return
         default:
             return
         }
@@ -257,7 +260,8 @@ private final class SaveStatus: FlippedView {
     }
 }
 
-/// `● pyright` in the status bar; a click explains a missing or stopped server.
+/// `● pyright` in the status bar; a click explains a missing or crashed server, or starts one the
+/// pool stopped.
 ///
 /// In a narrow window only the dot stays and the name moves into the tooltip.
 private final class ServerStatus: FlippedView {
@@ -310,6 +314,10 @@ private final class ServerStatus: FlippedView {
             dot.color = Theme.Color.statusError
             label.stringValue = "\(name) stopped"
             hint = reason
+        case .stoppedByPool(let name):
+            dot.color = Theme.Color.textFaint
+            label.stringValue = "\(name) · stopped"
+            hint = "Stopped to save memory: at most 4 servers run. Click to start."
         }
         updateToolTip()
         needsLayout = true
