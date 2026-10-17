@@ -4,7 +4,8 @@ import Foundation
 package enum PushRejection: Sendable, Hashable {
     /// The remote branch has commits the local one lacks: update first.
     case needsUpdate
-    /// `--force-with-lease` found the remote branch moved since the last fetch.
+    /// `--force-with-lease` found the remote branch moved since the last fetch, or
+    /// `--force-if-includes` found a fetched tip the local branch never took in.
     case staleLease
     /// A hook or branch protection on the remote refused it.
     case remote(reason: String)
@@ -20,7 +21,9 @@ extension GitParser {
     package static func pushRejection(_ output: String) -> PushRejection? {
         for line in fields(output, separator: UInt8(ascii: "\n")) where line.hasPrefix("!\t") {
             let summary = line.split(separator: "\t").last.map(String.init) ?? ""
-            if summary.contains("(stale info)") {
+            // `--force-if-includes` refuses with its own reason when the remote-tracking tip was fetched
+            // but never integrated locally: the lease is stale in the same way.
+            if summary.contains("(stale info)") || summary.contains("(remote ref updated since checkout)") {
                 return .staleLease
             }
             if summary.hasPrefix("[remote rejected]") {

@@ -68,6 +68,9 @@ package protocol GitClient: Sendable {
     ///
     /// Untracked and deleted paths are included. With empty `paths` the index is committed
     /// as it is; with `amend` and empty `paths` only the message of the last commit changes.
+    /// An unmerged path that still holds conflict markers is refused before anything is staged. While a
+    /// merge is in progress the commit concludes it, so `paths` must hold everything it staged.
+    /// - Throws: `GitError.unresolvedConflicts`, `GitError.mergeInProgress`, or another `GitError`.
     func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String
 
     /// Returns `paths` to how they are at `revision`, in the index and in the work tree.
@@ -88,6 +91,9 @@ package protocol GitClient: Sendable {
     // MARK: - Branches
 
     /// Creates `name` at `startPoint` (HEAD when `nil`) and optionally switches to it.
+    ///
+    /// The branch tracks a remote start point only of its own name (`feature-x` from `origin/feature-x`);
+    /// from `origin/main` it gets no upstream, so its first push goes to a branch of its own name.
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws
 
     /// Switches to a local branch, or creates a tracking branch for a remote one (`origin/x`).
@@ -126,8 +132,19 @@ package protocol GitClient: Sendable {
     /// - Throws: `GitError`.
     func clone(_ url: String, into folder: URL) async throws
 
-    /// Brings the upstream into the current branch; uncommitted changes are stashed and put back.
-    func pull(_ mode: PullMode, in repository: URL) async throws
+    /// Brings a remote branch into the current branch; uncommitted changes are stashed and put back.
+    ///
+    /// The pull's own merge or rebase that stops on conflicts is undone, changes put back, and nothing
+    /// changes; one something else started meanwhile is left as it is.
+    /// - Parameters:
+    ///   - mode: Merge or rebase.
+    ///   - source: The remote branch to bring in; the upstream when `nil`.
+    ///   - repository: The working copy.
+    /// - Returns: What became of the uncommitted changes: `keptInStash` when putting them back clashed
+    ///   with what came in; the clashing files then hold conflict markers.
+    /// - Throws: `GitError.updateConflicted` after an undone update, `GitError.mergeInProgress` or
+    ///   `GitError.rebaseInProgress` when one was already going on, or another `GitError`.
+    func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws -> UncommittedRestore
 
     /// Sends a branch to a remote.
     func push(_ request: PushRequest, in repository: URL) async throws
@@ -159,7 +176,8 @@ package protocol GitClient: Sendable {
     /// Returns the working copies of the repository, the main checkout first.
     func worktrees(in repository: URL) async throws -> [Worktree]
 
-    /// Creates a worktree at `path` on a new branch `branch` started from `base`.
+    /// Creates a worktree at `path` on a new branch `branch` started from `base`; the branch tracks `base` only when
+    /// that is the remote branch of its own name, as ``createBranch(_:at:checkout:in:)`` does.
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws
 
     /// Removes a worktree folder; `force` says which safety checks to override.

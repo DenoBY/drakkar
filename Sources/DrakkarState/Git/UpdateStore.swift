@@ -57,12 +57,15 @@ package final class UpdateStore {
         do {
             let status = try await git.status(in: root)
             branch = status.branch
-            upstream = status.upstream
+            // A gone upstream has no commits to compare with or pull: the window offers no update.
+            upstream = status.existingUpstream
             behind = status.behind
             ahead = status.ahead
             uncommitted = Set(status.changes.map(\.path)).count
             if status.branch == nil {
                 error = "HEAD is detached: check out a branch to update it."
+            } else if let gone = status.upstream, status.isUpstreamGone {
+                error = "\(gone), the upstream of \(status.branch ?? "the branch"), is gone from the remote."
             } else if status.upstream == nil {
                 error = "\(status.branch ?? "The branch") has no upstream branch to update from."
             }
@@ -94,13 +97,22 @@ package final class UpdateStore {
                 return GitActionReport(title: "\(branch) is up to date", detail: "Nothing new on \(upstream)")
             }
             let paths = try await details.numstat(from: "HEAD", to: upstream, in: root)
-            try await git.pull(mode.pullMode, in: root)
+            let restore = try await git.pull(mode.pullMode, from: nil, in: root)
             await project.refreshGit()
             phase = .ready
+            let done = mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)"
+            if case .keptInStash(let stash) = restore {
+                // The branch moved, but the uncommitted changes are not back: that is no plain "Updated".
+                let after = try await git.status(in: root)
+                behind = after.behind
+                ahead = after.ahead
+                error = GitText.keptInStash(stash, after: done)
+                return nil
+            }
             return GitActionReport(
                 title:
                     "Updated \(branch): \(GitText.count(incoming.count, "commit")), \(GitText.count(paths.count, "file"))",
-                detail: mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)",
+                detail: done,
                 showsCommits: true
             )
         } catch {

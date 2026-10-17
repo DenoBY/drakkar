@@ -46,7 +46,11 @@ package struct StatusSnapshot: Sendable, Hashable {
     package var branch: String?
     /// `nil` before the first commit.
     package var head: String?
+    /// The configured upstream, such as `origin/main`, even when its remote branch is gone.
     package var upstream: String?
+    /// True when the upstream is configured but its remote-tracking branch is gone, as after the
+    /// remote branch was deleted and `fetch --prune` ran.
+    package var isUpstreamGone: Bool
     package var ahead: Int
     package var behind: Int
     package var changes: [FileChange]
@@ -57,6 +61,7 @@ package struct StatusSnapshot: Sendable, Hashable {
         branch: String?,
         head: String?,
         upstream: String? = nil,
+        isUpstreamGone: Bool = false,
         ahead: Int = 0,
         behind: Int = 0,
         changes: [FileChange] = [],
@@ -65,10 +70,17 @@ package struct StatusSnapshot: Sendable, Hashable {
         self.branch = branch
         self.head = head
         self.upstream = upstream
+        self.isUpstreamGone = isUpstreamGone
         self.ahead = ahead
         self.behind = behind
         self.changes = changes
         self.ignored = ignored
+    }
+
+    /// The upstream when its remote-tracking branch exists: a gone one cannot be compared, pulled or
+    /// pushed against, so it counts as none.
+    package var existingUpstream: String? {
+        isUpstreamGone ? nil : upstream
     }
 }
 

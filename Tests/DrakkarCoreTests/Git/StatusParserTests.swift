@@ -88,6 +88,18 @@ struct StatusParserTests {
         #expect(status.upstream == "origin/feature/x")
         #expect(status.ahead == 2)
         #expect(status.behind == 3)
+        #expect(status.isUpstreamGone == false)
+        #expect(status.existingUpstream == "origin/feature/x")
+    }
+
+    @Test("An upstream without counts is gone from the remote and counts as none")
+    func goneUpstream() {
+        // Captured from git 2.45 after the remote branch was deleted and `fetch --prune` ran.
+        let status = GitParser.status("# branch.oid dbed4330\0# branch.head main\0# branch.upstream origin/gone\0")
+        #expect(status.upstream == "origin/gone")
+        #expect(status.isUpstreamGone)
+        #expect(status.existingUpstream == nil)
+        #expect(GitParser.status("# branch.oid dbed4330\0# branch.head main\0").isUpstreamGone == false)
     }
 
     @Test("Unknown headers, records and truncated lines are skipped")

@@ -13,6 +13,9 @@ struct FakeDetails: GitDetails {
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
     func remotes(in repository: URL) async throws -> [String] { ["origin"] }
+    func pushRemote(of branch: String, in repository: URL) async throws -> String? { nil }
+    func pushDefault(in repository: URL) async throws -> String? { nil }
+    func createdFrom(_ branch: String, in repository: URL) async throws -> String? { nil }
 }
 
 /// Files that are never there.

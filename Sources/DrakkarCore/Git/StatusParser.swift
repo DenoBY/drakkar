@@ -10,11 +10,13 @@ extension GitParser {
     /// - Returns: The branch state and changes in git's order; unknown records are skipped.
     package static func status(_ output: String) -> StatusSnapshot {
         var snapshot = StatusSnapshot(branch: nil, head: nil)
+        var hasCounts = false
         var tokens = nulFields(output)[...]
         while let token = tokens.popFirst() {
             switch token.first {
             case "#":
                 applyHeader(token, to: &snapshot)
+                hasCounts = hasCounts || token.hasPrefix("# branch.ab ")
             case "1", "2", "u":
                 snapshot.changes += trackedChanges(token, rest: &tokens)
             case "?":
@@ -25,6 +27,8 @@ extension GitParser {
                 continue
             }
         }
+        // git prints `branch.ab` whenever the upstream is set and its commit is present.
+        snapshot.isUpstreamGone = snapshot.upstream != nil && !hasCounts
         return snapshot
     }
 

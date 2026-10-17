@@ -43,4 +43,13 @@ struct RemotesParserTests {
         )
         #expect(GitParser.remoteBranch("other/main", remotes: remotes) == nil)
     }
+
+    @Test("The oldest reflog entry tells what a branch was created from; an expired reflog tells nothing")
+    func createdFrom() {
+        // Captured from git 2.45: `switch --create f1 origin/main`, then a commit.
+        #expect(GitParser.createdFrom("commit: b\nbranch: Created from origin/main\n") == "origin/main")
+        #expect(GitParser.createdFrom("branch: Created from HEAD\n") == "HEAD")
+        #expect(GitParser.createdFrom("commit: b\ncommit: a\n") == nil)
+        #expect(GitParser.createdFrom("") == nil)
+    }
 }
