@@ -85,21 +85,6 @@ struct SettingsFlowsPage: View {
                 FlowDetail(model: model, flow: flow)
             }
         }
-        .alert(
-            "Rename flow",
-            isPresented: Binding(get: { state.renamingFlow != nil }, set: { if !$0 { state.renamingFlow = nil } })
-        ) {
-            TextField("Name", text: Bindable(state).newName)
-            Button("Rename") { state.renamingFlow.map(model.renameFlow) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Delete the flow “\(shownFlow?.name ?? "")”?", isPresented: Binding(get: { state.deletingFlow != nil }, set: { if !$0 { state.deletingFlow = nil } })
-        ) {
-            Button("Delete", role: .destructive) { state.deletingFlow.map(model.deleteFlow) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its projects go back to the default flow. Its files are kept in the history.")
-        }
     }
 
     private var shownFlow: Flow? {
@@ -279,39 +264,6 @@ private struct FlowDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert(
-            "Delete the set “\(deletingSet?.name ?? "")” and its lines?",
-            isPresented: Binding(
-                get: { deletingSet != nil },
-                set: { if !$0 { state.deletingSet = nil } }
-            )
-        ) {
-            Button("Delete", role: .destructive) { state.deletingSet.map(model.deleteSet) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Their texts stay in the history. Ungroup keeps the lines instead.")
-        }
-        .alert("Import a Claude plugin from git", isPresented: Binding(get: { state.gitImportFlow != nil }, set: { if !$0 { state.gitImportFlow = nil } })
-        ) {
-            TextField("URL or owner/repo", text: Bindable(state).gitSource)
-            Button("Import") { state.gitImportFlow.map(model.importFromGit(into:)) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later.")
-        }
-        .alert(
-            state.pluginQuestion?.title ?? "",
-            isPresented: Binding(
-                get: { state.pluginQuestion != nil },
-                set: { if !$0 { state.pluginQuestion = nil } }
-            ),
-            presenting: state.pluginQuestion
-        ) { question in
-            Button("Allow") { model.answer(question, allowing: true) }
-            Button("Cancel", role: .cancel) { model.answer(question, allowing: false) }
-        } message: { question in
-            Text(question.runs + "\n\n" + question.note)
-        }
         .sheet(
             isPresented: Binding(
                 get: { state.homeItems != nil },
@@ -392,10 +344,6 @@ private struct FlowDetail: View {
     private func setKey(_ set: FlowSet) -> String {
         guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == set.id else { return set.id }
         return FlowsPage.draftID
-    }
-
-    private var deletingSet: FlowSet? {
-        state.deletingSet.flatMap { flow.set($0.set) }
     }
 
     // MARK: - Head
