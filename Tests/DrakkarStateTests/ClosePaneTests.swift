@@ -148,7 +148,7 @@ struct ClosePaneTests {
         #expect(tab.panes[agent.id] == nil)
     }
 
-    @Test("A busy agent pane moved to its own tab while asked about leaves the rest of its old tab open")
+    @Test("A busy agent pane moved to its own tab while asked about drops the question; its old tab stays open")
     func movedAgentKeepsTab() async throws {
         let harness = Harness()
         let project = await harness.open()
@@ -159,9 +159,22 @@ struct ClosePaneTests {
         project.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         let moved = try #require(project.move(agent, to: .newTabAfter(tab.id)))
-        project.answerClose(.stop)
+        #expect(project.dialog == nil)
         #expect(project.tab(id: tab.id)?.orderedPanes.count == 1)
         #expect(moved.panes[agent.id] != nil)
+    }
+
+    @Test("A pane asked about that swaps places with a pane of another tab takes the question away")
+    func swappedPaneDropsQuestion() async throws {
+        let harness = Harness()
+        let setup = try await split(harness)
+        let project = setup.project, pane = setup.pane
+        let other = try #require(project.newTab(.shell).focusedPane)
+        project.activate(setup.tab)
+        project.requestCloseFocusedPane(.program(pid: nil))
+        #expect(project.dialog == .closePane(PaneCloseRequest(tabID: setup.tab.id, paneID: pane.id, program: nil)))
+        #expect(project.swap(pane, with: other) != nil)
+        #expect(project.dialog == nil)
     }
 
     @Test("A busy tab that closes by itself leaves the close question; the last one takes the question away")

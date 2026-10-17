@@ -213,6 +213,27 @@ struct MissingWorkspaceTests {
         #expect(project.tabs(for: workspace).isEmpty)
     }
 
+    @Test("A Forget question whose busy tabs all close by themselves forgets the copy")
+    func forgetAfterBusyTabsClosed() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = project.workspaces[0]
+        project.open(workspace)
+        guard let tab = project.tab(for: workspace), let pane = tab.agentPane else {
+            Issue.record("expected a claude tab")
+            return
+        }
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
+        await project.refreshGit()
+
+        project.requestForget(workspace)
+        #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
+        project.removeTab(tab)
+        #expect(project.dialog == nil)
+        #expect(project.workspaces.isEmpty)
+    }
+
     @Test("Forget does nothing to a workspace that is present")
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))

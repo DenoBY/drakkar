@@ -79,27 +79,35 @@ extension ProjectStore {
     /// - Returns: The tab the pane is in now, `nil` when the move is not possible.
     @discardableResult
     package func move(_ pane: PaneModel, to destination: PaneDestination) -> TabModel? {
-        guard canMove(pane, to: destination), let source = tab(of: pane) else { return nil }
-        let target: TabModel
+        guard canMove(pane, to: destination), let source = tab(of: pane),
+            let target = place(pane, from: source, at: destination)
+        else { return nil }
+        if target !== source { dropQuestions(aboutPane: pane.id) }
+        activate(target)
+        return target
+    }
+
+    /// Takes the pane out of `source` and puts it at `destination`.
+    ///
+    /// - Returns: The tab the pane is in now, `nil` when the destination is gone.
+    private func place(_ pane: PaneModel, from source: TabModel, at destination: PaneDestination) -> TabModel? {
         switch destination {
         case .newTabAfter(let anchorID):
-            target = newTab(with: pane, from: source, at: (tabs.firstIndex { $0.id == anchorID } ?? tabs.count - 1) + 1)
+            return newTab(with: pane, from: source, at: (tabs.firstIndex { $0.id == anchorID } ?? tabs.count - 1) + 1)
         case .newTabBefore(let anchorID):
-            target = newTab(with: pane, from: source, at: tabs.firstIndex { $0.id == anchorID } ?? tabs.count)
+            return newTab(with: pane, from: source, at: tabs.firstIndex { $0.id == anchorID } ?? tabs.count)
         case .tab(let targetID), .tabBottom(let targetID):
-            guard let existing = tab(id: targetID) else { return nil }
-            target = existing
+            guard let target = tab(id: targetID) else { return nil }
             if !source.remove(pane.id) { removeTab(source) }
             if case .tab = destination { target.addRight(pane) } else { target.addBelow(pane) }
+            return target
         case .pane(let targetID, let edge):
-            guard let existing = tab(ofPane: targetID) else { return nil }
-            target = existing
+            guard let target = tab(ofPane: targetID) else { return nil }
             // The target pane stays in `source` when it is the same tab, so it never empties then.
             if !source.remove(pane.id) { removeTab(source) }
             target.insert(pane, at: edge, of: targetID)
+            return target
         }
-        activate(target)
-        return target
     }
 
     /// True when `pane` and `other` can trade places: two panes of one tab, or of two terminal tabs
@@ -124,6 +132,8 @@ extension ProjectStore {
         } else {
             source.replace(pane.id, with: other)
             target.replace(other.id, with: pane)
+            dropQuestions(aboutPane: pane.id)
+            dropQuestions(aboutPane: other.id)
         }
         target.focusedPaneID = pane.id
         activate(target)

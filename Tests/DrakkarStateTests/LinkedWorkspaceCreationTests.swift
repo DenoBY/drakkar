@@ -286,6 +286,27 @@ struct LinkedWorkspaceCreationTests {
         #expect(repos.app.linkedDirectories(for: primary).isEmpty)
     }
 
+    @Test("A member found gone leaves the link while another member's project git fails to list")
+    func listingFailureKeepsOthersFresh() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        let link = try #require(repos.app.links.first)
+        repos.app.closeProject(frontend)
+        let gitFolder = repos.frontend.appending(path: ".git", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(
+            at: gitFolder,
+            to: repos.base.appending(path: "frontend-git", directoryHint: .isDirectory)
+        )
+        try FileManager.default.removeItem(at: repos.linkFolder("ws-1", "backend"))
+        await backend.refreshGit()
+        guard case .unlinked(let missing) = repos.app.state(of: link) else {
+            Issue.record("expected the link to be unlinked")
+            return
+        }
+        #expect(missing.map(\.lastPathComponent) == ["backend"])
+    }
+
     @Test("Delete both asks first when a member holds work, then removes both and the link")
     func deleteBothConfirms() async throws {
         let repos = try await TwoRepositories()
