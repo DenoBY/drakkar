@@ -45,7 +45,8 @@ final class DiffContentView: NSView {
         didSet { if hiddenNoteLine != oldValue { needsDisplay = true } }
     }
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
-    /// Shown centred when there are no rows: a binary file, a deleted file in Final.
+    /// Shown centred when there are no rows: a file without text (binary, too large, not UTF-8), a deleted
+    /// file in Final.
     var placeholder = ""
     /// Called on every mouse press, drag and release in the rows.
     var onMouse: ((Mouse, NSEvent) -> Void)?

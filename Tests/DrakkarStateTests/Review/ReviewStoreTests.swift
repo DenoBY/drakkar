@@ -271,7 +271,7 @@ struct ReviewStoreTests {
         let setup = try #require(await reviewed(repository))
         let files = Dictionary(uniqueKeysWithValues: setup.review.files.map { ($0.path, $0) })
         #expect(files["dump.sql"]?.unreadable == .tooLarge(bytes: 3_100_000))
-        #expect(files["dump.sql"]?.countsStandIn == UnreadableText.size(3_100_000))
+        #expect(files["dump.sql"]?.countsStandIn == "3.1 MB")
         #expect(files["legacy.csv"]?.unreadable == .notUTF8)
         #expect(files["legacy.csv"]?.countsStandIn == "")
         #expect(files["logo.png"]?.unreadable == .binary)

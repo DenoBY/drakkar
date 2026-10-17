@@ -11,7 +11,8 @@ package enum UnreadableText: Error, Sendable, Hashable {
 
     /// Formats a size as the lists and sentences show it: `3.1 MB`.
     package static func size(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        // In English whatever the Mac's region, as the words around it are: not `3,1 МБ`.
+        Int64(bytes).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))
     }
 
     /// Returns the sentence shown in place of the text: `dump.sql is too large to show (3.1 MB)`.
