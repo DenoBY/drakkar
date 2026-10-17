@@ -57,7 +57,7 @@ package final class InstanceLock: Sendable {
             guard code == EWOULDBLOCK else { throw .lockFailed(path: path, reason: String(cString: strerror(code))) }
             return .taken(by: holder(in: descriptor))
         }
-        // Without the pid a second launch only cannot bring this one forward; the lock holds either way.
+        // Without the pid a second launch cannot bring this one forward, but the lock holds either way.
         let pid = Array("\(getpid())\n".utf8)
         _ = ftruncate(descriptor, 0)
         _ = pwrite(descriptor, pid, pid.count, 0)

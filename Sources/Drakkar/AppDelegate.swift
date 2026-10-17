@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Folders asked for before the windows were restored: the command line, Finder, a later launch.
     private var requestedFolders: [URL] = []
     private var launched = false
+    /// The Drakkar this launch hands over to and gives way to while it quits.
+    private var handingOver: NSRunningApplication?
+    /// Requested folders still opening: Welcome waits for them.
+    private var openingRequests = 0
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
     /// Commit, branch actions, the Git log and commit diffs.
@@ -36,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"]
         // A harness keeps its state in scratch folders and may run beside the user's Drakkar.
         if harness == nil, !holdSupportFolder(folder) { return }
+        start(folder: folder, harness: harness)
+    }
+
+    /// Starts the terminal and the menu, then a harness or the app itself.
+    private func start(folder: AppSupportFolder, harness: String?) {
         BundledFonts.register()
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
@@ -153,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launched = true
             let folders = requestedFolders
             requestedFolders = []
-            if !folders.isEmpty { await store.openRequested(folders) }
+            if !folders.isEmpty { await openRequested(folders, in: store) }
             updates.start()
         }
         NSApp.activate()
@@ -164,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        // Launch Services makes a launch from Finder or the Dock active only after it finished launching.
+        if let handingOver { NSApp.yieldActivation(to: handingOver) }
         store?.isActive = true
         store?.refreshNotifications()
     }
@@ -195,12 +206,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates] in
+        Task { [store, filesProvider, updates, channel] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
                 return
             }
+            // A launch from now on must not hand its folders to a Drakkar that is going away;
+            // it waits for the folder instead.
+            channel?.stop()
             updates?.stop()
             await store?.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
@@ -217,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, store?.windows.isEmpty == true { coordinator?.showWelcome() }
+        if !flag, openingRequests == 0, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         return true
     }
 
@@ -253,8 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         switch claim {
         case .owner(let lock):
-            instance = lock
-            listenForLaunches(in: folder, holding: lock)
+            hold(lock, folder: folder)
             return true
         case .taken(let pid):
             handOver(to: pid, folder: folder)
@@ -262,20 +275,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func hold(_ lock: InstanceLock, folder: AppSupportFolder) {
+        instance = lock
+        listenForLaunches(in: folder, holding: lock)
+    }
+
     private func handOver(to pid: pid_t?, folder: AppSupportFolder) {
         log.notice("Data folder held by pid \(pid ?? 0, privacy: .public); handing this launch over")
-        if let pid, let running = NSRunningApplication(processIdentifier: pid) {
-            // macOS brings an app forward only when the active one gives way to it.
-            NSApp.yieldActivation(to: running)
-        }
+        let running = pid.flatMap { NSRunningApplication(processIdentifier: $0) }
+        handingOver = running
+        // macOS brings an app forward only when the active one gives way to it.
+        if let running, NSApp.isActive { NSApp.yieldActivation(to: running) }
         let request = LaunchRequest(folders: requestedFolders.map { $0.path(percentEncoded: false) })
-        Task { [log] in
+        Task {
             do {
                 try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(5))
             } catch {
                 log.error("Launch not handed over: \(String(describing: error), privacy: .private)")
+                // A holder that was quitting has let the folder go by now: this launch carries on.
+                if case .owner(let lock)? = try? InstanceLock.claim(folder) {
+                    handingOver = nil
+                    hold(lock, folder: folder)
+                    start(folder: folder, harness: nil)
+                    return
+                }
             }
+            if let running { await bringForward(running) }
             NSApp.terminate(nil)
+        }
+    }
+
+    /// Asks Launch Services to activate `running`, which it does even for a launch that was never
+    /// active, such as `swift run` from a terminal; the holder's own `activate()` is only a request.
+    private func bringForward(_ running: NSRunningApplication) async {
+        // Opened by its path, a bare `swift run` executable would start once more instead.
+        guard let bundle = running.bundleURL, bundle.pathExtension == "app" else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
+        } catch {
+            log.error("Running Drakkar not brought forward: \(String(describing: error), privacy: .private)")
         }
     }
 
@@ -302,15 +342,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate()
             return
         }
-        if folders.isEmpty, store?.windows.isEmpty == true { coordinator?.showWelcome() }
         open(folders)
     }
 
-    /// Opens `folders` as projects and brings the app forward.
+    /// Opens `folders` as projects and brings the app forward; with nothing opened and no window,
+    /// Welcome comes forward, as on a Dock click.
     private func open(_ folders: [URL]) {
         NSApp.activate()
-        guard let store, !folders.isEmpty else { return }
-        Task { await store.openRequested(folders) }
+        guard let store else { return }
+        Task { await openRequested(folders, in: store) }
+    }
+
+    private func openRequested(_ folders: [URL], in store: AppStore) async {
+        openingRequests += 1
+        await store.openRequested(folders)
+        openingRequests -= 1
+        if openingRequests == 0, store.windows.isEmpty { coordinator?.showWelcome() }
     }
 
     // MARK: - Composition

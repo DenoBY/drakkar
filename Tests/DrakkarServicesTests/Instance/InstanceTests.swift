@@ -90,9 +90,12 @@ struct InstanceTests {
         }
         let folder = temp.folder
         let request = LaunchRequest(folders: ["/Users/dev/Projects/sundial"])
-        let sending = Task { try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(20)) }
-        // The sender may try before the socket exists; it keeps trying until the holder listens.
-        await Task.yield()
+        let (retries, retried) = AsyncStream.makeStream(of: Void.self)
+        let sending = Task {
+            try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(20)) { retried.yield() }
+        }
+        var attempts = retries.makeAsyncIterator()
+        #expect(await attempts.next() != nil)
         let channel = try InstanceChannel.listen(in: temp.folder, holding: lock)
         var requests = channel.requests.makeAsyncIterator()
         try await sending.value

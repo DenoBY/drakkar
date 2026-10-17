@@ -97,12 +97,14 @@ package final class InstanceChannel: Sendable {
     ///   - request: What to open there.
     ///   - folder: The data folder.
     ///   - timeout: How long to wait for a holder that is still starting to listen.
+    ///   - retrying: Called each time the holder was not reached and the launch tries again.
     /// - Throws: `InstanceError.pathTooLong` or `.sendFailed`.
     @concurrent
     package static func send(
         _ request: LaunchRequest,
         to folder: AppSupportFolder,
-        waitingUpTo timeout: Duration
+        waitingUpTo timeout: Duration,
+        retrying: @Sendable () -> Void = {}
     ) async throws(InstanceError) {
         let path = folder.file(fileName).path(percentEncoded: false)
         let body: Data
@@ -118,6 +120,7 @@ package final class InstanceChannel: Sendable {
                 return
             } catch .sendFailed(_, let reason) where ContinuousClock.now < deadline {
                 Self.log.debug("Instance not listening yet: \(reason, privacy: .public)")
+                retrying()
                 do {
                     try await Task.sleep(for: .milliseconds(50))
                 } catch {
