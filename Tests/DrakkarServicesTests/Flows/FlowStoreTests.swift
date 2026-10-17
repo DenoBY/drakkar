@@ -669,7 +669,13 @@ struct FlowStoreSkillFolderTests {
 
         try await fixture.store.deleteFlow(copy)
         #expect(fixture.historyCount(flow: copy, line: "notes") == 1)
-        #expect(fixture.keptFolders(flow: copy, line: "notes", file: "template.md") == ["## Notes\n"])
+        // The flow's folder is kept whole, the skill folder in it.
+        let history = fixture.temp.url.appending(path: "flow-history/\(copy)", directoryHint: .isDirectory)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))
+            .filter { $0.hasPrefix(".folder-") }
+        #expect(kept.count == 1)
+        let template = history.appending(path: "\(kept.first ?? "")/notes/template.md")
+        #expect(try String(contentsOf: template, encoding: .utf8) == "## Notes\n")
     }
 
     @Test("Only a skill is saved into a skill folder, and a symlink in it is left out")

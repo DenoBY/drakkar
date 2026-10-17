@@ -60,6 +60,8 @@ struct FlowLayout {
     /// of `flow.json`; skill folders before files in each.
     private(set) var items: [Item] = []
     private(set) var problems: [Problem] = []
+    /// Where each line's item is in `items`, by id.
+    private var index: [String: Int] = [:]
 
     /// Reads where the lines of the flow folder `folder` are.
     ///
@@ -72,9 +74,10 @@ struct FlowLayout {
         for entry in Self.visibleItems(in: folder) where Self.isFolder(entry) {
             let name = entry.lastPathComponent
             if Self.isSkillFolder(entry) {
-                // A SKILL.md put into a set's folder hides the set's lines in it.
-                let lines = Self.lineCount(in: entry)
-                if sets.contains(name), lines > 0 {
+                // A SKILL.md put into a set's folder hides the set's lines in it; other files of a
+                // skill are no lines of the set.
+                let lines = sets.contains(name) ? Self.lineCount(in: entry, naming: name) : 0
+                if lines > 0 {
                     problems.append(
                         Problem(
                             path: "\(name)/\(FlowFile.skillFileName)",
@@ -123,12 +126,27 @@ struct FlowLayout {
         return Problem(path: name, message: message, isSkipped: true)
     }
 
-    /// How many line files and skill folders with kebab-case names `folder` holds; never `SKILL.md`.
-    private static func lineCount(in folder: URL) -> Int {
+    /// How many lines `folder` holds: files and skill folders with kebab-case names whose header
+    /// reads as a line, never `SKILL.md`; with `set`, only those naming it.
+    ///
+    /// A note or a reference file that is no line is not counted, so no issue says one is hidden.
+    private static func lineCount(in folder: URL, naming set: String? = nil) -> Int {
         visibleItems(in: folder).count { entry in
-            if isFolder(entry) { return isSkillFolder(entry) && FlowSlug.isValid(entry.lastPathComponent) }
-            return entry.pathExtension == FlowFile.lineExtension
-                && FlowSlug.isValid(entry.deletingPathExtension().lastPathComponent)
+            let id: String
+            let file: URL
+            if isFolder(entry) {
+                guard isSkillFolder(entry) else { return false }
+                id = entry.lastPathComponent
+                file = entry.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
+            } else {
+                guard entry.pathExtension == FlowFile.lineExtension else { return false }
+                id = entry.deletingPathExtension().lastPathComponent
+                file = entry
+            }
+            guard FlowSlug.isValid(id), let data = try? Data(contentsOf: file),
+                let line = try? FlowFile.parseLine(data, id: id)
+            else { return false }
+            return set.map { line.set == $0 } ?? true
         }
     }
 
@@ -139,7 +157,7 @@ struct FlowLayout {
 
     /// The item of line `id`.
     func item(_ id: String) -> Item? {
-        items.first { $0.id == id }
+        index[id].map { items[$0] }
     }
 
     /// Adds the lines of `folder`, the flow's root or the folder of `set`.
@@ -191,6 +209,7 @@ struct FlowLayout {
     /// Adds `item`, or reports it when an item read before has its id: ids are unique in the flow.
     private mutating func place(_ item: Item) {
         guard let first = self.item(item.id) else {
+            index[item.id] = items.count
             items.append(item)
             return
         }

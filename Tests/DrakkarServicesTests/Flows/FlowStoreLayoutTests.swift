@@ -548,6 +548,9 @@ struct FlowStoreLayoutTests {
         let fixture = try LayoutFixture()
         try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "planning", name: "Planning")]))
         try fixture.write(FlowFile.serialize(command("gate", set: "planning")), "default/planning/gate.md")
+        // Neither a line of the set nor a line at all: not counted.
+        try fixture.write(FlowFile.serialize(command("free")), "default/planning/free.md")
+        try fixture.write("# Reference\n", "default/planning/reference.md")
         var skill = try FlowFile.parseLine(Example.plan, id: "planning")
         skill.set = nil
         try fixture.write(FlowFile.serialize(skill), "default/planning/SKILL.md")
@@ -618,5 +621,93 @@ struct FlowStoreLayoutTests {
         #expect(!snapshot.isAwaitingApproval("gate", in: "default"))
         #expect(snapshot.changedBy[FlowLineRef(flow: "default", line: "plan")] == nil)
         withExtendedLifetime(stream) {}
+    }
+
+    @Test("Files of a skill or notes in a folder are no lines: no issue says lines are hidden")
+    func noLinesNoClaims() async throws {
+        let fixture = try LayoutFixture()
+        try fixture.writeManifest(FlowManifest(name: "Default", sets: [FlowSet(id: "review", name: "Review")]))
+        var skill = try FlowFile.parseLine(Example.plan, id: "review")
+        skill.set = nil
+        try fixture.write(FlowFile.serialize(skill), "default/review/SKILL.md")
+        try fixture.write("# Reference\n", "default/review/reference.md")
+        try fixture.write("- buy milk\n", "default/notes/todo.md")
+        let snapshot = await fixture.store().load()
+        #expect(snapshot.flow("default")?.line("review") != nil)
+        #expect(
+            snapshot.issues == [
+                FlowIssue(
+                    file: "default/notes",
+                    message: "the folder has no SKILL.md and is not a set in flow.json, so nothing in it is read",
+                    isSkippedFile: true
+                )
+            ]
+        )
+    }
+
+    /// A flow whose set folder `planning/` is a symlink to `dotfiles/planning`, holding a skill
+    /// folder and a check, and whose `skills/` is a symlink to `dotfiles/skills` with a skill.
+    private func linkedFlow() throws -> (LayoutFixture, dotfiles: URL) {
+        let fixture = try LayoutFixture()
+        let dotfiles = try fixture.temp.folder("dotfiles")
+        try fixture.temp.write(Example.plan, to: "dotfiles/planning/plan/SKILL.md")
+        try fixture.temp.write("## План\n", to: "dotfiles/planning/plan/template.md")
+        try fixture.temp.write(FlowFile.serialize(command("gate", set: "planning")), to: "dotfiles/planning/gate.md")
+        try fixture.temp.write(Example.plan, to: "dotfiles/skills/other/SKILL.md")
+        let sets = [FlowSet(id: "planning", name: "Planning")]
+        try fixture.writeManifest(FlowManifest(name: "Default", lines: ["plan", "gate"], sets: sets))
+        for name in ["planning", "skills"] {
+            try FileManager.default.createSymbolicLink(
+                at: fixture.url("default/\(name)"),
+                withDestinationURL: dotfiles.appending(path: name)
+            )
+        }
+        return (fixture, dotfiles)
+    }
+
+    @Test("Deleting a flow with symlinked folders keeps the links in history and their targets untouched")
+    func deleteFlowLeavesLinkTargets() async throws {
+        let (fixture, dotfiles) = try linkedFlow()
+        let before = LayoutFixture.tree(dotfiles)
+        let store = fixture.store()
+        #expect(await store.load().flow("default")?.lines.map(\.id) == ["plan", "gate"])
+        try await store.deleteFlow("default")
+        #expect(LayoutFixture.tree(dotfiles) == before)
+        #expect(before.keys.contains("planning/plan/template.md") && before.keys.contains("skills/other/SKILL.md"))
+        #expect(await !store.history(of: "plan", in: "default").isEmpty)
+        let history = fixture.temp.url.appending(path: "flow-history/default", directoryHint: .isDirectory)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(history))
+            .filter { $0.hasPrefix(".folder-") }
+        #expect(kept.count == 1)
+        let folder = history.appending(path: kept.first ?? "", directoryHint: .notDirectory)
+        #expect(FlowLayout.isSymlink(folder.appending(path: "planning")))
+        #expect(FlowLayout.isSymlink(folder.appending(path: "skills")))
+    }
+
+    @Test("A set whose folder is a symlink is not ungrouped or deleted with a skill in it; nothing changes")
+    func linkedSetFolderRefuses() async throws {
+        let (fixture, dotfiles) = try linkedFlow()
+        let before = LayoutFixture.tree(dotfiles)
+        let store = fixture.store()
+        _ = await store.load()
+        let manifest = fixture.text("default/flow.json")
+        await #expect(throws: FlowStoreError.self) {
+            try await store.deleteSet("planning", in: "default", keepLines: true)
+        }
+        await #expect(throws: FlowStoreError.self) {
+            try await store.deleteSet("planning", in: "default", keepLines: false)
+        }
+        await #expect(throws: FlowStoreError.self) {
+            try await store.deleteLine("plan", in: "default")
+        }
+        #expect(LayoutFixture.tree(dotfiles) == before)
+        #expect(fixture.text("default/flow.json") == manifest)
+        #expect(await store.load().flow("default")?.lines.map(\.id) == ["plan", "gate"])
+
+        // A line file in it is removed as the file, its text kept in the history.
+        try await store.deleteLine("gate", in: "default")
+        #expect(!FileManager.default.fileExists(atPath: dotfiles.appending(path: "planning/gate.md").path))
+        #expect(FlowLayout.isSymlink(fixture.url("default/planning")))
+        #expect(await store.history(of: "gate", in: "default").count == 1)
     }
 }

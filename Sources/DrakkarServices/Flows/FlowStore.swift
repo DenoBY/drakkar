@@ -278,12 +278,7 @@ package actor FileFlowStore: FlowStore {
         var moved = false
         for flow in flows {
             guard let manifest = try? manifestForChange(flow) else { continue }
-            let layout = FlowLayout(folder: flowFolder(flow.slug), sets: manifest.sets.map(\.id))
-            for line in flow.lines {
-                guard let item = layout.item(line.id) else { continue }
-                let folder = targetFolder(of: line, in: flow.slug, as: flow, manifest: manifest)
-                moved = move(item, to: folder, in: flow.slug) != item || moved
-            }
+            arrange(flow.lines.map(\.id), in: flow.slug, as: flow, manifest: manifest) { moved = true }
         }
         return moved
     }
@@ -579,18 +574,28 @@ package actor FileFlowStore: FlowStore {
     /// is not in `manifest`, or whose folder's name a skill folder or a file has, keeps it at the root.
     ///
     /// The name is compared exactly: on a case-insensitive disk a hand-made `Planning/` is where
-    /// `planning/` would be, and reading skips it, so a line saved there would vanish.
-    private func targetFolder(of line: FlowLine, in flow: String, as after: Flow, manifest: FlowManifest)
-        -> String?
-    {
+    /// `planning/` would be, and reading skips it, so a line saved there would vanish. `names` are
+    /// the names at the flow's root, listed once for many lines; `nil` lists them.
+    private func targetFolder(
+        of line: FlowLine,
+        in flow: String,
+        as after: Flow,
+        manifest: FlowManifest,
+        names listed: [String]? = nil
+    ) -> String? {
         guard let set = after.setOf(line), manifest.sets.contains(where: { $0.id == set }) else { return nil }
         let root = flowFolder(flow)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(root))) ?? []
+        let names = listed ?? rootNames(of: flow)
         if names.contains(set) {
             let url = root.appending(path: set, directoryHint: .notDirectory)
             return FlowLayout.isFolder(url) && !FlowLayout.isSkillFolder(url) ? set : nil
         }
         return names.contains { $0.lowercased() == set.lowercased() } ? nil : set
+    }
+
+    /// Every name at the root of the folder of `flow`, hidden ones too.
+    private func rootNames(of flow: String) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(flowFolder(flow)))) ?? []
     }
 
     /// Moves `item` of `flow` into `folder` and returns where it is; when it cannot move, it is
@@ -624,13 +629,24 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    /// Moves lines `ids` of `flow` into the folders of their sets in `after`.
-    private func arrange(_ ids: [String], in flow: String, as after: Flow, manifest: FlowManifest) {
+    /// Moves lines `ids` of `flow` into the folders of their sets in `after`, reading the flow's
+    /// folder once; `moved` hears of each line that moved.
+    private func arrange(
+        _ ids: [String],
+        in flow: String,
+        as after: Flow,
+        manifest: FlowManifest,
+        moved: () -> Void = {}
+    ) {
         guard !ids.isEmpty else { return }
         let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
+        let names = rootNames(of: flow)
         for id in ids {
             guard let line = after.line(id), let item = layout.item(id) else { continue }
-            _ = move(item, to: targetFolder(of: line, in: flow, as: after, manifest: manifest), in: flow)
+            let folder = targetFolder(of: line, in: flow, as: after, manifest: manifest, names: names)
+            if move(item, to: folder, in: flow) != item {
+                moved()
+            }
         }
     }
 
@@ -722,20 +738,25 @@ package actor FileFlowStore: FlowStore {
 
     package func deleteLine(_ id: String, in flow: String) throws(FlowStoreError) {
         var manifest = try manifestForChange(try existingFlow(flow))
+        // Also when writing flow.json fails after the line went: the snapshot shows it gone.
+        defer { refresh() }
         try removeLine(id, in: flow, manifest: manifest)
         manifest.lines.removeAll { $0 == id }
         try writeManifest(manifest, flow: flow)
         known[flow]?.lines.removeAll { $0.id == id }
-        refresh()
     }
 
     /// Removes the file or skill folder of line `id`, wherever it is, keeping its text in the
     /// history; the set folder it leaves goes once empty.
+    ///
+    /// - Throws: `FlowStoreError.writeFailed` for a skill folder inside a symlinked set folder:
+    ///   moving it into the history would take it out of the link's target, the user's own folder.
     private func removeLine(_ id: String, in flow: String, manifest: FlowManifest) throws(FlowStoreError) {
         let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
         guard let item = layout.item(id), let old = try? Data(contentsOf: item.file) else {
             throw .noSuchLine(flow: flow, line: id)
         }
+        try refuseInsideLink(item)
         try keepInHistory(old, flow: flow, entry: id)
         if item.isSkillFolder {
             // A skill folder goes whole: its SKILL.md is a version in the history, the folder
@@ -748,6 +769,17 @@ package actor FileFlowStore: FlowStore {
         if item.folder != nil {
             FlowLayout.removeIfEmpty(item.url.deletingLastPathComponent())
         }
+    }
+
+    /// Refuses to remove the skill folder `item` when its set folder is a symlink; a line file there
+    /// is removed as the file, a link's own files are the user's to delete.
+    private func refuseInsideLink(_ item: FlowLayout.Item) throws(FlowStoreError) {
+        let parent = item.url.deletingLastPathComponent()
+        guard item.isSkillFolder, item.folder != nil, FlowLayout.isSymlink(parent) else { return }
+        throw .writeFailed(
+            path: FlowLayout.plainPath(item.url),
+            reason: "\(item.path)/ is inside a symlinked folder; delete it there"
+        )
     }
 
     // MARK: - Sets
@@ -787,6 +819,7 @@ package actor FileFlowStore: FlowStore {
         guard let set = manifest.sets.first(where: { $0.id == id }) else { throw .noSuchLine(flow: flow, line: id) }
         let base = known[flow] ?? current
         let members = base.lines.filter { base.setOf($0) == id }
+        try checkLinkedSetFolder(id, of: members, in: flow, manifest: manifest, keepLines: keepLines)
         // Also when a write fails after lines moved: the snapshot shows where they are.
         defer { refresh() }
         if keepLines {
@@ -824,6 +857,33 @@ package actor FileFlowStore: FlowStore {
         try writeManifest(manifest, flow: flow)
         known[flow]?.sets.removeAll { $0.id == id }
         FlowLayout.removeIfEmpty(flowFolder(flow).appending(path: id, directoryHint: .isDirectory))
+    }
+
+    /// Refuses, before anything changes, to take set `id` out of `flow` when its folder is a
+    /// symlink with lines of `members` in it: nothing moves out of a link's target, so ungrouped
+    /// lines would stay in a folder that is then no set and is not read, and a skill folder there
+    /// is the user's to delete.
+    private func checkLinkedSetFolder(
+        _ id: String,
+        of members: [FlowLine],
+        in flow: String,
+        manifest: FlowManifest,
+        keepLines: Bool
+    ) throws(FlowStoreError) {
+        let folder = flowFolder(flow).appending(path: id, directoryHint: .notDirectory)
+        guard FlowLayout.isSymlink(folder) else { return }
+        let layout = FlowLayout(folder: flowFolder(flow), sets: manifest.sets.map(\.id))
+        let inside = members.compactMap { layout.item($0.id) }.filter { $0.folder == id }
+        guard !inside.isEmpty else { return }
+        if keepLines {
+            throw .writeFailed(
+                path: FlowLayout.plainPath(folder),
+                reason: "\(id)/ is a symlink; move its lines out first"
+            )
+        }
+        for item in inside {
+            try refuseInsideLink(item)
+        }
     }
 
     package func createFlow(named name: String, avoiding reserved: Set<String>) throws(FlowStoreError) -> String {
@@ -899,13 +959,21 @@ package actor FileFlowStore: FlowStore {
         // Every file that can be restored, also the ones that never parsed or are not in the order,
         // at the root and in every other folder: the sets' and those flow.json does not name.
         let others = visibleItems(in: folder).filter { FlowLayout.isFolder($0) && !FlowLayout.isSkillFolder($0) }
+        // Also when a step fails part way: the snapshot shows what is left.
+        defer { refresh() }
         for place in [folder] + others {
-            try keepLinesInHistory(in: place, flow: flow)
+            try keepVersionsInHistory(in: place, flow: flow)
         }
-        // What is left, such as folders inside a set's or files that are no lines, goes to the
-        // history whole: deleting a flow never loses a file of the user's.
+        // The folder goes to the history whole, as it is: skill folders, folders inside a set's,
+        // files that are no lines, and symlinks as links, their targets untouched. Deleting a flow
+        // never loses a file of the user's.
         let history = historyRoot.appending(path: flow, directoryHint: .isDirectory)
-        let kept = history.appending(path: ".folder-\(Self.stamp(now()))", directoryHint: .notDirectory)
+        var date = now()
+        var kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
+        while FileManager.default.fileExists(atPath: FlowLayout.plainPath(kept)) || FlowLayout.isSymlink(kept) {
+            date += 0.001
+            kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
+        }
         do {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
             try FileManager.default.moveItem(atPath: FlowLayout.plainPath(folder), toPath: FlowLayout.plainPath(kept))
@@ -913,12 +981,11 @@ package actor FileFlowStore: FlowStore {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
         known[flow] = nil
-        refresh()
     }
 
-    /// Keeps every line file of `folder` and the `SKILL.md` and files of every skill folder in it in
-    /// the history of `flow`, by id.
-    private func keepLinesInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
+    /// Keeps the text of every line file of `folder` and the `SKILL.md` of every skill folder in it
+    /// as a version in the history of `flow`, by id; nothing is moved.
+    private func keepVersionsInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
         for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
             guard !FlowLayout.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
             try keepInHistory(old, flow: flow, entry: file.deletingPathExtension().lastPathComponent)
@@ -926,7 +993,6 @@ package actor FileFlowStore: FlowStore {
         for skill in visibleItems(in: folder) where FlowLayout.isSkillFolder(skill) {
             guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
             try keepInHistory(old, flow: flow, entry: skill.lastPathComponent)
-            try keepFolderInHistory(skill, flow: flow, entry: skill.lastPathComponent)
         }
     }
 
