@@ -49,9 +49,10 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/drakkar
-          # What build_ghosttykit.sh names an artifact by: commit and patches (and Zig).
-          # An older entry still brings the Zig download and the Ghostty clone.
-          key: drakkar-${{ runner.os }}-ghostty-${{ steps.pin.outputs.ghostty }}-zig-${{ steps.pin.outputs.zig }}-patches-${{ hashFiles('Patches/ghostty/*.patch') }}
+          # The Ghostty commit, then a hash of the build script (Zig version, build flags) and
+          # of the patches: everything build_ghosttykit.sh names an artifact by. An older
+          # entry still brings the Zig download and the Ghostty clone.
+          key: drakkar-${{ runner.os }}-ghostty-${{ steps.pin.outputs.ghostty }}-${{ hashFiles('Scripts/build_ghosttykit.sh', 'Patches/ghostty/*.patch') }}
           restore-keys: drakkar-${{ runner.os }}-ghostty-
 
       - name: SwiftLint
@@ -84,10 +85,13 @@ jobs:
         # is known to work before a tag needs it.
         id: package
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$GITHUB_REF_NAME" ]; then
-            version=${GITHUB_REF_NAME#v}
-          else
-            version=0.0.0
+          # The version comes only from a pushed release tag, the same ones the release job takes.
+          version=0.0.0
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            case $GITHUB_REF_NAME in
+              */*) ;;
+              v*) version=${GITHUB_REF_NAME#v} ;;
+            esac
           fi
           VERSION="$version" Scripts/package_app.sh release
           codesign --verify --strict build/Drakkar.app
@@ -108,8 +112,11 @@ jobs:
 
   release:
     # The only job that can write to the repository, and it runs no repository code.
+    # Only a pushed v* tag publishes: a manual run on a tag does not, nor a tag with a slash.
     needs: build
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag'
+      && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

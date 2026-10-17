@@ -25,6 +25,7 @@ C and C++ libraries
   Dear Bindings 0.17 ......... Dear-Bindings-MIT.txt
   sentry-native 0.7.8 ........ sentry-native-MIT.txt
   MPack (in sentry-native) ... MPack-MIT.txt
+  jsmn (in sentry-native) .... jsmn-MIT.txt
   Breakpad ................... Breakpad-LICENSE.txt
   GNU libintl (gettext 0.24) . GNU-libintl-LGPL-2.1.txt
 
@@ -46,7 +47,8 @@ Zig code
   z2d is under the Mozilla Public License 2.0, unmodified. Its source:
   https://github.com/vancluever/z2d
 
-Fonts and data embedded in libghostty or shipped with its resources
+Fonts, data and scripts embedded in libghostty or shipped with its resources
   JetBrains Mono ............. JetBrains-Mono-OFL.txt
   Symbols Nerd Font .......... Nerd-Fonts-Symbols-LICENSE.txt, Nerd-Fonts-LICENSE.md
   iTerm2 Color Schemes ....... iTerm2-Color-Schemes-MIT.txt (Contents/Resources/ghostty/themes)
+  bash-preexec 0.7.0 ......... bash-preexec-MIT.txt (Contents/Resources/ghostty/shell-integration/bash)

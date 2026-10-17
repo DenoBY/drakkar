@@ -5,16 +5,17 @@
 # Ghostty requires an exact version that Homebrew does not ship.
 #
 # Small patches from Patches/ghostty are applied on top of the pinned commit (no
-# fork). Builds are cached in $DRAKKAR_CACHE/artifacts per commit, patches and
-# target, so other worktrees of this repository only copy the result. One build
-# at a time per cache: a second run waits for the first and then reuses its
-# artifact.
+# fork). Builds are cached in $DRAKKAR_CACHE/artifacts per commit, patches, Zig
+# version with build flags, and target, so other worktrees of this repository
+# only copy the result. One build at a time per cache: a second run waits for
+# the first and then reuses its artifact.
 set -eu
 
 GHOSTTY_COMMIT=291fd050b9e9c293c8adb6a140742649b7e42d3a
 ZIG_VERSION=0.16.0
 # shasum of zig-aarch64-macos-$ZIG_VERSION in https://ziglang.org/download/index.json
 ZIG_SHA256=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489
+ZIG_BUILD_FLAGS="-Demit-xcframework=true -Demit-macos-app=false -Doptimize=ReleaseFast"
 # native for local builds, universal for releases.
 XCFRAMEWORK_TARGET=${XCFRAMEWORK_TARGET:-native}
 
@@ -24,8 +25,9 @@ VENDOR=$ROOT/Vendor
 STAMP=$VENDOR/GhosttyKit.commit
 PATCH_DIR=$ROOT/Patches/ghostty
 PATCHES_ID=$( (cat "$PATCH_DIR"/*.patch 2>/dev/null || true) | shasum | cut -c1-12)
-WANT="$GHOSTTY_COMMIT $PATCHES_ID $XCFRAMEWORK_TARGET"
-ARTIFACT=$CACHE/artifacts/$GHOSTTY_COMMIT-$PATCHES_ID-$XCFRAMEWORK_TARGET
+BUILD_ID=$(printf '%s %s\n' "$ZIG_VERSION" "$ZIG_BUILD_FLAGS" | shasum | cut -c1-8)
+WANT="$GHOSTTY_COMMIT $PATCHES_ID $BUILD_ID $XCFRAMEWORK_TARGET"
+ARTIFACT=$CACHE/artifacts/$(echo "$WANT" | tr ' ' '-')
 
 up_to_date() {
   [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -d "$VENDOR/GhosttyKit.xcframework" ]
@@ -36,14 +38,32 @@ if up_to_date; then
   exit 0
 fi
 
+# The Ghostty clone, Zig, the artifacts and the main checkout's Vendor are
+# shared: everything below runs under a kernel lock on fd 9, which the system
+# drops when this process ends, however it ends. Children that may outlive a
+# step (git's background gc) get fd 9 closed.
+mkdir -p "$CACHE"
+exec 9>>"$CACHE/build.lock"
+if ! lockf -s -t 0 9; then
+  echo "Waiting for another GhosttyKit build…"
+  lockf -s 9
+fi
+
+# The run that held the lock may have produced exactly this build.
+if up_to_date; then
+  echo "GhosttyKit is up to date ($WANT)"
+  exit 0
+fi
+
 # A git worktree links Vendor to the main checkout's when that has the same
 # build: the files Package.swift falls back to, without a 130 MB copy.
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
 MAIN=${COMMON%/.git}
 if [ -n "$COMMON" ] && [ "$MAIN" != "$ROOT" ]; then
-  if [ ! -e "$VENDOR" ] && [ -f "$MAIN/Vendor/GhosttyKit.commit" ] \
+  if [ ! -e "$VENDOR" ] && [ ! -L "$VENDOR" ] && [ -f "$MAIN/Vendor/GhosttyKit.commit" ] \
     && [ "$(cat "$MAIN/Vendor/GhosttyKit.commit")" = "$WANT" ]; then
-    ln -s "$MAIN/Vendor" "$VENDOR"
+    # -n: never follow an existing link and create a link inside its target.
+    ln -sn "$MAIN/Vendor" "$VENDOR"
     echo "GhosttyKit linked from the main checkout ($WANT)"
     exit 0
   fi
@@ -54,32 +74,9 @@ if [ -n "$COMMON" ] && [ "$MAIN" != "$ROOT" ]; then
   rm -f "$HOME"/Library/Caches/org.swift.swiftpm/manifests/manifest.db*
 fi
 
-# The Ghostty clone, Zig and the artifacts are shared by every checkout: a lock
-# directory (mkdir is atomic) keeps a second build from checking out or
-# patching the clone under the first. A lock whose owner has died is taken over.
-mkdir -p "$CACHE"
-LOCK=$CACHE/build.lock
-until mkdir "$LOCK" 2>/dev/null; do
-  owner=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-    rm -rf "$LOCK"
-    continue
-  fi
-  echo "Waiting for another GhosttyKit build (${owner:-starting})…"
-  sleep 5
-done
-echo $$ >"$LOCK/pid"
-trap 'rm -rf "$LOCK"' EXIT
-trap 'exit 130' INT TERM
-
-# The run that held the lock may have produced exactly this build.
-if up_to_date; then
-  echo "GhosttyKit is up to date ($WANT)"
-  exit 0
-fi
-
 if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
-  ZIG=$CACHE/zig-aarch64-macos-$ZIG_VERSION/zig
+  ZIG_DIR=$CACHE/zig-aarch64-macos-$ZIG_VERSION
+  ZIG=$ZIG_DIR/zig
   if [ ! -x "$ZIG" ]; then
     archive=$CACHE/zig-$ZIG_VERSION.tar.xz
     curl -fsSL -o "$archive" "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz"
@@ -88,31 +85,33 @@ if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
       echo "Zig $ZIG_VERSION archive does not match ZIG_SHA256" >&2
       exit 1
     fi
-    rm -rf "$CACHE/zig-aarch64-macos-$ZIG_VERSION"
-    tar -xJf "$archive" -C "$CACHE"
-    rm -f "$archive"
+    # Unpacked aside and moved in whole: a half-extracted Zig never counts as installed.
+    unpacked=$CACHE/zig-$ZIG_VERSION.partial
+    rm -rf "$unpacked"
+    mkdir -p "$unpacked"
+    tar -xJf "$archive" -C "$unpacked"
+    rm -rf "$ZIG_DIR"
+    mv "$unpacked/zig-aarch64-macos-$ZIG_VERSION" "$ZIG_DIR"
+    rm -rf "$unpacked" "$archive"
   fi
 
   SRC=$CACHE/ghostty
   if [ ! -d "$SRC/.git" ]; then
-    git clone --quiet --filter=blob:none https://github.com/ghostty-org/ghostty.git "$SRC"
+    git clone --quiet --filter=blob:none https://github.com/ghostty-org/ghostty.git "$SRC" 9>&-
   fi
-  git -C "$SRC" fetch --quiet origin "$GHOSTTY_COMMIT"
-  git -C "$SRC" checkout --quiet --force --detach "$GHOSTTY_COMMIT"
-  git -C "$SRC" clean --quiet -fd src
+  git -C "$SRC" fetch --quiet origin "$GHOSTTY_COMMIT" 9>&-
+  git -C "$SRC" checkout --quiet --force --detach "$GHOSTTY_COMMIT" 9>&-
+  git -C "$SRC" clean --quiet -fd src 9>&-
   for patch in "$PATCH_DIR"/*.patch; do
     [ -e "$patch" ] || continue
-    git -C "$SRC" apply "$patch"
+    git -C "$SRC" apply "$patch" 9>&-
   done
 
   # Zig's HTTP client cannot authenticate to a proxy (it gets 407), so its
   # dependency downloads go direct.
+  # shellcheck disable=SC2086 # the flags are meant to split
   (cd "$SRC" && env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy \
-    "$ZIG" build \
-    -Demit-xcframework=true \
-    -Dxcframework-target="$XCFRAMEWORK_TARGET" \
-    -Demit-macos-app=false \
-    -Doptimize=ReleaseFast)
+    "$ZIG" build $ZIG_BUILD_FLAGS -Dxcframework-target="$XCFRAMEWORK_TARGET") 9>&-
 
   # Assembled next to its final place and renamed: an interrupted copy never
   # passes for a finished artifact.
