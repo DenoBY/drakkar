@@ -146,6 +146,7 @@ package final class GitLogStore {
                 return
             }
             let refs = try await git.refs(in: root)
+            await project.noteBranches(refs)
             let wanted = filters.gitSide
             let log = try await git.log(Self.query(for: wanted, now: Date()), in: root)
             let remotes = try await services.details.remotes(in: root)

@@ -1,0 +1,55 @@
+import DrakkarCore
+import Foundation
+
+extension ProjectStore {
+    /// The remote whose default branch starts as a favourite.
+    static let favouritesRemote = "origin"
+
+    /// The refs that are favourites until the user unstars them: the default branch and `origin/<default>`.
+    private var favouriteDefaults: Set<String> {
+        BranchFavourites.defaults(defaultBranch: defaultBranch, remote: Self.favouritesRemote)
+    }
+
+    /// True when `ref` carries a star in the branch menu and the Git log tree.
+    package func isFavourite(_ ref: BranchRef) -> Bool {
+        ref.kind != .tag && branchFavourites.contains(ref.fullName, defaults: favouriteDefaults)
+    }
+
+    /// Splits `refs` into the favourites, the default branch first, and the rest, each in the given order.
+    package func favouritesFirst(_ refs: [BranchRef]) -> (favourites: [BranchRef], others: [BranchRef]) {
+        branchFavourites.split(refs.filter { $0.kind != .tag }, defaults: favouriteDefaults)
+    }
+
+    /// Puts the star on `ref`, or takes it off (Add to / Remove from favourites).
+    package func toggleFavourite(_ ref: BranchRef) {
+        guard ref.kind != .tag else { return }
+        branchFavourites.toggle(ref.fullName, defaults: favouriteDefaults)
+        saveBranchFavourites()
+    }
+
+    /// Reads which branch `origin/HEAD` names and drops the stars of branches gone from `refs`.
+    ///
+    /// - Parameter refs: Every branch and tag as just read.
+    func noteBranches(_ refs: [BranchRef]) async {
+        do {
+            let head = try await services.git.defaultBranch(remote: Self.favouritesRemote, in: project.root)
+            if head != defaultBranch { defaultBranch = head }
+        } catch {
+            // The stars keep the default branch last read; main and master stand in before the first read.
+            Self.log.error("Reading origin's default branch failed: \(String(describing: error), privacy: .private)")
+        }
+        var favourites = branchFavourites
+        guard favourites.prune(keeping: refs) else { return }
+        branchFavourites = favourites
+        saveBranchFavourites()
+    }
+
+    private func saveBranchFavourites() {
+        let starred = branchFavourites.starred.sorted()
+        let unstarred = branchFavourites.unstarred.sorted()
+        updatePreferences {
+            $0.favouriteBranches = starred
+            $0.unstarredBranches = unstarred
+        }
+    }
+}

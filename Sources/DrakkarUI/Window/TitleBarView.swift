@@ -122,6 +122,12 @@ package final class TitleBarView: Surface {
                 branch: selected.mainName,
                 ahead: selected.ahead,
                 behind: selected.behind,
+                upstreamHint: UpstreamText.branchHint(
+                    selected.upstream,
+                    ahead: selected.ahead,
+                    behind: selected.behind,
+                    branch: selected.main.branch
+                ),
                 operation: selected.inProgress
             )
         } else {
@@ -578,7 +584,9 @@ private final class BranchButton: ChromeButton {
     }
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
-    func show(branch: String, ahead: Int, behind: Int, operation: GitOperation?) {
+    ///
+    /// `upstreamHint` is the tooltip's second line: the counts in words, or why there are none.
+    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
         if let operation {
             // A rebase runs on a detached HEAD: the branch it rebases is the one to name.
             name.stringValue = operation.branch ?? branch
@@ -587,15 +595,26 @@ private final class BranchButton: ChromeButton {
             toolTip = OperationText.branchHint(operation)
         } else {
             name.stringValue = branch
-            var parts: [String] = []
-            if ahead > 0 { parts.append("↑\(ahead)") }
-            if behind > 0 { parts.append("↓\(behind)") }
-            counts.stringValue = parts.joined(separator: " ")
-            counts.color = Theme.Color.textMuted
-            toolTip = Self.hint
+            counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
+            toolTip = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
         }
         needsLayout = true
         needsDisplay = true
+    }
+
+    /// `↑2 ↓3`, only the counts above zero: commits to push in the added-lines green, commits to pull
+    /// in the remote purple, so the two read apart at a glance.
+    private static func counts(ahead: Int, behind: Int) -> NSAttributedString {
+        let font = DesignTokens.Text.monoSmall.nsFont
+        var parts: [NSAttributedString] = []
+        if ahead > 0 { parts.append(GitFormat.text("↑\(ahead)", font, Theme.Color.statusDone)) }
+        if behind > 0 { parts.append(GitFormat.text("↓\(behind)", font, Theme.Color.statusRemote)) }
+        let text = NSMutableAttributedString()
+        for part in parts {
+            if text.length > 0 { text.append(NSAttributedString(string: " ", attributes: [.font: font])) }
+            text.append(part)
+        }
+        return text
     }
 
     var fittingWidth: CGFloat {
@@ -647,25 +666,27 @@ enum BranchMenu {
             _ title: String,
             _ icon: Icon,
             _ key: String?,
+            count: (text: String, color: RGBA)? = nil,
             _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
         ) {
-            entries.append(
-                .item(
-                    MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
-                        guard let project, let hooks else { return }
-                        run(hooks, project)
-                    }
-                )
-            )
+            var item = MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
+                guard let project, let hooks else { return }
+                run(hooks, project)
+            }
+            item.titleCount = count
+            entries.append(.item(item))
         }
-        action("Update project", .update, "⌥⌘T") { $0.updateProject?($1) }
+        // The counts take the colours of the title bar's branch: what comes in purple, what goes out green.
+        let behind = project.behind > 0 ? (text: "↓\(project.behind)", color: Theme.Color.statusRemote) : nil
+        let ahead = project.ahead > 0 ? (text: "↑\(project.ahead)", color: Theme.Color.statusDone) : nil
+        action("Update project", .update, "⌥⌘T", count: behind) { $0.updateProject?($1) }
         action("Commit…", .commit, "⌘K") { hooks, project in
             hooks.commit?(
                 project,
                 CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
             )
         }
-        action(project.ahead > 0 ? "Push… ↑\(project.ahead)" : "Push…", .push, "⇧⌘K") { $0.push?($1) }
+        action("Push…", .push, "⇧⌘K", count: ahead) { $0.push?($1) }
         entries.append(.divider)
         action("New branch…", .plus, "⌥⌘N") { $0.newBranch?($1) }
         action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
@@ -676,15 +697,18 @@ enum BranchMenu {
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             .filter { inWorkspace[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
-            let favourite = ref.kind == .local && ["main", "master"].contains(ref.name)
-            var item = MenuItem(title, icon: favourite ? .star : .branch) { [weak project] in
+            var item = MenuItem(title, icon: .branch) { [weak project] in
                 guard let project else { return }
                 hooks.branchActions?(project, ref)
             }
             item.searchText = ref.name
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
-            item.iconColor = favourite ? Theme.Color.statusWaiting : Theme.Color.statusRemote
-            item.iconFill = ref.isCurrent ? Theme.Color.statusWaiting : nil
+            item.iconColor = Theme.Color.statusRemote
+            item.star = MenuStar(
+                isOn: { [weak project] in project?.isFavourite(ref) ?? false },
+                isFilled: ref.isCurrent,
+                toggle: { [weak project] in project?.toggleFavourite(ref) }
+            )
             item.isSelected = ref.isCurrent && inRecent
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
                 item.note = project.checkedOutNote(holder: workspace)
@@ -735,15 +759,23 @@ enum BranchMenu {
             group("Recent", depth: 0)
             tree(recent.map { ($0, Substring($0.name)) }, depth: 1, inRecent: true)
         }
+        // Favourites lead their group under their full name, out of their folder: one branch, one place.
+        func branches(_ refs: [BranchRef]) {
+            let parts = project.favouritesFirst(refs)
+            for ref in parts.favourites {
+                entries.append(branchRow(ref, depth: 1, title: ref.name, inRecent: false))
+            }
+            tree(parts.others.map { ($0, Substring($0.name)) }, depth: 1)
+        }
         if !locals.isEmpty {
             group("Local", depth: 0, collapsed: true)
-            tree(locals.map { ($0, Substring($0.name)) }, depth: 1)
+            branches(locals)
         }
         let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
         if !remotes.isEmpty {
             group("Remote", depth: 0, collapsed: true)
             // `origin/feature/bots` is `feature/bots` in the `origin` folder.
-            tree(remotes.map { ($0, Substring($0.name)) }, depth: 1)
+            branches(remotes)
         }
         return entries
     }

@@ -131,6 +131,8 @@ extension ProjectStore {
         main.update(branch: status.branch)
         ahead = status.ahead
         behind = status.behind
+        let upstream = status.upstreamState
+        if upstream != self.upstream { self.upstream = upstream }
         uncommittedCount = status.changes.count
         trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
         if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
@@ -297,7 +299,9 @@ extension ProjectStore {
     package func branchRefs() async -> [BranchRef] {
         guard repository.isGit else { return [] }
         do {
-            return try await services.git.refs(in: project.root)
+            let refs = try await services.git.refs(in: project.root)
+            await noteBranches(refs)
+            return refs
         } catch {
             Self.log.error("Reading refs failed: \(String(describing: error), privacy: .private)")
             return []

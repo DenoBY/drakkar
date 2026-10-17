@@ -426,9 +426,18 @@ package final class GitFeature {
             self.showLog(project)
         }
         let header = MenuEntry.header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name)
-        let entries: [MenuEntry] = [header, .item(checkout), .item(newBranch), .item(showInLog)]
+        let entries: [MenuEntry] = [
+            header, .item(checkout), .item(newBranch), .item(showInLog), .divider,
+            .item(Self.favouriteItem(project, ref: ref)),
+        ]
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+    }
+
+    /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
+    static func favouriteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
+        let title = project.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
+        return MenuItem(title, icon: .star) { [weak project] in project?.toggleFavourite(ref) }
     }
 }
 

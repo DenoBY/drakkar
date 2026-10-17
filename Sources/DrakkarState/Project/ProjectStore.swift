@@ -33,6 +33,12 @@ package final class ProjectStore: Identifiable {
     /// Commits the main branch is ahead of and behind its upstream.
     package internal(set) var ahead = 0
     package internal(set) var behind = 0
+    /// The main branch's upstream, which ``ahead`` and ``behind`` compare with.
+    package internal(set) var upstream = UpstreamState.none
+    /// Branches the user starred, and default ones they unstarred; ``isFavourite(_:)`` reads them.
+    package internal(set) var branchFavourites = BranchFavourites()
+    /// The branch `origin/HEAD` names, read with the refs; `nil` before that or when origin has none.
+    package internal(set) var defaultBranch: String?
     /// Files with uncommitted changes in the main checkout.
     package internal(set) var uncommittedCount = 0
     /// The part of ``uncommittedCount`` that touches tracked files; untracked files alone leave it zero.
@@ -167,6 +173,10 @@ package final class ProjectStore: Identifiable {
         let preferences = app?.preferences(for: project.root)
         setupCommand = preferences?.setupCommand
         languageServersAllowed = preferences?.languageServersAllowed ?? false
+        branchFavourites = BranchFavourites(
+            starred: Set(preferences?.favouriteBranches ?? []),
+            unstarred: Set(preferences?.unstarredBranches ?? [])
+        )
     }
 
     isolated deinit {
