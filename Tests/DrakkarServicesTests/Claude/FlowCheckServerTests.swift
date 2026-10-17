@@ -22,7 +22,7 @@ private actor Gate {
     }
 }
 
-@Suite("Hook server flow checks")
+@Suite("Hook server flow checks", .timeLimit(.minutes(1)))
 struct FlowCheckServerTests {
     private let body = Data(#"{"hook_event_name":"Stop","session_id":"s-1","stop_hook_active":false}"#.utf8)
     private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
@@ -42,7 +42,8 @@ struct FlowCheckServerTests {
     }
 
     private func waitUntil(_ condition: @Sendable () -> Bool) async -> Bool {
-        for _ in 0..<500 {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
@@ -51,13 +52,17 @@ struct FlowCheckServerTests {
 
     @Test("A check slower than the request timeout still gets its decision back; no hook event comes out")
     func slowCheck() async throws {
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(requestTimeout: .milliseconds(300)))
+        // Long enough for a loaded machine to send the request in full: a shorter one cut the connection
+        // before the request was read (NSURLErrorDomain -1005).
+        let requestTimeout = Duration.seconds(2)
+        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(requestTimeout: requestTimeout))
         let endpoint = try await server.start()
         let seen = Mutex<[FlowCheckRequest]>([])
         let decision = decision
         await server.provideFlowChecks { request in
             seen.withLock { $0.append(request) }
-            try? await Task.sleep(for: .seconds(1))
+            // The connection opened before the request was read, so its request timeout is past by then.
+            try? await Task.sleep(for: requestTimeout + .milliseconds(500))
             return decision
         }
         let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
@@ -103,23 +108,24 @@ struct FlowCheckServerTests {
 
     @Test("A check past its line's limit plus the margin is dropped and cancelled")
     func deadline() async throws {
-        let server = LocalHookServer(
-            token: "t0k",
-            timing: HookServerTiming(requestTimeout: .milliseconds(200), flowCheckMargin: .milliseconds(300))
-        )
+        // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
+        // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it.
+        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(flowCheckMargin: .milliseconds(300)))
         let endpoint = try await server.start()
-        let cancelled = Mutex(false)
+        let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
         await server.provideFlowChecks { _ in
             try? await Task.sleep(for: .seconds(30))
-            cancelled.withLock { $0 = Task.isCancelled }
+            ended.yield(Task.isCancelled)
             return nil
         }
         let started = ContinuousClock.now
         let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
         await #expect(throws: (any Error).self) { try await post(url, token: "t0k") }
         let waited = ContinuousClock.now - started
-        #expect(waited >= .milliseconds(1200) && waited < .seconds(10))
-        #expect(await waitUntil { cancelled.withLock { $0 } })
+        #expect(waited >= .milliseconds(1300) && waited < .seconds(9))
+        // The check ends as soon as it is cancelled; uncancelled, only after its 30 s.
+        var end = ends.makeAsyncIterator()
+        #expect(await end.next() == true)
         await server.stop()
     }
 
