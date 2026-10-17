@@ -3,7 +3,8 @@ import DrakkarState
 import Foundation
 
 /// The flows of the Settings › Flows board, written as files: Mine (the default, its swift test
-/// waiting for Allow), Strict review with every group and a Swift set of two lines, and Fast.
+/// waiting for Allow), Strict review with every group, a Swift set of two lines and a plan check
+/// before approving a plan, and Fast. Some lines have an About, some do not.
 enum FlowsHarnessFixture {
     /// The flows by folder: the name, then each line's file name and text, in order.
     private struct Fixture {
@@ -42,7 +43,7 @@ enum FlowsHarnessFixture {
                     line(
                         "message-command",
                         "Add git status to each message",
-                        ["time-limit: 60"],
+                        ["about: Tells claude which files are changed", "time-limit: 60"],
                         "git status --short"
                     )
                 ),
@@ -78,8 +79,23 @@ enum FlowsHarnessFixture {
                     line(
                         "tool-check",
                         "After each edit: swift format",
-                        ["set: swift", "timing: after", "tools: Edit, Write", "action: command", "time-limit: 60"],
+                        [
+                            "set: swift", "about: Formats the edited file", "timing: after", "tools: Edit, Write",
+                            "action: command", "time-limit: 60",
+                        ],
                         #"swift format -i "$FILE""#
+                    )
+                ),
+                (
+                    "plan-gate",
+                    line(
+                        "tool-check",
+                        "Plan check before approval",
+                        [
+                            "about: Stops a long plan without its tasks and critic", "timing: before",
+                            "tools: ExitPlanMode", "action: command", "time-limit: 10",
+                        ],
+                        #"jq -r '.tool_input.plan' | grep -q '## Critic' || { echo 'The plan has no critic.'; exit 2; }"#
                     )
                 ),
                 (
@@ -112,8 +128,8 @@ enum FlowsHarnessFixture {
     /// Lines the user allowed; Mine's swift test is left waiting.
     private static let allowed = [
         ("mine", "worker-done"), ("strict-review", "status"), ("strict-review", "worker-done"),
-        ("strict-review", "tests"), ("strict-review", "format"), ("strict-review", "precompact"),
-        ("strict-review", "release-notes"),
+        ("strict-review", "tests"), ("strict-review", "format"), ("strict-review", "plan-gate"),
+        ("strict-review", "precompact"), ("strict-review", "release-notes"),
     ]
 
     /// The files next to `SKILL.md` of each skill folder, by line id: path and text.
@@ -239,7 +255,8 @@ enum FlowsHarnessFixture {
     private static let tests = line(
         "finish-check",
         "Run swift test",
-        ["condition: files-changed", "action: command", "time-limit: 600"],
+        ["about: Keeps claude working until the tests pass", "condition: files-changed", "action: command",
+         "time-limit: 600"],
         "swift test"
     )
 
