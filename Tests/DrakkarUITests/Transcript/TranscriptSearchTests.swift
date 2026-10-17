@@ -28,7 +28,7 @@ struct TranscriptSearchTests {
         return condition()
     }
 
-    @Test("A live update is searched again before the delegate hears of it, so the dropped matches do not count as none")
+    @Test("A live update searches again before the delegate hears of it, so dropped matches are not none")
     func liveUpdateSearchesFirst() async {
         let view = TranscriptView()
         view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
