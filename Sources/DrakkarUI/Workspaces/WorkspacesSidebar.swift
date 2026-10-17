@@ -63,6 +63,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     var openGroups: Set<URL> = []
     /// EXTERNAL starts closed, like UNVERSIONED in Review.
     var isExternalOpen = false
+    /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
+    var isAskingCleanup = false
     let externalHeader = ExternalHeader()
     private var order: [Slot] = []
     private var loop: ObservationLoop?
@@ -79,7 +81,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             onMore: { showMenu?($0) }
         )
         super.init(frame: .zero)
-        newWorkspace.main.toolTip = "Claude in a new workspace from main (⌘N)"
         newWorkspace.more.toolTip = "Shell or options"
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
         showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
@@ -121,6 +122,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
+        newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName) (⌘N)"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainStatus = project.mainStatus
         mainRow.show(
@@ -132,7 +134,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 isCurrent: false,
                 diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
                     ? (project.main.additions, project.main.deletions) : nil,
-                hint: "Switch to the last tab here",
+                hint: project.mainTabs.isEmpty ? "No tab open · click to open" : "Switch to the last tab here",
                 context: project.mainContextMeter
             )
         )
@@ -621,8 +623,22 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// Delete it… on a card whose rollback left worktrees behind: the ordinary Delete of the first one,
     /// in the project that lists it.
+    ///
+    /// The rollback only schedules a refresh, so a quick click may come before any project lists the
+    /// worktree; then the projects are read first.
     private func deleteLeftBehind(_ worktrees: [URL], from project: ProjectStore) {
         let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
+        if openDelete(of: worktrees, in: candidates, from: project) { return }
+        Task { [weak self, weak project] in
+            for store in candidates { await store.refreshGit() }
+            // Re-check after await: the card may have been dismissed or the project closed meanwhile.
+            guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
+            _ = self.openDelete(of: worktrees, in: candidates, from: project)
+        }
+    }
+
+    /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
+    private func openDelete(of worktrees: [URL], in candidates: [ProjectStore], from project: ProjectStore) -> Bool {
         for path in worktrees {
             let key = LinkNames.pathKey(path)
             for owner in candidates {
@@ -632,9 +648,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 project.dismissWorkspaceError()
                 if owner !== project { project.app?.select(owner) }
                 hooks.deleteWorkspace?(owner, model)
-                return
+                return true
             }
         }
+        return false
     }
 
     // MARK: - Layout
@@ -684,11 +701,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func showNewWorkspaceMenu(from button: ChromeButton, openOptions: (() -> Void)?) {
         guard let window, let project else { return }
-        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N", hint: "claude in a new worktree from main") {
+        var claude = MenuItem(
+            "Claude",
+            glyph: "✻",
+            key: "⌘N",
+            hint: "claude in a new worktree from \(project.mainName)"
+        ) {
             Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) }
         }
         claude.iconColor = Theme.Color.accent
-        var shell = MenuItem("Shell", glyph: "❯", hint: "A shell in a new worktree from main") {
+        var shell = MenuItem("Shell", glyph: "❯", hint: "A shell in a new worktree from \(project.mainName)") {
             Task { @MainActor [weak project] in await project?.newWorkspace(agent: .shell) }
         }
         shell.iconColor = Theme.Color.textMuted
@@ -773,7 +795,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let mergeTarget = project.mergeTarget(of: workspace)
         let reviewHint = "Changes of \(workspace.name) against \(mergeTarget.name)"
         let pushHint = "git push -u origin \(branch)"
-        let mergeInto = mergeTarget.isParent ? mergeTarget.name : "main"
+        let mergeInto = mergeTarget.name
         let entries: [MenuEntry] =
             [
                 .item(

@@ -142,4 +142,26 @@ private final class WorkspaceSettingsCard: Surface {
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
     }
+
+    // Closing the window discards the edits as Cancel does; the sheet holds itself until it closes.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard let window else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowWillClose),
+            name: NSWindow.willCloseNotification,
+            object: window
+        )
+    }
+
+    @objc private func windowWillClose() {
+        onCancel?()
+    }
 }

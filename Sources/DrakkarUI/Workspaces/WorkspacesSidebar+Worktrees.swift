@@ -177,22 +177,32 @@ extension WorkspacesSidebar {
     }
 
     /// Reads the copies under `parentPath` afresh and asks before Clean up removes the clean ones.
+    ///
+    /// One at a time: a second dialog would plan the same copies, and its Delete would find them gone.
     package func confirmCleanup(under parentPath: URL) {
-        guard let project else { return }
+        guard let project, !isAskingCleanup else { return }
+        isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
             guard let project, let plan = await project.planCleanup(under: parentPath), !plan.going.isEmpty,
                 let self, let window = self.window
-            else { return }
+            else {
+                self?.isAskingCleanup = false
+                return
+            }
             let parts = CleanCopiesDialog(plan: plan)
             let dialog = parts.dialog
-            let run: () -> Void = { [weak dialog, weak project] in
+            let close: () -> Void = { [weak self, weak dialog] in
                 dialog?.close()
+                self?.isAskingCleanup = false
+            }
+            let run: () -> Void = { [weak project] in
+                close()
                 guard let project else { return }
                 Task { await project.runCleanup(plan) }
             }
-            parts.cancel.onPress = { [weak dialog] in dialog?.close() }
+            parts.cancel.onPress = close
             parts.confirm.onPress = run
-            dialog.onCancel = { [weak dialog] in dialog?.close() }
+            dialog.onCancel = close
             dialog.onDefault = run
             dialog.show(in: window)
         }
@@ -331,12 +341,13 @@ extension WorkspacesSidebar {
         guard isExternalOpen else { return }
         for copy in external {
             let row = worktreeRows.external[copy.path] ?? makeExternalRow(for: copy)
-            row.show(externalContent(copy, isCurrent: activeTab?.workspacePath == copy.path))
+            let against = project.mergeTarget(of: copy).name
+            row.show(externalContent(copy, against: against, isCurrent: activeTab?.workspacePath == copy.path))
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
         }
     }
 
-    private func externalContent(_ copy: WorkspaceModel, isCurrent: Bool) -> WorkspaceRowContent {
+    private func externalContent(_ copy: WorkspaceModel, against: String, isCurrent: Bool) -> WorkspaceRowContent {
         let path = (copy.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         let owner = copy.ownerName.map { "\($0.lowercased()) · \(path)" } ?? path
         let isMissing = copy.availability == .missing
@@ -348,7 +359,7 @@ extension WorkspacesSidebar {
             noteColor: isCurrent ? Theme.Color.textBody : Theme.Color.textMuted,
             isCurrent: isCurrent,
             diff: hasLines ? (copy.additions, copy.deletions) : nil,
-            hint: "Not made by Drakkar · click to review it against main"
+            hint: "Not made by Drakkar · click to review it against \(against)"
         )
         content.isLocked = copy.lock != nil
         return isMissing ? missingContent(content) : content
@@ -356,6 +367,8 @@ extension WorkspacesSidebar {
 
     private func makeExternalRow(for copy: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
+        // A path tells worktrees apart by its end, so the middle goes first.
+        row.truncatesNoteInMiddle()
         let review: () -> Void = { [weak self, weak copy] in
             guard let self, let project = self.project, let copy else { return }
             self.hooks.review?(project, copy)

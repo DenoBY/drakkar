@@ -160,6 +160,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     private let cleanUp = ChromeButton("Clean up", style: .link)
     /// The copies Clean up would remove, for its tooltip once a narrow row drops `28 clean ·`.
     private var clean = 0
+    /// The press began on this row as a plain click.
+    private var isPressed = false
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -233,10 +235,16 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onToggle?() }
+        let isClick = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if isClick { onToggle?() }
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    // ⌃-click is a right click on the Mac: it opens the menu, and its mouse-up does nothing.
+    override func mouseDown(with event: NSEvent) {
+        isPressed = !event.modifierFlags.contains(.control)
+        if !isPressed { rightMouseDown(with: event) }
+    }
 
     override func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
@@ -254,11 +262,15 @@ final class AgentCopyRow: Surface, DepthIndented {
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
     private let name: TextLabel
     private let state = CopyStateView()
+    /// The press began on this row as a plain click.
+    private var isPressed = false
 
     init() {
         let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
         name = TextLabel("", font: font, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
+        // Copies share a prefix (`agent-`, `wf_`) and differ at the end, which a cut keeps.
+        name.lineBreakMode = .byTruncatingMiddle
         showsPointingHand = true
         [icon, name, state].forEach(addSubview)
     }
@@ -297,10 +309,16 @@ final class AgentCopyRow: Surface, DepthIndented {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpen?() }
+        let isClick = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if isClick { onOpen?() }
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    // ⌃-click is a right click on the Mac: it opens the menu, and its mouse-up does nothing.
+    override func mouseDown(with event: NSEvent) {
+        isPressed = !event.modifierFlags.contains(.control)
+        if !isPressed { rightMouseDown(with: event) }
+    }
 
     override func rightMouseDown(with event: NSEvent) {
         onMenu?(event.locationInWindow)
