@@ -116,7 +116,7 @@ struct ReviewBlockRollbackTests {
         await setup.review.rollBack([try block(setup.review)])
         #expect(
             setup.review.notice
-                == .failure(title: "Rolled back on disk; the index was not updated", detail: "index.lock exists")
+                == .failure(title: "Index not updated", detail: "Rolled back on disk only: index.lock exists")
         )
     }
 
