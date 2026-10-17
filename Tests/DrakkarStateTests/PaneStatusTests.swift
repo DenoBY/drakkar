@@ -131,6 +131,30 @@ struct PaneStatusTests {
         #expect(reopened.command?.command?.contains("--fork-session") == false)
     }
 
+    @Test("A starting pane does not take the pid of a claude elsewhere that runs its session")
+    func startingPaneKeepsNoForeignPID() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { pane.command != nil })
+        let session = try #require(pane.sessionID)
+        #expect(pane.isStarting)
+        harness.store.adoptRegistry([LiveSession(pid: 77, sessionID: session)])
+        project.close(tab, answer: .stop)
+        #expect(harness.store.stoppedAgentPIDs.isEmpty)
+    }
+
+    @Test("Closing a project remembers its agents' processes, so reopening it resumes")
+    func projectCloseRemembersProcesses() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        _ = try #require(await agent(harness, in: project))
+        harness.store.adoptRegistry([LiveSession(pid: 4242, sessionID: "s")])
+        project.close()
+        #expect(harness.store.stoppedAgentPIDs == [4242])
+    }
+
     @Test("Two resumes of one session started together: one resumes, the other forks")
     func concurrentResumes() async throws {
         let harness = Harness()

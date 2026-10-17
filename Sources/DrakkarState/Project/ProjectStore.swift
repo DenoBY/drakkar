@@ -397,6 +397,7 @@ package final class ProjectStore: Identifiable {
         // Closed while it loaded: the layout went back to Welcome and must not open here.
         layoutToRestore = nil
         unplacedLayouts = []
+        app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         tabs.removeAll()
     }
 }

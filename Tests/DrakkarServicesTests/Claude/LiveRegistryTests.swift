@@ -41,6 +41,18 @@ struct LiveRegistryTests {
         #expect(try LiveSession(json: Data(broken.utf8)).processStart == nil)
     }
 
+    @Test("A procStart far from the session's start is not trusted; a close one is")
+    func procStartAgainstStartedAt() throws {
+        let date = Date(timeIntervalSince1970: 1_791_331_200)
+        func session(startedAfter seconds: Double) throws -> LiveSession {
+            let startedAt = Int((date.timeIntervalSince1970 + seconds) * 1000)
+            let json = #"{"pid":7,"sessionId":"s","procStart":"\#(lstart(date))","startedAt":\#(startedAt)}"#
+            return try LiveSession(json: Data(json.utf8))
+        }
+        #expect(try session(startedAfter: 2).processStart == date)
+        #expect(try session(startedAfter: 3 * 3600).processStart == nil)
+    }
+
     @Test("Without a registry, Claude Code's folder is watched until the registry appears, then the registry alone")
     func registryAppears() async throws {
         let temp = try TempFolder()

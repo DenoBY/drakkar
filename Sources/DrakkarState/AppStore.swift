@@ -519,7 +519,8 @@ package final class AppStore {
                         continue
                     }
                     let before = pane.displayStatus
-                    pane.processID = entries[0].pid
+                    // A starting pane may share its session with a claude outside Drakkar for a moment.
+                    if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
                     pane.adopt(entries[0])
                     statusChanged(of: pane, in: tab, of: project, from: before)
                 }

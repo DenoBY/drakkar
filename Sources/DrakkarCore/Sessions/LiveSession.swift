@@ -57,7 +57,7 @@ package struct LiveSession: Sendable, Hashable {
     /// When ``status`` last changed; older Claude Code versions do not write it.
     package var statusUpdatedAt: Date?
     /// When the process started, from `procStart` (`ps -o lstart=` in UTC); tells the process
-    /// that wrote the file from a later one that got its pid.
+    /// that wrote the file from a later one that got its pid. `nil` when it is far from `startedAt`.
     package var processStart: Date?
 
     package init(
@@ -96,6 +96,13 @@ package struct LiveSession: Sendable, Hashable {
     package init(json data: Data) throws(SessionFileError) {
         guard let raw = JSONDecoder.decodeLine(Raw.self, from: data), let pid = raw.pid, let sessionID = raw.sessionID
         else { throw .invalid }
+        let startedAt = raw.startedAt.map(Self.date)
+        var processStart = raw.procStart.flatMap(Self.processStart)
+        // Written in another format or time zone than expected, it would turn a live claude into a
+        // reused pid; the session's own start must be close to it.
+        if let read = processStart, let startedAt, abs(read.timeIntervalSince(startedAt)) > Self.startTolerance {
+            processStart = nil
+        }
         self.init(
             pid: pid,
             sessionID: sessionID,
@@ -106,12 +113,16 @@ package struct LiveSession: Sendable, Hashable {
             name: raw.name,
             entrypoint: raw.entrypoint,
             jobID: raw.jobID,
-            startedAt: raw.startedAt.map(Self.date),
+            startedAt: startedAt,
             updatedAt: raw.updatedAt.map(Self.date),
             statusUpdatedAt: raw.statusUpdatedAt.map(Self.date),
-            processStart: raw.procStart.flatMap(Self.processStart)
+            processStart: processStart
         )
     }
+
+    /// How far `procStart` may be from `startedAt`: Claude Code starts its session a few seconds after
+    /// its process.
+    private static let startTolerance: TimeInterval = 60
 
     /// Reads `Fri Oct 16 23:25:00 2026`, the day of the month padded with a space below 10.
     private static func processStart(_ text: String) -> Date? {
