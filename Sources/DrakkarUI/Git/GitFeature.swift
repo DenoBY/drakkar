@@ -108,6 +108,10 @@ package final class GitFeature {
     /// Shows the outcome of a git action at the bottom right of the project's window.
     func report(_ report: GitActionReport, for project: ProjectStore) {
         guard let window = window(for: project) else { return }
+        if let stash = report.keptStash {
+            showKeptStash(stash, report: report, for: project, in: window)
+            return
+        }
         let notice = NoticeView(
             dot: .done,
             title: report.title,
@@ -118,6 +122,26 @@ package final class GitFeature {
             self.showLog(project)
         }
         notice.show(in: window)
+    }
+
+    /// "Updated main · your changes stay in stash 3f2a9c1": the update went through, so no error, but the
+    /// notice stays until closed, as the yellow notice of `BranchActions.dc.html` (block D4).
+    private func showKeptStash(
+        _ stash: String,
+        report: GitActionReport,
+        for project: ProjectStore,
+        in window: NSWindow
+    ) {
+        let copy = NoticeLink("Copy \(GitText.short(stash))") { [weak window] in
+            CopyNotice.copy(stash, as: .hash, in: window)
+        }
+        let toolTip = "Show them in the Git log (⌘9)"
+        let viewCommits = NoticeLink("View commits", toolTip: toolTip) { [weak self, weak project] in
+            guard let self, let project else { return }
+            self.showLog(project)
+        }
+        let notice = NoticeView(dot: .waiting, title: report.title, detail: report.detail, links: [copy, viewCommits])
+        notice.show(in: window, width: GitMetrics.stashNoticeWidth, lifetime: GitMetrics.stashNoticeLifetime)
     }
 
     /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.

@@ -26,6 +26,10 @@ enum GitMetrics {
     static let smallIcon: CGFloat = 12
     /// Letter spacing of caps labels, in em.
     static let capsTracking: CGFloat = 0.1
+    /// "Updated main · your changes stay in stash …": `width: 400px` on `BranchActions.dc.html` (block D4).
+    static let stashNoticeWidth: CGFloat = 400
+    /// That notice stays until it is closed; a day stands in for that.
+    static let stashNoticeLifetime: Duration = .seconds(24 * 60 * 60)
 }
 
 /// Colours of file kinds and graph lanes.

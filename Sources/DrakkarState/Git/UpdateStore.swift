@@ -77,7 +77,8 @@ package final class UpdateStore {
 
     /// Pulls with the chosen mode and autostash.
     ///
-    /// - Returns: The notice to show, `nil` when it failed and ``error`` says why.
+    /// - Returns: The notice to show, `nil` when it failed and ``error`` says why; changes that clash with
+    ///   the update stay in stash, and the notice says so.
     package func update() async -> GitActionReport? {
         guard canUpdate, let upstream else { return nil }
         let branch = self.branch ?? "HEAD"
@@ -103,11 +104,7 @@ package final class UpdateStore {
             let done = mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)"
             if case .keptInStash(let stash) = restore {
                 // The branch moved, but the uncommitted changes are not back: that is no plain "Updated".
-                let after = try await git.status(in: root)
-                behind = after.behind
-                ahead = after.ahead
-                error = GitText.keptInStash(stash, after: done)
-                return nil
+                return GitActionReport.keptInStash(stash, updated: branch)
             }
             return GitActionReport(
                 title:

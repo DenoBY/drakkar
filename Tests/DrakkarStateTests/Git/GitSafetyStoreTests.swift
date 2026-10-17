@@ -71,6 +71,15 @@ struct GitSafetyStoreTests {
         let store = pushed.pushStore()
         await store.load()
         #expect(store.target == "origin/feature")
+        #expect(
+            store.redirect
+                == PushRedirect(
+                    branch: "feature",
+                    upstream: "origin/main",
+                    destination: "origin/feature",
+                    setsUpstream: true
+                )
+        )
         #expect(store.outgoing.map(\.subject) == ["feature work"])
         #expect(await store.push() != nil)
         #expect(try await pushed.disk.git("rev-parse", "main", in: pushed.remote) == mainTip)
@@ -96,6 +105,15 @@ struct GitSafetyStoreTests {
         let store = pushed.pushStore()
         await store.load()
         #expect(store.target == "origin/feature")
+        #expect(
+            store.redirect
+                == PushRedirect(
+                    branch: "feature",
+                    upstream: "origin/develop",
+                    destination: "origin/feature",
+                    setsUpstream: false
+                )
+        )
         #expect(await store.push() != nil)
         #expect(try await pushed.disk.git("rev-parse", "develop", in: pushed.remote) == developTip)
         #expect(try await pushed.remoteSubject("feature") == "feature work")
@@ -119,6 +137,7 @@ struct GitSafetyStoreTests {
         let store = pushed.pushStore()
         await store.load()
         #expect(store.target == "origin/feature")
+        #expect(store.redirect == nil)
         #expect(store.outgoing.map(\.subject) == ["second"])
         #expect(await store.push() != nil)
         #expect(try await pushed.remoteSubject("feature") == "second")
@@ -143,6 +162,10 @@ struct GitSafetyStoreTests {
         let store = pushed.pushStore()
         await store.load()
         #expect(store.target == "fork/main")
+        #expect(
+            store.redirect
+                == PushRedirect(branch: "main", upstream: "origin/main", destination: "fork/main", setsUpstream: false)
+        )
         #expect(await store.push() != nil)
         #expect(try await pushed.disk.git("log", "-1", "--format=%s", "main", in: fork) == "mine")
         #expect(try await pushed.remoteSubject() == "initial")
@@ -286,9 +309,11 @@ struct GitSafetyStoreTests {
         await store.load()
         #expect(await store.push() == nil)
         #expect(store.phase == .rejected)
-        #expect(await store.update(andPush: true) == nil)
-        #expect(store.phase == .rejected)
-        #expect(store.error?.contains("stay in stash") == true)
+        let report = await store.update(andPush: true)
+        let stash = try await pushed.disk.git("rev-parse", "refs/stash", in: pushed.repo)
+        #expect(report == GitActionReport.keptInStash(stash, updated: "main"))
+        #expect(report?.title == "Updated main · your changes stay in stash \(stash.prefix(7))")
+        #expect(store.error == nil)
         #expect(try await pushed.remoteSubject() == "theirs")
     }
 
@@ -324,6 +349,7 @@ struct GitSafetyStoreTests {
         await store.load()
         #expect(store.error == nil)
         #expect(store.target == "origin/feature")
+        #expect(store.redirect == nil)
         #expect(store.outgoing.map(\.subject) == ["feature work"])
         #expect(await store.push() != nil)
         #expect(try await pushed.remoteSubject("feature") == "feature work")
@@ -331,7 +357,7 @@ struct GitSafetyStoreTests {
 
     // MARK: - Update project
 
-    @Test("Update keeps clashing uncommitted changes in the stash and does not report Updated")
+    @Test("Update with clashing uncommitted changes reports Updated with the stash they stay in, not an error")
     func updateStopsAtStash() async throws {
         let pushed = try await Pushed()
         try await pushed.theyPush("shared.txt", "theirs\n")
@@ -340,10 +366,15 @@ struct GitSafetyStoreTests {
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
         await store.load()
         #expect(store.behind == 1)
-        #expect(await store.update() == nil)
-        #expect(store.error?.hasPrefix("Merged origin/main, but your uncommitted changes clash with it") == true)
-        #expect(store.behind == 0)
-        #expect(try await pushed.disk.git("stash", "list", in: pushed.repo).isEmpty == false)
+        let report = await store.update()
+        let stash = try await pushed.disk.git("rev-parse", "refs/stash", in: pushed.repo)
+        #expect(report?.title == "Updated main · your changes stay in stash \(stash.prefix(7))")
+        #expect(report?.detail == "They conflict with the update: the clashing files have conflict markers.")
+        #expect(report?.keptStash == stash)
+        #expect(report?.showsCommits == true)
+        #expect(store.error == nil)
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
     }
 
     @Test("An update that conflicts is undone and says so")
