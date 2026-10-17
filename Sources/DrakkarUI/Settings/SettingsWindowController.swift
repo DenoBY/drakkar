@@ -9,6 +9,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let statusBar = AppStatusBar()
     private let content: NSHostingView<SettingsRootView>
     private var footer: ObservationLoop?
+    private var flowsDialogs: FlowsDialogs?
 
     /// Creates the window for `model`.
     package init(model: SettingsModel) {
@@ -28,6 +29,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         }
         let root = SettingsRootLayout(titleBar: titleBar, content: content, statusBar: statusBar)
         window.contentView = root
+        flowsDialogs = FlowsDialogs(model: model, window: window)
     }
 
     @available(*, unavailable)
@@ -40,6 +42,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         if let page { model.show(page) }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        flowsDialogs?.focus()
     }
 
     package func windowDidResize(_ notification: Notification) {
