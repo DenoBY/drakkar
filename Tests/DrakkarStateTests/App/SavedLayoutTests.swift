@@ -109,6 +109,22 @@ struct SavedLayoutTests {
         #expect(harness.appState.saved.withLock { $0?.windows.first?.projects } == [layout])
     }
 
+    @Test("Saved tabs of a project removed from Welcome are forgotten at launch once its folder is gone")
+    func removedProjectFolderGone() async throws {
+        let harness = Harness()
+        let gone = URL(filePath: "/Volumes/Old/removed/", directoryHint: .isDirectory)
+        let kept = harness.root
+        let tab = { (root: URL) in WorkspaceLayout(path: root, tabs: [Self.shellTab("t", in: root)]) }
+        harness.appState.saved.withLock {
+            $0 = AppState(closedProjects: [
+                ProjectLayout(root: gone, workspaces: [tab(gone)]),
+                ProjectLayout(root: kept, workspaces: [tab(kept)]),
+            ])
+        }
+        await harness.store.start(launchDirectory: nil)
+        #expect(harness.store.snapshot().closedProjects.map(\.root) == [kept])
+    }
+
     @Test("Remove from list keeps the project's saved tabs: Open folder brings them back")
     func removeKeepsTabs() async throws {
         let harness = Harness()

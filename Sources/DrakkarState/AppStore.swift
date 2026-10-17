@@ -910,7 +910,14 @@ package final class AppStore {
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
         links = state.links
-        keepLayouts(state.closedProjects)
+        // Tabs of a project removed from Welcome wait for Open folder only while its folder is
+        // there; a listed project keeps them even then, its disk may just not be mounted yet.
+        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
+        keepLayouts(
+            state.closedProjects.filter { layout in
+                listed.contains(PathKey.normalized(layout.root)) || services.files.kind(of: layout.root) == .folder
+            }
+        )
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)
             return
