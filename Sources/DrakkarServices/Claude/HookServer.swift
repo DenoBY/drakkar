@@ -39,6 +39,11 @@ package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
     var events: AsyncStream<HookEvent> { get }
 
+    /// Yields each time the listener failed and its port could not be had back: agents no longer
+    /// reach Drakkar until ``start()`` binds a new port and the hook settings are written again.
+    /// One consumer.
+    var outages: AsyncStream<Void> { get }
+
     /// Starts listening, or returns the endpoint when already listening.
     ///
     /// When the listener fails later, the server binds the same port again; only when that cannot
@@ -68,6 +73,11 @@ package protocol HookServer: Sendable {
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
 }
 
+extension HookServer {
+    /// A server that never loses its listener, such as a fake in a harness.
+    package var outages: AsyncStream<Void> { AsyncStream { _ in } }
+}
+
 /// Why the hook server is not running.
 package enum HookServerError: Error, Sendable, Hashable {
     case listenFailed(reason: String)
@@ -93,6 +103,8 @@ package actor LocalHookServer: HookServer {
 
     package nonisolated let events: AsyncStream<HookEvent>
     private let continuation: AsyncStream<HookEvent>.Continuation
+    package nonisolated let outages: AsyncStream<Void>
+    private let outageSink: AsyncStream<Void>.Continuation
     private let token: String
     private let slots: ConnectionSlots
     private let flowSlots: ConnectionSlots
@@ -128,11 +140,13 @@ package actor LocalHookServer: HookServer {
         slots = ConnectionSlots(limit: maxConnections)
         flowSlots = ConnectionSlots(limit: maxFlowChecks)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
+        (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
     deinit {
         listener?.cancel()
         continuation.finish()
+        outageSink.finish()
     }
 
     /// Connections being served now.
@@ -244,11 +258,12 @@ package actor LocalHookServer: HookServer {
         listener = nil
         endpoint = nil
         continuation.finish()
+        outageSink.finish()
     }
 
     /// Binds the port of a listener that failed after it was ready again, so the agents running with
-    /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, and the next
-    /// `start()` binds a new port.
+    /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, so the next
+    /// `start()` binds a new port, and says so through `outages`.
     func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
         guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
         Self.log.fault("Hook server stopped listening: \(reason, privacy: .public)")
@@ -271,7 +286,9 @@ package actor LocalHookServer: HookServer {
             }
         }
         Self.log.fault("Hook server could not listen on its port again")
-        if self.endpoint == endpoint { self.endpoint = nil }
+        guard self.endpoint == endpoint else { return }
+        self.endpoint = nil
+        outageSink.yield()
     }
 
     /// The listener serving now, to fail it in tests.

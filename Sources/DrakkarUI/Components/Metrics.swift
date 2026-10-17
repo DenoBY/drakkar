@@ -70,6 +70,8 @@ package enum Metrics {
     package static let noticeGap: CGFloat = 8
     /// How long a notice stays before it fades.
     package static let noticeLifetime: Duration = .seconds(6)
+    /// A notice that stays until it is closed, such as "Drakkar lost touch with claude"; a day stands in for that.
+    package static let untilClosedLifetime: Duration = .seconds(24 * 60 * 60)
 
     // MARK: - Marks
 

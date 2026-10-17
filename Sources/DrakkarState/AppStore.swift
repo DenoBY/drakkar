@@ -65,6 +65,8 @@ package final class AppStore {
     package internal(set) var windowToFocus: UUID?
     /// Agent notices shown inside Drakkar while it is in front, newest first.
     package internal(set) var notices: [AgentNotice] = []
+    /// The hook server lost its port, or listens again on a new one; one window shows it.
+    package internal(set) var hookNotice: HookServerNotice?
     /// A click on a sidebar row handed to the project that lists the row, which takes it with
     /// ``takeRowClick(in:)``.
     package internal(set) var handedRowClick: HandedRowClick?
@@ -97,8 +99,9 @@ package final class AppStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
-    @ObservationIgnored private var launcher: Task<ClaudeLauncher?, Never>?
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    /// The launcher of new agents; Restart listening replaces it with one for the new port.
+    @ObservationIgnored var launcher: Task<ClaudeLauncher?, Never>?
+    @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
@@ -158,6 +161,7 @@ package final class AppStore {
             await self?.flowChecks.reply(to: request)
         }
         listenForHooks()
+        listenForHookOutages()
         listenForRegistry()
         listenForSettings()
         listenForNotifications()
@@ -188,7 +192,8 @@ package final class AppStore {
         await save()
     }
 
-    private static func makeLauncher(_ services: StoreServices, flows: FlowsStore) async -> ClaudeLauncher? {
+    /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
+    static func makeLauncher(_ services: StoreServices, flows: FlowsStore) async -> ClaudeLauncher? {
         do {
             let endpoint = try await services.hookServer.start()
             // Before the launcher is handed out: a claude started with it waits for this rebuild.
