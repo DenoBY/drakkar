@@ -135,6 +135,8 @@ final class FormSelect: Surface {
     override func mouseDown(with event: NSEvent) {
         if isEnabled { onPress?() }
     }
+
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
 }
 
 /// A mono caption with a small icon: `⎇ feature/login-redirect`.

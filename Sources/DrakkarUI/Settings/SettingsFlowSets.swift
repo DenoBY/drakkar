@@ -97,7 +97,7 @@ struct FlowSetBlockView: View {
                 current = toggled
                 setActions.save(toggled)
             } label: {
-                SettingsSwitchTrack(isOn: set.enabled).contentShape(Rectangle())
+                SettingsSwitchTrack(isOn: set.enabled, isEnabled: !isDraft).contentShape(Rectangle())
             }
             .settingsButtonStyle(enabled: !isDraft)
             .disabled(isDraft)
@@ -332,7 +332,7 @@ struct FlowPluginBlockView: View {
                 toggled.enabled.toggle()
                 actions.save(toggled)
             } label: {
-                SettingsSwitchTrack(isOn: isOn).contentShape(Rectangle())
+                SettingsSwitchTrack(isOn: isOn, isEnabled: !isWaiting).contentShape(Rectangle())
             }
             .settingsButtonStyle(enabled: !isWaiting)
             .disabled(isWaiting)

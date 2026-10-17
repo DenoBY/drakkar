@@ -9,15 +9,14 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     var onClose: (() -> Void)?
     var onReplace: ((Bool) -> Void)?
     var isOpen = false
-    /// False over a Markdown preview: Replace edits the source, so the chevron is greyed.
+    /// False over a Markdown preview: Replace edits the source, so the chevron is disabled.
     var allowsReplace = true {
         didSet {
             guard allowsReplace != oldValue else { return }
             if !allowsReplace { showsReplace = false }
-            let color = allowsReplace ? Theme.Color.textMuted : Theme.Color.textFaint
             let hint = allowsReplace ? "Replace (⌘R)" : "Replace works in Editor and Split"
             for button in [chevron, chevronRight] {
-                button.color = color
+                button.isEnabled = allowsReplace
                 button.toolTip = hint
             }
         }

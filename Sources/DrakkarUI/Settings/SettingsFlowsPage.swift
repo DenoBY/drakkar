@@ -469,7 +469,7 @@ private struct FlowDetail: View {
             )
             .contentShape(Rectangle())
         }
-        .settingsButtonStyle()
+        .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
         .help(
             enabled

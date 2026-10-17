@@ -144,10 +144,20 @@ extension SettingsIcon {
     }
 }
 
+/// Draws the label as it is, disabled or not.
+///
+/// `PlainButtonStyle` halves the opacity of a disabled label, which would fade the explicit
+/// text-disabled and fill-disabled colours; a custom style gets no automatic disabled effect.
+struct SettingsButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 extension View {
     /// The plain look of the Settings buttons, with the pointing hand while the button can be clicked.
     func settingsButtonStyle(enabled: Bool = true) -> some View {
-        buttonStyle(.plain).pointerStyle(enabled ? .link : nil)
+        buttonStyle(SettingsButtonStyle()).pointerStyle(enabled ? .link : nil)
     }
 }
 
@@ -228,14 +238,26 @@ struct SettingsSwitch: View {
 }
 
 /// The track and knob of a switch, without its sentence.
+///
+/// A disabled switch keeps its side but drops the accent: fill-disabled track, text-disabled knob.
 struct SettingsSwitchTrack: View {
     var isOn: Bool
+    var isEnabled = true
+
+    private var track: RGBA {
+        isOn && isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled
+    }
+
+    private var knob: RGBA {
+        guard isEnabled else { return Theme.Color.textDisabled }
+        return isOn ? Theme.Color.textPrimary : Theme.Color.textMuted
+    }
 
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill((isOn ? Theme.Color.accent : Theme.Color.surfacePressed).color)
+            Capsule().fill(track.color)
             Circle()
-                .fill((isOn ? Theme.Color.textPrimary : Theme.Color.textMuted).color)
+                .fill(knob.color)
                 .frame(width: SettingsMetrics.knob, height: SettingsMetrics.knob)
                 .padding(DesignTokens.Space.s2)
         }

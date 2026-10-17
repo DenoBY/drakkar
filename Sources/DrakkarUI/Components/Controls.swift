@@ -185,6 +185,8 @@ package final class Checkbox: FlippedView {
 
     override package func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
 
+    override package func isAccessibilityEnabled() -> Bool { isEnabled }
+
     override package func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
         toggle()
