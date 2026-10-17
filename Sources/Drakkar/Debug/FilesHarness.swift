@@ -88,8 +88,13 @@ final class FilesHarness {
         await settle(1.0)
         project.show(.files)
         let files = provider.store(for: project)
-        // The boards of the other states draw a running server; `serveroff` draws the question.
-        if state != "serveroff" { project.allowLanguageServers() }
+        // The boards of the other states draw a running server; `serveroff` draws the question,
+        // even when an earlier run with the same support folder saved Start.
+        if state == "serveroff" {
+            await project.revokeLanguageServers()
+        } else {
+            project.allowLanguageServers()
+        }
         let worktree = project.workspaces.first { $0.folderName == "fix-reattach" }?.path ?? project.main.path
         await settle(0.5)
         guard state != "notabs" else { return }

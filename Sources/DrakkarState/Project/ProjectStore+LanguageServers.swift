@@ -40,8 +40,8 @@ extension ProjectStore {
         app?.postponedLanguageServers.insert(PathKey.normalized(project.root))
     }
 
-    /// Takes the permission back (Workspace settings › Revoke): the running servers stop and the
-    /// next file with a server asks again.
+    /// Takes the permission back (Workspace settings › Revoke): the running servers stop, their
+    /// tabs say `· off` and Files asks again.
     package func revokeLanguageServers() async {
         app?.postponedLanguageServers.remove(PathKey.normalized(project.root))
         guard languageServersAllowed else { return }

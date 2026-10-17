@@ -92,9 +92,11 @@ extension FilesStore {
             // Re-check after await: the tab may have closed while the server started; a tab
             // without a server has nothing to close later.
             guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
-            // Re-check after await: Revoke stops the servers and takes the tabs off them.
+            // Re-check after await: Revoke stops the servers and takes the tabs off them. The pool
+            // may have started this one after Revoke's stop, so it stops again.
             guard serversAllowed else {
                 document.languageStatus = .off(name)
+                await servers.stopAll()
                 return
             }
             let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
@@ -103,9 +105,13 @@ extension FilesStore {
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
             document.languageStatus = Self.status(await session.state(), name: name)
-        } catch is CancellationError {
-            return
         } catch {
+            // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
+            guard serversAllowed else {
+                document.languageStatus = .off(name)
+                return
+            }
+            if error is CancellationError { return }
             // A crash during a restart has its next restart waiting already: it is still starting.
             if let key = document.server?.key, serverRestarts[key] != nil {
                 document.languageStatus = .starting(name)
@@ -283,6 +289,8 @@ extension FilesStore {
         serverRestarts.values.forEach { $0.cancel() }
         serverRestarts = [:]
         crashedSessions = [:]
+        // Crashes before Revoke do not count toward the limit after the next Start.
+        serverCrashes = ServerCrashes()
         for document in tabs {
             guard let name = document.languageStatus.runningServerName else { continue }
             document.syncTask?.cancel()

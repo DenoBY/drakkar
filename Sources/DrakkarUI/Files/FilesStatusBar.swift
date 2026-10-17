@@ -263,8 +263,8 @@ private final class SaveStatus: FlippedView {
     }
 }
 
-/// `● pyright` in the status bar; a click explains a missing or crashed server, or starts one the
-/// pool stopped.
+/// `● pyright` in the status bar; a click explains a missing or crashed server, starts one the
+/// pool stopped, or allows the project's servers when they are off.
 ///
 /// In a narrow window only the dot stays and the name moves into the tooltip.
 private final class ServerStatus: FlippedView {

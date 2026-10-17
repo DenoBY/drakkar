@@ -44,6 +44,36 @@ private final class CountingServers: LanguageServerProvider, Sendable {
     }
 }
 
+/// A python server pool whose start waits for ``release()`` and then fails, as a start that
+/// Revoke cancelled does in the real pool.
+private final class StalledServers: LanguageServerProvider, Sendable {
+    private let gate = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    let failed = Mutex(false)
+
+    var isWaiting: Bool { gate.withLock { $0 != nil } }
+
+    func release() {
+        gate.withLock { gate in
+            gate?.resume()
+            gate = nil
+        }
+    }
+
+    var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
+    func language(forFile path: String, firstLine: String) async -> String? { "python" }
+    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+        .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
+    }
+    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+        await withCheckedContinuation { continuation in gate.withLock { $0 = continuation } }
+        failed.withLock { $0 = true }
+        throw LSPError.serverExited("initialize cancelled")
+    }
+    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func markUsed(_ key: LanguageServerKey) async {}
+    func stopAll() async {}
+}
+
 @MainActor
 @Suite("Permission for language servers", .timeLimit(.minutes(1)))
 struct ServerPermissionTests {
@@ -58,7 +88,7 @@ struct ServerPermissionTests {
         let document: EditorDocument
     }
 
-    private func open(servers: CountingServers? = nil) async -> Opened {
+    private func open(servers: (any LanguageServerProvider)? = nil) async -> Opened {
         let project = await harness.open()
         let servers = servers ?? self.servers
         let store = FilesStore(
@@ -151,6 +181,28 @@ struct ServerPermissionTests {
         #expect(!session.alive.withLock { $0 })
         #expect(store.asksToStartServers)
         #expect(!allowed(project))
+    }
+
+    @Test("Revoke while a server starts wins over the error the cancelled start ends in")
+    func revokeDuringStart() async {
+        let stalled = StalledServers()
+        let opened = await open(servers: stalled)
+        let project = opened.project
+        let store = opened.store
+        let document = opened.document
+        #expect(await eventually { document.languageStatus.isOff })
+        project.allowLanguageServers()
+        #expect(await eventually { stalled.isWaiting })
+        #expect(document.languageStatus == .starting("pyright"))
+
+        await project.revokeLanguageServers()
+        stalled.release()
+        #expect(await eventually { stalled.failed.withLock { $0 } })
+        // The store's catch runs on the main actor after the throw.
+        for _ in 0..<10 { await Task.yield() }
+        #expect(document.languageStatus == .off("pyright"))
+        #expect(store.asksToStartServers)
+        #expect(document.server == nil)
     }
 
     @Test("A server that is not installed asks nothing")

@@ -346,7 +346,7 @@ struct WorkspaceSettingsView: View {
                     Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
                 }
                 .settingsButtonStyle()
-                .help("Stops this project's language servers; the next file with one asks again")
+                .help("Stops this project's language servers; Files asks again before starting them")
                 Spacer(minLength: 0)
             }
             .font(fonts.field)
