@@ -109,6 +109,10 @@ package protocol ProjectFiles: Sendable {
     func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
+    /// Returns the size of a file in bytes, `nil` when there is no file.
+    ///
+    /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but its size cannot be read.
+    func size(of file: URL) async throws -> Int?
     /// Reads what is on disk now: the bytes, or that the file is missing.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but cannot be read.
@@ -276,6 +280,16 @@ package struct SystemProjectFiles: ProjectFiles {
     package func read(_ file: URL) async throws -> Data {
         do {
             return try Data(contentsOf: file)
+        } catch {
+            throw ProjectFilesError.failed(error.localizedDescription)
+        }
+    }
+
+    @concurrent
+    package func size(of file: URL) async throws -> Int? {
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        do {
+            return try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
         } catch {
             throw ProjectFilesError.failed(error.localizedDescription)
         }

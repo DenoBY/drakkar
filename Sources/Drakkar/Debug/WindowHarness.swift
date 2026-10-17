@@ -790,6 +790,7 @@ private actor DemoGit: GitClient {
 
     func merge(
         _ branch: String,
+        named name: String,
         strategy: MergeStrategy,
         stashingUncommitted: Bool,
         in repository: URL

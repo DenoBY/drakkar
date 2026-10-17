@@ -22,6 +22,14 @@ struct ProjectFilesTests {
         #expect(Set(listing.ignored) == [".venv/", "build.log"])
     }
 
+    @Test("The size of a file is its bytes; a missing file has none")
+    func size() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("a.txt", "four")
+        #expect(try await files.size(of: folder.url.appending(path: "a.txt")) == 4)
+        #expect(try await files.size(of: folder.url.appending(path: "b.txt")) == nil)
+    }
+
     @Test("A plain folder is walked; noise folders are not entered")
     func plainFolder() async throws {
         let folder = try await TempRepository(initialise: false)

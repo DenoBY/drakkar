@@ -2,6 +2,17 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
+/// What a pull request look-up asked `gh` about: the same again needs no new look-up for a while.
+nonisolated struct PullRequestLookup: Sendable, Hashable {
+    /// The copy, by ``ReviewStore/key(_:)``.
+    var copy: String
+    /// The branch on origin.
+    var branch: String
+    /// The commit on origin, when it is known.
+    var pushedHead: String?
+    var behind: Int
+}
+
 /// Git facts of a working copy that Review shows and its dialogs need.
 package nonisolated struct CopyFacts: Sendable {
     package var status: StatusSnapshot
@@ -47,13 +58,28 @@ extension ReviewStore {
         workspace.isWorkspace
     }
 
+    /// How long the pull request found for a branch stands before `gh` is asked again.
+    static let pullRequestEvery: Duration = .seconds(60)
+
     /// Looks up the pull request of a pushed branch: a workspace shows it in the header, and its target
     /// becomes the base of any copy's "vs".
     func loadPullRequest(of workspace: WorkspaceModel, facts: CopyFacts) {
         guard let upstream = facts.status.upstream, let github = services?.github else { return }
         let branch = ReviewNaming.remoteBranch(fromUpstream: upstream)
         let key = Self.key(workspace)
-        // Each read of the changes asks again; an answer still on its way is for an older one.
+        let lookup = PullRequestLookup(
+            copy: key,
+            branch: branch,
+            // Known only while nothing is waiting to be pushed: the tip on origin is then HEAD.
+            pushedHead: facts.status.ahead == 0 ? facts.status.head : nil,
+            behind: facts.status.behind
+        )
+        // Every write in the copy reads the changes again; `gh` is asked again only when the branch or
+        // what is on origin changed, or a while later, and a look-up still running is not cut short.
+        if let last = pullRequestLookup, last.of == lookup, ContinuousClock.now - last.started < Self.pullRequestEvery {
+            return
+        }
+        pullRequestLookup = (lookup, .now)
         pullRequestTask?.cancel()
         pullRequestTask = Task { [weak self] in
             do {
@@ -231,6 +257,7 @@ extension ReviewStore {
         do {
             outcome = try await project.services.git.merge(
                 mergedRevision(way, facts: facts),
+                named: facts.branch,
                 strategy: strategy(way, facts: facts),
                 stashingUncommitted: !facts.into.isParent,
                 in: facts.into.folder
@@ -264,25 +291,49 @@ extension ReviewStore {
             )
         case .merged(_, let uncommitted):
             closeDialog(ifStill: generation)
-            // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
-            await markMerged(workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
-            let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
-            var stash: String?
-            if case .keptInStash(let commit) = uncommitted { stash = commit }
-            // A Delete with something to tell (a failed teardown, a branch that stays) keeps its notice.
-            if !deleteAfter || deleted, !(deleted && Self.tellsMore(notice)) {
-                notice = .merged(
-                    name: workspace.name,
-                    target: facts.into.name,
-                    commits: facts.commits.count,
-                    files: facts.fileCount,
-                    workspaceDeleted: deleted,
-                    stash: stash
-                )
-            }
-            await project.refreshGit()
-            if target != nil { reload() }
+            await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted)
         }
+    }
+
+    /// Marks the workspace merged, deletes it when asked and tells how it went.
+    private func finishMerged(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        uncommitted: UncommittedRestore
+    ) async {
+        guard let project else { return }
+        // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
+        await markMerged(facts.workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
+        var stash: String?
+        if case .keptInStash(let commit) = uncommitted { stash = commit }
+        // From here on a notice is the Delete's: one shown before must not pass for it.
+        if deleteAfter { notice = nil }
+        let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
+        // A Delete that did not go through keeps its notice of why.
+        if !deleteAfter || deleted { tellMerged(facts, deleted: deleted, stash: stash) }
+        await project.refreshGit()
+        if target != nil { reload() }
+    }
+
+    /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
+    /// a branch that stays): its notice stays, with the stash the merge left the changes in.
+    private func tellMerged(_ facts: MergeFacts, deleted: Bool, stash: String?) {
+        if deleted, case .deleted(let title, let detail, let teardownFailed, let undo)? = notice,
+            teardownFailed || !detail.isEmpty
+        {
+            let kept = stash.map { " Your changes stay in stash \($0.prefix(7))." } ?? ""
+            notice = .deleted(title: title, detail: detail + kept, teardownFailed: teardownFailed, undo: undo)
+            return
+        }
+        notice = .merged(
+            name: facts.workspace.name,
+            target: facts.into.name,
+            commits: facts.commits.count,
+            files: facts.fileCount,
+            workspaceDeleted: deleted,
+            stash: stash
+        )
     }
 
     /// Reads the workspace and the main checkout again right before the merge.
@@ -325,12 +376,6 @@ extension ReviewStore {
         case .rebase, .mergeCommit(message: nil): return facts.branch
         case .mergeCommit, .squash: return tip
         }
-    }
-
-    /// True for a Delete notice that says more than that the workspace is gone.
-    private static func tellsMore(_ notice: ReviewNotice?) -> Bool {
-        guard case .deleted(_, let detail, let teardownFailed, _) = notice else { return false }
-        return teardownFailed || !detail.isEmpty
     }
 
     /// Reads the parent workspace again right before the merge into it.

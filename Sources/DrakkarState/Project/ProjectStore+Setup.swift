@@ -79,19 +79,27 @@ extension ProjectStore {
     }
 
     /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
-    /// path: its agent's task, its setup strip and running setup, its place in "Run this setup?", and
-    /// what Review kept for it.
+    /// path: its agent's task, its setup strip and running setup, its place in "Run this setup?".
     ///
     /// A `ws-N` path is used again once its folder is gone, so none of this may outlive the workspace.
     func forgetWorkspaceState(at path: URL) {
         let key = PathKey.normalized(path)
-        review?.forget(copyAt: path)
         agentTasks[key] = nil
         if setupStatuses[key] != nil { setupStatuses[key] = nil }
         if runningSetups[key] != nil { runningSetups[key] = nil }
         portsAsked.remove(key)
         let approvals = setupApprovals.compactMap { $0.without(key) }
         if approvals != setupApprovals { setupApprovals = approvals }
+    }
+
+    /// Drops everything kept for an earlier workspace at `path` before a new one takes it, the notes and
+    /// choices Review kept for it too.
+    ///
+    /// Review forgets a copy only here and when the user deletes it: one that merely left git's list (a
+    /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.
+    func forgetEarlierWorkspace(at path: URL) {
+        forgetWorkspaceState(at: path)
+        review?.forget(copyAt: path)
     }
 
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.

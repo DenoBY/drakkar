@@ -92,6 +92,20 @@ struct DiffViewReloadTests {
         #expect(view.syntaxColors.tokens(for: .new(51)).isEmpty)
     }
 
+    @Test("A line is found by its text when a write above moved it, and not when it is there twice")
+    func lineFoundAgain() {
+        let document = document()
+        #expect(document.text(of: .new(51)) == "    stop(now=False)")
+        #expect(document.text(of: .old(51)) == "    stop(now=True)")
+        #expect(document.text(of: .new(500)) == nil)
+        #expect(document.onlyLine(withText: "    stop(now=False)", removed: false) == .new(51))
+        #expect(document.onlyLine(withText: "    stop(now=True)", removed: true) == .old(51))
+        #expect(document.onlyLine(withText: "    gone()", removed: false) == nil)
+        var twice = document
+        twice.newFileLines?[0] = "    stop(now=False)"
+        #expect(twice.onlyLine(withText: "    stop(now=False)", removed: false) == nil)
+    }
+
     // Regression: each write of an agent scrolled the diff back to the cursor (B62).
     @Test("The same file read again keeps the cursor without scrolling to it")
     func sameFileKeepsScroll() {

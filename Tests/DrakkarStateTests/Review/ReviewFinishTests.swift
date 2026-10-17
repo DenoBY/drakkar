@@ -133,18 +133,20 @@ struct ReviewFinishTests {
         let opened = try await open(
             Self.withChild {
                 $0.teardown = .finished(ProcessResult(status: 1, stderr: Data("No such container\n".utf8)))
+                $0.mergeOutcome = .merged(head: "merged", uncommitted: .keptInStash(commit: "abcdef123456"))
             }
         )
         opened.project.updatePreferences { $0.teardownCommand = "make down" }
         await opened.review.beginMerge(opened.workspace)
         await opened.review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(removedFolders(opened) == ["agent-1", "fix"])
-        guard case .deleted(let title, _, let teardownFailed, _) = opened.review.notice else {
+        guard case .deleted(let title, let detail, let teardownFailed, _) = opened.review.notice else {
             Issue.record("expected the teardown notice")
             return
         }
         #expect(title == "Deleted fix · teardown failed")
         #expect(teardownFailed)
+        #expect(detail.hasSuffix("Your changes stay in stash abcdef1."))
 
         let plain = try await open(Self.withChild())
         await plain.review.beginMerge(plain.workspace)

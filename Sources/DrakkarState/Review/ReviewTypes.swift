@@ -19,7 +19,7 @@ package nonisolated struct ReviewServices: Sendable {
         github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
         readFile: @escaping @Sendable (URL) async throws -> Data?,
-        fileSize: @escaping @Sendable (URL) async throws -> Int? = { _ in nil },
+        fileSize: @escaping @Sendable (URL) async throws -> Int?,
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
     ) {
         self.github = github

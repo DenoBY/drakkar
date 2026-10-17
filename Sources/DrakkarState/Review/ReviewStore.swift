@@ -69,6 +69,8 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The look-up of the target branch's pull request; `gh` runs until it is cancelled.
     @ObservationIgnored var pullRequestTask: Task<Void, Never>?
+    /// What the last pull request look-up was for, and when it started.
+    @ObservationIgnored var pullRequestLookup: (of: PullRequestLookup, started: ContinuousClock.Instant)?
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
@@ -87,8 +89,8 @@ package final class ReviewStore {
     /// Drops what the review keeps for the copy at `path`: its notes, pull request, comparison, bases,
     /// last file and UNVERSIONED fold.
     ///
-    /// Called when the copy leaves the project or a new one is made at its path: a `ws-N` path is used
-    /// again, and the new workspace must not inherit any of it.
+    /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
+    /// path is used again, and the new workspace must not inherit any of it.
     func forget(copyAt path: URL) {
         let key = PathKey.normalized(path)
         if notesByCopy[key] != nil { notesByCopy[key] = nil }
@@ -265,7 +267,6 @@ package final class ReviewStore {
     package func reload() {
         guard let target else { return }
         loadTask?.cancel()
-        pullRequestTask?.cancel()
         isLoading = true
         loadTask = Task { [weak self] in
             await self?.load(target)

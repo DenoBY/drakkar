@@ -98,6 +98,28 @@ struct ReviewBlockRollbackTests {
         #expect(!review.rollsBackBlocks)
     }
 
+    @Test("A staged version kept, or an index that could not be written, is said in the notice")
+    func indexInNotice() async throws {
+        let setup = try #require(await reviewed("main"))
+        setup.harness.git.state.withLock { $0.blockOutcome = .rolledBack(index: .keptStaged) }
+        await setup.review.rollBack([try block(setup.review)])
+        #expect(
+            setup.review.notice
+                == .rolledBack(
+                    title: "Change rolled back",
+                    detail: "daemon/conn.py · line 2 as in HEAD · the staged version was kept"
+                )
+        )
+        setup.harness.git.state.withLock {
+            $0.blockError = BlockRollbackError.indexNotUpdated(path: "daemon/conn.py", reason: "index.lock exists")
+        }
+        await setup.review.rollBack([try block(setup.review)])
+        #expect(
+            setup.review.notice
+                == .failure(title: "Rolled back on disk; the index was not updated", detail: "index.lock exists")
+        )
+    }
+
     @Test("A file written since the diff was shown is not rolled back and the diff reloads")
     func changedOnDisk() async throws {
         let setup = try #require(await reviewed("main"))

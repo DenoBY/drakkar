@@ -122,6 +122,7 @@ final class FakeGit: GitClient, Sendable {
 
     func merge(
         _ branch: String,
+        named name: String,
         strategy: MergeStrategy,
         stashingUncommitted: Bool,
         in repository: URL

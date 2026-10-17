@@ -209,6 +209,25 @@ struct ReviewStoreTests {
         #expect(setup.project.main.gitRevision > main)
     }
 
+    @Test("Reading the changes again asks gh about the pull request again only once the branch on origin moved")
+    func pullRequestLookupKept() async throws {
+        var repository = ReviewRepository()
+        repository.upstream = "origin/worktree-fix"
+        let setup = try #require(await reviewed(repository))
+        let git = setup.harness.git
+        let review = setup.review
+        _ = await eventually { git.state.withLock { $0.pullRequestLookups } == 1 }
+        review.reload()
+        _ = await eventually { !review.isLoading }
+        review.reload()
+        _ = await eventually { !review.isLoading }
+        #expect(git.state.withLock { $0.pullRequestLookups } == 1)
+
+        git.state.withLock { $0.heads["fix"] = "pushed-since" }
+        review.reload()
+        #expect(await eventually { git.state.withLock { $0.pullRequestLookups } == 2 })
+    }
+
     // Regression: every untracked file was read whole before its size was checked (B60).
     @Test("A large new file is listed without its lines and without being read")
     func largeUntrackedNotRead() async throws {
@@ -223,7 +242,7 @@ struct ReviewStoreTests {
     }
 
     // Regression: notes and choices kept by path went to the next ws-N made at the same path (B58).
-    @Test("A workspace made where a gone one was starts with no notes, comparison or base of it")
+    @Test("A copy that only left git's list keeps its notes; a workspace made at its path starts without them")
     func goneWorkspaceForgotten() async throws {
         let setup = try #require(await reviewed())
         let review = setup.review
@@ -238,7 +257,9 @@ struct ReviewStoreTests {
         git.state.withLock { $0.workspaces = ["fix"] }
         await setup.project.refreshGit()
         let again = try #require(setup.project.workspaces.first { $0.folderName == "fix" })
-        #expect(again !== setup.workspace)
+        #expect(!review.notes(of: again).isEmpty)
+
+        setup.project.forgetEarlierWorkspace(at: again.path)
         #expect(review.notes(of: again).isEmpty)
         #expect(review.comparisons[ReviewStore.key(again)] == nil)
     }

@@ -39,6 +39,34 @@ package nonisolated struct DiffDocument: Sendable, Hashable {
     /// False for a deleted file: it has no new line numbers.
     package var hasNewNumbers: Bool { diff.change.kind != .deleted }
 
+    /// Returns the text of a line: a new-file line, or a removed line of the old file; `nil` when the
+    /// document has no such line.
+    package func text(of line: DiffLineID) -> String? {
+        let lines = diff.hunks.flatMap(\.lines)
+        switch line {
+        case .new(let number):
+            if let newFileLines {
+                return newFileLines.indices.contains(number - 1) ? newFileLines[number - 1] : nil
+            }
+            return lines.first { $0.newNumber == number }?.text
+        case .old(let number):
+            return lines.first { $0.kind == .removed && $0.oldNumber == number }?.text
+        }
+    }
+
+    /// Returns the one line with `text` on one side: removed lines, or the lines of the new file;
+    /// `nil` when there is none or several.
+    package func onlyLine(withText text: String, removed: Bool) -> DiffLineID? {
+        let found: [DiffLineID]
+        if removed {
+            found = diff.hunks.flatMap(\.lines).filter { $0.kind == .removed && $0.text == text }
+                .compactMap { $0.oldNumber.map(DiffLineID.old) }
+        } else {
+            found = (newFileLines ?? []).enumerated().filter { $0.element == text }.map { .new($0.offset + 1) }
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
     /// Splits file contents into lines the way git counts them.
     ///
     /// A trailing newline does not start an extra line, and `\r` of CRLF files is dropped

@@ -35,7 +35,9 @@ struct ReviewRepository: Sendable {
     var fileReads: [String] = []
     /// Block rollbacks asked for, and how each ends.
     var blockRollbacks: [BlockRollbackRequest] = []
-    var blockOutcome = BlockRollbackOutcome.rolledBack(staged: false)
+    var blockOutcome = BlockRollbackOutcome.rolledBack(index: .untouched)
+    /// What the block rollback throws instead, when set.
+    var blockError: BlockRollbackError?
     /// What claude does in the workspace while the merge runs: new untracked files and branch tips.
     var untrackedDuringMerge: [String] = []
     var headsDuringMerge: [String: String] = [:]
@@ -50,8 +52,9 @@ struct ReviewRepository: Sendable {
     var counted: [String] = []
     /// Targets of the diffs read, in order.
     var diffTargets: [DiffTarget] = []
-    /// The pull request `gh` finds for every branch.
+    /// The pull request `gh` finds for every branch, and how many times it was asked.
     var pullRequest: PullRequest?
+    var pullRequestLookups = 0
     /// Branches by folder name, for copies whose branch is not `worktree-<folder>`.
     var branches: [String: String] = [:]
     /// Untracked files of one copy, by folder name, on top of ``untracked``.
@@ -180,6 +183,7 @@ final class ReviewGit: GitClient, Sendable {
 
     func merge(
         _ branch: String,
+        named name: String,
         strategy: MergeStrategy,
         stashingUncommitted: Bool,
         in repository: URL
@@ -393,7 +397,10 @@ struct ReviewGitHub: GitHubClient {
     var git: ReviewGit?
 
     func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? {
-        git?.state.withLock { $0.pullRequest }
+        git?.state.withLock {
+            $0.pullRequestLookups += 1
+            return $0.pullRequest
+        }
     }
 }
 
@@ -448,10 +455,12 @@ struct ReviewHarness {
                 },
                 fileSize: { url in git.state.withLock { $0.fileSizes[url.lastPathComponent] } },
                 rollBackBlocks: { request in
-                    git.state.withLock { state in
+                    let (outcome, error) = git.state.withLock { state in
                         state.blockRollbacks.append(request)
-                        return state.blockOutcome
+                        return (state.blockOutcome, state.blockError)
                     }
+                    if let error { throw error }
+                    return outcome
                 }
             )
         )

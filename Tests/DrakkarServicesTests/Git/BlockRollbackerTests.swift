@@ -43,7 +43,7 @@ struct BlockRollbackerTests {
     func unstaged() async throws {
         let repo = try await changedRepository()
         let outcome = try await rollbacker.rollBack(try await request(repo, block: 1))
-        #expect(outcome == .rolledBack(staged: false))
+        #expect(outcome == .rolledBack(index: .untouched))
         #expect(repo.read("a.txt") == "one\nTWO\nthree\nfour\nfive\nsix\n")
         #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
     }
@@ -53,7 +53,7 @@ struct BlockRollbackerTests {
         let repo = try await changedRepository()
         try await repo.git("add", "a.txt")
         let outcome = try await rollbacker.rollBack(try await request(repo, block: 0))
-        #expect(outcome == .rolledBack(staged: true))
+        #expect(outcome == .rolledBack(index: .rolledBack))
         #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix\n")
         #expect(try await repo.git("show", ":a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix")
     }
@@ -67,14 +67,26 @@ struct BlockRollbackerTests {
         try repo.write("a.txt", "one\nTWO\nthree\nfour\nFIVE\nsix\n")
 
         let unstaged = try await rollbacker.rollBack(try await request(repo, block: 1))
-        #expect(unstaged == .rolledBack(staged: false))
+        #expect(unstaged == .rolledBack(index: .untouched))
         #expect(try await repo.git("show", ":a.txt") == "one\nTWO\nthree\nfour\nfive\nsix")
 
         try repo.write("a.txt", "one\nTWO\nthree\nfour\nFIVE\nsix\n")
         let staged = try await rollbacker.rollBack(try await request(repo, block: 0))
-        #expect(staged == .rolledBack(staged: true))
+        #expect(staged == .rolledBack(index: .rolledBack))
         #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix\n")
         #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
+    }
+
+    @Test("A staged version of the lines other than the one on disk stays staged when the disk goes back")
+    func otherStagedVersionKept() async throws {
+        let repo = try await changedRepository()
+        try repo.write("a.txt", "one\nSTAGED\nthree\nfour\nfive\nsix\n")
+        try await repo.git("add", "a.txt")
+        try repo.write("a.txt", "one\nTWO\nthree\nfour\nFIVE\nsix\n")
+        let outcome = try await rollbacker.rollBack(try await request(repo, block: 0))
+        #expect(outcome == .rolledBack(index: .keptStaged))
+        #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix\n")
+        #expect(try await repo.git("show", ":a.txt") == "one\nSTAGED\nthree\nfour\nfive\nsix")
     }
 
     // Regression: old lines came from the raw blob, so a CRLF file got LF lines and never matched its index (B55).
@@ -87,7 +99,7 @@ struct BlockRollbackerTests {
         try repo.write("a.txt", "one\r\nTWO\r\nthree\r\nfour\r\nFIVE\r\nsix\r\n")
         try await repo.git("add", "a.txt")
         let outcome = try await rollbacker.rollBack(try await request(repo, block: 0))
-        #expect(outcome == .rolledBack(staged: true))
+        #expect(outcome == .rolledBack(index: .rolledBack))
         #expect(repo.read("a.txt") == "one\r\ntwo\r\nthree\r\nfour\r\nFIVE\r\nsix\r\n")
         #expect(try await repo.git("show", ":a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix")
     }
@@ -113,7 +125,7 @@ struct BlockRollbackerTests {
 
         #expect(try await rollbacker.rollBack(live) == .changedOnDisk)
         #expect(repo.read("a.txt") == "one\nTWO\nthree\nfour\nFIVE\nsix\n")
-        #expect(try await rollbacker.rollBack(pinned) == .rolledBack(staged: false))
+        #expect(try await rollbacker.rollBack(pinned) == .rolledBack(index: .untouched))
         #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix\n")
     }
 
@@ -148,7 +160,7 @@ struct BlockRollbackerTests {
             )
         )
         // Committed, so the index matches the file, but nothing waits in it: the index stays.
-        #expect(outcome == .rolledBack(staged: false))
+        #expect(outcome == .rolledBack(index: .untouched))
         #expect(repo.read("a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix\n")
         #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
     }

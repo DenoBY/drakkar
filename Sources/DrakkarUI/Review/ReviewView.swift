@@ -197,8 +197,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 self.notes = [:]
             }
             diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
-            // More lines may widen the number column the kept notes line up with.
-            if isSameFile { updateNoteInsets() }
+            if isSameFile {
+                // More lines may widen the number column the kept notes line up with.
+                updateNoteInsets()
+                followEditedLine()
+            }
         }
         diffView.rollsBackBlocks = store.rollsBackBlocks
         showNotes(notes.filter { $0.note.path == selection?.file.path })
@@ -459,6 +462,28 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         install(editor, below: line)
         diffView.noteLines.insert(line)
         DispatchQueue.main.async { [weak editor] in editor?.focus() }
+    }
+
+    /// Keeps the note being written on its code after the file was read again.
+    ///
+    /// A line still there as it was keeps the editor; a line a write above it moved, found once as it
+    /// was, takes the editor with its text along; a line gone or changed closes the editor, as the note
+    /// would no longer say what it is about. A note on a range closes once its last row moved.
+    private func followEditedLine() {
+        guard let editing, let row = editing.row, let document = diffView.document,
+            document.text(of: editing.line) != row.text
+        else { return }
+        let moved = editing.range == nil ? document.onlyLine(withText: row.text, removed: row.kind == .removed) : nil
+        guard let moved, let editor = noteViews[editing.line] else {
+            closeEditor()
+            return
+        }
+        let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
+        diffView.setAccessory(nil, below: editing.line)
+        noteViews[editing.line] = nil
+        self.editing?.line = moved
+        install(editor, below: moved)
+        if hadKeyboard { (editor as? NoteEditorView)?.focus() }
     }
 
     private func saveNote(_ text: String) {

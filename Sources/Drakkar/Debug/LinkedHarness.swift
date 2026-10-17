@@ -59,6 +59,7 @@ final class LinkedHarness {
                 github: HarnessGitHub(mode: "ready"),
                 trash: { try await files.trash($0) },
                 readFile: AppDelegate.readFile,
+                fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )
         )

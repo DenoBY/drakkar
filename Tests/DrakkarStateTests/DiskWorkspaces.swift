@@ -184,6 +184,7 @@ final class DiskWorkspaces {
                 github: ReviewGitHub(),
                 trash: { _ in },
                 readFile: { _ in nil },
+                fileSize: { _ in nil },
                 rollBackBlocks: { _ in .changedOnDisk }
             )
         )

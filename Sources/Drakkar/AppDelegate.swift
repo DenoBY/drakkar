@@ -298,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             github: CLIGitHubClient(runner: runner),
             trash: { try await files.trash($0) },
             readFile: readFile,
-            fileSize: fileSize,
+            fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) }
         )
     }
@@ -307,12 +307,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @concurrent nonisolated static func readFile(_ url: URL) async throws -> Data? {
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
         return try Data(contentsOf: url)
-    }
-
-    /// Size of a file in a working copy, `nil` when there is none; read off the main actor.
-    @concurrent nonisolated static func fileSize(_ url: URL) async throws -> Int? {
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
-        return try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
     }
 
     /// `~/Library/Application Support/Drakkar`, or `DRAKKAR_SUPPORT_DIR` for test runs that must not
