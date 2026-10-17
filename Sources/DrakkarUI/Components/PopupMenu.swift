@@ -79,6 +79,9 @@ package struct MenuItem {
     package var isEnabled = true
     /// Highlighted as the current choice.
     package var isSelected = false
+    /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
+    /// highlights it, so the keyboard starts where ↵ would go.
+    package var isReturnDefault = false
     /// Semibold title, for group rows in the branch menu.
     package var isGroup = false
     /// Extra left padding for nested rows.
@@ -664,7 +667,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         let enabled = rows.indices.filter { rows[$0].item.isEnabled }
         guard !enabled.isEmpty else { return }
         guard let current = highlighted, let position = enabled.firstIndex(of: current) else {
-            highlight(offset > 0 ? enabled.first : enabled.last)
+            highlight(returnDefault ?? (offset > 0 ? enabled.first : enabled.last))
             return
         }
         highlight(enabled[(position + offset + enabled.count) % enabled.count])
@@ -674,12 +677,17 @@ package final class PopupMenu: Surface, OverlayMenu {
         submit(shifted: false)
     }
 
-    /// Picks the highlighted row, or the first one that is enabled.
+    /// The enabled row ↵ picks while none is highlighted, when an item asks for it.
+    private var returnDefault: Int? {
+        rows.indices.first { rows[$0].item.isEnabled && rows[$0].item.isReturnDefault }
+    }
+
+    /// Picks the highlighted row, else the return default, else the first one that is enabled.
     private func submit(shifted: Bool) {
         if let highlighted, highlighted < rows.count {
             pick(rows[highlighted], shifted: shifted, byKeyboard: true)
-        } else if let first = rows.first(where: { $0.item.isEnabled }) {
-            pick(first, shifted: shifted, byKeyboard: true)
+        } else if let index = returnDefault ?? rows.indices.first(where: { rows[$0].item.isEnabled }) {
+            pick(rows[index], shifted: shifted, byKeyboard: true)
         }
     }
 

@@ -72,8 +72,8 @@ enum SettingsKey: String, CaseIterable {
                 .general,
                 "CLOSING",
                 "Close pane",
-                "Ask before ⌘W closes a pane with a running program",
-                words: ["confirm", "split", "shell"]
+                "Ask before closing a pane or tab with a running program",
+                words: ["confirm", "split", "shell", "⌘W", "×", "Close other tabs"]
             )
         case .tab:
             row(

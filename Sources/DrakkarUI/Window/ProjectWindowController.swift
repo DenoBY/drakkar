@@ -138,9 +138,15 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             switch wanted {
             case .close(let request): ProjectDialogs.close(request, project: project, hooks: hooks)
             case .closePane(let request): ProjectDialogs.closePane(request, project: project, hooks: hooks)
+            case .closeTabs(let request): ProjectDialogs.closeTabs(request, project: project, hooks: hooks)
             case .firstCommit: ProjectDialogs.firstCommit(project: project, hooks: hooks)
             }
-        guard let dialog else { return }
+        guard let dialog else {
+            // None of its tabs is left to draw: answering Cancel clears it, so ⌘W does not wait on
+            // it, and asks the busy-agent question that follows it.
+            if case .closeTabs = wanted { project.answerCloseTabs(close: false) }
+            return
+        }
         dialog.show(in: window)
         presentedDialog = (wanted, dialog)
     }

@@ -231,7 +231,7 @@ extension ProjectStore {
             return
         }
         let isShell = pane.kind == .shell || pane.isInShell
-        if isShell, case .program(let pid) = foreground, app?.settings.askBeforeClosingRunningPane ?? true {
+        if isShell, case .program(let pid) = foreground, askBeforeClosingRunningPane {
             dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: programName(pid)))
             return
         }
@@ -263,17 +263,44 @@ extension ProjectStore {
         }
     }
 
-    /// Closes a tab, asking first when its agent is busy.
-    package func requestClose(_ tab: TabModel) {
-        guard tab.isBusy else {
-            close(tab, answer: .stop)
+    /// Closes a tab (× on it, Close tab), asking first when its agent is busy or programs run in
+    /// its shells.
+    ///
+    /// A busy agent asks with the close dialog only: it is about the whole tab already.
+    ///
+    /// - Parameters:
+    ///   - tab: The tab to close.
+    ///   - foregrounds: What runs in the terminals of its panes, by pane id; a pane left out is at
+    ///     the prompt.
+    package func requestClose(_ tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
+        if tab.isBusy {
+            if askBeforeClosingWorkingAgent {
+                dialog = .close(CloseRequest(tabIDs: [tab.id]))
+            } else {
+                close(tab, answer: .keepRunning)
+            }
             return
         }
-        if askBeforeClosingWorkingAgent {
-            dialog = .close(CloseRequest(tabIDs: [tab.id]))
-        } else {
-            close(tab, answer: .keepRunning)
+        if askBeforeClosingRunningPane, let programs = runningPrograms(in: tab, foregrounds: foregrounds) {
+            dialog = .closeTabs(TabCloseRequest(tabs: [programs], origin: .tab, then: nil))
+            return
         }
+        close(tab, answer: .stop)
+    }
+
+    /// Finds the programs running in front of the shells of a tab.
+    ///
+    /// - Parameters:
+    ///   - tab: The tab to look in.
+    ///   - foregrounds: What runs in the terminals of its panes, by pane id.
+    /// - Returns: The programs, or `nil` when none runs.
+    package func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms? {
+        var programs = TabPrograms(tabID: tab.id, names: [], unnamed: 0)
+        for pane in tab.orderedPanes where pane.kind == .shell || pane.isInShell {
+            guard case .program(let pid) = foregrounds[pane.id] else { continue }
+            if let name = programName(pid) { programs.names.append(name) } else { programs.unnamed += 1 }
+        }
+        return programs.names.isEmpty && programs.unnamed == 0 ? nil : programs
     }
 
     /// Whether closing a tab with a working agent asks first (Settings › General › Close tab).
@@ -281,17 +308,66 @@ extension ProjectStore {
         app?.settings.askBeforeClosingWorkingAgent ?? true
     }
 
-    /// Closes every open tab but `tab`: idle ones at once, busy ones after the close dialog.
-    package func closeOtherTabs(than tab: TabModel) {
+    /// Whether closing a pane or tab with a running program asks first (Settings › General › Close pane).
+    package var askBeforeClosingRunningPane: Bool {
+        app?.settings.askBeforeClosingRunningPane ?? true
+    }
+
+    /// Closes every open tab but `tab`: idle ones at once, those with running programs and busy ones
+    /// after their questions, the programs' first.
+    ///
+    /// - Parameters:
+    ///   - tab: The tab that stays.
+    ///   - foregrounds: What runs in the terminals of the panes, by pane id.
+    package func closeOtherTabs(than tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
         let others = openTabs.filter { $0 !== tab }
-        let ask = askBeforeClosingWorkingAgent
+        let askAgent = askBeforeClosingWorkingAgent
         let busy = others.filter(\.isBusy)
-        for other in others where !other.isBusy || !ask {
+        let running =
+            askBeforeClosingRunningPane
+            ? others.filter { !$0.isBusy }.compactMap { runningPrograms(in: $0, foregrounds: foregrounds) } : []
+        let asked = Set(running.map(\.tabID))
+        for other in others where (!other.isBusy || !askAgent) && !asked.contains(other.id) {
             close(other, answer: other.isBusy ? .keepRunning : .stop)
         }
         activate(tab)
-        if ask, !busy.isEmpty {
-            dialog = .close(CloseRequest(tabIDs: busy.map(\.id)))
+        let agentQuestion = askAgent && !busy.isEmpty ? CloseRequest(tabIDs: busy.map(\.id)) : nil
+        if !running.isEmpty {
+            dialog = .closeTabs(TabCloseRequest(tabs: running, origin: .otherTabs, then: agentQuestion))
+        } else if let agentQuestion {
+            dialog = .close(agentQuestion)
+        }
+    }
+
+    /// Applies the answer of "Close the tab?": closes the tabs and stops their programs, or keeps
+    /// them open; then asks about the busy tabs Close other tabs left for the close dialog.
+    ///
+    /// A tab whose agent started working while the question was open goes to the close dialog too:
+    /// Close answered for its programs, not for the agent.
+    ///
+    /// - Parameters:
+    ///   - close: True for Close, false for Cancel.
+    ///   - dontAskAgain: From now on panes and tabs with programs close without asking.
+    package func answerCloseTabs(close: Bool, dontAskAgain: Bool = false) {
+        guard case .closeTabs(let request) = dialog else { return }
+        guard close else {
+            dialog = request.then.map { .close($0) }
+            return
+        }
+        if dontAskAgain { app?.stopAskingBeforeClosingPane() }
+        let tabs = request.tabs.compactMap { tab(id: $0.tabID) }
+        let askAgent = askBeforeClosingWorkingAgent
+        var next = request.then
+        let nowBusy = askAgent ? tabs.filter(\.isBusy).map(\.id) : []
+        if !nowBusy.isEmpty {
+            var asked = next ?? CloseRequest(tabIDs: [])
+            asked.tabIDs += nowBusy
+            next = asked
+        }
+        // The next question first: closing the tabs below leaves it alone, as it does not name them.
+        dialog = next.map { .close($0) }
+        for tab in tabs where !nowBusy.contains(tab.id) {
+            self.close(tab, answer: tab.isBusy ? .keepRunning : .stop)
         }
     }
 
@@ -369,6 +445,12 @@ extension ProjectStore {
             request.tabIDs.removeAll { $0 == tab.id }
             dialog = request.paneID == nil && !request.tabIDs.isEmpty ? .close(request) : nil
             if dialog == nil { return request.forgetting }
+        case .closeTabs(var request)
+        where request.tabs.contains { $0.tabID == tab.id } || request.then?.tabIDs.contains(tab.id) == true:
+            request.tabs.removeAll { $0.tabID == tab.id }
+            request.then?.tabIDs.removeAll { $0 == tab.id }
+            if request.then?.tabIDs.isEmpty == true { request.then = nil }
+            dialog = request.tabs.isEmpty ? request.then.map { .close($0) } : .closeTabs(request)
         default:
             break
         }

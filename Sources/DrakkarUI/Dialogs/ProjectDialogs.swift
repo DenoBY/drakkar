@@ -4,8 +4,8 @@ import DrakkarState
 
 /// Sizes of the project dialogs from their boards.
 ///
-/// The close dialog of `Main.dc.html` is 640 wide, Close the pane of `AppDialogs.dc.html` 480 and the
-/// first-commit dialog of `NoGit.dc.html` 520.
+/// The close dialog of `Main.dc.html` is 640 wide, Close the pane and Close the tab of
+/// `AppDialogs.dc.html` 480 and the first-commit dialog of `NoGit.dc.html` 520.
 private enum ProjectDialogMetrics {
     static let closeWidth: CGFloat = 640
     static let closePaneWidth: CGFloat = 480
@@ -23,6 +23,13 @@ private enum ProjectDialogMetrics {
     static let nameFont: CGFloat = 13
     static let nameGap: CGFloat = 4
     static let nameHeight: CGFloat = 20
+    /// A tab of Close other tabs: glyph centred in 16 points, name and programs 8 apart, rows 4
+    /// apart; the programs in mono 12.
+    static let tabGlyphColumn: CGFloat = 16
+    static let tabRowGap: CGFloat = 4
+    static let programFont: CGFloat = 12
+    /// Tabs listed by name in Close other tabs; more are counted.
+    static let listedTabs = 6
 }
 
 /// Builds the dialogs a project asks for in ``ProjectStore/dialog``.
@@ -91,7 +98,11 @@ enum ProjectDialogs {
     /// "Close the pane?": a program runs in a shell pane, and closing stops it.
     static func closePane(_ request: PaneCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView {
         let running = TextLabel().wraps()
-        running.attributedStringValue = runningText(request.program)
+        let program = RunningPrograms.parts(
+            names: request.program.map { [$0] } ?? [],
+            unnamed: request.program == nil ? 1 : 0
+        )
+        running.attributedStringValue = runningText(program, count: 1)
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
         let settingsNote = SettingsNote(
             lead: "Turns off",
@@ -121,20 +132,98 @@ enum ProjectDialogs {
         return dialog
     }
 
-    /// `nvim src/main.py is running in it; closing stops it.`, the command in mono.
-    private static func runningText(_ program: String?) -> NSAttributedString {
+    /// "Close the tab?" for × on a tab and Close tab, or "Close 2 tabs with running programs?" for
+    /// Close other tabs: programs run in their shells, and closing stops them.
+    ///
+    /// - Returns: The dialog, or `nil` when none of its tabs is open any more.
+    static func closeTabs(_ request: TabCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
+        let listed = request.tabs.compactMap { programs in project.tab(id: programs.tabID).map { ($0, programs) } }
+        guard let first = listed.first else { return nil }
+        let count = request.tabs.map(\.count).reduce(0, +)
+        let title: String
+        var parts: [NSView]
+        switch request.origin {
+        case .tab:
+            title = "Close the tab?"
+            let running = TextLabel().wraps()
+            running.attributedStringValue = runningText(RunningPrograms.parts(first.1), count: first.1.count)
+            parts = [running]
+        case .otherTabs:
+            let tabs = listed.count
+            title =
+                tabs == 1 && count == 1
+                ? "Close 1 tab with a running program?"
+                : "Close \(tabs) tab\(tabs == 1 ? "" : "s") with running programs?"
+            let lead = TextLabel(
+                count == 1 ? "Closing stops it:" : "Closing stops them:",
+                style: DesignTokens.Text.body,
+                color: Theme.Color.textBody
+            )
+            let shown = listed.prefix(ProjectDialogMetrics.listedTabs).map { tab, programs in
+                TabProgramsLine(glyph: tab.primaryKind, name: project.title(of: tab), programs: programs)
+            }
+            parts = [lead, TabProgramsList(shown)]
+            if listed.count > ProjectDialogMetrics.listedTabs {
+                let more = listed.count - ProjectDialogMetrics.listedTabs
+                parts.append(
+                    TextLabel("and \(more) more", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+                )
+            }
+        }
+        let dontAsk = Checkbox("Don’t ask again", isOn: false)
+        let settingsNote = SettingsNote(
+            lead: "Turns off",
+            link: "Settings › General › Close pane.",
+            tail: "Tabs and panes at the shell prompt never ask.",
+            hooks: hooks
+        )
+        let body = TextDialogBody(parts + [dontAsk, settingsNote], spacing: DesignTokens.Space.s12)
+
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let close = ChromeButton("Close", style: .destructive)
+        close.toolTip =
+            request.origin == .tab
+            ? "Closes the tab and stops what runs in it" : "Closes the tabs and stops what runs in them"
+        let dialog = DialogView(
+            title: title,
+            width: ProjectDialogMetrics.closePaneWidth,
+            body: body,
+            hint: "↵ close · Esc cancel",
+            buttons: [cancel, close]
+        )
+        let confirm: () -> Void = { [weak project, weak dontAsk] in
+            project?.answerCloseTabs(close: true, dontAskAgain: dontAsk?.isOn ?? false)
+        }
+        cancel.onPress = { [weak project] in project?.answerCloseTabs(close: false) }
+        close.onPress = confirm
+        dialog.onCancel = { [weak project] in project?.answerCloseTabs(close: false) }
+        dialog.onDefault = confirm
+        return dialog
+    }
+
+    /// `nvim src/main.py is running in it; closing stops it.`, the commands in mono.
+    ///
+    /// - Parameters:
+    ///   - programs: The phrase naming the programs.
+    ///   - count: How many programs there are, named or not.
+    /// - Returns: The sentence in the dialog's body style.
+    private static func runningText(_ programs: [RunningPrograms.Part], count: Int) -> NSAttributedString {
         let body: [NSAttributedString.Key: Any] = [
             .font: DesignTokens.Text.body.nsFont,
             .foregroundColor: Theme.Color.textBody.nsColor,
         ]
-        guard let program else {
-            return NSAttributedString(string: "A program is running in it; closing stops it.", attributes: body)
+        let command: [NSAttributedString.Key: Any] = [
+            .font: DesignTokens.Text.code.nsFont,
+            .foregroundColor: Theme.Color.textPrimary.nsColor,
+        ]
+        let text = NSMutableAttributedString()
+        for (index, part) in programs.enumerated() {
+            // "a program" opens the sentence.
+            let words =
+                index == 0 && !part.isCommand ? part.text.prefix(1).uppercased() + part.text.dropFirst() : part.text
+            text.append(NSAttributedString(string: words, attributes: part.isCommand ? command : body))
         }
-        let text = NSMutableAttributedString(
-            string: program,
-            attributes: [.font: DesignTokens.Text.code.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
-        )
-        text.append(NSAttributedString(string: " is running in it; closing stops it.", attributes: body))
+        text.append(NSAttributedString(string: RunningPrograms.consequence(count: count), attributes: body))
         return text
     }
 
@@ -211,6 +300,87 @@ private final class StatusLine: FlippedView {
         place(text, x: Dims.dotColumn, height: Dims.lineHeight, width: width)
         let detailX = Dims.dotColumn + width + Dims.detailGap
         place(detail, x: detailX, height: Dims.lineHeight, width: max(0, bounds.width - detailX))
+    }
+}
+
+/// `❯ main  npm run dev` in Close other tabs: the tab and the programs that closing stops.
+private final class TabProgramsLine: FlippedView {
+    private let glyph: TextLabel
+    private let name: TextLabel
+    private let programs = TextLabel()
+
+    init(glyph kind: AgentKind, name: String, programs tabPrograms: TabPrograms) {
+        glyph = TextLabel(
+            kind == .claude ? "✻" : "❯",
+            font: Typography.row,
+            color: kind == .claude ? Theme.Color.accent : Theme.Color.textMuted
+        )
+        glyph.alignment = .center
+        self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
+        super.init(frame: .zero)
+        let mono = DesignTokens.Text.code.resized(to: ProjectDialogMetrics.programFont)
+        let text = NSMutableAttributedString()
+        for part in RunningPrograms.parts(tabPrograms) {
+            let font = part.isCommand ? mono : Typography.row
+            text.append(
+                NSAttributedString(
+                    string: part.text,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
+            )
+        }
+        programs.attributedStringValue = text
+        [glyph, self.name, programs].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var fittingSize: NSSize {
+        NSSize(width: ProjectDialogMetrics.lineWidth, height: ProjectDialogMetrics.lineHeight)
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = ProjectDialogMetrics
+        let height = bounds.height
+        place(glyph, x: 0, height: height, width: Dims.tabGlyphColumn)
+        let nameX = Dims.tabGlyphColumn + DesignTokens.Space.s8
+        let nameWidth = min(name.fittingWidth, max(0, bounds.width - nameX))
+        place(name, x: nameX, height: height, width: nameWidth)
+        let programsX = nameX + nameWidth + DesignTokens.Space.s8
+        place(programs, x: programsX, height: height, width: max(0, bounds.width - programsX))
+    }
+}
+
+/// The tabs of Close other tabs, one line each.
+private final class TabProgramsList: FlippedView, DialogBody {
+    private let lines: [TabProgramsLine]
+
+    init(_ lines: [TabProgramsLine]) {
+        self.lines = lines
+        super.init(frame: .zero)
+        lines.forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let count = CGFloat(lines.count)
+        return ProjectDialogMetrics.lineHeight * count + ProjectDialogMetrics.tabRowGap * max(0, count - 1)
+    }
+
+    override func layout() {
+        super.layout()
+        for (index, line) in lines.enumerated() {
+            let top = CGFloat(index) * (ProjectDialogMetrics.lineHeight + ProjectDialogMetrics.tabRowGap)
+            line.frame = NSRect(x: 0, y: top, width: bounds.width, height: ProjectDialogMetrics.lineHeight)
+        }
     }
 }
 

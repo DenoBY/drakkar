@@ -11,7 +11,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
 /// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
-/// on real shells, see `closeLivePanes`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
+/// on real shells, see `closeLivePanes`), closetab, closetab-two, closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
 /// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
@@ -239,6 +239,10 @@ final class WindowHarness {
             project.requestCloseFocusedPane(.program(pid: 1))
             return
         }
+        if state.hasPrefix("closetab") || state == "closeothers" {
+            askToCloseTabs(project)
+            return
+        }
         let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
         if let controller = anyController, let window = controller.window,
             await movePane(state, project: project, controller: controller, window: window)
@@ -251,6 +255,39 @@ final class WindowHarness {
         }
         if openMenu(state, project: project, controller: controller, window: window) { return }
         await runFlow(state, project: project, controller: controller, window: window)
+    }
+
+    /// The questions of × on a tab with programs: closetab (a shell running `npm run dev`),
+    /// closetab-two (a split tab running `npm run dev` and `vim notes.md`) and closeothers (Close other
+    /// tabs from fix-reattach: the main checkout's shell runs `npm run dev`, docs-update's `vim notes.md`).
+    private func askToCloseTabs(_ project: ProjectStore) {
+        switch state {
+        case "closetab":
+            let tab = project.newTab(.shell)
+            guard let pane = tab.focusedPane else { return }
+            project.requestClose(tab, foregrounds: [pane.id: .program(pid: DemoCommandLines.npm)])
+        case "closetab-two":
+            let tab = project.newTab(.shell)
+            guard let left = tab.focusedPane, let right = project.split(.sideBySide, kind: .shell, in: tab) else {
+                return
+            }
+            let foregrounds: [UUID: PaneForeground] = [
+                left.id: .program(pid: DemoCommandLines.npm), right.id: .program(pid: DemoCommandLines.vim),
+            ]
+            project.requestClose(tab, foregrounds: foregrounds)
+        default:
+            let tab = { (name: String) in
+                project.workspaces.first { $0.folderName == name }.flatMap(project.tab(for:))
+            }
+            guard let fix = tab("fix-reattach"), let docs = tab("docs-update"),
+                let shell = project.newTab(.shell).focusedPane,
+                let vim = project.split(.sideBySide, kind: .shell, in: docs)
+            else { return }
+            let foregrounds: [UUID: PaneForeground] = [
+                shell.id: .program(pid: DemoCommandLines.npm), vim.id: .program(pid: DemoCommandLines.vim),
+            ]
+            project.closeOtherTabs(than: fix, foregrounds: foregrounds)
+        }
     }
 
     /// The main checkout's claude tab dragged most of the way over a shell tab, which slid aside.
@@ -1141,8 +1178,14 @@ private struct DemoWatcher: FileWatcher {
     }
 }
 
-/// Every demo process runs `npm run dev`, as on the board of Close the pane?.
+/// Demo processes run `npm run dev`, as on the board of Close the pane?; ``vim`` runs `vim notes.md`,
+/// the second program of Close the tab?.
 nonisolated private struct DemoCommandLines: ProcessCommandLines {
-    func arguments(of pid: Int32) -> [String]? { ["/usr/local/bin/npm", "run", "dev"] }
+    static let npm: Int32 = 1
+    static let vim: Int32 = 2
+
+    func arguments(of pid: Int32) -> [String]? {
+        pid == Self.vim ? ["/usr/bin/vim", "notes.md"] : ["/usr/local/bin/npm", "run", "dev"]
+    }
     func isSessionShell(_ pid: Int32) -> Bool { false }
 }

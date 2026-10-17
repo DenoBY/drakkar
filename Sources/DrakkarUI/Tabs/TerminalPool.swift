@@ -90,9 +90,22 @@ package final class TerminalPool {
 
     /// Returns what runs in the terminal of the focused pane, for ⌘W to ask before it stops a program.
     package func foregroundOfFocusedPane(in project: ProjectStore) -> PaneForeground {
-        guard let pane = project.activeTab?.focusedPane, let view = existingTerminal(for: pane.id),
-            view.needsConfirmQuit
-        else { return .prompt }
+        guard let pane = project.activeTab?.focusedPane else { return .prompt }
+        return foreground(of: pane.id)
+    }
+
+    /// Returns what runs in the terminals of the panes of `tabs`, for × and Close tab to ask before
+    /// they stop programs.
+    package func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground] {
+        var foregrounds: [UUID: PaneForeground] = [:]
+        for pane in tabs.flatMap(\.orderedPanes) {
+            foregrounds[pane.id] = foreground(of: pane.id)
+        }
+        return foregrounds
+    }
+
+    private func foreground(of paneID: UUID) -> PaneForeground {
+        guard let view = existingTerminal(for: paneID), view.needsConfirmQuit else { return .prompt }
         return .program(pid: view.foregroundProcessID)
     }
 

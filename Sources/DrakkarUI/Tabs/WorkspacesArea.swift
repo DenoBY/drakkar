@@ -25,7 +25,7 @@ package final class WorkspacesArea: FlippedView {
         self.project = project
         self.pool = pool
         self.hooks = hooks
-        strip = TabStripView(project: project, hooks: hooks)
+        strip = TabStripView(project: project, pool: pool, hooks: hooks)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor

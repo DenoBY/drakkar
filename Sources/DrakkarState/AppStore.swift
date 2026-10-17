@@ -481,8 +481,9 @@ package final class AppStore {
         Task { await saveSettings(updated) }
     }
 
-    /// ⌘W closes a pane with a running program without asking from now on ("Don't ask again" in
-    /// Close the pane?).
+    /// Stops asking before panes and tabs with a running program close.
+    ///
+    /// "Don't ask again" in Close the pane? and Close the tab?.
     func stopAskingBeforeClosingPane() {
         var updated = settings
         updated.askBeforeClosingRunningPane = false

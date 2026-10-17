@@ -10,7 +10,8 @@ package struct Settings: Sendable, Hashable, Codable {
     // General
     package var onStart: StartBehavior = .reopen
     package var askBeforeQuitWhileWorking = true
-    /// ⌘W on a shell pane asks first while a program runs in front of the shell (Close pane).
+    /// ⌘W on a shell pane, × on a tab, Close tab and Close other tabs ask first while a program runs
+    /// in front of a shell (Close pane).
     package var askBeforeClosingRunningPane = true
     /// Closing a tab whose agent works or waits asks first, as does ⌘W on such an agent in a split
     /// (Close tab).
