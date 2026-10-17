@@ -56,35 +56,29 @@ extension CLIGitClient {
                 operation.terminalPaths.append(entry.path)
             }
         }
-        if operation.isMerge {
-            // Off the caller's path, once per stop: the refresh that found the stop does not wait for it.
-            let client = self
-            let key = operation.stopKey
-            operationCache.startSnapshot(of: repository, key: key) {
-                await client.mergeSnapshot(key: key, incoming: stopped.incoming, in: repository)
-            }
+        // Off the caller's path, once per stop: the refresh that found the stop does not wait for it.
+        let client = self
+        let stop = operation
+        operationCache.startSnapshot(of: repository, key: stop.stopKey) {
+            await client.stopSnapshot(of: stop, in: repository)
         }
         return operation
     }
 
     package func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
         let unmerged = Set(operation.unmergedPaths)
-        let staged = try await changedFromHead(staged: true, in: repository)
-        guard operation.isMerge else {
-            // A rebase starts from a clean tree, and `rebase --abort` resets it hard: every change from HEAD
-            // but the replayed commit's and the conflicts' was made since the stop.
-            let onDisk = try await changedFromHead(staged: false, in: repository)
-            let replayed = try await replayedFiles(in: repository)
-            return staged.union(onDisk).subtracting(unmerged).subtracting(replayed).sorted()
-        }
-        // `merge --abort` keeps unstaged edits of files the merge left alone; it loses what is staged beyond
-        // the merge's own, and later edits of the files the merge brought.
-        let brought = try await broughtFiles(of: operation, in: repository)
-        var lost = staged.subtracting(unmerged).subtracting(brought)
+        var changed = try await changedFromHead(staged: true, in: repository)
+        // A rebase starts from a clean tree, and `rebase --abort` resets it hard: every change from HEAD
+        // counts. `merge --abort` keeps unstaged edits of files the merge left alone: only staged ones count.
+        if !operation.isMerge { changed.formUnion(try await changedFromHead(staged: false, in: repository)) }
+        // The stop's own files hold what the merge brought or what the replayed commit changes: only their
+        // edits after the snapshot are lost with the stop.
+        let own = try await stopFiles(of: operation, in: repository)
+        var lost = changed.subtracting(unmerged).subtracting(own)
         if let before = await operationCache.snapshot(of: repository, key: operation.stopKey) {
-            let now = try await snapshot(of: brought, in: repository)
+            let now = try await snapshot(of: own, in: repository)
             lost.formUnion(
-                brought.subtracting(unmerged).filter {
+                own.subtracting(unmerged).filter {
                     before.index[$0] != now.index[$0] || before.workTree[$0] != now.workTree[$0]
                 }
             )
@@ -98,37 +92,46 @@ extension CLIGitClient {
         return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
     }
 
-    /// The files of the commit a rebase is replaying (`REBASE_HEAD`); none when it is not there.
+    /// The files of the stop itself, read once per stop: what a merge brings, or what the commit a rebase
+    /// replays changes.
+    private func stopFiles(of operation: GitOperation, in repository: URL) async throws -> Set<String> {
+        let key = operation.stopKey
+        if let known = operationCache.stopFiles(of: repository, key: key) { return known }
+        let paths =
+            operation.isMerge
+            ? try await broughtFiles(incoming: operation.incomingCommit, in: repository)
+            : try await replayedFiles(in: repository)
+        operationCache.setStopFiles(paths, of: repository, key: key)
+        return paths
+    }
+
+    /// The files of the commit a rebase is replaying; none at a step that replays no commit (`exec`, `break`).
+    ///
+    /// git writes `REBASE_HEAD` at every stop on a commit, conflicted or not (`edit`, a failed `reword`, a
+    /// pick that untracked files block), and deletes it before each step: during a rebase it never names an
+    /// earlier step's commit. Only `rebase --quit` leaves one behind, and no rebase is in progress then.
     private func replayedFiles(in repository: URL) async throws -> Set<String> {
         guard let replayed = try await revision("REBASE_HEAD", in: repository) else { return [] }
         let arguments = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", replayed]
         return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
     }
 
-    /// The files a stopped merge brings: changed from the merge base to `MERGE_HEAD`; read once per stop.
-    private func broughtFiles(of operation: GitOperation, in repository: URL) async throws -> Set<String> {
-        try await broughtFiles(key: operation.stopKey, incoming: operation.incomingCommit, in: repository)
-    }
-
-    private func broughtFiles(key: String, incoming: String, in repository: URL) async throws -> Set<String> {
-        if let known = operationCache.brought(of: repository, key: key) { return known }
+    /// The files a stopped merge brings: changed from the merge base to `incoming` (`MERGE_HEAD`).
+    private func broughtFiles(incoming: String, in repository: URL) async throws -> Set<String> {
         guard let base = try await mergeBase("HEAD", incoming, in: repository) else { return [] }
         let printed = try await git(
             ["diff", "--name-only", "-z", "--no-renames", base, incoming, "--"],
             in: repository
         )
-        let paths = Set(GitParser.pathList(printed.stdoutText))
-        operationCache.setBrought(paths, of: repository, key: key)
-        return paths
+        return Set(GitParser.pathList(printed.stdoutText))
     }
 
-    /// The files a merge brought as they are when Drakkar first reads its stop; `nil` when that failed.
-    private func mergeSnapshot(key: String, incoming: String, in repository: URL) async -> OperationCache.Snapshot? {
+    /// The stop's own files as they are when Drakkar first reads the stop; `nil` when that failed.
+    private func stopSnapshot(of operation: GitOperation, in repository: URL) async -> OperationCache.Snapshot? {
         do {
-            let brought = try await broughtFiles(key: key, incoming: incoming, in: repository)
-            return try await snapshot(of: brought, in: repository)
+            return try await snapshot(of: try await stopFiles(of: operation, in: repository), in: repository)
         } catch {
-            // Without it Abort names only the staged changes since the stop.
+            // Without it Abort names only the changes beyond the stop's own files.
             Self.log.error("Snapshot of a stop failed: \(String(describing: error), privacy: .private)")
             return nil
         }

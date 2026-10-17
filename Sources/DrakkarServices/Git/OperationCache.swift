@@ -11,8 +11,9 @@ final class OperationCache: Sendable {
         var value: Value
     }
 
-    /// The files a stopped merge brought, as the index and the work tree had them when Drakkar first read
-    /// the stop: a later edit of one of them is lost by an abort, an earlier one is the merge's.
+    /// The files of a stop (what a merge brought, what the commit a rebase replays changes) as the index and
+    /// the work tree had them when Drakkar first read the stop: a later edit of one of them is lost by an
+    /// abort, an earlier one is the stop's.
     struct Snapshot: Sendable {
         /// Mode, object and stage of each index entry, by path; several stages joined.
         var index: [String: String]
@@ -26,9 +27,9 @@ final class OperationCache: Sendable {
     private let incomingNames = Mutex<[String: Keyed<String>]>([:])
     /// The `merge` attribute of the unmerged paths, by stop and paths.
     private let attributes = Mutex<[String: Keyed<[String: String]>]>([:])
-    /// The files a merge brings, by stop.
-    private let brought = Mutex<[String: Keyed<Set<String>>]>([:])
-    /// The snapshot of a merge's files, taken once per stop in its own task.
+    /// The files of a stop itself, by stop: what a merge brings, or what the commit a rebase replays changes.
+    private let stopFiles = Mutex<[String: Keyed<Set<String>>]>([:])
+    /// The snapshot of a stop's files, taken once per stop in its own task.
     private let snapshots = Mutex<[String: Keyed<Task<Snapshot?, Never>>]>([:])
 
     private static func slot(_ repository: URL) -> String {
@@ -68,12 +69,12 @@ final class OperationCache: Sendable {
         attributes.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: values) }
     }
 
-    func brought(of repository: URL, key: String) -> Set<String>? {
-        Self.value(brought, repository, key)
+    func stopFiles(of repository: URL, key: String) -> Set<String>? {
+        Self.value(stopFiles, repository, key)
     }
 
-    func setBrought(_ paths: Set<String>, of repository: URL, key: String) {
-        brought.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: paths) }
+    func setStopFiles(_ paths: Set<String>, of repository: URL, key: String) {
+        stopFiles.withLock { $0[Self.slot(repository)] = Keyed(key: key, value: paths) }
     }
 
     /// Starts the snapshot of a stop with `take` unless one was started for it already.
