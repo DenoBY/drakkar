@@ -40,9 +40,18 @@ package protocol HookServer: Sendable {
     var events: AsyncStream<HookEvent> { get }
 
     /// Yields each time the listener failed and its port could not be had back: agents no longer
-    /// reach Drakkar until ``start()`` binds a new port and the hook settings are written again.
-    /// One consumer.
+    /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
+    /// again. One consumer.
     var outages: AsyncStream<Void> { get }
+
+    /// Starts listening on a new port with a new token, after an outage (Restart listening).
+    ///
+    /// The old port may be held by another process by now, and the agents started before keep
+    /// sending it the old token: from here on that token is refused.
+    ///
+    /// - Returns: The URL and token to write into the hook settings again.
+    /// - Throws: `HookServerError.listenFailed`.
+    func listenAgain() async throws(HookServerError) -> HookEndpoint
 
     /// Starts listening, or returns the endpoint when already listening.
     ///
@@ -76,6 +85,11 @@ package protocol HookServer: Sendable {
 extension HookServer {
     /// A server that never loses its listener, such as a fake in a harness.
     package var outages: AsyncStream<Void> { AsyncStream { _ in } }
+
+    /// A server that never loses its listener listens where it did.
+    package func listenAgain() async throws(HookServerError) -> HookEndpoint {
+        try await start()
+    }
 }
 
 /// Why the hook server is not running.
@@ -105,7 +119,8 @@ package actor LocalHookServer: HookServer {
     private let continuation: AsyncStream<HookEvent>.Continuation
     package nonisolated let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
-    private let token: String
+    /// Replaced by ``listenAgain()``; a listener checks the token it was bound with.
+    private var token: String
     private let slots: ConnectionSlots
     private let flowSlots: ConnectionSlots
     private let contexts = SessionContextSource()
@@ -166,7 +181,8 @@ package actor LocalHookServer: HookServer {
         if let endpoint {
             return endpoint
         }
-        let (listener, port) = try await listen(on: .any)
+        let token = self.token
+        let (listener, port) = try await listen(on: .any, token: token)
         // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
         if stopped || endpoint != nil {
             listener.cancel()
@@ -187,8 +203,18 @@ package actor LocalHookServer: HookServer {
         return endpoint
     }
 
-    /// Binds a listener to `port` on 127.0.0.1 that serves requests, and returns it with its port once ready.
-    private func listen(on port: NWEndpoint.Port) async throws(HookServerError) -> (NWListener, UInt16) {
+    package func listenAgain() async throws(HookServerError) -> HookEndpoint {
+        guard !stopped else { throw .listenFailed(reason: "stopped") }
+        listener?.cancel()
+        listener = nil
+        endpoint = nil
+        token = Self.makeToken()
+        return try await start()
+    }
+
+    /// Binds a listener to `port` on 127.0.0.1 that serves requests carrying `token`, and returns it
+    /// with its port once ready.
+    private func listen(on port: NWEndpoint.Port, token: String) async throws(HookServerError) -> (NWListener, UInt16) {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
         parameters.allowLocalEndpointReuse = true
@@ -274,7 +300,7 @@ package actor LocalHookServer: HookServer {
                 try? await Task.sleep(for: delay)
                 // Re-check after await: stop() may have run, or this endpoint be gone.
                 guard !stopped, self.listener == nil, self.endpoint == endpoint else { return }
-                guard let again = try? await listen(on: port).0 else { continue }
+                guard let again = try? await listen(on: port, token: endpoint.token).0 else { continue }
                 guard !stopped, self.listener == nil, self.endpoint == endpoint else {
                     again.cancel()
                     return

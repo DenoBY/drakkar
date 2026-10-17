@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The hook server notice of a window (`Errors.dc.html`, "Drakkar потерял связь с claude"): the red
-/// "lost touch" one stays until Restart listening or ×; "Listening again" fades like any notice.
+/// "lost touch" one stays until Restart listening or ×, the yellow "Listening again" until ×.
 @MainActor
 final class HookNoticeStack {
     private weak var window: NSWindow?
@@ -22,13 +22,8 @@ final class HookNoticeStack {
         shown = nil
         guard let notice, let window else { return }
         let view = makeView(notice)
-        switch notice.kind {
-        case .lost:
-            view.show(in: window, lifetime: Metrics.untilClosedLifetime)
-        case .listeningAgain:
-            view.pausesOnHover = true
-            view.show(in: window, width: ReviewMetrics.wideNotice)
-        }
+        let width = notice.kind == .lost ? Metrics.noticeWidth : ReviewMetrics.wideNotice
+        view.show(in: window, width: width, lifetime: Metrics.untilClosedLifetime)
         shown = (notice.id, view)
     }
 

@@ -3,10 +3,13 @@ import DrakkarServices
 import Foundation
 
 /// A notice about the hook server, in one window (`Errors.dc.html`, "Drakkar потерял связь с claude").
+///
+/// Both kinds stay until they are closed.
 package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         /// The server stopped listening and could not get its port back: no statuses, no flow
-        /// checks. It stays until Restart listening or ×.
+        /// checks. It stays until Restart listening or ×, and comes back when a claude starts
+        /// while the server is still down.
         case lost
         /// Restart listening went through while agents started before it still run with the old
         /// address.
@@ -34,33 +37,50 @@ extension AppStore {
     }
 
     private func hookServerLost() {
+        isHookServerDown = true
         hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
     }
 
-    /// Restart listening: the hook server takes a new port, the hook files and the flow plugins are
-    /// written for it, and agents started from now on reach it.
+    /// Shows "Drakkar lost touch with claude" again, closed with × earlier, as a claude starts while
+    /// the hook server is still down: that claude reports nothing until Restart listening.
+    func remindOfLostHookServer() {
+        guard isHookServerDown, hookNotice?.kind != .lost else { return }
+        hookNotice = HookServerNotice(kind: .lost, windowID: hookNoticeWindow())
+    }
+
+    /// Restart listening: the hook server takes a new port and a new token, the hook files and the
+    /// flow plugins are written for it, and agents started from now on reach it.
     ///
     /// Agents that already run keep the old address; when there are any, a notice says to restart
-    /// them. When the server cannot listen at all, the notice that it is lost comes back.
+    /// them. When the server cannot listen at all, the notice that it is lost comes back and new
+    /// agents start with the launcher they had, without statuses, as before the restart.
     package func restartListening() async {
         hookNotice = nil
+        // An outage during the restart sets it again; no reminder while the restart runs.
+        isHookServerDown = false
         let startedEarlier = projects.contains { project in
             project.tabs.contains { tab in
                 tab.orderedPanes.contains { $0.kind == .claude && $0.exit == nil && $0.command != nil }
             }
         }
-        let rebuilt = Task { [services, flows] in await Self.makeLauncher(services, flows: flows) }
+        let previous = launcher
+        let attempt = Task { [services, flows] in
+            await Self.makeLauncher(services, flows: flows, listeningAgain: true)
+        }
+        let rebuilt = Task { () -> ClaudeLauncher? in
+            if let made = await attempt.value { return made }
+            return await previous?.value
+        }
         launcher = rebuilt
-        let started = await rebuilt.value
+        let made = await attempt.value
         // Re-check after await: an outage or another restart may have come meanwhile.
-        guard launcher == rebuilt, hookNotice == nil else { return }
-        guard started != nil else {
+        guard launcher == rebuilt, !isHookServerDown else { return }
+        guard made != nil else {
             hookServerLost()
             return
         }
-        if startedEarlier {
-            hookNotice = HookServerNotice(kind: .listeningAgain, windowID: hookNoticeWindow())
-        }
+        guard startedEarlier else { return }
+        hookNotice = HookServerNotice(kind: .listeningAgain, windowID: hookNoticeWindow())
     }
 
     /// Removes the hook server notice `id`: closed with ×, faded, or acted on.

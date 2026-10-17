@@ -442,9 +442,12 @@ final class FakeEntryDropper: Sendable {
 
 final class FakeLocator: ClaudeLocator, Sendable {
     let missing = Mutex(false)
+    /// Runs before each answer, so a test can hold a start of claude in the middle.
+    let pause = Mutex<(@Sendable () async -> Void)?>(nil)
 
     func locate(configuredPath: String?) async -> ClaudeLocation {
-        missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
+        if let pause = pause.withLock({ $0 }) { await pause() }
+        return missing.withLock { $0 } ? .notFound(configuredPath: nil) : .found(URL(filePath: "/bin/claude"))
     }
 
     func forget() async {}
