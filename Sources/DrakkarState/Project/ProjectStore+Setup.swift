@@ -126,6 +126,9 @@ extension ProjectStore {
             failSetup(code: result.status, output: output, in: path, agent: agent, agentRuns: agentRuns)
         case .couldNotStart(let reason):
             failSetup(code: nil, output: reason, in: path, agent: agent, agentRuns: agentRuns)
+        case .keptChanges(let file):
+            let output = "\(file) was changed in this workspace and is not committed; setup does not run over it."
+            failSetup(code: nil, output: output, in: path, agent: agent, agentRuns: agentRuns)
         case .finished, .cancelled, nil:
             setSetupStatus(nil, at: path)
             guard !agentRuns else { return }

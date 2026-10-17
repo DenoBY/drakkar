@@ -22,9 +22,19 @@ package enum DrakkarFolder {
         return result
     }
 
+    /// Where a teardown moves a workspace's own `.drakkar/` before the approved copy takes its place;
+    /// `-2`, `-3`… follow when it is taken.
+    static let keptName = ".drakkar.kept"
+
     /// Returns true for the folder or a path inside it, relative to the repository root as git prints it.
     static func contains(_ path: String) -> Bool {
         path == name || path.hasPrefix(name + "/")
+    }
+
+    /// Returns true for a path inside a folder a teardown moved aside, as git prints it.
+    static func isSetAside(_ path: String) -> Bool {
+        guard let first = path.split(separator: "/").first else { return false }
+        return first == keptName || first.hasPrefix(keptName + "-")
     }
 
     /// Why commands with these fingerprints must not run, `nil` when every file was read.

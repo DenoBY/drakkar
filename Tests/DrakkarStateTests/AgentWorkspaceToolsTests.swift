@@ -152,6 +152,20 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.children(of: fixture.parent).count == 1)
     }
 
+    @Test("base main with no branch main starts from the main folder's branch, as before @main")
+    func plainMainMeansMainFolder() async throws {
+        let fixture = try await parentOnDisk()
+        try await fixture.disk.git("branch", "-m", "main", "trunk", in: fixture.disk.repo())
+        await fixture.project.refreshGit()
+        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature", "base": "main"]
+        let result = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
+        #expect(!result.isError, "\(result.text)")
+        await created(fixture)
+        let child = try #require(fixture.project.children(of: fixture.parent).first)
+        #expect(try await fixture.disk.git("merge-base", "--is-ancestor", "trunk", "HEAD", in: child.path) == "")
+        #expect(fixture.disk.exists(child.path.appending(path: "redirect.txt")) == false)
+    }
+
     @Test("The same create_workspaces after its child was removed says removed, not created")
     func repeatedCallAfterRemoval() async throws {
         let fixture = try await parentOnDisk()

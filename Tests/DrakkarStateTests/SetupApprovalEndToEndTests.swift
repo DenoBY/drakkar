@@ -226,7 +226,7 @@ struct SetupApprovalEndToEndTests {
         #expect(project.setupStatus(at: workspace.path) == nil)
     }
 
-    @Test("Delete never runs a teardown script the workspace's agent rewrote, nor erases the rewrite for it")
+    @Test("Delete runs the approved teardown script, not one the workspace's agent rewrote, and keeps the rewrite")
     func teardownRunsApprovedScript() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
@@ -249,15 +249,14 @@ struct SetupApprovalEndToEndTests {
         choice.confirmedBusy = true
         await review.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
-        #expect(!FileManager.default.fileExists(atPath: mark))
-        guard case .deleted(_, let detail, true, let undo?) = review.notice else {
-            Issue.record("expected a failed teardown with Undo, got \(String(describing: review.notice))")
+        #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
+        guard case .deleted(_, _, false, let undo?) = review.notice else {
+            Issue.record("expected the deletion with Undo, got \(String(describing: review.notice))")
             return
         }
-        #expect(detail.contains(".drakkar/teardown.sh"))
-        // The rewrite went to the trash with the folder: Undo brings it back as it was.
+        // The rewrite was moved aside and went to the trash with the folder: Undo brings it back.
         await review.undoDelete(undo)
-        #expect(read(".drakkar/teardown.sh", in: workspace.path) == "echo agent > '\(mark)'\n")
+        #expect(read(".drakkar.kept/teardown.sh", in: workspace.path) == "echo agent > '\(mark)'\n")
     }
 
     @Test("A file in .drakkar/ Drakkar cannot read stops the setup instead of being approved unseen")

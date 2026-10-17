@@ -27,7 +27,10 @@ extension AgentWorkspaceBroker {
         case .failure(let error): return .error(error.message)
         }
         let project = info.project
-        let requests = tasks.map(Self.request(from:))
+        var requests: [ChildWorkspaceRequest] = []
+        for task in tasks {
+            requests.append(await Self.resolvingMain(Self.request(from: task), in: project))
+        }
         let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: requests)
         forgetOldCreationCalls()
         let call: CreationCall
@@ -87,6 +90,29 @@ extension AgentWorkspaceBroker {
         )
     }
 
+    /// Returns the request with a base that means the main folder read as `@main`.
+    ///
+    /// The main folder's branch by name is `@main`, so each half of a linked parent starts from its own
+    /// main folder rather than one half from a branch the other may not have. A plain `main` is `@main`
+    /// too while no branch `main` exists, as before `@main` was a keyword.
+    private static func resolvingMain(_ request: ChildWorkspaceRequest, in project: ProjectStore) async
+        -> ChildWorkspaceRequest
+    {
+        guard case .ref(let ref) = request.base else { return request }
+        var resolved = request
+        if ref == project.main.branch {
+            resolved.base = .main
+        } else if ref == "main" {
+            do {
+                if try await !project.services.git.branchExists(ref, in: project.project.root) { resolved.base = .main }
+            } catch {
+                // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
+                return request
+            }
+        }
+        return resolved
+    }
+
     /// One task's object: `{workspace, name, branch, path, status, project?, linked?}`, or
     /// `{status: failed, error}`.
     private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
@@ -113,15 +139,22 @@ extension AgentWorkspaceBroker {
         case .finished(.failure(let failure)):
             return ["status": "failed", "error": .string(failure.message)]
         case .finished(.success(let child)):
-            let store = app?.projects.first { $0.workspaces.contains { $0 === child.workspace } }
+            // By path: a refresh may list the child with a new model.
+            let key = PathKey.normalized(child.workspace.path)
+            let listed = app?.projects.lazy.compactMap { store in
+                store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
+            }.first
+            let store = listed?.store
             var object: [String: LSPAny] = [
-                "workspace": .string(store.map { id(of: child.workspace, in: $0) } ?? child.workspace.folderName),
+                "workspace": .string(listed.map { id(of: $0.workspace, in: $0.store) } ?? child.workspace.folderName),
                 "name": .string(child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),
                 // A repeated call may come after the user deleted it, or Drakkar removed it as merged.
                 "status": .string(
-                    store.map { Self.status(of: child.workspace, stage: $0.agentStage(of: child.workspace), in: $0) }
+                    listed.map {
+                        Self.status(of: $0.workspace, stage: $0.store.agentStage(of: $0.workspace), in: $0.store)
+                    }
                         ?? "removed"
                 ),
             ]

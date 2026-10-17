@@ -159,6 +159,9 @@ package enum SetupOutcome: Sendable, Hashable {
     case cancelled
     /// The shell could not be started.
     case couldNotStart(reason: String)
+    /// A file of the workspace's `.drakkar/` was changed there and is not committed: the command would
+    /// need the main checkout's over it, so it did not run and the file stays.
+    case keptChanges(path: String)
     /// The command comes from the repository's `.drakkar/workspace.json` and the user has not
     /// approved it; it did not run.
     ///

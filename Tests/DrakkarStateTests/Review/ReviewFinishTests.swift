@@ -44,7 +44,7 @@ struct ReviewFinishTests {
         opened.harness.git.state.withLock { state in
             state.plans.flatMap { steps in
                 steps.compactMap { step -> String? in
-                    if case .remove(let url, _) = step { url.lastPathComponent } else { nil }
+                    if case .remove(let url, _, _) = step { url.lastPathComponent } else { nil }
                 }
             }
         }
@@ -70,7 +70,7 @@ struct ReviewFinishTests {
         await opened.review.runDelete(choice: confirmed)
         #expect(removedFolders(opened) == ["agent-1", "fix"])
         let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
-        #expect(steps.contains(.remove(facts.children[0].path, force: .dirty)))
+        #expect(steps.contains(.remove(facts.children[0].path, force: .dirty, confirmed: ["wip.py"])))
         #expect(steps.contains(.deleteBranch("worktree-fix", force: false)))
         #expect(opened.project.workspaces.isEmpty)
     }

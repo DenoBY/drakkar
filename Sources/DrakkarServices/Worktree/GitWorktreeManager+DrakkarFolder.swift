@@ -2,50 +2,70 @@ import DrakkarCore
 import Foundation
 import os
 
+/// What a command needs of a workspace's `.drakkar/` before it runs.
+enum DrakkarFolderUse {
+    /// Setup: a change made there stays, and the command does not run.
+    case setup
+    /// Teardown before the folder goes: a change made there is moved aside into `.drakkar.kept/`, which
+    /// goes to the trash with the folder, and the approved scripts run.
+    case teardown
+}
+
+/// Where a setup or teardown command runs.
+struct CommandPlace {
+    let workspace: URL
+    /// Root of the main checkout, whose `.drakkar/` the command runs with.
+    let project: URL
+    let use: DrakkarFolderUse
+}
+
+/// How making a workspace's `.drakkar/` the main checkout's went.
+enum DrakkarFolderCopy: Equatable {
+    case done
+    /// The file was changed in the workspace and stays where it is: nothing was copied.
+    case kept(path: String)
+    /// These files could not be copied.
+    case failed([FailedCopy])
+}
+
 extension GitWorktreeManager {
     private static let folderLog = Logger(subsystem: "dev.drakkar", category: "worktree")
     /// What Drakkar last copied into a workspace's `.drakkar/`, in its gitdir: SHA-256 by path.
     static let copiedFolderFile = "drakkar-folder.json"
 
-    /// Makes a workspace's `.drakkar/` the main checkout's, unless that would erase work done there.
+    /// Makes a workspace's `.drakkar/` the main checkout's, so the commands run the scripts it has.
     ///
-    /// The folder is replaced only when it holds what Drakkar copied there last time, or when git
-    /// tracks it and sees no change in it. Anything else, such as the agent's uncommitted edit to a
-    /// script or its edit to a `.drakkar/` kept out of git, stays as it is, and the command that
-    /// needed the copy does not run.
-    ///
-    /// - Returns: The files that could not be copied, or the first file that was kept.
-    func mirrorDrakkarFolder(from project: URL, to workspace: URL) async -> [FailedCopy] {
+    /// A file there is replaced only when it is what Drakkar copied last time, or when git tracks it and
+    /// it has no change. Anything else, an untracked or ignored file included, is someone's work: setup
+    /// leaves it and does not run, teardown moves the folder aside first.
+    func copyDrakkarFolder(from project: URL, to workspace: URL, for use: DrakkarFolderUse) async
+        -> DrakkarFolderCopy
+    {
         let wanted = DrakkarFolder.contents(in: project)
         let current = DrakkarFolder.contents(in: workspace)
-        guard !wanted.isEmpty, current != wanted else { return [] }
+        guard !wanted.isEmpty, current != wanted else { return .done }
         let record: URL
+        let unsaved: String?
         do {
             record = try await git.gitPath(Self.copiedFolderFile, in: workspace)
-            let copied = Self.readCopied(at: record)
-            if !current.isEmpty, current != copied,
-                let kept = try await keptFile(current, copied: copied, in: workspace)
-            {
-                return [
-                    FailedCopy(path: kept, reason: "changed in this workspace and not committed; Drakkar keeps it")
-                ]
-            }
+            unsaved = try await unsavedFile(current, wanted: wanted, copied: Self.readCopied(at: record), in: workspace)
         } catch {
-            return [FailedCopy(path: DrakkarFolder.name, reason: Self.reason(error))]
+            return .failed([FailedCopy(path: DrakkarFolder.name, reason: Self.reason(error))])
         }
         // Re-check after await: what git was asked about must be what the copy replaces.
-        guard DrakkarFolder.contents(in: workspace) == current else {
-            return [FailedCopy(path: DrakkarFolder.name, reason: "changed in this workspace meanwhile")]
+        guard DrakkarFolder.contents(in: workspace) == current else { return .kept(path: DrakkarFolder.name) }
+        if let unsaved {
+            guard use == .teardown, Self.setAside(in: workspace) else { return .kept(path: unsaved) }
         }
         let failures = await DrakkarFolder.mirror(from: project, to: workspace)
-        guard failures.isEmpty else { return failures }
+        guard failures.isEmpty else { return .failed(failures) }
         do {
             try JSONEncoder().encode(DrakkarFolder.contents(in: workspace)).write(to: record, options: .atomic)
         } catch {
-            // Without the note the next copy goes by git alone, as it did before there was one.
+            // Without the note the next copy finds the files untracked and leaves them.
             Self.folderLog.error("Noting the copied .drakkar failed: \(String(describing: error), privacy: .private)")
         }
-        return []
+        return .done
     }
 
     /// Returns true when the workspace's `.drakkar/` is exactly what Drakkar last copied there: its
@@ -57,23 +77,51 @@ extension GitWorktreeManager {
         return DrakkarFolder.contents(in: workspace) == copied
     }
 
-    /// The first file of `current` that a copy would erase for good, `nil` when there is none.
+    /// The first file of `current` a copy would erase for good, `nil` when there is none.
     ///
-    /// A folder git does not see, because `info/exclude` keeps it out ("Kept local"), is only safe
-    /// while it is what Drakkar copied; before Drakkar noted a copy, it goes by git, as before.
-    private func keptFile(_ current: [String: String], copied: [String: String]?, in workspace: URL) async throws
-        -> String?
-    {
-        // Named by what differs from Drakkar's copy: the files it copied are changes in git's eyes too.
-        let edited = copied.flatMap { copied in current.keys.sorted().first { copied[$0] != current[$0] } }
-        if copied != nil,
-            await WorkspaceFiles.isExcluded(excludeFile: try await git.gitPath("info/exclude", in: workspace))
-        {
-            return edited ?? DrakkarFolder.name
+    /// Git's status alone misses a `.drakkar/` that `.gitignore`, `info/exclude` or `core.excludesFile`
+    /// keeps out, so a file is safe only when HEAD has it too.
+    private func unsavedFile(
+        _ current: [String: String],
+        wanted: [String: String],
+        copied: [String: String]?,
+        in workspace: URL
+    ) async throws -> String? {
+        let replaced = current.keys.sorted().filter { path in
+            current[path] == DrakkarFolder.unreadable
+                || (wanted[path] != current[path] && copied?[path] != current[path])
         }
-        let changed = try await git.status(in: workspace).changes.map(\.path).filter(DrakkarFolder.contains)
-        guard let first = changed.first else { return nil }
-        return edited ?? first
+        guard !replaced.isEmpty else { return nil }
+        let changes = try await git.status(in: workspace).changes
+        let changed = Set(changes.flatMap { [$0.path, $0.oldPath].compactMap(\.self) })
+        for path in replaced {
+            if current[path] == DrakkarFolder.unreadable || changed.contains(path) { return path }
+            guard try await git.fileContents(path, at: .ref("HEAD"), in: workspace) != nil else { return path }
+        }
+        return nil
+    }
+
+    /// Moves the workspace's `.drakkar/` to a free `.drakkar.kept`, `.drakkar.kept-2`, … beside it.
+    ///
+    /// - Returns: False when it could not be moved; it is left as it was then.
+    private static func setAside(in workspace: URL) -> Bool {
+        let fileManager = FileManager.default
+        let folder = workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        var number = 1
+        while true {
+            let name = number == 1 ? DrakkarFolder.keptName : "\(DrakkarFolder.keptName)-\(number)"
+            let aside = workspace.appending(path: name, directoryHint: .isDirectory)
+            if !fileManager.fileExists(atPath: aside.path(percentEncoded: false)) {
+                do {
+                    try fileManager.moveItem(at: folder, to: aside)
+                    return true
+                } catch {
+                    folderLog.error("Moving .drakkar aside failed: \(String(describing: error), privacy: .private)")
+                    return false
+                }
+            }
+            number += 1
+        }
     }
 
     private static func readCopied(at file: URL) -> [String: String]? {
