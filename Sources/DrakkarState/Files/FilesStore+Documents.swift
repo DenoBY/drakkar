@@ -34,6 +34,12 @@ extension FilesStore {
     // MARK: - Loading
 
     func load(_ document: EditorDocument) async {
+        // A file too large to edit is not read at all, or a click on a dump of gigabytes would take
+        // as much memory. A size that cannot be looked at is left to the read, which says why.
+        if let size = try? await filesServices.files.size(of: document.url), size > TextFormat.maximumBytes {
+            document.content = .unreadable(Self.tooLarge(document.name, bytes: size))
+            return
+        }
         let snapshot: DiskSnapshot
         do {
             snapshot = try await filesServices.files.snapshot(document.url)
@@ -71,10 +77,14 @@ extension FilesStore {
             case .notUTF8:
                 return .unreadable("\(name) is not UTF-8 text")
             case .tooLarge(let bytes):
-                let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-                return .unreadable("\(name) is too large to edit (\(size))")
+                return .unreadable(tooLarge(name, bytes: bytes))
             }
         }
+    }
+
+    private static func tooLarge(_ name: String, bytes: Int) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(name) is too large to edit (\(size))"
     }
 
     // MARK: - Editing and saving
@@ -402,8 +412,8 @@ extension FilesStore {
         }
         let run = document.changeRuns.start()
         let summary = await LineChanges.computed(base, buffer: document.buffer)
-        // A later edit or base started its own run; this result is already stale.
-        guard document.changeRuns.isNewest(run) else { return }
+        // A later edit or base started its own run, or this one was cancelled: the result is stale.
+        guard !Task.isCancelled, document.changeRuns.isNewest(run) else { return }
         if document.changes != summary { document.changes = summary }
     }
 

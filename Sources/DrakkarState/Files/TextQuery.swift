@@ -35,7 +35,8 @@ package nonisolated struct TextQuery: Sendable, Hashable {
         case found([NSRange])
         /// The text is a regular expression that does not compile.
         case broken
-        /// The expression ran past the limit, as `(a+)+$` does on a long line.
+        /// The expression ran past the limit, as `(a+)+$` does on a long line; also what a search whose
+        /// task was cancelled ends with.
         case tooSlow
     }
 
@@ -48,10 +49,11 @@ package nonisolated struct TextQuery: Sendable, Hashable {
         return []
     }
 
-    /// Finds every non-empty match in `string`, giving up at `deadline`.
+    /// Finds every non-empty match in `string`, giving up at `deadline` or when its task is cancelled.
     ///
     /// The expression reports progress inside a long match too, so a catastrophic pattern
-    /// stops on time instead of hanging the caller.
+    /// stops on time instead of hanging the caller, and a search the next keystroke replaced
+    /// does not run on to its limit.
     package func search(in string: String, until deadline: ContinuousClock.Instant) -> Outcome {
         guard !text.isEmpty else { return .found([]) }
         guard let expression else { return .broken }
@@ -59,7 +61,7 @@ package nonisolated struct TextQuery: Sendable, Hashable {
         var timedOut = false
         let whole = NSRange(location: 0, length: (string as NSString).length)
         expression.enumerateMatches(in: string, options: [.reportProgress], range: whole) { match, _, stop in
-            if ContinuousClock.now > deadline {
+            if Task.isCancelled || ContinuousClock.now > deadline {
                 timedOut = true
                 stop.pointee = true
                 return
@@ -78,8 +80,11 @@ package nonisolated struct TextQuery: Sendable, Hashable {
     /// The text that replaces `match` in `string`: the template with `$1` groups for a regular
     /// expression, the plain text otherwise.
     package func replacement(for match: NSRange, in string: String, with template: String) -> String {
+        // The text around the match stays visible, so lookbehind, lookahead, `\b` and `^` see what
+        // the search saw.
+        let options: NSRegularExpression.MatchingOptions = [.withTransparentBounds, .withoutAnchoringBounds]
         guard isRegex, let expression,
-            let result = expression.firstMatch(in: string, options: [], range: match), result.range == match
+            let result = expression.firstMatch(in: string, options: options, range: match), result.range == match
         else { return template }
         return expression.replacementString(for: result, in: string, offset: 0, template: template)
     }

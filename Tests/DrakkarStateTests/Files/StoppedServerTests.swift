@@ -116,7 +116,12 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         await servers.evict()
         #expect(await eventually { document.languageStatus == .none })
-        let list = await store.completions(for: document, at: BufferPosition(line: 0, column: 0), trigger: .invoked, character: nil)
+        let list = await store.completions(
+            for: document,
+            at: BufferPosition(line: 0, column: 0),
+            trigger: .invoked,
+            character: nil
+        )
         #expect(list != nil)
         #expect(servers.sessions.withLock { $0.count } == 2)
         #expect(servers.current?.opened.withLock { $0 }.isEmpty == false)
@@ -127,7 +132,12 @@ struct StoppedServerTests {
     func requestsMarkUse() async {
         let (store, document) = await openReady()
         let before = servers.used.withLock { $0 }
-        _ = await store.completions(for: document, at: BufferPosition(line: 0, column: 0), trigger: .invoked, character: nil)
+        _ = await store.completions(
+            for: document,
+            at: BufferPosition(line: 0, column: 0),
+            trigger: .invoked,
+            character: nil
+        )
         #expect(servers.used.withLock { $0 } > before)
     }
 
@@ -136,7 +146,12 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         await servers.crash()
         #expect(await eventually { document.languageStatus == .failed("pyright", reason: "exited") })
-        let list = await store.completions(for: document, at: BufferPosition(line: 0, column: 0), trigger: .invoked, character: nil)
+        let list = await store.completions(
+            for: document,
+            at: BufferPosition(line: 0, column: 0),
+            trigger: .invoked,
+            character: nil
+        )
         #expect(list == nil)
         #expect(servers.sessions.withLock { $0.count } == 1)
         store.activate(document)

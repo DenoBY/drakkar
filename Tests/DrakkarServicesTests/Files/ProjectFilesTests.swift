@@ -22,12 +22,19 @@ struct ProjectFilesTests {
         #expect(Set(listing.ignored) == [".venv/", "build.log"])
     }
 
-    @Test("The size of a file is its bytes; a missing file has none")
+    @Test("The size of a file is its bytes, its target's through a link; a missing file has none")
     func size() async throws {
         let folder = try await TempRepository(initialise: false)
         try folder.write("a.txt", "four")
         #expect(try await files.size(of: folder.url.appending(path: "a.txt")) == 4)
         #expect(try await files.size(of: folder.url.appending(path: "b.txt")) == nil)
+        try folder.write("real/data.txt", "twelve bytes")
+        let link = folder.url.appending(path: "data.txt")
+        try FileManager.default.createSymbolicLink(
+            at: link,
+            withDestinationURL: folder.url.appending(path: "real/data.txt")
+        )
+        #expect(try await files.size(of: link) == 12)
     }
 
     @Test("A plain folder is walked; noise folders are not entered")

@@ -85,12 +85,19 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         contents.withLock { $0[url.path(percentEncoded: false)] = data }
     }
 
+    /// Sizes reported instead of the bytes held, by absolute path.
+    let reportedSizes = Mutex<[String: Int]>([:])
+    let snapshots = Mutex(0)
+
     func size(of file: URL) async throws -> Int? {
-        contents.withLock { $0[file.path(percentEncoded: false)] }?.count
+        let path = file.path(percentEncoded: false)
+        if let size = reportedSizes.withLock({ $0[path] }) { return size }
+        return contents.withLock { $0[path]?.count }
     }
 
     func snapshot(_ file: URL) async throws -> DiskSnapshot {
-        contents.withLock { $0[file.path(percentEncoded: false)] }.map(DiskSnapshot.bytes) ?? .missing
+        snapshots.withLock { $0 += 1 }
+        return contents.withLock { $0[file.path(percentEncoded: false)] }.map(DiskSnapshot.bytes) ?? .missing
     }
 
     func write(_ data: Data, to file: URL, ifUnchangedFrom expected: DiskSnapshot) async throws -> WriteOutcome {
@@ -185,6 +192,33 @@ struct FilesStoreTests {
         await store.save(document)
         #expect(files.text(url(project, "a.py")) == "two\n")
         #expect(!document.isDirty && document.saveState == .saved)
+    }
+
+    @Test("A status that fails keeps the tree's colours")
+    func failedStatusKeepsMarks() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "f0"), "x\n")
+        await store.refresh(project.main.path)
+        #expect(store.listings[project.main.path]?.marks["f0"] == .modified)
+        harness.git.failsStatus.withLock { $0 = true }
+        await store.refresh(project.main.path)
+        #expect(store.listings[project.main.path]?.marks["f0"] == .modified)
+    }
+
+    @Test("A file too large to edit is not read: its size alone says so")
+    func tooLargeIsNotRead() async {
+        let (store, project) = await makeStore()
+        let file = url(project, "dump.sql")
+        files.put(file, "x\n")
+        files.reportedSizes.withLock { $0[file.path(percentEncoded: false)] = 4 << 30 }
+        let document = store.open("dump.sql", in: project.main.path)
+        #expect(await eventually { document.content != .loading })
+        guard case .unreadable(let reason) = document.content else {
+            Issue.record("the file was opened")
+            return
+        }
+        #expect(reason.hasPrefix("dump.sql is too large to edit"))
+        #expect(files.snapshots.withLock { $0 } == 0)
     }
 
     @Test("A change on disk reloads a clean tab and raises the banner over unsaved edits")

@@ -109,7 +109,8 @@ package protocol ProjectFiles: Sendable {
     func ignoredFiles(_ entries: [String], in root: URL, limit: Int) async throws -> [String]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
-    /// Returns the size of a file in bytes, `nil` when there is no file.
+    /// Returns the size of a file in bytes, its links followed, without reading it; `nil` when there
+    /// is no file.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the file is there but its size cannot be read.
     func size(of file: URL) async throws -> Int?
@@ -287,9 +288,12 @@ package struct SystemProjectFiles: ProjectFiles {
 
     @concurrent
     package func size(of file: URL) async throws -> Int? {
-        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        let target = try Self.target(of: file)
         do {
-            return try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            let attributes = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))
+            return (attributes[.size] as? NSNumber)?.intValue
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
         } catch {
             throw ProjectFilesError.failed(error.localizedDescription)
         }

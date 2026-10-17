@@ -168,6 +168,33 @@ struct ThreeWayMergeTests {
         #expect(pairs.map(\.b) == [1, 2, 4])
         #expect(LineDiff.matches([String](), ["a"]).isEmpty)
     }
+
+    @Test("Line matching pairs as many lines as the longest common subsequence has, in order")
+    func lineDiffIsLongest() {
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<300 {
+            let a = (0..<Int.random(in: 0...14, using: &generator)).map { _ in Int.random(in: 0...3, using: &generator)
+            }
+            let b = (0..<Int.random(in: 0...14, using: &generator)).map { _ in Int.random(in: 0...3, using: &generator)
+            }
+            let pairs = LineDiff.matches(a, b)
+            #expect(pairs.allSatisfy { a[$0.a] == b[$0.b] })
+            #expect(zip(pairs, pairs.dropFirst()).allSatisfy { $0.a < $1.a && $0.b < $1.b })
+            var lengths = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+            for i in a.indices.reversed() {
+                for j in b.indices.reversed() {
+                    lengths[i][j] = a[i] == b[j] ? lengths[i + 1][j + 1] + 1 : max(lengths[i + 1][j], lengths[i][j + 1])
+                }
+            }
+            #expect(pairs.count == lengths[0][0], "\(a) \(b)")
+        }
+    }
+
+    @Test("A diff told to stop gives up with no pairs")
+    func lineDiffStops() {
+        #expect(LineDiff.matches(["a", "b", "c"], ["a", "x", "c"], shouldStop: { true }).isEmpty)
+        #expect(LineDiff.matches(["a", "b", "c"], ["a", "x", "c"]).count == 2)
+    }
 }
 
 @Suite("Text format")
@@ -239,6 +266,36 @@ struct TextQueryTests {
         let match = query.matches(in: text)[0]
         #expect(query.replacement(for: match, in: text, with: "$1.start") == "self.start")
         #expect(TextQuery("open").replacement(for: match, in: text, with: "$1") == "$1")
+    }
+
+    @Test("A replacement sees the text around its match: lookbehind, lookahead and anchors")
+    func replacementWithLookaround() {
+        let text = "def load(x):\n    load(x)\n"
+        let query = TextQuery("(?<=def )(\\w+)(?=\\()", isRegex: true)
+        let matches = query.matches(in: text)
+        #expect(matches.count == 1)
+        #expect(query.replacement(for: matches[0], in: text, with: "$1_v2") == "load_v2")
+        let notAtEnd = TextQuery("(a)(?!$)", isRegex: true)
+        let found = notAtEnd.matches(in: "ab a")
+        #expect(found == [NSRange(location: 0, length: 1)])
+        #expect(notAtEnd.replacement(for: found[0], in: "ab a", with: "<$1>") == "<a>")
+    }
+
+    @Test("A cancelled search stops instead of running on to its limit")
+    func cancelledSearch() async {
+        let text = String(repeating: "a", count: 40) + "!"
+        let query = TextQuery("(a+)+$", isRegex: true)
+        let search = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            // Timed inside the task: a busy test run may start it late.
+            let started = ContinuousClock.now
+            let outcome = query.search(in: text, until: .now + .seconds(60))
+            return (outcome, ContinuousClock.now - started)
+        }
+        let (outcome, elapsed) = await search.value
+        #expect(outcome == .tooSlow)
+        // Without the cancel the expression would run for the whole minute.
+        #expect(elapsed < .seconds(30))
     }
 
     @Test("Every match of a git grep line is its own hit")

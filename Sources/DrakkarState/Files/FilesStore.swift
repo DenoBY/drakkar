@@ -283,25 +283,43 @@ package final class FilesStore {
         let reading = Task { await readFolders(folders, in: copy) }
         let isRepository = isRepository
         async let listed = filesServices.files.list(in: copy, isRepository: isRepository)
-        async let status: StatusSnapshot? = isRepository ? services.git.status(in: copy) : nil
+        async let status = marks(of: copy, isRepository: isRepository)
         do {
             let files = try await listed
-            let snapshot = try? await status
+            let marks = await status
+            // Re-check after await: a newer refresh replaced this one and lists the copy itself.
+            guard !Task.isCancelled else { return }
             var listing = listings[copy] ?? Listing()
             let ignoredChanged = listing.ignored != files.ignored
             listing.files = files.files
             listing.ignored = files.ignored
-            listing.marks = Self.marks(snapshot)
+            if let marks { listing.marks = marks }
             listing.isLoaded = true
             if listings[copy] != listing { listings[copy] = listing }
             if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
         } catch {
+            // A newer refresh cancelled this one; it is no failure.
+            guard !Task.isCancelled else { return }
             Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
             if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
         }
         await reading.value
         for document in tabs where document.copy == copy && document.content == .text {
             await refreshChanges(document)
+        }
+    }
+
+    /// Git's colours of a copy's files; `nil` when its status failed, so the tree keeps the colours it had
+    /// rather than losing them.
+    private func marks(of copy: URL, isRepository: Bool) async -> [String: GitMark]? {
+        guard isRepository else { return [:] }
+        do {
+            return Self.marks(try await services.git.status(in: copy))
+        } catch {
+            if !Task.isCancelled {
+                Self.log.error("Status of \(copy.lastPathComponent) failed: \(String(describing: error))")
+            }
+            return nil
         }
     }
 

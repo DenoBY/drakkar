@@ -38,6 +38,8 @@ final class FakeGit: GitClient, Sendable {
     let treeDelay = Mutex<Duration?>(nil)
     /// Makes the repository check fail, as git does without an accepted Xcode license.
     let failsRepositoryCheck = Mutex(false)
+    /// Makes `status` fail, as on a lock held by another process.
+    let failsStatus = Mutex(false)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -61,6 +63,7 @@ final class FakeGit: GitClient, Sendable {
 
     func status(in repository: URL) async throws -> StatusSnapshot {
         statusRuns.withLock { $0.append(repository) }
+        if failsStatus.withLock({ $0 }) { throw CocoaError(.fileReadUnknown) }
         let state = self.repository.withLock { $0 }
         let changes =
             (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }

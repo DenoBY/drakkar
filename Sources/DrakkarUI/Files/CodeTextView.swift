@@ -272,8 +272,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             Theme.Color.surfaceChrome.nsColor.setFill()
             band.fill()
         }
-        for match in matches where match != currentMatch {
-            Theme.Color.searchMatch.nsColor.setFill()
+        Theme.Color.searchMatch.nsColor.setFill()
+        for match in Self.ranges(matches, meeting: characterRange(in: rect)) where match != currentMatch {
             rects(for: match).forEach(fillMatch)
         }
         if let currentMatch {
@@ -288,10 +288,37 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1.5), xRadius: 3, yRadius: 3).fill()
     }
 
+    /// The text in `rect` by whole lines, with the newline after the last: only what meets it is
+    /// laid out to draw, as a find for `e` in a long file has tens of thousands of matches.
+    private func characterRange(in rect: NSRect) -> NSRange {
+        let length = (string as NSString).length
+        let first = characterIndexForInsertion(at: NSPoint(x: bounds.minX, y: rect.minY))
+        let last = characterIndexForInsertion(at: NSPoint(x: bounds.maxX, y: rect.maxY))
+        let start = max(0, min(first, last, length))
+        let end = min(length, max(first, last) + 1)
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    /// The ranges that meet `range`, found by halving: `ranges` are in text order and do not overlap,
+    /// as the matches of a find are.
+    static func ranges(_ ranges: [NSRange], meeting range: NSRange) -> ArraySlice<NSRange> {
+        var low = 0
+        var high = ranges.count
+        while low < high {
+            let middle = (low + high) / 2
+            if NSMaxRange(ranges[middle]) < range.location { low = middle + 1 } else { high = middle }
+        }
+        var end = low
+        while end < ranges.count, ranges[end].location <= NSMaxRange(range) { end += 1 }
+        return ranges[low..<end]
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         drawUnderText(in: dirtyRect)
         super.draw(dirtyRect)
-        for squiggle in squiggles {
+        let shown = characterRange(in: dirtyRect)
+        for squiggle in squiggles
+        where squiggle.range.location <= NSMaxRange(shown) && NSMaxRange(squiggle.range) >= shown.location {
             for rect in rects(for: squiggle.range) where rect.intersects(dirtyRect) {
                 drawSquiggle(under: rect, color: squiggle.color)
             }
