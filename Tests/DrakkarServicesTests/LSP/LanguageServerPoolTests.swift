@@ -282,6 +282,31 @@ struct LanguageServerLifecycleTests {
         await pool.stopAll()
     }
 
+    @Test("A server whose output cannot be read fails and its process is ended")
+    func brokenOutputEndsProcess() async throws {
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-pid-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let sandbox = try Sandbox(
+            command: ["python3", "$ROOT/server.py"],
+            env: ["FAKE_BREAK_FRAMING": pidFile.path(percentEncoded: false)]
+        )
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        try await waitFor(events) { event in
+            if case .state(_, .failed) = event { () } else { nil }
+        }
+        let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while kill(pid, 0) == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(kill(pid, 0) != 0)
+        #expect(await !session.isAlive())
+        await pool.stopAll()
+    }
+
     @Test("Stopping a server that no longer reads its input returns promptly")
     func stopWedgedServer() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_STOP_READING": "1"])
@@ -369,17 +394,17 @@ struct LanguageServerLocatorTests {
         )
     }
 
-    @Test("PATH drops empty entries and gains the Homebrew and toolchain folders that exist")
+    @Test("PATH drops empty and relative entries and gains the Homebrew and toolchain folders that exist")
     func searchPath() {
         let locator = LanguageServerLocator(
-            environment: ["PATH": "/usr/bin::/bin:"],
+            environment: ["PATH": "/usr/bin::.:node_modules/.bin:/bin:~/bin:"],
             homeDirectory: "/nonexistent-home",
             userConfigPath: "",
             cacheDirectory: ""
         )
         let path = locator.searchPath()
         #expect(path.prefix(2) == ["/usr/bin", "/bin"])
-        #expect(!path.contains(""))
+        #expect(path.allSatisfy { $0.hasPrefix("/") })
         #expect(!path.contains("/nonexistent-home/.cargo/bin"))
         #expect(locator.serverEnvironment(extra: ["A": "1"])["A"] == "1")
         #expect(locator.executable(named: "/bin/sh") == "/bin/sh")

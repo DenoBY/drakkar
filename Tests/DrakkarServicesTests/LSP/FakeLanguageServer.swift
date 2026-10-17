@@ -73,6 +73,14 @@ enum FakeLanguageServer {
                 if os.environ.get('FAKE_STOP_READING'):
                     # A wedged server: alive, but never reads stdin again, so the pipe fills up.
                     time.sleep(600)
+                if os.environ.get('FAKE_BREAK_FRAMING'):
+                    # A server that prints a header no LSP client can read and runs on: it says its
+                    # pid and keeps going.
+                    with open(os.environ['FAKE_BREAK_FRAMING'], 'w') as pid:
+                        pid.write(str(os.getpid()))
+                    sys.stdout.buffer.write(b'Log: starting\r\n\r\n')
+                    sys.stdout.buffer.flush()
+                    time.sleep(600)
                 send({'id': 'cfg', 'method': 'workspace/configuration',
                       'params': {'items': [{'section': 'fake.option'}]}})
                 send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'begin', 'title': 'Indexing'}}})

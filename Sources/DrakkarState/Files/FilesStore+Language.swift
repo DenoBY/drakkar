@@ -57,7 +57,10 @@ extension FilesStore {
         let path = Self.serverPath(of: document)
         let firstLine = String(document.buffer.prefix { $0 != "\n" })
         let servers = servers
-        switch await servers.availability(forFile: path, firstLine: firstLine) {
+        let availability = await servers.availability(forFile: path, firstLine: firstLine)
+        // Re-check after await: a tab closed or renamed meanwhile must not start a server.
+        guard isOpen(document, at: path) else { return }
+        switch availability {
         case .unsupported:
             document.languageStatus = .none
             return
@@ -72,16 +75,15 @@ extension FilesStore {
             document.languageStatus = .starting(name)
             do {
                 let session = try await servers.session(forFile: path, firstLine: firstLine)
-                // Re-check after await: the tab may have closed while the server started.
-                guard tabs.contains(where: { $0 === document }) else { return }
                 let capabilities = await session.capabilities()
-                document.server = DocumentServer(
-                    session: session,
-                    key: session.key,
-                    name: name,
-                    capabilities: capabilities
-                )
+                // Re-check after await: the tab may have closed or been renamed while the server
+                // started; a tab without a server has nothing to close later.
+                guard isOpen(document, at: path) else { return }
+                let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
+                document.server = server
                 try await session.synchronize(path: path, text: document.buffer)
+                // Re-check after await: a close or another start took the tab's server meanwhile.
+                guard document.server?.id == server.id else { return }
                 document.languageStatus = Self.status(await session.state(), name: name)
             } catch is CancellationError {
                 return
@@ -520,6 +522,11 @@ extension FilesStore {
     }
 
     // MARK: - Helpers
+
+    /// True while `document` is still a tab and still shows the file at `path`.
+    private func isOpen(_ document: EditorDocument, at path: String) -> Bool {
+        tabs.contains { $0 === document } && Self.serverPath(of: document) == path
+    }
 
     static func serverPath(of document: EditorDocument) -> String {
         document.url.path(percentEncoded: false)

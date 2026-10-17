@@ -430,6 +430,9 @@ package actor LanguageServer: LanguageServerSession {
         let reason = await failureReason(LSPError.serverExited("language server exited"))
         Self.log.error("\(self.key.language, privacy: .public) server exited: \(reason, privacy: .private)")
         setState(.failed(reason: reason))
+        // A connection can break while the process runs on (it closed its output, or sent a frame
+        // that cannot be read); nobody would talk to it again, and its output would pile up.
+        await process?.terminate()
     }
 
     private func failureReason(_ error: any Error) async -> String {

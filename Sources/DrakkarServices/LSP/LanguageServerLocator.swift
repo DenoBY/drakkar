@@ -52,10 +52,11 @@ package struct LanguageServerLocator: Sendable {
 
     /// Directories searched for binaries, in order.
     ///
-    /// Empty `PATH` entries are dropped: they mean the current directory, which is the project,
-    /// and a file named `node` in it would win over the real node.
+    /// Only absolute `PATH` entries are kept: an empty or relative one (`.`, `node_modules/.bin`)
+    /// is resolved from the server's working directory, which is the project, and a file named
+    /// `node` there would win over the real node.
     func searchPath() -> [String] {
-        let present = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { !$0.isEmpty }
+        let present = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
         let additions = Self.runtimePaths.map(expandTilde).filter { path in
             !present.contains(path) && isDirectory(path)
         }

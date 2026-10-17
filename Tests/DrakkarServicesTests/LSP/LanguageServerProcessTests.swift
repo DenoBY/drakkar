@@ -54,6 +54,23 @@ struct LanguageServerProcessTests {
         #expect(await eventually { await !process.isRunning() })
     }
 
+    @Test("Stderr without newlines keeps only the end of its line")
+    func stderrLineIsBounded() async throws {
+        let locator = LanguageServerLocator.standard()
+        let python = try #require(locator.executable(named: "python3"))
+        let process = try LanguageServerProcess(
+            executable: python,
+            arguments: ["-c", "import sys; sys.stderr.write('\\u00e9' * 300000 + 'end'); sys.stderr.flush()"],
+            directory: NSTemporaryDirectory(),
+            environment: locator.serverEnvironment()
+        )
+        let tail = await process.stderrTail(waitingUpTo: .seconds(10))
+        // Two bytes a character: the kept end starts on one, never inside it.
+        #expect(tail.hasSuffix("\u{E9}end"))
+        #expect(tail.utf8.count <= OutputTail.lineByteLimit)
+        #expect(tail.unicodeScalars.dropLast(3).allSatisfy { $0 == "\u{E9}" })
+    }
+
     @Test("A server dropped without stop is terminated and then killed")
     func deinitEscalates() async throws {
         var process: LanguageServerProcess? = try await startStubborn()
