@@ -89,7 +89,10 @@ struct FlowToolArgumentsTests {
 
     @Test("A line's About: written to the file, kept on a new kind (role-done too), \"\" clears it")
     func lineAbout() throws {
-        let rule = try parsed(["kind": "rule", "text": "Plan.", "about": "Plans first"]).line(id: "plan", replacing: nil)
+        let rule = try parsed(["kind": "rule", "text": "Plan.", "about": "Plans first"]).line(
+            id: "plan",
+            replacing: nil
+        )
         #expect(rule.about == "Plans first")
         #expect(FlowFile.serialize(rule).contains("\nabout: Plans first\n"))
         let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])

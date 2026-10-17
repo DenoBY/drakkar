@@ -2,9 +2,11 @@ import DrakkarCore
 import DrakkarState
 import Foundation
 
-/// The flows of the Settings › Flows board, written as files: Mine (the default, its swift test
-/// waiting for Allow), Strict review with every group, a Swift set of two lines and a plan check
-/// before approving a plan, and Fast. Some lines have an About, some do not.
+/// The flows of the Settings › Flows board, written as files.
+///
+/// Mine (the default, its swift test waiting for Allow), Strict review with every group, a Swift set
+/// of two lines and a plan check before approving a plan, and Fast. Some lines have an About, some
+/// do not.
 enum FlowsHarnessFixture {
     /// The flows by folder: the name, then each line's file name and text, in order.
     private struct Fixture {
@@ -255,8 +257,10 @@ enum FlowsHarnessFixture {
     private static let tests = line(
         "finish-check",
         "Run swift test",
-        ["about: Keeps claude working until the tests pass", "condition: files-changed", "action: command",
-         "time-limit: 600"],
+        [
+            "about: Keeps claude working until the tests pass", "condition: files-changed", "action: command",
+            "time-limit: 600",
+        ],
         "swift test"
     )
 

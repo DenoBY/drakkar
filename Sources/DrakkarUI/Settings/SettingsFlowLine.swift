@@ -317,7 +317,11 @@ private struct FlowLineEditor: View {
     @ViewBuilder private var kindFields: some View {
         switch current.kind {
         case .rule(let text):
-            area("Text", text, words: FlowFieldWords(hint: "Claude has this from the start of every session with this flow.")) {
+            area(
+                "Text",
+                text,
+                words: FlowFieldWords(hint: "Claude has this from the start of every session with this flow.")
+            ) {
                 $0.kind = .rule(text: $1)
             }
         case .ruleWhenFits(let when, let text):

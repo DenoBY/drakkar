@@ -36,7 +36,9 @@ struct FlowApprovalTests {
         }
     }
 
-    @Test("The approval text changes with the command, trigger, line or flow, not with title, About, switch, set or limit")
+    @Test(
+        "The approval text changes with the command, trigger, line or flow, not with title, About, switch, set or limit"
+    )
     func approvalText() {
         let base = Self.command.approvalText(inFlow: "default")
         var cosmetic = Self.command

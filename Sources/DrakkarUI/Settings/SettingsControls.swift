@@ -43,8 +43,10 @@ enum SettingsMetrics {
     static let menuDetailRowHeight: CGFloat = 46
     static let menuDetailSize: Double = 11.5
     static let menuDetailGap: CGFloat = 1
-    /// The shadow of menus and dropdown lists, from the board: `0 8px 24px #00000066`. Without it a
-    /// list over an open flow line, of the same colour, looks see-through.
+    /// The shadow of menus and dropdown lists.
+    ///
+    /// From the board, `0 8px 24px #00000066`. Without it a list over an open flow line, of the
+    /// same colour, looks see-through.
     static let menuShadow = SettingsShadow(color: RGBA(hex: 0x000000, alpha: 0.4), radius: 12, y: 8)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
@@ -387,7 +389,12 @@ struct SettingsSelect: View {
                                         .lineLimit(1)
                                     if let detail = option.detail {
                                         Text(detail)
-                                            .font(fonts.font(DesignTokens.Text.caption, size: SettingsMetrics.menuDetailSize))
+                                            .font(
+                                                fonts.font(
+                                                    DesignTokens.Text.caption,
+                                                    size: SettingsMetrics.menuDetailSize
+                                                )
+                                            )
                                             .foregroundStyle(Theme.Color.textMuted.color)
                                             .lineLimit(1)
                                     }

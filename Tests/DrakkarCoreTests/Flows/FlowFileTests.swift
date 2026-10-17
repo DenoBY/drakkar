@@ -434,7 +434,9 @@ struct FlowFileTests {
             kind: .rule(text: "Text.")
         )
         let text = FlowFile.serialize(line)
-        #expect(text == "---\nkind: rule\ntitle: A\nenabled: true\nset: review\nabout: Keeps replies short\n---\n\nText.\n")
+        #expect(
+            text == "---\nkind: rule\ntitle: A\nenabled: true\nset: review\nabout: Keeps replies short\n---\n\nText.\n"
+        )
         #expect(try FlowFile.parseLine(text, id: "a") == line)
         let plugin = try FlowFile.parseLine("---\nkind: plugin\nplugin: x\nabout: Team rules\n---\n", id: "x")
         #expect(plugin.about == "Team rules")

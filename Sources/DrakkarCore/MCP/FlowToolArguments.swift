@@ -104,10 +104,14 @@ package struct FlowLineArguments: Sendable, Hashable {
     }
 
     /// The kinds of lines that run a command or a check.
-    private static let kindsNeedingAbout: Set = ["role-done", "message-command", "tool-check", "finish-check", "raw-hook"]
+    private static let kindsNeedingAbout: Set = [
+        "role-done", "message-command", "tool-check", "finish-check", "raw-hook",
+    ]
 
-    /// Checks that a line which starts running a command or a check says what it does: the user reads
-    /// its About, not its command, in the list. A line kept as it was may stay without one.
+    /// Checks that a line which starts running a command or a check says what it does.
+    ///
+    /// The user reads its About, not its command, in the list. A line kept as it was may stay
+    /// without one.
     private static func requireAbout(of line: FlowLine, replacing existing: FlowLine?) throws(FlowToolArgumentError) {
         let kind = FlowFile.kindName(of: line.kind)
         guard kindsNeedingAbout.contains(kind), line.about.trimmingCharacters(in: .whitespaces).isEmpty else { return }

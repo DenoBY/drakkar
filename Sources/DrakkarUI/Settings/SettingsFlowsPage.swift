@@ -57,9 +57,10 @@ enum FlowsSettingsMetrics {
     static let emptyDash: [CGFloat] = [4, 3]
     static let setRowMinHeight: CGFloat = 36
     static let setIndent: CGFloat = DesignTokens.Space.s24
-    /// Between the dashed line of a set and its lines: an open line's background starts here, 10
-    /// before its switch. The rows' own leading and the group names' are less by as much, so
-    /// switches, titles and group names stay 26 and 50 right of the dashed line.
+    /// Between the dashed line of a set and its lines, where an open line's background starts.
+    ///
+    /// That is 10 before the line's switch: the rows' own leading and the group names' are less by
+    /// as much, so switches, titles and group names stay 26 and 50 right of the dashed line.
     static let setRuleGap: CGFloat = DesignTokens.Space.s16
     /// A set's About under its name: lined up with the name, past the switch and the chevron.
     static let setAboutLeading: CGFloat =

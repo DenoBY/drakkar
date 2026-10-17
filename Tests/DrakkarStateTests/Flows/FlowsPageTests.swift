@@ -58,7 +58,9 @@ struct FlowsPageTests {
         #expect(detail(.skill(FlowSkill(name: "a", when: "Writing Swift", body: ""))) == "")
         #expect(detail(.rule(text: "Be brief.")) == "")
         #expect(detail(.rawHook(FlowRawHook(event: "PreCompact", handler: "{}"))) == "PreCompact")
-        #expect(detail(.rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))) == "PreToolUse · Bash")
+        #expect(
+            detail(.rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))) == "PreToolUse · Bash"
+        )
     }
 
     @Test("A tool check says when it acts in words, never its tools' code")
@@ -75,7 +77,10 @@ struct FlowsPageTests {
         #expect(detail(.before, "Bash(git commit*)") == "before running git commit*")
         #expect(detail(.before, "") == "before any tool")
         #expect(detail(.afterFailure, "Bash") == "when running a command fails")
-        #expect(FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x") == "reading a file, searching files, editing files src/*, Custom x, mcp__x")
+        #expect(
+            FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x")
+                == "reading a file, searching files, editing files src/*, Custom x, mcp__x"
+        )
     }
 
     @Test("Under a line's name: its own About, a skill's first sentence of when, a role's of call-it-for, else nothing")
@@ -113,10 +118,15 @@ struct FlowsPageTests {
     @Test("An open line's field words: one line under the field, the rest in its tooltip")
     func fieldWords() {
         let flow = Flow(slug: "f", name: "F", lines: [Self.role("worker", "Worker")])
-        func check(_ timing: FlowToolCheck.Timing, _ tools: String, _ action: FlowCheckAction = .command("x")) -> FlowLine {
+        func check(_ timing: FlowToolCheck.Timing, _ tools: String, _ action: FlowCheckAction = .command("x"))
+            -> FlowLine
+        {
             FlowLine(id: "a", title: "A", kind: .toolCheck(FlowToolCheck(timing: timing, tools: tools, action: action)))
         }
-        #expect(FlowsPage.words(for: .tools, of: check(.before, "ExitPlanMode"), in: flow).hint == "Approving a plan · empty — every tool")
+        #expect(
+            FlowsPage.words(for: .tools, of: check(.before, "ExitPlanMode"), in: flow).hint
+                == "Approving a plan · empty — every tool"
+        )
         #expect(FlowsPage.words(for: .tools, of: check(.before, ""), in: flow).hint == "Every tool")
         #expect(
             FlowsPage.words(for: .command, of: check(.after, "Edit"), in: flow).hint
@@ -134,7 +144,8 @@ struct FlowsPageTests {
         #expect(FlowsPage.words(for: .timeLimit, of: done, in: flow).hint == "Stopped after this; counts as a failure.")
         let message = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "date")))
         #expect(
-            FlowsPage.words(for: .timeLimit, of: message, in: flow).hint == "Stopped after this; claude is told it timed out."
+            FlowsPage.words(for: .timeLimit, of: message, in: flow).hint
+                == "Stopped after this; claude is told it timed out."
         )
         #expect(FlowsPage.words(for: .set, of: message, in: flow).hint == nil)
         #expect(FlowsPage.timingChoices(for: .command("x")).map(\.label) == ["Before", "After", "After a failure"])

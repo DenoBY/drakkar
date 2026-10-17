@@ -62,6 +62,16 @@ extension FlowsPage {
             return FlowFieldWords(hint: reminderHint(of: line))
         case .timeLimit:
             return FlowFieldWords(hint: timeLimitHint(of: line))
+        case .role, .event, .matcher, .hook, .files, .set:
+            return fixedWords(for: field)
+        }
+    }
+
+    /// The words of a field that read the same on every line.
+    private static func fixedWords(for field: FlowLineField) -> FlowFieldWords {
+        switch field {
+        case .tools, .command, .reminder, .timeLimit:
+            return FlowFieldWords()
         case .role:
             return FlowFieldWords(
                 hint: "Runs on the changed files once per reply; claude fixes what it finds.",
@@ -99,14 +109,23 @@ extension FlowsPage {
             let (label, detail) =
                 switch timing {
                 case .before:
-                    ("Before", isCommand ? "claude can’t use the tool until this passes" : "claude gets it before using the tool")
+                    (
+                        "Before",
+                        isCommand
+                            ? "claude can’t use the tool until this passes" : "claude gets it before using the tool"
+                    )
                 case .after:
                     (
                         "After",
-                        isCommand ? "runs once the tool is done; claude sees a failure" : "claude gets it once the tool is done"
+                        isCommand
+                            ? "runs once the tool is done; claude sees a failure"
+                            : "claude gets it once the tool is done"
                     )
                 case .afterFailure:
-                    ("After a failure", isCommand ? "runs only when the tool failed" : "claude gets it when the tool failed")
+                    (
+                        "After a failure",
+                        isCommand ? "runs only when the tool failed" : "claude gets it when the tool failed"
+                    )
                 }
             return FlowTimingChoice(timing: timing, label: label, detail: detail)
         }
@@ -133,7 +152,8 @@ extension FlowsPage {
             let role = roleTitle(done.role, in: flow)
             return FlowFieldWords(
                 hint: "If it fails, the \(role) gets the output and keeps working.",
-                help: "Runs in the tab’s folder when the \(role) reports back, so claude only sees a report that builds."
+                help:
+                    "Runs in the tab’s folder when the \(role) reports back, so claude only sees a report that builds."
             )
         case .messageCommand:
             return FlowFieldWords(
