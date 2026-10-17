@@ -6,6 +6,7 @@ import SwiftUI
 /// The Workspace settings of a project, as a card over its window (`Settings.dc.html`, picture 2).
 ///
 /// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and Esc discard the edits.
+/// Edits `.drakkar/workspace.json` took over from keep the card open with Reload.
 @MainActor
 final class WorkspaceSettingsSheet {
     private let form: WorkspaceSettingsForm
@@ -41,7 +42,7 @@ final class WorkspaceSettingsSheet {
         reloadLoop = ObservationLoop { [weak self] in
             guard let self, let project = form.project else { return }
             _ = project.workspaceConfigRevision
-            form.reload()
+            form.diskChanged()
         }
     }
 
@@ -77,13 +78,15 @@ final class WorkspaceSettingsSheet {
                 done: { [weak self] in self?.close(saving: true) },
                 cancel: { [weak self] in self?.close(saving: false) },
                 askClaude: { [weak self] in self?.ask() },
-                addFiles: { [weak self] in self?.addFiles() }
+                addFiles: { [weak self] in self?.addFiles() },
+                reload: { [weak self] in self?.form.reloadFromFile() }
             )
         )
     }
 
     private func close(saving: Bool) {
-        if saving { form.save() }
+        // The repository's file took over: the card stays open and says so.
+        if saving, !form.save() { return }
         loop = nil
         reloadLoop = nil
         host?.dismiss(card)
@@ -93,7 +96,8 @@ final class WorkspaceSettingsSheet {
 
     private func ask() {
         let project = form.project
-        close(saving: true)
+        guard form.save() else { return }
+        close(saving: false)
         if let project { askClaude(project) }
     }
 

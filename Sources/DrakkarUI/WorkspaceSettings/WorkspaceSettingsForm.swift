@@ -10,10 +10,7 @@ import Observation
 @Observable
 final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
-    private(set) var snapshot: WorkspaceSettingsSnapshot
-    var setup: String
-    var teardown: String
-    private(set) var copy: [String]
+    private var draft: WorkspaceSettingsDraft
     private(set) var matches: [String: CopyMatch] = [:]
     private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
@@ -22,20 +19,38 @@ final class WorkspaceSettingsForm {
 
     init(project: ProjectStore) {
         self.project = project
-        let snapshot = project.workspaceSettings()
-        self.snapshot = snapshot
-        setup = snapshot.setup ?? ""
-        teardown = snapshot.teardown ?? ""
-        copy = snapshot.copy
+        draft = WorkspaceSettingsDraft(project.workspaceSettings())
         projectName = project.project.name
         Task { [weak self] in await self?.load() }
     }
 
+    /// The settings the card shows, as last read.
+    var snapshot: WorkspaceSettingsSnapshot { draft.snapshot }
+
+    var setup: String {
+        get { draft.setup }
+        set { draft.setup = newValue }
+    }
+
+    var teardown: String {
+        get { draft.teardown }
+        set { draft.teardown = newValue }
+    }
+
+    var copy: [String] { draft.copy }
+
     /// True when the settings come from `.drakkar/workspace.json` and are read-only here.
-    var isFromRepository: Bool { snapshot.source == .repoFile }
+    var isFromRepository: Bool { draft.isFromRepository }
+
+    /// True when `.drakkar/workspace.json` took over while the user edited: the edits stay in view,
+    /// read-only, until Reload or Cancel.
+    var isOverridden: Bool { draft.isOverridden }
+
+    /// True when the fields are shown, not edited.
+    var isReadOnly: Bool { isFromRepository || isOverridden }
 
     /// True when the copy list can be changed here.
-    var canEditCopy: Bool { !isFromRepository && !snapshot.copyFromRepository }
+    var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
     private func load() async {
         guard let project else { return }
@@ -65,7 +80,7 @@ final class WorkspaceSettingsForm {
     }
 
     func removeCopy(_ pattern: String) {
-        copy.removeAll { $0 == pattern }
+        draft.copy.removeAll { $0 == pattern }
     }
 
     /// Adds files or folders the user picked in the project; a folder is written `name/`.
@@ -78,46 +93,39 @@ final class WorkspaceSettingsForm {
             var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
-            if !copy.contains(relative) { copy.append(relative) }
+            if !copy.contains(relative) { draft.copy.append(relative) }
         }
         Task { await refreshMatches() }
     }
 
-    /// Shows the settings again after the repository's file changed on disk.
-    ///
-    /// A field the user changed keeps what they typed while it can still be saved here; the others show
-    /// the new settings. Edits the repository's file takes over from are reported, not dropped unseen.
-    func reload() {
-        guard let project else { return }
-        let fresh = project.workspaceSettings()
-        guard fresh != snapshot else { return }
-        let old = snapshot
-        let edited = isEdited
-        snapshot = fresh
-        if edited, isFromRepository, old.source == .drakkar {
-            // The store refuses them now and says so.
-            project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy)
-        }
-        if isFromRepository || setup == (old.setup ?? "") { setup = fresh.setup ?? "" }
-        if isFromRepository || teardown == (old.teardown ?? "") { teardown = fresh.teardown ?? "" }
-        if !canEditCopy || copy == old.copy { copy = fresh.copy }
+    /// Shows the settings again after the repository's file changed on disk; edits the file takes
+    /// over from stay in view until Reload (``WorkspaceSettingsDraft/diskChanged(to:)``).
+    func diskChanged() {
+        guard let project, draft.diskChanged(to: project.workspaceSettings()) else { return }
         Task { await load() }
     }
 
-    /// True when a field differs from the settings last read.
-    private var isEdited: Bool {
-        setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "") || copy != snapshot.copy
+    /// Reload: drops the edits and shows the settings of the repository's file.
+    func reloadFromFile() {
+        draft.reloadFromFile()
+        Task { await load() }
     }
 
     /// Keeps Drakkar's own settings; the repository's file is never written here.
     ///
-    /// - Returns: False when the edits could not be kept: the repository's file took over meanwhile.
+    /// - Returns: False when the edits could not be kept: the repository's file took over, and the
+    ///   card now says so.
     @discardableResult
     func save() -> Bool {
+        guard !isOverridden else { return false }
         guard !isFromRepository, let project else { return true }
-        guard isEdited else { return true }
-        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy) else { return false }
-        snapshot = project.workspaceSettings()
+        guard draft.isEdited else { return true }
+        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy) else {
+            // The file appeared before its change on disk reached the card.
+            draft.diskChanged(to: project.workspaceSettings())
+            return false
+        }
+        draft = WorkspaceSettingsDraft(project.workspaceSettings())
         return true
     }
 
@@ -126,7 +134,7 @@ final class WorkspaceSettingsForm {
         guard save() else { return }
         Task {
             guard let project, await project.saveWorkspaceFile() else { return }
-            snapshot = project.workspaceSettings()
+            draft = WorkspaceSettingsDraft(project.workspaceSettings())
             sharing = await project.workspaceFileSharing()
         }
     }
