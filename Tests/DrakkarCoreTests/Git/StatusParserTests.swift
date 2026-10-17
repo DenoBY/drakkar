@@ -91,6 +91,20 @@ struct StatusParserTests {
         #expect(entries[2].theirsMode == "120000")
     }
 
+    @Test("The merge attribute decides whether git left markers: unset, binary or a driver of one's own do not")
+    func mergeAttribute() {
+        let values = GitParser.attributeValues(
+            "a.txt\0merge\0unspecified\0b.txt\0merge\0set\0c.txt\0merge\0unset\0d.txt\0merge\0binary\0"
+                + "e.txt\0merge\0ours\0f.txt\0merge\0text\0broken\0merge\0"
+        )
+        #expect(values.count == 6)
+        let markers = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"].map {
+            UnmergedEntry.mergesWithMarkers(attribute: values[$0])
+        }
+        #expect(markers == [true, true, false, false, false, true])
+        #expect(UnmergedEntry.mergesWithMarkers(attribute: nil))
+    }
+
     @Test("Repository without commits has no head")
     func noCommitsYet() {
         let status = GitParser.status("# branch.oid (initial)\0# branch.head main\0? README.md\0")

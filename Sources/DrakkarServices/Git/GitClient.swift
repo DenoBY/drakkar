@@ -215,6 +215,13 @@ package protocol GitClient: Sendable {
     /// - Throws: `GitError`.
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation?
 
+    /// Returns the tracked files whose index entry or work-tree content changed since this client first
+    /// read the stop of `operation`; the files git stopped on are left out, their resolutions are counted
+    /// apart.
+    ///
+    /// An abort loses these too: it resets the index and the work tree. Empty when the stop was never read.
+    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String]
+
     /// Undoes the stopped merge or rebase: `git merge --abort` or `git rebase --abort`.
     ///
     /// Only the stop `operation` shows is undone; with none in progress any more nothing happens.

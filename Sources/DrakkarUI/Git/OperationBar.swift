@@ -89,7 +89,13 @@ final class OperationBar: Surface {
 @MainActor
 enum OperationAbortQuestion {
     /// Shows the question over `window`; `onAbort` runs when the user confirms.
-    static func ask(_ operation: GitOperation, in window: NSWindow, onAbort: @escaping () -> Void) {
+    ///
+    /// - Parameters:
+    ///   - operation: The stop to undo.
+    ///   - changes: Files changed since the stop beyond its own, which the abort loses too.
+    ///   - window: The window to show it over.
+    ///   - onAbort: Runs when the user confirms.
+    static func ask(_ operation: GitOperation, changes: Int, in window: NSWindow, onAbort: @escaping () -> Void) {
         var parts: [NSView] = [
             TextLabel(
                 OperationText.confirmEffect(operation),
@@ -98,7 +104,7 @@ enum OperationAbortQuestion {
             )
             .wraps()
         ]
-        let lost = [OperationText.confirmLoss(operation), OperationText.confirmStaged(operation)].compactMap(\.self)
+        let lost = [OperationText.confirmLoss(operation), OperationText.confirmChanged(changes)].compactMap(\.self)
         if !lost.isEmpty {
             parts.append(
                 TextLabel(lost.joined(separator: " "), style: DesignTokens.Text.small, color: Theme.Color.textMuted)

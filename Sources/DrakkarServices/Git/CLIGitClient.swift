@@ -672,6 +672,22 @@ package struct CLIGitClient: GitClient {
     static let snapshotTimeout = Duration.seconds(60)
 
     package func worktreeTree(in repository: URL) async throws -> String {
+        try await withWorkTreeIndex(in: repository) { environment in
+            Self.trimmed(
+                try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: environment)
+            )
+        }
+    }
+
+    /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
+    /// tracked and untracked files, ignored ones left out.
+    ///
+    /// The index is a copy and new objects go to a scratch store, so the user's index, staging,
+    /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.
+    func withWorkTreeIndex<Result>(
+        in repository: URL,
+        _ body: ([String: String]) async throws -> Result
+    ) async throws -> Result {
         let index = try await gitPath("index", in: repository)
         let objects = try await gitPath("objects", in: repository)
         let scratch = FileManager.default.temporaryDirectory.appending(
@@ -696,9 +712,7 @@ package struct CLIGitClient: GitClient {
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": Self.quotedAlternate(objects.path(percentEncoded: false)),
         ]
         try await git(["add", "-A"], in: repository, timeout: Self.snapshotTimeout, environment: own)
-        return Self.trimmed(
-            try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: own)
-        )
+        return try await body(own)
     }
 
     /// `path` as one entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`: C-quoted, so a `:` in it does not split it.

@@ -92,9 +92,13 @@ enum CommitDialog {
             onResolve(path)
         }
         body.onAbort = { [weak dialog] operation in
-            guard let window = dialog?.window else { return }
-            OperationAbortQuestion.ask(operation, in: window) {
-                Task { await store.abortOperation(operation) }
+            Task {
+                let changes = await store.changesSinceStop(operation)
+                // Re-check after await: the window may have closed meanwhile.
+                guard let window = dialog?.window else { return }
+                OperationAbortQuestion.ask(operation, changes: changes, in: window) {
+                    Task { await store.abortOperation(operation) }
+                }
             }
         }
         commit.onPress = { run(false) }

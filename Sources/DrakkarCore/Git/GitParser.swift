@@ -24,9 +24,15 @@ extension GitParser {
         return tokens
     }
 
-    /// Parses a list of paths printed with `--name-only -z`, such as `git diff --name-only -z`.
-    package static func pathList(_ output: String) -> [String] {
-        nulFields(output).filter { !$0.isEmpty }
+    /// Parses `git check-attr -z <attribute> -- <paths>`: the value printed for each path, such as
+    /// `unspecified`, `set`, `unset` or the attribute's value.
+    package static func attributeValues(_ output: String) -> [String: String] {
+        let fields = nulFields(output)
+        var values: [String: String] = [:]
+        for start in stride(from: 0, to: fields.count - fields.count % 3, by: 3) {
+            values[fields[start]] = fields[start + 2]
+        }
+        return values
     }
 
     private static let simpleEscapes: [UInt8: UInt8] = [

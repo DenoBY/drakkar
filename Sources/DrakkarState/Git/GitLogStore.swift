@@ -273,6 +273,12 @@ package final class GitLogStore {
 
     // MARK: - Merge or rebase in progress
 
+    /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions.
+    package func changesSinceStop(_ operation: GitOperation) async -> Int {
+        guard let project else { return 0 }
+        return await project.changesSinceStop(operation, in: project.main)
+    }
+
     /// Undoes the merge or rebase stopped in the main checkout, after the user confirmed it; a refusal
     /// shows as the project's notice, as the panel has no place of its own for it.
     package func abortOperation(_ operation: GitOperation) async {

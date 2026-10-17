@@ -79,6 +79,25 @@ struct GitConflictKindsTests {
         #expect(operation.terminalPaths == operation.unmergedPaths)
     }
 
+    @Test("A text file .gitattributes merges as binary has no markers yet stays conflicted")
+    func binaryByAttributes() async throws {
+        let repo = try await stopped(
+            base: { repo in
+                try repo.write(".gitattributes", "*.txt binary\n")
+                try repo.write("a.txt", "base\n")
+            },
+            topic: { try $0.write("a.txt", "topic\n") },
+            main: { try $0.write("a.txt", "main\n") }
+        )
+        #expect(repo.read("a.txt") == "main\n")
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(operation.conflictedPaths == ["a.txt"])
+        #expect(operation.terminalPaths == ["a.txt"])
+        await #expect(throws: GitError.unresolvedConflicts(paths: ["a.txt"])) {
+            try await git.continueOperation(operation, in: repo.url)
+        }
+    }
+
     @Test("A file over the commit's scan limit is still read for markers to its end")
     func bigFileWithMarkers() async throws {
         let filler = String(repeating: "line of a big file\n", count: CLIGitClient.markerScanLimit / 19 + 1000)

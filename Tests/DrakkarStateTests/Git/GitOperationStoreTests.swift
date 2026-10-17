@@ -138,6 +138,16 @@ struct GitOperationStoreTests {
         #expect(store.operation == other)
     }
 
+    @Test("The Abort question learns the changes since the stop from the copy")
+    func changesForQuestion() async {
+        let harness = Harness(repository: FakeRepository(operation: merge, changesSinceStop: ["x", "y"]))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        #expect(await store.changesSinceStop(merge) == 2)
+        #expect(await GitLogStore(project: project, services: .fake).changesSinceStop(merge) == 2)
+    }
+
     @Test("Update project waits while a merge is in progress")
     func updateWaits() async {
         let harness = Harness(repository: FakeRepository(operation: merge))
@@ -220,10 +230,9 @@ struct OperationTextTests {
         #expect(OperationText.confirmLoss(rebase) == "Resolutions in 1 file are lost.")
         #expect(OperationText.confirmLoss(operation(.merge, unmerged: [], conflicted: [])) == nil)
         #expect(OperationText.updateNote(merge) == "Finish or abort the merge first.")
-        #expect(OperationText.confirmStaged(merge) == nil)
-        var staged = merge
-        staged.stagedSinceStop = ["notes.txt"]
-        #expect(OperationText.confirmStaged(staged) == "Files staged since then go back too.")
+        #expect(OperationText.confirmChanged(0) == nil)
+        #expect(OperationText.confirmChanged(1) == "Changes to 1 file since the stop are lost too.")
+        #expect(OperationText.confirmChanged(3) == "Changes to 3 files since the stop are lost too.")
     }
 
     @Test("Commit's tooltip and Resolve…'s say how each kind is finished")

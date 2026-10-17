@@ -381,6 +381,11 @@ package final class CommitStore {
 
     // MARK: - Merge or rebase in progress
 
+    /// Counts the files changed since the stop that Abort loses besides the resolutions.
+    package func changesSinceStop(_ operation: GitOperation) async -> Int {
+        await project.changesSinceStop(operation, in: copy)
+    }
+
     /// Undoes the stopped merge or rebase after the user confirmed it, then reads the copy again;
     /// a refusal shows under the message.
     package func abortOperation(_ operation: GitOperation) async {

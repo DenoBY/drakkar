@@ -1,39 +1,5 @@
 import DrakkarCore
 import Foundation
-import Synchronization
-
-/// What ``CLIGitClient`` keeps between reads of a stopped merge or rebase, so a refresh while nothing
-/// stopped costs no git call, and one while it waits does not read the refs again.
-final class OperationCache: Sendable {
-    /// What git says of a stop that does not change while it waits.
-    struct Incoming: Sendable {
-        /// The commits it was read for: the incoming one and the one being replayed.
-        var key: String
-        var name: String
-        /// Files the merge or the replayed commit brings.
-        var brought: Set<String>
-    }
-
-    /// Where git keeps the state files, by working copy: `rebase-merge`, `rebase-apply`, `MERGE_HEAD`.
-    private let statePaths = Mutex<[String: [String]]>([:])
-    private let incoming = Mutex<[String: Incoming]>([:])
-
-    func statePaths(of repository: URL) -> [String]? {
-        statePaths.withLock { $0[repository.path(percentEncoded: false)] }
-    }
-
-    func setStatePaths(_ paths: [String], of repository: URL) {
-        statePaths.withLock { $0[repository.path(percentEncoded: false)] = paths }
-    }
-
-    func incoming(of repository: URL, key: String) -> Incoming? {
-        incoming.withLock { $0[repository.path(percentEncoded: false)] }.flatMap { $0.key == key ? $0 : nil }
-    }
-
-    func setIncoming(_ value: Incoming, of repository: URL) {
-        incoming.withLock { $0[repository.path(percentEncoded: false)] = value }
-    }
-}
 
 extension CLIGitClient {
     /// What git's state files say stopped, before the work tree is looked at.
@@ -59,39 +25,82 @@ extension CLIGitClient {
         var seen = Set<String>()
         let entries = status.unmerged.filter { seen.insert($0.path).inserted }
         let branch = stopped.branch ?? status.branch
-        let incoming = try await incoming(of: stopped, branch: branch, in: repository)
-        var conflicted: [String] = []
-        var terminal: [String] = []
+        var operation = GitOperation(
+            kind: stopped.kind,
+            branch: branch,
+            incoming: "",
+            incomingCommit: stopped.incoming,
+            origHead: stopped.origHead,
+            headName: stopped.headName,
+            unmergedPaths: entries.map(\.path),
+            conflictedPaths: []
+        )
+        operation.incoming = try await incomingName(of: operation, in: repository)
+        let attributes = try await mergeAttributes(
+            of: entries.filter(\.isContentConflict),
+            stop: operation,
+            in: repository
+        )
         for entry in entries {
+            let readable =
+                entry.isContentConflict && UnmergedEntry.mergesWithMarkers(attribute: attributes[entry.path])
             let state =
-                entry.isContentConflict
+                readable
                 ? WorkTreeFile.textState(at: repository.appending(path: entry.path).path(percentEncoded: false))
                 : .unreadable
             switch state {
             case .resolved: continue
-            case .marked: conflicted.append(entry.path)
+            case .marked: operation.conflictedPaths.append(entry.path)
             case .unreadable:
-                conflicted.append(entry.path)
-                terminal.append(entry.path)
+                operation.conflictedPaths.append(entry.path)
+                operation.terminalPaths.append(entry.path)
             }
         }
-        let unmerged = entries.map(\.path)
-        let staged = status.changes.filter(\.isStaged).flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
-        var sinceStop = Set<String>()
-        let stagedSinceStop = staged.filter {
-            !incoming.brought.contains($0) && !unmerged.contains($0) && sinceStop.insert($0).inserted
+        if operationCache.snapshot(of: repository, key: operation.stopKey) == nil {
+            do {
+                let snapshot = try await snapshot(unmerged: Set(operation.unmergedPaths), in: repository)
+                operationCache.setSnapshot(snapshot, of: repository, key: operation.stopKey)
+            } catch {
+                // Without it Abort names no changes since the stop; the stop itself is still shown.
+                Self.log.error("Snapshot of a stop failed: \(String(describing: error), privacy: .private)")
+            }
         }
-        return GitOperation(
-            kind: stopped.kind,
-            branch: branch,
-            incoming: incoming.name,
-            incomingCommit: stopped.incoming,
-            origHead: stopped.origHead,
-            headName: stopped.headName,
-            unmergedPaths: unmerged,
-            conflictedPaths: conflicted,
-            terminalPaths: terminal,
-            stagedSinceStop: stagedSinceStop
+        return operation
+    }
+
+    package func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
+        guard let before = operationCache.snapshot(of: repository, key: operation.stopKey) else { return [] }
+        let now = try await snapshot(unmerged: Set(operation.unmergedPaths), in: repository)
+        let tracked = Set(before.index.keys).union(now.index.keys)
+        let skipped = before.unmerged.union(now.unmerged)
+        let changed = Set(before.index.keys).union(now.index.keys).union(before.workTree.keys).union(now.workTree.keys)
+            .filter { before.index[$0] != now.index[$0] || before.workTree[$0] != now.workTree[$0] }
+        return changed.filter { tracked.contains($0) && !skipped.contains($0) }.sorted()
+    }
+
+    /// The index and the work tree as they are now.
+    private func snapshot(unmerged: Set<String>, in repository: URL) async throws -> OperationCache.Snapshot {
+        let index = GitParser.indexEntries(try await git(GitParser.indexEntryArguments, in: repository).stdoutText)
+        let workTree = try await withWorkTreeIndex(in: repository) { environment in
+            GitParser.indexEntries(
+                try await git(
+                    GitParser.indexEntryArguments,
+                    in: repository,
+                    timeout: Self.snapshotTimeout,
+                    environment: environment
+                ).stdoutText
+            )
+        }
+        return OperationCache.Snapshot(
+            index: Dictionary(
+                index.map { ($0.path, "\($0.mode) \($0.object) \($0.stage)") },
+                uniquingKeysWith: { first, second in first + " " + second }
+            ),
+            workTree: Dictionary(
+                workTree.map { ($0.path, "\($0.mode) \($0.object)") },
+                uniquingKeysWith: { first, _ in first }
+            ),
+            unmerged: unmerged
         )
     }
 
@@ -106,8 +115,8 @@ extension CLIGitClient {
         guard let current = try await operationInProgress(in: repository) else { return nil }
         try Self.requireSameStop(current, as: operation)
         if current.hasConflicts { throw GitError.unresolvedConflicts(paths: current.conflictedPaths) }
-        // Only text files without markers are left unmerged here: every other kind counts as conflicted
-        // until `git add` or `git rm` in a terminal resolved it.
+        // Only text files merged with markers and without any left are unmerged here: every other kind
+        // counts as conflicted until `git add` or `git rm` in a terminal resolved it.
         if !current.unmergedPaths.isEmpty {
             try await git(["add"] + Self.pathspec(current.unmergedPaths), in: repository)
         }
@@ -133,35 +142,32 @@ extension CLIGitClient {
         guard current.isSameStop(as: seen) else { throw GitError.operationChanged(isMerge: seen.isMerge) }
     }
 
-    /// The name of what comes in and the files it brings, read again only when the commits change.
-    private func incoming(of stopped: Stopped, branch: String?, in repository: URL) async throws
-        -> OperationCache.Incoming
+    /// The name of what comes in, read again only for another stop or branch.
+    private func incomingName(of operation: GitOperation, in repository: URL) async throws -> String {
+        let key = operation.stopKey + " " + (operation.branch ?? "")
+        if let known = operationCache.incomingName(of: repository, key: key) { return known }
+        let name = GitOperation.incomingName(
+            of: operation.incomingCommit,
+            branch: operation.branch,
+            refs: try await refs(in: repository)
+        )
+        operationCache.setIncomingName(name, of: repository, key: key)
+        return name
+    }
+
+    /// The `merge` attribute of `entries`, read once per stop and set of paths.
+    private func mergeAttributes(of entries: [UnmergedEntry], stop: GitOperation, in repository: URL) async throws
+        -> [String: String]
     {
-        let replayed = stopped.kind == .merge ? nil : try await revision("REBASE_HEAD", in: repository)
-        let key = [stopped.incoming, replayed ?? "", branch ?? ""].joined(separator: " ")
-        if let known = operationCache.incoming(of: repository, key: key) { return known }
-        let brought: [String]
-        if let replayed {
-            brought = GitParser.pathList(
-                try await git(
-                    ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", replayed],
-                    in: repository
-                ).stdoutText
-            )
-        } else if stopped.kind == .merge, let base = try await mergeBase("HEAD", stopped.incoming, in: repository) {
-            brought = GitParser.pathList(
-                try await git(
-                    ["diff", "--no-renames", "--name-only", "-z", base, stopped.incoming, "--"],
-                    in: repository
-                ).stdoutText
-            )
-        } else {
-            brought = []
-        }
-        let name = GitOperation.incomingName(of: stopped.incoming, branch: branch, refs: try await refs(in: repository))
-        let made = OperationCache.Incoming(key: key, name: name, brought: Set(brought))
-        operationCache.setIncoming(made, of: repository)
-        return made
+        guard !entries.isEmpty else { return [:] }
+        let paths = entries.map(\.path)
+        let key = stop.stopKey + "\u{0}" + paths.joined(separator: "\u{0}")
+        if let known = operationCache.attributes(of: repository, key: key) { return known }
+        // `check-attr` takes paths as they are, without pathspec magic.
+        let printed = try await git(["check-attr", "-z", "merge", "--"] + paths, in: repository)
+        let values = GitParser.attributeValues(printed.stdoutText)
+        operationCache.setAttributes(values, of: repository, key: key)
+        return values
     }
 
     /// Reads git's state files; `nil` when no merge or rebase stopped.

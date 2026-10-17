@@ -216,9 +216,15 @@ final class GitLogPanel: FlippedView {
     // MARK: - Merge or rebase in progress
 
     private func askAbort() {
-        guard let operation = project?.inProgress, let window else { return }
-        OperationAbortQuestion.ask(operation, in: window) { [weak self] in
-            self?.finishOperation { await $0.abortOperation(operation) }
+        guard let operation = project?.inProgress else { return }
+        Task { [weak self] in
+            guard let store = self?.store else { return }
+            let changes = await store.changesSinceStop(operation)
+            // Re-check after await: the panel may have gone, or the stop with it.
+            guard let self, let window, project?.inProgress == operation else { return }
+            OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
+                self?.finishOperation { await $0.abortOperation(operation) }
+            }
         }
     }
 

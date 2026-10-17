@@ -28,11 +28,8 @@ package struct GitOperation: Sendable, Hashable {
     /// or `git rm` took it out of the unmerged ones.
     package var conflictedPaths: [String]
     /// The ones of ``conflictedPaths`` that no edit of the file resolves: a side's deletion, a binary file,
-    /// a submodule, a symlink, a file against a folder.
+    /// a file merged without markers (`.gitattributes`), a submodule, a symlink, a file against a folder.
     package var terminalPaths: [String]
-    /// Files staged since git stopped beyond what the merge or the replayed commit brought: an abort
-    /// puts them back too.
-    package var stagedSinceStop: [String]
 
     package init(
         kind: Kind,
@@ -43,8 +40,7 @@ package struct GitOperation: Sendable, Hashable {
         headName: String? = nil,
         unmergedPaths: [String],
         conflictedPaths: [String],
-        terminalPaths: [String] = [],
-        stagedSinceStop: [String] = []
+        terminalPaths: [String] = []
     ) {
         self.kind = kind
         self.branch = branch
@@ -55,7 +51,16 @@ package struct GitOperation: Sendable, Hashable {
         self.unmergedPaths = unmergedPaths
         self.conflictedPaths = conflictedPaths
         self.terminalPaths = terminalPaths
-        self.stagedSinceStop = stagedSinceStop
+    }
+
+    /// A key that names the stop: equal for two reads of the same stop (``isSameStop(as:)``).
+    package var stopKey: String {
+        let step =
+            switch kind {
+            case .merge: "merge"
+            case .rebase(let step, let total): "rebase \(step)/\(total)"
+            }
+        return [step, incomingCommit, origHead ?? "", headName ?? ""].joined(separator: " ")
     }
 
     /// Returns true when `other` is the same stop: the same kind and step, the same commit coming in, and

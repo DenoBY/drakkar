@@ -144,15 +144,53 @@ struct GitOperationTests {
         #expect(try await git.operationInProgress(in: repo.url) == rebase)
     }
 
-    @Test("Abort names files staged since the stop beyond what the merge brought")
-    func stagedSinceStop() async throws {
+    @Test("Abort counts tracked files edited since a rebase stopped, staged or not, beyond the resolutions")
+    func changesSinceRebaseStop() async throws {
+        let repo = try await rebasing()
+        let operation = try #require(try await git.operationInProgress(in: repo.url))
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == [])
+
+        try repo.write("a.txt", "resolved\n")
+        try repo.write("one.txt", "edited during the stop\n")
+        try repo.write("new.txt", "untracked\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["one.txt"])
+        try repo.write("b.txt", "staged during the stop\n")
+        try await repo.git("add", "b.txt")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["b.txt", "one.txt"])
+
+        try await git.abort(operation, in: repo.url)
+        #expect(repo.read("one.txt") == "1\n")
+    }
+
+    @Test("Abort counts an auto-merged file edited again since a merge stopped")
+    func changesSinceMergeStop() async throws {
         let repo = try await forked()
         await #expect(throws: GitError.self) { try await repo.git("merge", "--quiet", "topic") }
-        #expect(try await git.operationInProgress(in: repo.url)?.stagedSinceStop == [])
-        try repo.write("notes.txt", "mine\n")
-        try await repo.git("add", "notes.txt")
         let operation = try #require(try await git.operationInProgress(in: repo.url))
-        #expect(operation.stagedSinceStop == ["notes.txt"])
+        try repo.write("c.txt", "edited after the merge brought it\n")
+        #expect(try await git.changesSinceStop(operation, in: repo.url) == ["c.txt"])
+    }
+
+    @Test("A stop never read has no changes to name")
+    func changesOfUnreadStop() async throws {
+        let repo = try await rebasing()
+        var other = try #require(try await git.operationInProgress(in: repo.url))
+        other.incomingCommit = "0000000000000000000000000000000000000000"
+        try repo.write("one.txt", "edited\n")
+        #expect(try await git.changesSinceStop(other, in: repo.url) == [])
+    }
+
+    @Test("Cached state paths are dropped once the git directory is gone")
+    func statePathsForgotten() throws {
+        let cache = OperationCache()
+        let repository = URL(filePath: "/tmp/drakkar-no-such-repo/", directoryHint: .isDirectory)
+        cache.setStatePaths(
+            ["/tmp/x/rebase-merge", "/tmp/x/rebase-apply", "/nonexistent-gitdir/MERGE_HEAD"],
+            of: repository
+        )
+        #expect(cache.statePaths(of: repository) == nil)
+        cache.setStatePaths(["/tmp/rebase-merge", "/tmp/rebase-apply", "/tmp/MERGE_HEAD"], of: repository)
+        #expect(cache.statePaths(of: repository) != nil)
     }
 
     @Test("A stopped rebase names its branch, what it replays onto and the commit it stopped at")

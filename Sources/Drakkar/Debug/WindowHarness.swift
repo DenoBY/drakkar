@@ -846,6 +846,7 @@ private actor DemoGit: GitClient {
     }
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? { nil }
+    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] { [] }
     func abort(_ operation: GitOperation, in repository: URL) async throws {}
     func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
 

@@ -102,9 +102,9 @@ package enum OperationText {
         return files == 0 ? nil : "Resolutions in \(GitText.count(files, "file")) are lost."
     }
 
-    /// The files staged since the stop that Abort puts back too, `nil` when there are none.
-    package static func confirmStaged(_ operation: GitOperation) -> String? {
-        operation.stagedSinceStop.isEmpty ? nil : "Files staged since then go back too."
+    /// The other changes made since the stop that Abort loses too, `nil` when there are none.
+    package static func confirmChanged(_ files: Int) -> String? {
+        files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
     }
 
     /// The note of Update project while one waits.

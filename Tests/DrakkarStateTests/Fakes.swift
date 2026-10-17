@@ -31,6 +31,8 @@ struct FakeRepository: Sendable {
     var operationAfterContinue: GitOperation?
     /// `abort` and `continue`, in the order they ran.
     var operationCalls: [String] = []
+    /// What `changesSinceStop` answers.
+    var changesSinceStop: [String] = []
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -148,6 +150,10 @@ final class FakeGit: GitClient, Sendable {
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
         self.repository.withLock { $0.operation }
+    }
+
+    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
+        self.repository.withLock { $0.changesSinceStop }
     }
 
     func abort(_ operation: GitOperation, in repository: URL) async throws {

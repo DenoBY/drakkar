@@ -3,6 +3,18 @@ import DrakkarServices
 import Foundation
 
 extension ProjectStore {
+    /// Counts the files of `copy` changed since its stop was first read, beyond the files git stopped on.
+    ///
+    /// Abort loses them too: it resets the index and the work tree. Zero when that cannot be read.
+    package func changesSinceStop(_ operation: GitOperation, in copy: WorkspaceModel) async -> Int {
+        do {
+            return try await services.git.changesSinceStop(operation, in: copy.path).count
+        } catch {
+            Self.log.error("Changes since a stop unreadable: \(String(describing: error), privacy: .private)")
+            return 0
+        }
+    }
+
     /// Undoes the merge or rebase stopped in `copy`, after the user confirmed what is lost.
     ///
     /// - Parameters:

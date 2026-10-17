@@ -128,8 +128,19 @@ package struct UnmergedEntry: Sendable, Hashable {
         self.workTreeMode = workTreeMode
     }
 
+    /// Returns true when the `merge` attribute of a path, as `git check-attr` prints its value, lets git
+    /// merge it line by line with conflict markers: unspecified, set, or the `text` driver.
+    ///
+    /// `unset` (`-merge`, `binary`), the `binary` driver or a driver of the user's own leave one side
+    /// in the file without markers, so the file cannot show whether it was resolved.
+    package static func mergesWithMarkers(attribute value: String?) -> Bool {
+        guard let value else { return true }
+        return ["unspecified", "set", "text"].contains(value)
+    }
+
     /// True when both sides changed or added the content of a regular file and the work tree holds one:
-    /// the only conflict whose resolution can be read from the file itself.
+    /// the only conflict whose resolution can be read from the file itself, if git merged it with markers
+    /// (``mergesWithMarkers(attribute:)``).
     ///
     /// A side's deletion, a submodule, a symlink or a file against a folder needs `git add` or `git rm`.
     package var isContentConflict: Bool {
