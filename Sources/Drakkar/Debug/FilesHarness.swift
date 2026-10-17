@@ -39,18 +39,22 @@ final class FilesHarness {
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
+        // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
+        let homes = SandboxHomes(root: support.url)
         let services = StoreServices(
             git: git,
-            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             claudeLocator: LoginShellClaudeLocator(runner: runner),
             hookServer: LocalHookServer(),
-            sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+            sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
             settings: FileSettingsStore(folder: support),
             appState: FileAppStateStore(folder: support),
             notifier: UserNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) }
+            writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: support)) },
+            inventory: homes.inventory(git: git),
+            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)

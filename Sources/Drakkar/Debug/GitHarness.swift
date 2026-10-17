@@ -36,20 +36,23 @@ final class GitHarness {
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
+        let homes = SandboxHomes(root: root)
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
                 claudeLocator: LoginShellClaudeLocator(runner: runner),
                 hookServer: LocalHookServer(),
-                sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+                sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
                 appState: FileAppStateStore(folder: folder),
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
                 writeHookSettings: { endpoint in HookFiles(settings: try HookSettings.write(for: endpoint, in: folder))
-                }
+                },
+                inventory: homes.inventory(git: git),
+                ownStatusLine: homes.ownStatusLine
             )
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))

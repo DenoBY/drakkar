@@ -34,9 +34,10 @@ final class AgentWorkspacesHarness {
         let git = CLIGitClient(runner: runner)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
+        let homes = SandboxHomes(root: root)
         let services = StoreServices(
             git: git,
-            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             claudeLocator: HarnessLocator(claude: root.appending(path: "fake-claude.sh")),
             hookServer: HarnessHookServer(),
             sessions: HarnessSessions(),
@@ -45,7 +46,9 @@ final class AgentWorkspacesHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+            inventory: homes.inventory(git: git),
+            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)

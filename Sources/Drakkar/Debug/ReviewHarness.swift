@@ -51,9 +51,10 @@ final class ReviewHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
         let git = CLIGitClient(runner: runner)
         let claude = root.appending(path: "fake-claude.sh")
+        let homes = SandboxHomes(root: root)
         let services = StoreServices(
             git: git,
-            worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             claudeLocator: HarnessLocator(claude: claude),
             hookServer: HarnessHookServer(),
             sessions: HarnessSessions(),
@@ -62,7 +63,9 @@ final class ReviewHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(),
             files: SystemFileProbe(),
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+            inventory: homes.inventory(git: git),
+            ownStatusLine: homes.ownStatusLine
         )
         store = AppStore(services: services)
         let pool = TerminalPool(app: terminalApp, store: store)

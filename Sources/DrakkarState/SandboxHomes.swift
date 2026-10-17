@@ -1,0 +1,38 @@
+import DrakkarServices
+import Foundation
+
+/// A home folder and a Claude Code folder under one root, for debug harnesses on real git.
+///
+/// The services' defaults are the user's own `~/.drakkar` and `~/.claude`: a `~/` Location puts
+/// workspaces and the worktree trash there, the trash sweep purges there, and the Claude registry and
+/// settings are read from there. A harness takes its services from here, so none of that leaves its root.
+package struct SandboxHomes: Sendable {
+    /// Stands for the user's home folder: a Location starting with `~/` resolves under it.
+    package let home: URL
+    /// Stands for `~/.claude`.
+    package let claude: ClaudeHome
+
+    /// Homes inside `root`, a folder the harness owns; nothing is created until something writes there.
+    package init(root: URL) {
+        home = root
+        claude = ClaudeHome(root: root.appending(path: "claude", directoryHint: .isDirectory))
+    }
+
+    /// A worktree manager whose `~/` is ``home``.
+    package func worktrees(git: any GitClient, runner: any ProcessRunner, shell: String) -> GitWorktreeManager {
+        GitWorktreeManager(git: git, runner: runner, shell: shell, home: home)
+    }
+
+    /// An inventory that reads the session registry of ``claude``.
+    package func inventory(git: any GitClient) -> GitWorktreeInventory {
+        GitWorktreeInventory(git: git, claudeHome: claude, home: home)
+    }
+
+    /// The reader of the `statusLine` command in the settings of the sandbox's Claude Code folder.
+    ///
+    /// It goes to `ownStatusLine` of the harness's `StoreServices`.
+    package var ownStatusLine: @Sendable () async -> String? {
+        let claude = claude
+        return { await claude.statusLineCommand() }
+    }
+}

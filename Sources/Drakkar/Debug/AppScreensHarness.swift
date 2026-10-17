@@ -33,6 +33,7 @@ final class AppScreensHarness {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private let state: String
     private let folder: AppSupportFolder
+    private let homes: SandboxHomes
     private let store: AppStore
     private let welcome: WelcomeStore
     private let screens: AppScreens
@@ -50,25 +51,24 @@ final class AppScreensHarness {
         let watcher = SystemFileWatcher()
         let locator: any ClaudeLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
+        homes = SandboxHomes(root: url)
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: GitWorktreeManager(git: git, runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
                 claudeLocator: locator,
                 hookServer: LocalHookServer(),
-                sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+                sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
                 appState: FileAppStateStore(folder: folder),
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
+                inventory: homes.inventory(git: git),
+                ownStatusLine: homes.ownStatusLine,
                 flowStore: FileFlowStore(folder: folder, watcher: watcher),
-                flowImports: FlowPluginImporter(
-                    folder: folder,
-                    git: git,
-                    claudeHome: folder.url.appending(path: "claude", directoryHint: .isDirectory)
-                )
+                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root)
             )
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
@@ -114,6 +114,12 @@ final class AppScreensHarness {
                 : state.hasPrefix("settings-flows")
                     ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
         )
+        if state == "settings-statusline" {
+            // The user's own statusLine, so Mine can be picked as the board draws it.
+            try? manager.createDirectory(at: homes.claude.root, withIntermediateDirectories: true)
+            let own = #"{"statusLine":{"type":"command","command":"~/.claude/statusline.sh"}}"#
+            manager.createFile(atPath: homes.claude.settingsFile.path(percentEncoded: false), contents: Data(own.utf8))
+        }
         if state.hasPrefix("settings-flows") {
             FlowsHarnessFixture.write(into: flowsFolder, brokenPlugin: state == "settings-flows-unread")
         }
