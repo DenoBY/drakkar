@@ -64,6 +64,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private var shownItems: [TranscriptItem]?
     private var opensAtLastPrompt = false
     private var rendering: VisibleRendering?
+    /// Shows `ended … ago` again when its words change.
+    private var agoRefresh: Task<Void, Never>?
 
     init(store: SessionsStore, viewer: SessionViewer) {
         self.store = store
@@ -137,14 +139,15 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             mark: "⎇"
         )
         if let live = row.liveness.status {
+            agoRefresh?.cancel()
+            agoRefresh = nil
             status.show(
                 live,
                 word: live.word,
                 color: live == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
             )
         } else {
-            let ago = SessionDates.ago(summary.updatedAt, now: Date(), calendar: .current)
-            status.show(.idle, word: "ended \(ago)", color: Theme.Color.textMuted)
+            showEnded()
         }
         if case .inTab = row.liveness {
             continueButton.title = "Go to tab"
@@ -166,6 +169,28 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         showMessage()
         updatePrompts()
         needsLayout = true
+    }
+
+    /// `ended 5m ago`, kept current: nothing else renders the screen while a session that ended stays put.
+    private func showEnded() {
+        let now = Date()
+        let ended = viewer.summary.updatedAt
+        status.show(
+            .idle,
+            word: "ended \(SessionDates.ago(ended, now: now, calendar: .current))",
+            color: Theme.Color.textMuted
+        )
+        agoRefresh?.cancel()
+        agoRefresh = nil
+        guard let change = SessionDates.agoChanges(ended, after: now) else { return }
+        agoRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(change.timeIntervalSince(now)))
+            // Re-check after await: the session may run again by now, or another render took over.
+            guard !Task.isCancelled, let self, self.store.row(of: self.viewer.summary).liveness.status == nil
+            else { return }
+            self.showEnded()
+            self.needsLayout = true
+        }
     }
 
     private func showItems() {

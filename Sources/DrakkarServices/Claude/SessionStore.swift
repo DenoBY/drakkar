@@ -476,13 +476,22 @@ package actor ClaudeSessionStore: SessionStore {
     ///
     /// `kill` answering EPERM is someone else's process: claude runs as this user, so its pid was
     /// reused. A process that started at another time than `procStart` got the pid of one that ended.
+    /// Without `procStart`, one that started after the session did got the pid later: Claude Code
+    /// (2.1.302) writes `startedAt` as the time its process registers, and a `/resume` or `/clear`
+    /// in that process changes the session id of the file, not that time, so it is never before
+    /// the process's own start.
     package static func isRunning(_ session: LiveSession) -> Bool {
         guard session.pid > 0, kill(session.pid, 0) == 0 else { return false }
-        guard let written = session.processStart else { return true }
+        guard session.processStart != nil || session.startedAt != nil else { return true }
         guard let started = processStart(of: session.pid) else { return false }
-        // `procStart` has whole seconds.
-        return abs(started.timeIntervalSince(written)) < 1.5
+        if let written = session.processStart {
+            return abs(started.timeIntervalSince(written)) < startSlack
+        }
+        return started.timeIntervalSince(session.startedAt ?? started) < startSlack
     }
+
+    /// How far two readings of one start may be apart: `procStart` has whole seconds.
+    private static let startSlack: TimeInterval = 1.5
 
     /// When the process `pid` started, from the kernel; `nil` when it is gone.
     static func processStart(of pid: Int32) -> Date? {

@@ -311,12 +311,27 @@ private struct MarkdownHTMLWriter {
     }
 
     /// Whether a file or a folder of that path is in the copy; true while the list is unknown.
+    ///
+    /// The files and their folders are gathered on the first link, so every link after it is one lookup.
     private mutating func exists(_ path: String) -> Bool {
         guard let files = location.files else { return true }
-        if existingFiles == nil { existingFiles = Set(files) }
-        if existingFiles?.contains(path) == true { return true }
-        let folder = path + "/"
-        return files.contains { $0.hasPrefix(folder) }
+        if existingFiles == nil { existingFiles = Self.filesAndFolders(files) }
+        return existingFiles?.contains(path) == true
+    }
+
+    /// `files` with every folder above them, without a trailing `/`.
+    private static func filesAndFolders(_ files: [String]) -> Set<String> {
+        var paths = Set<String>()
+        for file in files {
+            paths.insert(file)
+            var folder = file[...]
+            while let slash = folder.lastIndex(of: "/") {
+                folder = folder[..<slash]
+                // A folder already there came with all of its own folders.
+                guard paths.insert(String(folder)).inserted else { break }
+            }
+        }
+        return paths
     }
 
     /// An image of the copy, or the quiet "not found" frame for one outside it or on the network.

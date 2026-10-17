@@ -109,6 +109,51 @@ struct TranscriptParserTests {
         #expect(parser.items() == TranscriptParser.parse(data))
     }
 
+    @Test(
+        "Items after every appended line are those of the file read whole up to it",
+        arguments: [
+            Fixture.sessionData,
+            Fixture.jsonl([
+                Fixture.user("u0", "Build both"),
+                Fixture.assistant("a1", [Fixture.toolUse("t1", "Bash", ["command": "make one"])]),
+                Fixture.assistant("a2", [Fixture.toolUse("t2", "Bash", ["command": "make two"])]),
+                Fixture.result("u1", "t1", "first").merging(["parentUuid": "a1"]) { $1 },
+                Fixture.result("u2", "t2", "second").merging(["parentUuid": "a2"]) { $1 },
+                Fixture.assistant("a3", [Fixture.text("Both built")]),
+                Fixture.user("u3", "Old prompt"),
+                Fixture.assistant("a4", [Fixture.text("Old answer")]),
+                Fixture.user("u4", "New prompt").merging(["parentUuid": "a3"]) { $1 },
+                Fixture.assistant("a5", [Fixture.text("New answer")]),
+            ]),
+            Fixture.jsonl([
+                Fixture.user("u1", "Before compaction"),
+                Fixture.assistant("a1", [Fixture.text("Earlier answer")]),
+                [
+                    "type": "system", "subtype": "compact_boundary", "uuid": "b1", "parentUuid": NSNull(),
+                    "logicalParentUuid": "a1", "content": "Conversation compacted",
+                ],
+                Fixture.user("u2", "After compaction"),
+                // Named as a parent before it comes, then repeated: both change records built before.
+                Fixture.result("r1", "t9", "early").merging(["parentUuid": "late"]) { $1 },
+                Fixture.assistant("late", [Fixture.toolUse("t9", "Read", ["file_path": "/a"])])
+                    .merging(["parentUuid": "u2"]) { $1 },
+                Fixture.assistant("a2", [Fixture.text("Answer")]).merging(["parentUuid": "late"]) { $1 },
+                Fixture.assistant("a2", [Fixture.text("Answer again")]).merging(["parentUuid": "u1"]) { $1 },
+            ]),
+        ]
+    )
+    func growingFile(data: Data) {
+        let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        var parser = TranscriptParser()
+        var read = Data()
+        for line in lines.dropLast() {
+            let chunk = Data(line) + Data("\n".utf8)
+            read += chunk
+            parser.append(chunk)
+            #expect(parser.items() == TranscriptParser.parse(read))
+        }
+    }
+
     @Test("A last line without a newline is read only after finish")
     func lastLineWithoutNewline() {
         let line = Fixture.line(Fixture.user("u1", "Hello"))
@@ -634,6 +679,34 @@ struct ToolCallTests {
             ("git status", .command),
             ("cat a.txt | grep x", .command),
             ("", .command),
+            ("ls && rm -rf build", .command),
+            ("ls; rm x", .command),
+            ("rg TODO || make", .command),
+            ("ls | xargs rm", .command),
+            ("find . -name '*.o' -delete", .command),
+            ("find . -name '*.o' -exec rm {} +", .command),
+            ("grep -rn foo . 2>&1 | sort | head -20", .search),
+            ("grep 'a|b; c' x.txt", .search),
+            ("ls src && tree -L 1", .list),
+            ("cd src; ls &", .list),
+            (#"grep "a\"b" x; rm -rf build"#, .command),
+            (#"grep -n "say \"hi\" | a" notes.md"#, .search),
+            (#"grep $'it\'s'; rm x"#, .command),
+            ("fd -e o -x rm", .command),
+            ("fd . build -X rm -rf", .command),
+            ("rg --pre=./run.sh TODO", .command),
+            ("find . -fprint list.txt", .command),
+            ("grep -rn TODO . > notes.md", .command),
+            ("ls >> files.txt", .command),
+            ("ls $(rm -rf x)", .command),
+            ("ls \"$(rm -rf x)\"", .command),
+            ("ls `rm x`", .command),
+            ("diff <(rm x) a", .command),
+            ("grep -rn foo . 2>/dev/null | head", .search),
+            ("ls > /dev/null 2>&1", .list),
+            ("rg foo &>/dev/null", .search),
+            ("grep 'a > b' x.txt", .search),
+            ("grep -c x <<< \"$VAR\"", .search),
         ]
     )
     func bashCategories(command: String, expected: ToolCategory) {

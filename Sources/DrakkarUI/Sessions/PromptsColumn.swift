@@ -116,6 +116,10 @@ private final class PromptRows: NSView {
     /// Row frames for ``framesWidth``; measured again only when the prompts or the width change.
     private var frames: [NSRect] = []
     private var framesWidth: CGFloat?
+    /// Text heights by prompt for ``textHeightsWidth``: a live session changes only its last
+    /// prompts, so the others are not measured again.
+    private var textHeights: [String: CGFloat] = [:]
+    private var textHeightsWidth: CGFloat?
 
     override var isFlipped: Bool { true }
 
@@ -183,10 +187,12 @@ private final class PromptRows: NSView {
         var y = Dims.promptsListPadding
         let textWidth =
             width - Dims.promptsListPadding * 2 - Dims.promptPaddingH * 2 - numberWidth - Dims.promptColumnGap
+        let known = textHeightsWidth == textWidth ? textHeights : [:]
+        var measured: [String: CGFloat] = [:]
         frames = outline.map { prompt in
-            let height =
-                Dims.promptPaddingV * 2 + textHeight(prompt.text, width: textWidth) + Dims.promptMetaGap
-                + Dims.promptMeta
+            let lines = known[prompt.text] ?? measured[prompt.text] ?? textHeight(prompt.text, width: textWidth)
+            measured[prompt.text] = lines
+            let height = Dims.promptPaddingV * 2 + lines + Dims.promptMetaGap + Dims.promptMeta
             let frame = NSRect(
                 x: Dims.promptsListPadding,
                 y: y,
@@ -196,6 +202,8 @@ private final class PromptRows: NSView {
             y += height + Dims.promptGap
             return frame
         }
+        textHeights = measured
+        textHeightsWidth = textWidth
         window?.invalidateCursorRects(for: self)
     }
 

@@ -34,6 +34,16 @@ nonisolated struct TranscriptRun: Hashable {
     /// Crossed out, as Claude Code shows a completed task.
     var isStruck = false
     var mark: TranscriptMark?
+
+    /// The run with each tab as four spaces.
+    ///
+    /// Wrapping counts columns; a tab drawn at the font's tab stops would break that count.
+    func expandingTabs() -> Self {
+        guard text.utf8.contains(UInt8(ascii: "\t")) else { return self }
+        var run = self
+        run.text = text.replacingOccurrences(of: "\t", with: "    ")
+        return run
+    }
 }
 
 /// A background across the whole width of a line.
@@ -117,13 +127,7 @@ nonisolated struct TranscriptLine: Hashable {
         wraps: Bool = true,
         table: TranscriptTable? = nil
     ) {
-        // Wrapping counts columns; a tab drawn at the font's tab stops would break that count.
-        self.runs = runs.map { run in
-            guard run.text.utf8.contains(UInt8(ascii: "\t")) else { return run }
-            var run = run
-            run.text = run.text.replacingOccurrences(of: "\t", with: "    ")
-            return run
-        }
+        self.runs = runs.map { $0.expandingTabs() }
         self.level = level
         self.gutter = gutter
         self.hanging = hanging

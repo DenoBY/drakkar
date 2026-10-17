@@ -21,7 +21,18 @@ final class ListedSessions: SessionStore, Sendable {
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         requestedFolders.withLock { $0.append(scope.directories) }
         let current = summaries.withLock { $0 }
-        return AsyncStream { $0.yield(current) }
+        return AsyncStream { continuation in
+            continuation.yield(current)
+            listeners.withLock { $0.append(continuation) }
+        }
+    }
+
+    private let listeners = Mutex<[AsyncStream<[SessionSummary]>.Continuation]>([])
+
+    /// Lists `list` from now on and sends it to the streams open now, as a change on disk would.
+    func publish(_ list: [SessionSummary]) {
+        summaries.withLock { $0 = list }
+        for listener in listeners.withLock({ $0 }) { listener.yield(list) }
     }
 
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items.withLock { $0 } }
@@ -281,6 +292,24 @@ struct SessionListingTests {
         )
     }
 
+    @Test(
+        "How long ago changes at the next minute, hour or day, and no more once it shows the date",
+        arguments: [
+            (30, 60), (90, 120), (3599.5, 3600), (7300, 10_800), (86_399, 86_400),
+            (90_000, 172_800), (6.5 * 86_400, 7 * 86_400), (8 * 86_400, nil),
+        ] as [(Double, Double?)]
+    )
+    func agoChanges(elapsed: Double, change: Double?) {
+        let ended = now.addingTimeInterval(-elapsed)
+        let next = SessionDates.agoChanges(ended, after: now)
+        #expect(next.map { $0.timeIntervalSince(ended) } == change)
+        if let next {
+            let calendar = utc
+            let before = SessionDates.ago(ended, now: next.addingTimeInterval(-0.5), calendar: calendar)
+            #expect(SessionDates.ago(ended, now: next, calendar: calendar) != before)
+        }
+    }
+
     @Test("A removed workspace cannot be continued; a live session continues in its own tab")
     func continueProblems() {
         #expect(
@@ -520,7 +549,7 @@ struct SessionsStoreTests {
         #expect(store.filter.favouritesOnly)
     }
 
-    @Test("A favourite whose transcript is gone is dropped when the list loads; an empty list drops nothing")
+    @Test("A favourite that leaves the list is dropped; one never listed here stays; an empty list drops nothing")
     func pruneFavourites() async {
         let root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         let state = FakeAppState()
@@ -534,13 +563,21 @@ struct SessionsStoreTests {
         #expect(unread.favourites == ["a", "gone"])
         unread.pause()
 
+        // Sessions of another scope, such as after the workspaces moved, are not in this list.
         let harness = SessionsHarness(root: root, appState: state)
-        harness.sessions.summaries.withLock { $0 = [summary("a", in: harness.folder(""))] }
+        let a = summary("a", in: harness.folder(""))
+        let b = summary("b", in: harness.folder(""))
+        harness.sessions.summaries.withLock { $0 = [a, b] }
         let store = SessionsStore(project: await harness.open())
-        #expect(store.favourites == ["a", "gone"])
         store.resume()
-        #expect(await eventually { store.favourites == ["a"] })
-        #expect(harness.store.snapshot().projectPreferences.first?.favouriteSessions == ["a"])
+        #expect(await eventually { store.summaries.map(\.id) == ["a", "b"] })
+        store.toggleFavourite("b")
+        #expect(store.favourites == ["a", "b", "gone"])
+
+        harness.sessions.publish([a])
+        #expect(await eventually { store.summaries.map(\.id) == ["a"] })
+        #expect(store.favourites == ["a", "gone"])
+        #expect(harness.store.snapshot().projectPreferences.first?.favouriteSessions == ["a", "gone"])
         store.pause()
     }
 

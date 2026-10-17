@@ -62,6 +62,22 @@ struct TranscriptTableTests {
         #expect(table.chrome == 7)
     }
 
+    @Test("A tab in a cell is measured and indexed as the four spaces the line draws")
+    func tabInCell() {
+        let rows: [[[TranscriptRun]]] = [
+            [[TranscriptRun(text: "a\tb", ink: .primary)], [TranscriptRun(text: "c", ink: .primary)]]
+        ]
+        let (runs, table) = TranscriptTable.make(rows: rows, separatorInk: .faint)
+        let line = TranscriptLine(runs, level: 0, table: table)
+        #expect(line.text == "a    b\nc")
+        let cells = table.cells[0].map { range in
+            let utf16 = Array(line.text.utf16)
+            return String(decoding: utf16[range], as: UTF16.self)
+        }
+        #expect(cells == ["a    b", "c"])
+        #expect(table.natural == [6, 1])
+    }
+
     @Test("Rules and borders are drawn for the column widths")
     func boxLines() {
         #expect(TranscriptTable.rule(.top, widths: [1, 2]) == "┌───┬────┐")

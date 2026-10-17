@@ -723,7 +723,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let point = convert(event.locationInWindow, from: nil)
         guard let (row, top) = row(at: point) else { return }
         if starRect(of: row, top: top)?.contains(point) == true {
-            actions.toggleFavourite(row)
+            // The second click of a double click would take the star off again.
+            if event.clickCount == 1 { actions.toggleFavourite(row) }
         } else if event.clickCount == 2 {
             actions.open(row)
         } else {
