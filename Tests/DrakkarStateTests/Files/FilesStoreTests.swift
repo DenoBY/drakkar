@@ -661,7 +661,7 @@ struct FilesStoreTests {
         search.query = TextQuery("order")
         search.scope = .folder("slow")
         let slow = Task { await search.run() }
-        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await eventually { search.isSearching })
         search.scope = .project
         await search.run()
         #expect(search.hits.map(\.path) == ["b.py"])

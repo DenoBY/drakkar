@@ -570,7 +570,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         _ = showLine(editing.line, leavingFinal: true)
         keepDraft()
         // After the click is done: the list takes the keyboard once it has reported the file.
-        if takesKeyboard { DispatchQueue.main.async { [weak self] in _ = self?.focusDraft() } }
+        guard takesKeyboard else { return }
+        DispatchQueue.main.async { [weak self] in
+            // Another file may be shown by then: focus only the draft this reopen chose.
+            guard let self, self.editing?.path == path else { return }
+            _ = self.focusDraft()
+        }
     }
 
     /// Keeps the note being written on its code after the file was read again (``DiffDocument/settle(_:notedLines:)``).

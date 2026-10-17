@@ -1020,11 +1020,25 @@ struct LiveClaudeTests {
         let refused = try await submit(plan, fixture: fixture, folder: folder)
         let passed = try await submit(reviewed, fixture: fixture, folder: folder)
 
-        #expect(refused.calls.contains { $0.name == "ExitPlanMode" })
+        // The check lets an empty or short plan through: both runs must have handed it the long one.
+        let refusedPlan = try #require(Self.submittedPlan(of: refused))
+        #expect(Self.lineCount(refusedPlan) > 30)
+        #expect(!refusedPlan.contains("## Критик"))
         // The critic is the last thing the check asks for: first after "Не хватает:", it is the only one.
         #expect(refused.toolResults.contains { $0.contains("Не хватает:\n- раздел «## Критик»") })
-        #expect(passed.calls.contains { $0.name == "ExitPlanMode" })
+        let passedPlan = try #require(Self.submittedPlan(of: passed))
+        #expect(Self.lineCount(passedPlan) > 30)
+        #expect(passedPlan.contains("## Критик"))
         #expect(!passed.toolResults.contains { $0.contains("План не готов") })
+    }
+
+    /// The plan the first ExitPlanMode call handed the hook, as `tool_input.plan`.
+    private static func submittedPlan(of run: ClaudeRun) -> String? {
+        run.calls.first { $0.name == "ExitPlanMode" }?.input["plan"] as? String
+    }
+
+    private static func lineCount(_ text: String) -> Int {
+        text.split(separator: "\n", omittingEmptySubsequences: false).count
     }
 
     /// Asks claude in plan mode to hand `plan` to ExitPlanMode as written, from a file in the parent.
