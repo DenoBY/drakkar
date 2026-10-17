@@ -40,10 +40,9 @@ enum PaneDragMetrics {
     static let ghostAlpha: CGFloat = 0.96
     /// The rule between the header and the hint: 1×14.
     static let ruleHeight: CGFloat = 14
-    /// The copy is lighter than any surface token so it reads above the panes (`#3A3D40`,
-    /// border `#5C6166`, which is also the rule's colour).
-    static let ghostFill = RGBA(hex: 0x3A3D40)
-    static let ghostBorder = RGBA(hex: 0x5C6166)
+    /// The copy is lighter than any surface so it reads above the panes; its border is also the rule's colour.
+    static let ghostFill = Theme.Color.dragGhostFill
+    static let ghostBorder = Theme.Color.dragGhostBorder
     /// The insertion marker: 3 wide in a 2-point ring of the strip's colour, 5 from the strip's edges.
     static let markerWidth: CGFloat = 3
     static let markerRing: CGFloat = 2

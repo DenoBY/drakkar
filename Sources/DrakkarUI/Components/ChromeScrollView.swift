@@ -28,7 +28,7 @@ final class ChromeScroller: NSScroller {
         needsDisplay = true
     }
 
-    /// A scroll invalidates only the old and new `rect(for: .knob)`, but the knob is drawn up to 2 pt
+    /// A scroll invalidates only the old and new `rect(for: .knob)`, but the knob is drawn an inset
     /// off the edge, past that rect: the strip outside it kept the old knob as a thin line.
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(bounds)
@@ -36,25 +36,27 @@ final class ChromeScroller: NSScroller {
 
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
         guard isHovered else { return }
-        NSColor.white.withAlphaComponent(0.05).setFill()
-        NSBezierPath(roundedRect: thin(slotRect, width: 9), xRadius: 4.5, yRadius: 4.5).fill()
+        Theme.Color.scrollerSlot.nsColor.setFill()
+        let width = Theme.Size.scrollerSlot
+        NSBezierPath(roundedRect: thin(slotRect, width: width), xRadius: width / 2, yRadius: width / 2).fill()
     }
 
     override func drawKnob() {
-        let width: CGFloat = isHovered ? 8 : 6
+        let width = isHovered ? Theme.Size.scrollerKnobHover : Theme.Size.scrollerKnob
         let rect = thin(self.rect(for: .knob), width: width)
-        NSColor.white.withAlphaComponent(isHovered ? 0.45 : 0.27).setFill()
+        (isHovered ? Theme.Color.scrollerKnobHover : Theme.Color.scrollerKnob).nsColor.setFill()
         NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
     }
 
-    /// `rect` narrowed to `width` across the scroller, kept 2 pt off the trailing/bottom edge.
+    /// `rect` narrowed to `width` across the scroller, kept an inset off the trailing/bottom edge.
     private func thin(_ rect: NSRect, width: CGFloat) -> NSRect {
+        let inset = Theme.Size.scrollerInset
         var result = rect
         if bounds.height >= bounds.width {
-            result.origin.x = bounds.maxX - width - 2
+            result.origin.x = bounds.maxX - width - inset
             result.size.width = width
         } else {
-            result.origin.y = bounds.minY + 2
+            result.origin.y = bounds.minY + inset
             result.size.height = width
         }
         return result

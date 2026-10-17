@@ -148,6 +148,14 @@ struct MarkdownHTMLTests {
         #expect(css.contains("rgba(255, 255, 255, 0.07)"))
     }
 
+    @Test("The preview's scroller is the app's: a 6-point knob, white at 27 %, 2 points off the edge")
+    func scroller() {
+        let css = MarkdownStylesheet.css
+        #expect(css.contains("::-webkit-scrollbar { width: 10px;"))
+        #expect(css.contains("border-radius: 6px; border: 2px solid transparent;"))
+        #expect(css.contains("background-color: rgba(255, 255, 255, 0.27); }"))
+    }
+
     @Test("A fenced block carries its exact source for the copy button, escaped")
     func copyButton() {
         let page = render("```swift\nlet a = \"<b>\" & 'x'\n    indented\n```")
