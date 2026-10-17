@@ -136,7 +136,7 @@ struct AgentNoticeTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         project.newTab(.shell)
-        guard let pane = tab.agentPane else { return }
+        let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
         let state = harness.store.snapshot()
