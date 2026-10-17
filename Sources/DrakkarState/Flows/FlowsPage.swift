@@ -279,6 +279,12 @@ package enum FlowsPage {
         }
     }
 
+    /// The line under the name of a line waiting for Allow: what Allow lets run, never an About —
+    /// the agent that added the line wrote that, and Allow must not rest on its words.
+    package static func waitingAbout(of line: FlowLine) -> String {
+        runsText(of: line) ?? "Runs: " + summary(of: line)
+    }
+
     /// `text` up to its first `. `, line break or closing period.
     private static func firstSentence(_ text: String) -> String {
         var sentence = firstLine(text)
@@ -333,7 +339,7 @@ package enum FlowsPage {
         var words: [String] = []
         for item in tools.split(separator: ",") {
             let text = item.trimmingCharacters(in: .whitespaces)
-            if let (tool, pattern) = toolPattern(text) {
+            if let (tool, pattern) = FlowHooks.splitPattern(text) {
                 words.append(tool == "Bash" ? "running \(pattern)" : "\(toolWord(tool) ?? tool) \(pattern)")
             } else {
                 words += text.split(separator: "|")
@@ -361,23 +367,6 @@ package enum FlowsPage {
         case "TodoWrite": "updating the task list"
         default: nil
         }
-    }
-
-    /// `Tool: pattern` or `Tool(pattern)` split in two, as the hooks split it; `nil` for a plain name.
-    private static func toolPattern(_ text: String) -> (String, String)? {
-        if let colon = text.firstIndex(of: ":") {
-            let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
-            let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard !tool.isEmpty, !pattern.isEmpty, !tool.contains(" ") else { return nil }
-            return (tool, pattern)
-        }
-        if text.hasSuffix(")"), let open = text.firstIndex(of: "(") {
-            let tool = text[..<open].trimmingCharacters(in: .whitespaces)
-            let pattern = text[text.index(after: open)..<text.index(before: text.endIndex)]
-            guard !tool.isEmpty, !pattern.isEmpty else { return nil }
-            return (tool, String(pattern))
-        }
-        return nil
     }
 
     /// The name of a role line's model in the Model menu; mid-sentence `same model`.

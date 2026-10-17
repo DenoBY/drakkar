@@ -12,8 +12,8 @@ package final class DialogTextField: FlippedView, DialogBody, NSTextFieldDelegat
     package var onCancel: (() -> Void)?
 
     private let box: FieldBox
-    /// The field of the Flows dialogs of `Settings.dc.html`: 28 points tall.
-    private static let height: CGFloat = 28
+    /// The field of the Flows dialogs of `Settings.dc.html`: as tall as a control.
+    private static let height = CGFloat(DesignTokens.Size.control)
 
     /// Creates a field holding `text`, with `placeholder` while it is empty.
     package init(text: String, placeholder: String) {

@@ -45,9 +45,9 @@ enum SettingsMetrics {
     static let menuDetailGap: CGFloat = 1
     /// The shadow of menus and dropdown lists.
     ///
-    /// From the board, `0 8px 24px #00000066`. Without it a list over an open flow line, of the
-    /// same colour, looks see-through.
-    static let menuShadow = SettingsShadow(color: RGBA(hex: 0x000000, alpha: 0.4), radius: 12, y: 8)
+    /// `Settings.dc.html`, `box-shadow: 0 8px 24px` in `shadow-menu`. Without it a list over an open
+    /// flow line, of the same colour, looks see-through.
+    static let menuShadow = SettingsShadow(color: Theme.Color.shadowMenu, radius: 12, y: 8)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
     static let pathWidth: CGFloat = 480

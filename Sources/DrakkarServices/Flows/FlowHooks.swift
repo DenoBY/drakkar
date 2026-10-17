@@ -165,7 +165,7 @@ package enum FlowHooks {
     }
 
     /// `Tool: pattern` or `Tool(pattern)` split in two; `nil` for a plain name.
-    private static func splitPattern(_ text: String) -> (String, String)? {
+    package static func splitPattern(_ text: String) -> (String, String)? {
         if let colon = text.firstIndex(of: ":") {
             let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
             let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)

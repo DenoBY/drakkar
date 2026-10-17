@@ -28,7 +28,8 @@ final class FlowsDialogs {
         var button: ChromeButton
         /// Return runs it too.
         var onReturn = true
-        var run: () -> Void
+        /// Gets the text of the dialog's field, empty for a dialog without one.
+        var run: (String) -> Void
     }
 
     private let model: SettingsModel
@@ -69,7 +70,7 @@ final class FlowsDialogs {
                     Self.note("Its files are kept in the history."),
                 ],
                 hint: "↵ delete · Esc cancel",
-                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in
+                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
                     model.deleteFlow(slug)
                 }
             )
@@ -84,7 +85,7 @@ final class FlowsDialogs {
                     Self.note("Their texts stay in the history. Ungroup keeps the lines instead."),
                 ],
                 hint: "↵ delete · Esc cancel",
-                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in
+                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
                     model.deleteSet(ref)
                 }
             )
@@ -96,8 +97,8 @@ final class FlowsDialogs {
                 parts: [field],
                 field: field,
                 hint: "↵ rename · Esc cancel",
-                action: Action(button: ChromeButton("Rename", style: .primary)) { [model, weak field] in
-                    model.flowsPage.newName = field?.text ?? ""
+                action: Action(button: ChromeButton("Rename", style: .primary)) { [model] text in
+                    model.flowsPage.newName = text
                     model.renameFlow(slug)
                 }
             )
@@ -112,8 +113,8 @@ final class FlowsDialogs {
                 ],
                 field: field,
                 hint: "↵ import · Esc cancel",
-                action: Action(button: ChromeButton("Import", style: .primary)) { [model, weak field] in
-                    model.flowsPage.gitSource = field?.text ?? ""
+                action: Action(button: ChromeButton("Import", style: .primary)) { [model] text in
+                    model.flowsPage.gitSource = text
                     model.importFromGit(into: slug)
                 }
             )
@@ -125,7 +126,7 @@ final class FlowsDialogs {
                 width: FlowsDialogMetrics.allowWidth,
                 parts: [RunsBlock(question.runs), Self.note(question.note)],
                 hint: "Esc cancel",
-                action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] in
+                action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] _ in
                     model.answer(question, allowing: true)
                 },
                 onCancel: { [model] in model.answer(question, allowing: false) }
@@ -153,7 +154,13 @@ final class FlowsDialogs {
             hint: hint,
             buttons: [cancel, action.button]
         )
-        let confirm: () -> Void = { [weak self] in self?.answer(dialog, then: action.run) }
+        // Only the closure is kept, not `action`: its button holds `confirm`, which must not hold the button.
+        let run = action.run
+        let confirm: () -> Void = { [weak self, weak field] in
+            // The field goes with the dialog, so its text is read first.
+            let text = field?.text ?? ""
+            self?.answer(dialog) { run(text) }
+        }
         let dismiss: () -> Void = { [weak self] in self?.answer(dialog, then: onCancel) }
         cancel.onPress = dismiss
         view.onCancel = dismiss

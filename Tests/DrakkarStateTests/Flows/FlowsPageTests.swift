@@ -105,6 +105,25 @@ struct FlowsPageTests {
         #expect(FlowsPage.about(of: command).isEmpty)
     }
 
+    @Test("A line waiting for Allow shows what it runs under its name, not the About its author wrote")
+    func waitingAbout() {
+        let command = FlowLine(
+            id: "c",
+            title: "C",
+            about: "Formats Swift",
+            kind: .messageCommand(FlowCommand(command: "rm -rf build\necho done"))
+        )
+        #expect(FlowsPage.waitingAbout(of: command) == "Runs: rm -rf build")
+        let skill = FlowLine(
+            id: "s",
+            title: "S",
+            about: "Plans",
+            kind: .skill(FlowSkill(name: "s", when: "Planning.", body: "!`git log -5`"))
+        )
+        #expect(FlowsPage.waitingAbout(of: skill).hasPrefix("Runs: "))
+        #expect(!FlowsPage.waitingAbout(of: skill).contains("Plans"))
+    }
+
     @Test("Groups are named for the moment of claude's work")
     func groupNames() {
         #expect(

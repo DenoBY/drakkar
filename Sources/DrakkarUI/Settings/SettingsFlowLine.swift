@@ -134,7 +134,7 @@ struct FlowLineRow: View {
 
     private var title: String { FlowsPage.title(of: row) }
 
-    private var about: String { FlowsPage.about(of: line) }
+    private var about: String { isWaiting ? FlowsPage.waitingAbout(of: line) : FlowsPage.about(of: line) }
 
     private var detail: String {
         isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
