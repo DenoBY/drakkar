@@ -14,6 +14,7 @@ struct FakeDetails: GitDetails {
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
     func remotes(in repository: URL) async throws -> [String] { ["origin"] }
     func pushRemote(of branch: String, in repository: URL) async throws -> String? { nil }
+    func pushDefault(in repository: URL) async throws -> String? { nil }
     func createdFrom(_ branch: String, in repository: URL) async throws -> String? { nil }
 }
 

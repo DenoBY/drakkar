@@ -126,16 +126,17 @@ package final class PushStore {
             // A gone upstream has nothing to compare with: the branch goes out as one without.
             let upstream = status.existingUpstream == nil ? nil : try await details.upstream(of: branch, in: root)
             let remotes = try await details.remotes(in: root)
-            let pushRemote = try await details.pushRemote(of: branch, in: root).flatMap {
-                remotes.contains($0) ? $0 : nil
-            }
+            let config = PushConfig(
+                remote: try await details.pushRemote(of: branch, in: root).flatMap { remotes.contains($0) ? $0 : nil },
+                toUpstream: try await details.pushDefault(in: root) == "upstream"
+            )
             let accidental = try await isAccidental(upstream, of: branch, root: root)
             guard
                 let destination = Self.destination(
                     of: branch,
                     upstream: upstream,
                     isAccidental: accidental,
-                    pushRemote: pushRemote,
+                    config: config,
                     remotes: remotes
                 )
             else {
@@ -166,39 +167,55 @@ package final class PushStore {
         var branch: String
         /// The branch's upstream is the destination, so a plain `git pull` brings in what the remote has.
         var isUpstream: Bool
-        /// Records the destination as the upstream: the branch has none, or one it got by accident.
+        /// Records the destination as the upstream: the branch has none, or one proven accidental.
         var setsUpstream: Bool
     }
 
-    /// Picks where `branch` goes.
+    /// What git's config says about pushing a branch.
+    struct PushConfig: Hashable {
+        /// `branch.<name>.pushRemote`, else `remote.pushDefault`, when it is one of the remotes.
+        var remote: String?
+        /// `push.default` is `upstream`.
+        var toUpstream = false
+    }
+
+    /// Picks where `branch` goes, the way `git push` itself would.
     ///
-    /// An upstream under another name is kept when it was chosen (`hotfix` → `origin/release/1.2`); one the
-    /// branch got by accident gives way to the branch of its own name, which then becomes the upstream. A push
-    /// remote of its own (`branch.<name>.pushRemote`, `remote.pushDefault`), as in a fork, takes the branch
-    /// under its name while the upstream stays for pulls.
+    /// A branch goes to the branch of its own name, as `push.default` `simple` and `current` send it; to an
+    /// upstream under another name (`hotfix` → `origin/release/1.2`) only with `push.default=upstream`. A
+    /// push remote of its own (`branch.<name>.pushRemote`, `remote.pushDefault`) takes the branch; when it is
+    /// not the upstream's remote, as in a fork, the upstream stays for pulls and is never rewritten. The
+    /// upstream is recorded only where there is none or it is proven accidental, so a tracking config
+    /// someone chose stays as it is.
     /// - Parameters:
     ///   - branch: The local branch.
     ///   - upstream: Its upstream, `nil` when it has none or the remote branch is gone.
-    ///   - isAccidental: The upstream is the remote's default branch or the base the branch started from.
-    ///   - pushRemote: The push remote configured for the branch, when it is one of `remotes`.
+    ///   - isAccidental: The upstream is the local repository, the remote's default branch or the base the
+    ///     branch started from.
+    ///   - config: What git's config says about pushing the branch.
     ///   - remotes: The configured remotes.
     /// - Returns: The destination, `nil` when there is no remote at all.
     static func destination(
         of branch: String,
         upstream: UpstreamRef?,
         isAccidental: Bool,
-        pushRemote: String?,
+        config: PushConfig,
         remotes: [String]
     ) -> Destination? {
-        if let upstream, !isAccidental {
-            if let pushRemote, pushRemote != upstream.remote {
-                return Destination(remote: pushRemote, branch: branch, isUpstream: false, setsUpstream: false)
-            }
-            return Destination(remote: upstream.remote, branch: upstream.branch, isUpstream: true, setsUpstream: false)
+        if let pushRemote = config.remote, let upstream, pushRemote != upstream.remote {
+            return Destination(remote: pushRemote, branch: branch, isUpstream: false, setsUpstream: false)
         }
         let upstreamRemote = upstream.flatMap { remotes.contains($0.remote) ? $0.remote : nil }
-        guard let remote = pushRemote ?? upstreamRemote ?? GitParser.defaultRemote(remotes) else { return nil }
-        return Destination(remote: remote, branch: branch, isUpstream: false, setsUpstream: true)
+        if let upstream, let upstreamRemote, !isAccidental, upstream.branch == branch || config.toUpstream {
+            return Destination(remote: upstreamRemote, branch: upstream.branch, isUpstream: true, setsUpstream: false)
+        }
+        guard let remote = config.remote ?? upstreamRemote ?? GitParser.defaultRemote(remotes) else { return nil }
+        return Destination(
+            remote: remote,
+            branch: branch,
+            isUpstream: false,
+            setsUpstream: upstream == nil || isAccidental
+        )
     }
 
     /// True when `upstream` is one the branch got without anyone choosing it: the local repository (`.`),

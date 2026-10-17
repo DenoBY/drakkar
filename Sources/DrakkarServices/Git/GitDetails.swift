@@ -29,6 +29,9 @@ package protocol GitDetails: Sendable {
     /// `branch.<name>.pushRemote`, else `remote.pushDefault`; `nil` when neither is set.
     func pushRemote(of branch: String, in repository: URL) async throws -> String?
 
+    /// Returns `push.default` (`simple`, `current`, `upstream`…), `nil` when it is not set.
+    func pushDefault(in repository: URL) async throws -> String?
+
     /// Returns what `branch` was created from, as its oldest reflog entry says (`origin/main`); `nil` when the
     /// reflog does not reach back that far.
     func createdFrom(_ branch: String, in repository: URL) async throws -> String?
@@ -75,6 +78,14 @@ extension CLIGitClient: GitDetails {
             if !value.isEmpty { return value }
         }
         return nil
+    }
+
+    package func pushDefault(in repository: URL) async throws -> String? {
+        // `config --get` exits with 1 when the key is not set.
+        let value = Self.trimmed(
+            try await git(["config", "--get", "push.default"], in: repository, accepting: [0, 1])
+        )
+        return value.isEmpty ? nil : value
     }
 
     package func createdFrom(_ branch: String, in repository: URL) async throws -> String? {

@@ -62,6 +62,11 @@ struct GitSafetyTests {
         let worktree = mine.sibling("ws-2")
         try await git.addWorktree(at: worktree, newBranch: "ws-2", base: "origin/ws-2", in: mine.url)
         #expect(try await git.status(in: worktree).upstream == "origin/ws-2")
+        // Only the whole `<remote>/<name>`: a deeper branch ending in the name is another branch.
+        try await mine.git("push", "--quiet", "origin", "main:team/feature-y")
+        try await git.fetch(in: mine.url)
+        try await git.createBranch("feature-y", at: "origin/team/feature-y", checkout: false, in: mine.url)
+        #expect(try await git.upstream(of: "feature-y", in: mine.url) == nil)
     }
 
     // MARK: - Paths
@@ -236,6 +241,8 @@ struct GitSafetyTests {
         try await git.push(PushRequest(branch: "main", remoteBranch: "topic", setUpstream: true), in: mine.url)
         try await TempRepository.git(["push", "--quiet", "origin", ":topic"], in: mine.url)
         try await git.fetch(in: mine.url)
+        // A background fetch leaves FETCH_HEAD to the pulls that check against it.
+        #expect(mine.exists(".git/FETCH_HEAD") == false)
         let status = try await git.status(in: mine.url)
         #expect(status.upstream == "origin/topic")
         #expect(status.isUpstreamGone)

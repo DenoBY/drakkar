@@ -86,6 +86,9 @@ package struct CLIGitClient: GitClient {
     }
 
     /// Ends options so paths starting with `-` are not read as flags, and marks each path literal.
+    ///
+    /// Only for commands that take pathspecs: `check-ignore` and `diff --no-index` read `:(literal)` as part
+    /// of the file name.
     static func pathspec(_ paths: [String]) -> [String] {
         paths.isEmpty ? [] : ["--"] + paths.map(literal)
     }
@@ -348,7 +351,9 @@ package struct CLIGitClient: GitClient {
     /// With git's default `branch.autoSetupMerge`, `origin/main` would become the upstream of a new `feature`,
     /// and Push would then send its commits into `main`.
     private func tracking(_ name: String, from startPoint: String?, in repository: URL) async throws -> String {
-        guard let startPoint, startPoint.hasSuffix("/\(name)"),
+        guard let startPoint else { return "--no-track" }
+        let remotes = try await remotes(in: repository)
+        guard remotes.contains(where: { startPoint == "\($0)/\(name)" }),
             try await refExists("refs/remotes/\(startPoint)", in: repository)
         else { return "--no-track" }
         return "--track"
@@ -397,7 +402,13 @@ package struct CLIGitClient: GitClient {
     // MARK: - Remotes
 
     package func fetch(in repository: URL) async throws {
-        try await git(["fetch", "--all", "--prune", "--quiet"], in: repository, timeout: Self.networkTimeout)
+        // `--no-write-fetch-head`: a background fetch must not replace the FETCH_HEAD a running pull checks its
+        // stopped merge or rebase against.
+        try await git(
+            ["fetch", "--all", "--prune", "--quiet", "--no-write-fetch-head"],
+            in: repository,
+            timeout: Self.networkTimeout
+        )
     }
 
     package func clone(_ url: String, into folder: URL) async throws {
