@@ -140,6 +140,29 @@ struct ReviewRollbackTests {
         #expect(detail.hasPrefix("conn.py changed"))
     }
 
+    @Test("A file git pairs into a rename with an unchecked one is not taken for changed since the dialog opened")
+    func renamePairedWithUnchecked() async throws {
+        let deleted = FileDiff(change: FileChange(path: "old.py", kind: .deleted), hunks: [])
+        let added = addedDiff("new.py")
+        var repository = ReviewRepository()
+        repository.diffs = [deleted, added]
+        repository.diffOfPaths = { paths in
+            guard Set(paths).isSuperset(of: ["old.py", "new.py"]) else {
+                return paths.isEmpty ? [deleted, added] : [deleted, added].filter { paths.contains($0.change.path) }
+            }
+            return [FileDiff(change: FileChange(path: "new.py", oldPath: "old.py", kind: .renamed), hunks: added.hunks)]
+        }
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        review.review(project.main)
+        _ = await eventually { !review.isLoading && review.selection != nil }
+        await review.beginRollback(.all)
+        try #require(rollbackFacts(review)?.files.map(\.path).sorted() == ["new.py", "old.py"])
+        await review.runRollback(["old.py"], deletingAdded: false)
+        #expect(review.notice == nil)
+        #expect(harness.git.state.withLock { $0.rollbacks }.map(\.paths) == [["old.py"]])
+    }
+
     @Test("Against the base, Rollback lists and discards only uncommitted changes, back to HEAD")
     func workspace() async throws {
         let session = FileChange(path: "daemon/session.py", kind: .modified)

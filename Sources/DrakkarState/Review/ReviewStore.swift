@@ -239,7 +239,7 @@ package final class ReviewStore {
             comparison = comparisons[key] ?? .initial(kind: workspace.kind)
             commitsAhead = 0
         }
-        rememberPosition(file: selection?.file.path ?? lastFiles[Self.key(workspace)])
+        rememberPosition(file: pickedFile ?? selection?.file.path ?? lastFiles[Self.key(workspace)])
         reload()
     }
 

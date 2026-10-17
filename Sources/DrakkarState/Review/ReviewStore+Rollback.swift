@@ -89,6 +89,9 @@ extension ReviewStore {
     }
 
     /// The uncommitted changes of `files` by path: what a rollback to HEAD discards.
+    ///
+    /// Git pairs renames only among the paths it is given, so both reads that are compared take the
+    /// same files. A binary file's diff says only that it differs, so a rewrite of one is not seen.
     private func uncommittedDiffs(of files: [ReviewFile], in workspace: WorkspaceModel) async throws
         -> [String: FileDiff]
     {
@@ -118,7 +121,7 @@ extension ReviewStore {
         do {
             // The agent may have written a checked file since the dialog opened: that edit is not
             // what the user chose to discard.
-            let now = try await uncommittedDiffs(of: checked, in: facts.workspace)
+            let now = try await uncommittedDiffs(of: facts.files, in: facts.workspace)
             let changed = checked.filter { now[$0.path] != facts.shown[$0.path] }
             guard changed.isEmpty else {
                 notice = .failure(

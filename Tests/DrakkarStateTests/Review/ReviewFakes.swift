@@ -52,6 +52,8 @@ struct ReviewRepository: Sendable {
     var counted: [String] = []
     /// Targets of the diffs read, in order.
     var diffTargets: [DiffTarget] = []
+    /// What a diff of the given paths answers instead of ``diffs``, as git pairing renames among them.
+    var diffOfPaths: (@Sendable ([String]) -> [FileDiff])?
     /// The pull request `gh` finds for every branch, and how many times it was asked.
     var pullRequest: PullRequest?
     var pullRequestLookups = 0
@@ -121,7 +123,7 @@ final class ReviewGit: GitClient, Sendable {
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
         state.withLock {
             $0.diffTargets.append(target)
-            return $0.diffs
+            return $0.diffOfPaths?(paths) ?? $0.diffs
         }
     }
 

@@ -87,6 +87,14 @@ struct DiffExcerptTests {
         let excerpt = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .context, text: "```swift", line: 1)])
         #expect(excerpt.block(asDiff: false, newFileLines: nil) == "````md\n```swift\n````")
     }
+
+    @Test("A fence grows past backticks behind a diff marker or indentation, which could close it too")
+    func fencesPastIndentedBackticks() {
+        let context = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .context, text: "```", line: 1)])
+        #expect(context.block(asDiff: true, newFileLines: nil) == "````diff\n ```\n````")
+        let indented = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .added, text: "  ```", line: 1)])
+        #expect(indented.block(asDiff: false, newFileLines: nil) == "````md\n  ```\n````")
+    }
 }
 
 @Suite("Cut anchors")

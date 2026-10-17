@@ -42,8 +42,9 @@ package nonisolated struct DiffSyntaxColors: Sendable {
             }
             // The old file lexed whole: a removed line inside a comment opened above its hunk is a comment
             // too, as the new side shows it. A cancelled lexing (another document came) stops between
-            // texts; its colours are never shown.
-            if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks) {
+            // texts; its colours are never shown. An old file too long to lex whole falls back to its
+            // hunks, which still colour the removed lines.
+            if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks), Self.fitsLexer(old) {
                 let diffLines = document.diff.hunks.flatMap(\.lines)
                 let removed = Set(diffLines.filter { $0.kind == .removed }.compactMap(\.oldNumber))
                 for (offset, lineTokens) in Self.lex(old, language: language).enumerated()
@@ -99,6 +100,16 @@ package nonisolated struct DiffSyntaxColors: Sendable {
             next = start + hunk.newCount
         }
         return old + newLines[next...]
+    }
+
+    /// True when `lines` joined are short enough for the lexer to colour.
+    private static func fitsLexer(_ lines: [String]) -> Bool {
+        var length = max(lines.count - 1, 0)
+        for line in lines {
+            length += line.utf16.count
+            if length > SyntaxHighlighter.maximumLength { return false }
+        }
+        return true
     }
 
     private static func lex(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {

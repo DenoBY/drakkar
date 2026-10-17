@@ -71,6 +71,24 @@ func removedLineInComment() {
     #expect(colors.tokens(for: .old(4)).first?.role == .comment)
 }
 
+@Test("Removed lines are coloured with their hunk when the old file is too long to lex whole")
+func removedLineOfLongOldFile() {
+    let text = [
+        "diff --git a/a.swift b/a.swift",
+        "--- a/a.swift",
+        "+++ b/a.swift",
+        "@@ -1,2 +1 @@",
+        "-let b = 2",
+        "-let c = 3",
+        "+let a = 1",
+    ].joined(separator: "\n")
+    let diff = GitParser.unifiedDiff(text)[0]
+    let long = String(repeating: "a", count: SyntaxHighlighter.maximumLength - 12)
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff, newFileLines: ["let a = 1", long]))
+    #expect(colors.tokens(for: .new(1)).first?.role == .keyword)
+    #expect(colors.tokens(for: .old(2)).first?.role == .keyword)
+}
+
 @Test("Without the full text new lines are coloured with their hunk")
 func withoutFullText() {
     let tokens = DiffSyntaxColors(document: document(withText: false)).tokens(for: .new(4))

@@ -143,8 +143,9 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         let height = min(contentHeight, host.bounds.height - origin.y - DesignTokens.Space.s8)
         frame = NSRect(origin: origin, size: NSSize(width: width, height: max(0, height)))
         scrollView.frame = bounds
-        reveal(highlighted)
         host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: self)
+        // After present: before it the scroll view has no window and its clip view may not be tiled.
+        reveal(highlighted)
     }
 
     /// Closes the menu without picking.
