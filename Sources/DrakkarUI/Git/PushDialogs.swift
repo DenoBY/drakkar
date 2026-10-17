@@ -22,6 +22,9 @@ private enum PushMetrics {
     static let incomingPadding = NSSize(width: 10, height: 4)
     static let hintLift: CGFloat = 4
     static let modeRow: CGFloat = 26
+    /// The note of a push that skips the upstream: `padding: 8px 16px`, 18-point lines, a divider under it.
+    static let redirectPadding = NSSize(width: 16, height: 8)
+    static let redirectLine: CGFloat = 18
 }
 
 /// Push… ⇧⌘K and, when the remote turns it down, Push rejected.
@@ -73,7 +76,8 @@ enum PushDialogs {
                 store.phase == .pushing ? "Pushing…" : (store.force ? "Force push \(count)" : "Push \(count)")
             run.toolTip = "git push \(store.force ? "--force-with-lease " : "")\(store.target ?? "")"
             run.isEnabled = store.canPush
-            dialog?.needsLayout = true
+            // The note of a push that skips the upstream appears once loaded and makes the body taller.
+            dialog?.bodyDidResize()
         }
         return dialog
     }
@@ -121,6 +125,8 @@ enum PushDialogs {
 private final class PushBody: FlippedView, DialogBody {
     var onRender: (() -> Void)?
     private let store: PushStore
+    private let redirect = Surface()
+    private let redirectText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let split = Surface()
     private let commits = Surface(background: Theme.Color.surfaceSidebar)
     private let commitsHeader = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
@@ -139,6 +145,10 @@ private final class PushBody: FlippedView, DialogBody {
     init(store: PushStore) {
         self.store = store
         super.init(frame: .zero)
+        redirect.dividers = [.bottom]
+        redirect.addSubview(redirectText)
+        redirect.isHidden = true
+        addSubview(redirect)
         split.dividers = [.bottom]
         commits.dividers = [.right]
         commits.addSubview(commitsHeader)
@@ -163,6 +173,8 @@ private final class PushBody: FlippedView, DialogBody {
     }
 
     private func render() {
+        redirect.isHidden = store.redirect == nil
+        redirectText.attributedStringValue = store.redirect.map(Self.redirectNote) ?? NSAttributedString()
         let header = NSMutableAttributedString(attributedString: GitFormat.caps("COMMITS"))
         header.append(
             GitFormat.text("  \(store.outgoing.count)", DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
@@ -199,14 +211,60 @@ private final class PushBody: FlippedView, DialogBody {
         needsLayout = true
     }
 
+    /// `feature tracks origin/develop; this push goes to origin/feature`, the names in mono.
+    private static func redirectNote(_ redirect: PushRedirect) -> NSAttributedString {
+        let plain = DesignTokens.Text.small.nsFont
+        let mono = DesignTokens.Text.monoSmall.nsFont.withSize(DesignTokens.Text.small.size)
+        let note = NSMutableAttributedString()
+        func name(_ text: String) { note.append(GitFormat.text(text, mono, Theme.Color.textBody)) }
+        func words(_ text: String) { note.append(GitFormat.text(text, plain, Theme.Color.textMuted)) }
+        name(redirect.branch)
+        words(" tracks ")
+        name(redirect.upstream)
+        words("; this push goes to ")
+        name(redirect.destination)
+        if redirect.setsUpstream { words(" and makes it the upstream") }
+        return note
+    }
+
+    /// Height of the note above the commits, with its divider; 0 without one.
+    private func redirectHeight(width: CGFloat) -> CGFloat {
+        guard store.redirect != nil else { return 0 }
+        let padding = PushMetrics.redirectPadding
+        return padding.height * 2 + textHeight(width: width - padding.width * 2) + 1
+    }
+
+    private func textHeight(width: CGFloat) -> CGFloat {
+        max(PushMetrics.redirectLine, redirectText.fittingHeight(width: width))
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
-        PushMetrics.splitHeight + 1
+        redirectHeight(width: width) + PushMetrics.splitHeight + 1
+    }
+
+    /// Places the note at the top; returns where the commits start.
+    private func layoutRedirect() -> CGFloat {
+        let top = redirectHeight(width: bounds.width)
+        redirect.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
+        let padding = PushMetrics.redirectPadding
+        let textWidth = bounds.width - padding.width * 2
+        let lines = textHeight(width: textWidth)
+        let text = redirectText.fittingHeight(width: textWidth)
+        // One line sits in the middle of its 18 points, as the board's line-height does.
+        redirectText.frame = NSRect(
+            x: padding.width,
+            y: padding.height + (lines - text) / 2,
+            width: textWidth,
+            height: text
+        )
+        return top
     }
 
     override func layout() {
         super.layout()
+        let top = layoutRedirect()
         let height = PushMetrics.splitHeight
-        split.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height + 1)
+        split.frame = NSRect(x: 0, y: top, width: bounds.width, height: height + 1)
         commits.frame = NSRect(x: 0, y: 0, width: PushMetrics.listWidth, height: height)
         let padding = PushMetrics.listPadding
         let inner = PushMetrics.listWidth - padding * 2 - 1

@@ -20,11 +20,40 @@ package struct GitActionReport: Sendable, Hashable {
     /// True when the Git log has the commits that came in: the notice offers View commits.
     package var showsCommits = false
 
-    package init(title: String, detail: String, showsCommits: Bool = false) {
+    /// The stash commit that keeps the uncommitted changes an update could not put back: the notice is a
+    /// warning that stays until it is closed and offers to copy the commit.
+    package var keptStash: String?
+
+    package init(title: String, detail: String, showsCommits: Bool = false, keptStash: String? = nil) {
         self.title = title
         self.detail = detail
         self.showsCommits = showsCommits
+        self.keptStash = keptStash
     }
+
+    /// The notice of an update that went through while the uncommitted changes clashed with it and stay
+    /// in `stash`; after Update and push, `pushSkipped` says that nothing was pushed.
+    static func keptInStash(_ stash: String, updated branch: String, pushSkipped: Bool = false) -> GitActionReport {
+        GitActionReport(
+            title: "Updated \(branch) · your changes stay in stash \(GitText.short(stash))",
+            detail: "They conflict with the update: the clashing files have conflict markers."
+                + (pushSkipped ? " Nothing was pushed." : ""),
+            showsCommits: true,
+            keptStash: stash
+        )
+    }
+}
+
+/// The note under the Push window's title when the push does not go to the branch's upstream:
+/// `feature tracks origin/develop; this push goes to origin/feature`.
+package struct PushRedirect: Sendable, Hashable {
+    package var branch: String
+    /// The upstream as git names it, such as `origin/develop`.
+    package var upstream: String
+    /// Where the push goes, such as `origin/feature`.
+    package var destination: String
+    /// The push records the destination as the new upstream.
+    package var setsUpstream: Bool
 }
 
 /// Push… ⇧⌘K: the commits that leave the branch, and what to do when the remote turns them down.
@@ -65,6 +94,8 @@ package final class PushStore {
     package private(set) var uncommittedCount = 0
     /// Why the window cannot push, or why the last try failed.
     package private(set) var error: String?
+    /// Set when the branch has an upstream and the push goes elsewhere.
+    package private(set) var redirect: PushRedirect?
 
     /// The branch goes to its upstream: outgoing commits count from it and Update pulls it.
     @ObservationIgnored private var hasUpstream = false
@@ -149,6 +180,14 @@ package final class PushStore {
             remote = destination.remote
             remoteBranch = destination.branch
             target = destination.isUpstream ? status.existingUpstream : "\(destination.remote)/\(destination.branch)"
+            if !destination.isUpstream, upstream != nil, let tracked = status.existingUpstream, let target {
+                redirect = PushRedirect(
+                    branch: branch,
+                    upstream: tracked,
+                    destination: target,
+                    setsUpstream: destination.setsUpstream
+                )
+            }
             let range: [String] = hasUpstream ? ["\(target ?? "")..HEAD"] : ["HEAD", "--not", "--remotes"]
             outgoing = try await git.log(LogQuery(scope: .revisions(range), limit: Self.outgoingLimit), in: root)
             totals = try await outgoingTotals(root: root)
@@ -328,11 +367,10 @@ package final class PushStore {
         let how = updateMode == .merge ? "Merged" : "Rebased"
         let done = updateMode == .merge ? "Merged \(target ?? "")" : "Rebased onto \(target ?? "")"
         if case .keptInStash(let stash) = uncommitted {
-            // The branch is updated, but the changes are not back: no push, and no "Updated" notice.
-            self.error = GitText.keptInStash(stash, after: done)
+            // The branch is updated, but the changes are not back: no push, and the notice says where they are.
             phase = .rejected
             await project.refreshGit()
-            return nil
+            return GitActionReport.keptInStash(stash, updated: branch, pushSkipped: andPush)
         }
         guard andPush else {
             await project.refreshGit()
