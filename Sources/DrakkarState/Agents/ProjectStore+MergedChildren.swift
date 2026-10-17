@@ -74,6 +74,7 @@ extension ProjectStore {
     func onlyIdleAgents(in workspace: WorkspaceModel) -> Bool {
         tabs(for: workspace).allSatisfy { tab in
             tab.orderedPanes.allSatisfy { pane in
+                // Not ``PaneModel/isRunning``: an agent whose terminal was refused still has its task to run.
                 pane.exit != nil || (pane.kind == .claude && !pane.displayStatus.isBusy)
             }
         }

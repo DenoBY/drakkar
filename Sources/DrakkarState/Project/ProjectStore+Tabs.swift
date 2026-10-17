@@ -547,13 +547,14 @@ extension ProjectStore {
 
     /// The pane's terminal could not be created: the strip under it offers Retry, with the time of
     /// this attempt.
-    package func paneDidNotStart(_ pane: PaneModel) {
-        pane.startFailure = Date()
+    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
+        pane.startFailure = date
     }
 
     /// The pane's terminal is up, at once or after Retry.
     package func paneStarted(_ pane: PaneModel) {
-        pane.startFailure = nil
+        // Every new terminal reports here, from inside layout; a write would wake the pane's view for nothing.
+        if pane.startFailure != nil { pane.startFailure = nil }
     }
 
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.

@@ -59,7 +59,7 @@ extension AppStore {
     var isAnyAgentWorking: Bool {
         projects.contains { project in
             project.tabs.contains { tab in
-                tab.orderedPanes.contains { $0.kind == .claude && $0.displayStatus == .working }
+                tab.orderedPanes.contains { $0.kind == .claude && $0.isRunning && $0.displayStatus == .working }
             }
         }
     }

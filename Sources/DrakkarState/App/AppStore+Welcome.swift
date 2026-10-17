@@ -199,7 +199,7 @@ extension AppStore {
     /// there are any, since it stops them.
     package func busyAgents(in project: ProjectStore) -> [BusyAgent] {
         project.tabs.flatMap { tab in
-            tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }.map { pane in
+            tab.orderedPanes.filter { $0.kind == .claude && $0.isRunning && $0.displayStatus.isBusy }.map { pane in
                 BusyAgent(project: project.project.name, tab: project.title(of: tab), status: pane.displayStatus)
             }
         }

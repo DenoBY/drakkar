@@ -8,7 +8,7 @@ package enum TerminalStartFailure: Equatable {
     /// libghostty itself failed.
     case engine(TerminalError)
 
-    /// The reason line of the alert (`Errors.dc.html`, "Терминал не запустился").
+    /// The reason line of the alert (`Errors.dc.html`, "Terminal didn't start", B96).
     package var reason: String {
         switch self {
         case .resourcesMissing:
@@ -48,7 +48,7 @@ package enum TerminalStartAlert {
         let escapeKey: UInt16 = 53
         let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == escapeKey else { return event }
-            NSApp.abortModal()
+            NSApp.stopModal(withCode: .alertFirstButtonReturn)
             return nil
         }
         NSApp.activate()

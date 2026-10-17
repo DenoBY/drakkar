@@ -131,6 +131,12 @@ package final class PaneModel: Identifiable {
         return isStarting ? .working : status
     }
 
+    /// True unless the terminal refused to start in the pane: such a pane runs nothing, though its
+    /// agent still reads as starting until Retry.
+    ///
+    /// Auto-cleanup leaves this aside and keeps counting a refused agent as busy: its task waits for Retry.
+    package var isRunning: Bool { startFailure == nil }
+
     /// The word next to the dot.
     package var statusWord: String {
         isStarting && claudeMissing == nil ? "starting" : displayStatus.word
