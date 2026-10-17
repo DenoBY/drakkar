@@ -772,6 +772,8 @@ private actor DemoGit: GitClient {
 
     func rollback(paths: [String], to revision: String, deletingAdded: Bool, in repository: URL) async throws {}
     func add(paths: [String], in repository: URL) async throws {}
+    func stage(_ contents: Data, at path: String, in repository: URL) async throws {}
+    func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? { nil }
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}

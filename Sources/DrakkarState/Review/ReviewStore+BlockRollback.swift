@@ -16,16 +16,19 @@ extension ReviewStore {
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }
 
-    /// What a block goes back to.
+    /// What notices say a block went back to.
     private static let head = "HEAD"
 
     /// Rolls blocks of changes of the shown file back to HEAD, the left side of the review, without asking.
     ///
-    /// A file written since its diff was shown is left alone and the diff reloads.
+    /// The blocks go back to the commit HEAD was at when the diff was read, not to where it is now: a
+    /// commit since would put other lines in their place. A file written since its diff was shown, or a
+    /// commit that changed the lines the diff started from, leaves it alone and the diff reloads.
     /// - Parameter blocks: Blocks of the shown file's diff.
     package func rollBack(_ blocks: [ChangeBlock]) async {
         guard let workspace = target, let selection, rollsBackBlocks, !blocks.isEmpty, !isRunning,
-            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines
+            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines,
+            let head = targetFacts?.status.head
         else { return }
         let file = selection.file
         isRunning = true
@@ -41,9 +44,10 @@ extension ReviewStore {
                 repository: workspace.path,
                 path: file.path,
                 basePath: file.oldPath ?? file.path,
-                revision: Self.head,
+                revision: head,
                 blocks: blocks,
-                expectedLines: lines
+                expectedLines: lines,
+                expectedBaseLines: selection.diff.oldSideLines
             )
             switch try await rollBackBlocks(request) {
             case .rolledBack:

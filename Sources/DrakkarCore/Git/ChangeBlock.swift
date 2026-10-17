@@ -72,6 +72,16 @@ extension FileDiff {
         }
     }
 
+    /// The unchanged and removed lines of the hunks by zero-based index in the old file: what the old
+    /// side must still hold for blocks of this diff to go back to it.
+    package var oldSideLines: [Int: String] {
+        var lines: [Int: String] = [:]
+        for line in hunks.flatMap(\.lines) where line.kind != .added {
+            if let number = line.oldNumber { lines[number - 1] = line.text }
+        }
+        return lines
+    }
+
     /// True when every unchanged and added line of the hunks is the same line of `newFileLines`: the
     /// diff and the file text were read from the same state of the file.
     package func matches(newFileLines: [String]) -> Bool {
@@ -95,6 +105,20 @@ package enum BlockRollback {
         }
         if lines.last == "" { lines.removeLast() }
         return lines
+    }
+
+    /// True when the old file is still the one the blocks were cut from: every block lies inside both
+    /// files, and the old lines hold `expected`, the lines of ``FileDiff/oldSideLines``.
+    ///
+    /// - Parameters:
+    ///   - blocks: Blocks of the diff from `old` to `new`.
+    ///   - old: Lines of the old file, from ``lines(of:)``.
+    ///   - newCount: Number of lines of the new file.
+    ///   - expected: Old lines the diff showed, by zero-based index.
+    /// - Returns: False when a block reaches past either file or an old line is not what the diff showed.
+    package static func fits(_ blocks: [ChangeBlock], old: [String], newCount: Int, expected: [Int: String]) -> Bool {
+        let inside = blocks.allSatisfy { $0.old.upperBound <= old.count && $0.new.upperBound <= newCount }
+        return inside && expected.allSatisfy { old.indices.contains($0.key) && old[$0.key] == $0.value }
     }
 
     /// Returns the new file with `blocks` put back to the old lines they replaced.

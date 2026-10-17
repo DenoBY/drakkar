@@ -53,10 +53,12 @@ extension ReviewStore {
         guard let upstream = facts.status.upstream, let github = services?.github else { return }
         let branch = ReviewNaming.remoteBranch(fromUpstream: upstream)
         let key = Self.key(workspace)
-        Task { [weak self] in
+        // Each read of the changes asks again; an answer still on its way is for an older one.
+        pullRequestTask?.cancel()
+        pullRequestTask = Task { [weak self] in
             do {
                 let found = try await github.pullRequest(forBranch: branch, in: workspace.path)
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 if let found, !workspace.isMain { self.pullRequests[key] = ReviewPullRequest(found) }
                 self.usePullRequestBase(found, of: workspace)
             } catch {
@@ -223,11 +225,12 @@ extension ReviewStore {
     private func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, generation: Int) async {
         guard let project else { return }
         let workspace = facts.workspace
+        guard await isAsShown(facts, generation: generation) else { return }
         if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
-                facts.branch,
+                mergedRevision(way, facts: facts),
                 strategy: strategy(way, facts: facts),
                 stashingUncommitted: !facts.into.isParent,
                 in: facts.into.folder
@@ -261,11 +264,13 @@ extension ReviewStore {
             )
         case .merged(_, let uncommitted):
             closeDialog(ifStill: generation)
-            await markMerged(workspace, into: facts.into)
+            // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
+            await markMerged(workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
             let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
             var stash: String?
             if case .keptInStash(let commit) = uncommitted { stash = commit }
-            if !deleteAfter || deleted {
+            // A Delete with something to tell (a failed teardown, a branch that stays) keeps its notice.
+            if !deleteAfter || deleted, !(deleted && Self.tellsMore(notice)) {
                 notice = .merged(
                     name: workspace.name,
                     target: facts.into.name,
@@ -278,6 +283,54 @@ extension ReviewStore {
             await project.refreshGit()
             if target != nil { reload() }
         }
+    }
+
+    /// Reads the workspace and the main checkout again right before the merge.
+    ///
+    /// The agent may have committed since the dialog opened, and the main checkout may be on another
+    /// branch now: git merges into whatever the folder has checked out. Returns false, with the dialog
+    /// closed and a notice, when either changed. A merge into a parent workspace reads the parent in
+    /// ``parentIsClean(_:generation:)``.
+    private func isAsShown(_ facts: MergeFacts, generation: Int) async -> Bool {
+        guard let project else { return false }
+        let git = project.services.git
+        let workspace: StatusSnapshot
+        let targetBranch: String?
+        do {
+            workspace = try await git.status(in: facts.workspace.path)
+            targetBranch = facts.into.isParent ? facts.into.branch : try await git.status(in: facts.into.folder).branch
+        } catch {
+            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+            return false
+        }
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        let tipMoved = facts.tip.map { $0 != workspace.head } ?? false
+        guard tipMoved || workspace.branch != facts.branch || targetBranch != facts.into.branch else { return true }
+        closeDialog()
+        notice = .failure(
+            title: "Nothing merged",
+            detail: "\(facts.target) or \(facts.workspace.name) changed since the dialog opened. Open it again."
+        )
+        return false
+    }
+
+    /// What git merges: the tip the dialog listed the commits of.
+    ///
+    /// A commit the agent makes meanwhile stays out. A rebase replays the branch where it is checked out,
+    /// and a blank merge message is git's own, which names the branch only when it is merged by name.
+    private func mergedRevision(_ way: MergeWay, facts: MergeFacts) -> String {
+        guard let tip = facts.tip else { return facts.branch }
+        switch strategy(way, facts: facts) {
+        case .rebase, .mergeCommit(message: nil): return facts.branch
+        case .mergeCommit, .squash: return tip
+        }
+    }
+
+    /// True for a Delete notice that says more than that the workspace is gone.
+    private static func tellsMore(_ notice: ReviewNotice?) -> Bool {
+        guard case .deleted(_, let detail, let teardownFailed, _) = notice else { return false }
+        return teardownFailed || !detail.isEmpty
     }
 
     /// Reads the parent workspace again right before the merge into it.
@@ -430,11 +483,17 @@ extension ReviewStore {
 
     /// Remembers the branch tip that went in and the target's commit that holds it, so the row says
     /// "merged" until the branch moves on or the target loses that commit.
-    private func markMerged(_ workspace: WorkspaceModel, into target: MergeTarget) async {
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace merged.
+    ///   - merged: The tip that went in; `nil` reads the branch as it is now, as after a rebase.
+    ///   - target: Where it went.
+    private func markMerged(_ workspace: WorkspaceModel, tip merged: String?, into target: MergeTarget) async {
         guard let project else { return }
         do {
             let git = project.services.git
-            let tip = try await git.status(in: workspace.path).head
+            var tip = merged
+            if tip == nil { tip = try await git.status(in: workspace.path).head }
             let commit = try await git.status(in: target.folder).head
             workspace.markMerged(tip: tip, commit: commit)
         } catch {

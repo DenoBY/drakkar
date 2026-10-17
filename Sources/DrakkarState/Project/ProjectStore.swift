@@ -148,6 +148,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var refreshesStarted = 0
     /// The number of the latest-started refresh whose worktree list is shown.
     @ObservationIgnored var shownRefresh = 0
+    /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
+    @ObservationIgnored weak var review: ReviewStore?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 

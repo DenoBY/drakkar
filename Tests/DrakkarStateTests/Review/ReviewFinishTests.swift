@@ -127,6 +127,35 @@ struct ReviewFinishTests {
         #expect(detail.contains("No such container"))
     }
 
+    // Regression: the merged notice replaced the Delete one, so a failed teardown went unreported (B57).
+    @Test("Merge with Delete keeps the notice of a failed teardown; a plain one says it merged")
+    func mergeKeepsTeardownNotice() async throws {
+        let opened = try await open(
+            Self.withChild {
+                $0.teardown = .finished(ProcessResult(status: 1, stderr: Data("No such container\n".utf8)))
+            }
+        )
+        opened.project.updatePreferences { $0.teardownCommand = "make down" }
+        await opened.review.beginMerge(opened.workspace)
+        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(removedFolders(opened) == ["agent-1", "fix"])
+        guard case .deleted(let title, _, let teardownFailed, _) = opened.review.notice else {
+            Issue.record("expected the teardown notice")
+            return
+        }
+        #expect(title == "Deleted fix · teardown failed")
+        #expect(teardownFailed)
+
+        let plain = try await open(Self.withChild())
+        await plain.review.beginMerge(plain.workspace)
+        await plain.review.runMerge(.mergeCommit, deleteAfter: true)
+        guard case .merged(_, _, _, _, let deleted, _) = plain.review.notice else {
+            Issue.record("expected the merged notice")
+            return
+        }
+        #expect(deleted)
+    }
+
     @Test("An unmerged branch stays unless the user agrees to lose its commits")
     func unmergedBranchKept() async throws {
         let opened = try await open(

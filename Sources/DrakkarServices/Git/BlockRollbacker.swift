@@ -9,12 +9,16 @@ package struct BlockRollbackRequest: Sendable, Hashable {
     package var path: String
     /// The file's path at `revision`: its old path when it was renamed.
     package var basePath: String
-    /// What the blocks go back to: `HEAD`, or the commit a workspace left main at.
+    /// What the blocks go back to: the commit HEAD was at when the diff was read, or the commit a
+    /// workspace left main at.
     package var revision: String
     /// Blocks of the diff from `revision` to the file on disk.
     package var blocks: [ChangeBlock]
     /// The lines of the file the diff was made from; the disk must still hold them.
     package var expectedLines: [String]
+    /// The old lines the diff showed, by zero-based index (``FileDiff/oldSideLines``); `revision` must
+    /// still hold them.
+    package var expectedBaseLines: [Int: String]
 
     package init(
         repository: URL,
@@ -22,7 +26,8 @@ package struct BlockRollbackRequest: Sendable, Hashable {
         basePath: String,
         revision: String,
         blocks: [ChangeBlock],
-        expectedLines: [String]
+        expectedLines: [String],
+        expectedBaseLines: [Int: String]
     ) {
         self.repository = repository
         self.path = path
@@ -30,6 +35,7 @@ package struct BlockRollbackRequest: Sendable, Hashable {
         self.revision = revision
         self.blocks = blocks
         self.expectedLines = expectedLines
+        self.expectedBaseLines = expectedBaseLines
     }
 }
 
@@ -37,7 +43,8 @@ package struct BlockRollbackRequest: Sendable, Hashable {
 package enum BlockRollbackOutcome: Sendable, Hashable {
     /// The file was written; `staged` when the change was in the index and the index was updated too.
     case rolledBack(staged: Bool)
-    /// Nothing was written: the file on disk is no longer the one the diff was made from.
+    /// Nothing was written: the file on disk, or the version it goes back to, is no longer the one the
+    /// diff was made from.
     case changedOnDisk
 }
 
@@ -58,12 +65,15 @@ package struct BlockRollbacker: Sendable {
         self.files = files
     }
 
-    /// Writes the file with the blocks rolled back, if it is still the file the diff was made from.
+    /// Writes the file with the blocks rolled back, if it is still the file the diff was made from and
+    /// the revision still holds the old lines the diff showed.
     ///
-    /// A change that was staged would come back with the next commit, so when the index holds the
-    /// file as it is on disk, the index takes the result too.
+    /// A change that was staged would come back with the next commit, so the blocks go back in the
+    /// index too: all of it when the index holds the file as it is on disk, else the staged changes
+    /// that meet the blocks. Versions are read as a checkout writes them, so the line endings of a
+    /// file with `core.autocrlf` or `eol=crlf` stay as they are.
     /// - Parameter request: The file, its blocks and what they go back to.
-    /// - Returns: Whether it was written and staged, or that the file changed on disk.
+    /// - Returns: Whether it was written and staged, or that the file or the revision changed.
     /// - Throws: ``BlockRollbackError``, `GitError`, ``ProjectFilesError`` when reading or writing fails.
     package func rollBack(_ request: BlockRollbackRequest) async throws -> BlockRollbackOutcome {
         let file = request.repository.appending(path: request.path)
@@ -72,23 +82,59 @@ package struct BlockRollbacker: Sendable {
             let text = String(data: current, encoding: .utf8),
             BlockRollback.lines(of: text) == request.expectedLines
         else { return .changedOnDisk }
-        guard
-            let old = try await git.fileContents(request.basePath, at: .ref(request.revision), in: request.repository)
+        let repository = request.repository
+        guard let old = try await git.checkoutContents(request.basePath, at: .ref(request.revision), in: repository)
         else { throw BlockRollbackError.missingBase(path: request.basePath, revision: request.revision) }
-        let staged = try await isStaged(current, path: request.path, in: request.repository)
+        let oldLines = String(data: old, encoding: .utf8).map(BlockRollback.lines(of:)) ?? []
+        guard
+            BlockRollback.fits(
+                request.blocks,
+                old: oldLines,
+                newCount: request.expectedLines.count,
+                expected: request.expectedBaseLines
+            )
+        else { return .changedOnDisk }
         let reverted = BlockRollback.revert(request.blocks, old: old, new: current)
+        let staged = try await stagedVersion(request, old: old, current: current, reverted: reverted)
         guard try await files.write(reverted, to: file, ifUnchangedFrom: .bytes(current)) == .written else {
             return .changedOnDisk
         }
-        if staged { try await git.add(paths: [request.path], in: request.repository) }
-        return .rolledBack(staged: staged)
+        if let staged { try await git.stage(staged, at: request.path, in: repository) }
+        return .rolledBack(staged: staged != nil)
     }
 
-    /// True when the index holds `contents` and they differ from HEAD: the change was added to git.
+    /// The index's version of the file with the blocks rolled back there too; `nil` when nothing of
+    /// them is staged.
     ///
-    /// A file committed as it is also matches the index, but nothing of it waits in the index.
-    private func isStaged(_ contents: Data, path: String, in repository: URL) async throws -> Bool {
-        guard try await git.fileContents(path, at: .index, in: repository) == contents else { return false }
-        return try await git.fileContents(path, at: .ref("HEAD"), in: repository) != contents
+    /// A file committed as it is matches the index too, but nothing of it waits there.
+    private func stagedVersion(_ request: BlockRollbackRequest, old: Data, current: Data, reverted: Data) async throws
+        -> Data?
+    {
+        let repository = request.repository
+        guard let index = try await git.checkoutContents(request.path, at: .index, in: repository),
+            try await git.checkoutContents(request.path, at: .ref("HEAD"), in: repository) != index
+        else { return nil }
+        if index == current { return reverted }
+        // Part of the work is staged: the staged changes that meet the blocks go back as well.
+        let staged = try await git.diff(
+            .staged(base: request.revision),
+            paths: [request.path],
+            contextLines: 0,
+            in: repository
+        )
+        // Without git seeing the rename the index's blocks are not against the old file.
+        guard let diff = staged.first(where: { $0.change.path == request.path }),
+            (diff.change.oldPath ?? diff.change.path) == request.basePath
+        else { return nil }
+        let met = diff.changeBlocks.filter { block in request.blocks.contains { Self.meet(block.old, $0.old) } }
+        return met.isEmpty ? nil : BlockRollback.revert(met, old: old, new: index)
+    }
+
+    /// True when two ranges of old lines share a line, or an empty one (an insertion) touches the other.
+    private static func meet(_ one: Range<Int>, _ other: Range<Int>) -> Bool {
+        guard !one.isEmpty, !other.isEmpty else {
+            return one.lowerBound <= other.upperBound && other.lowerBound <= one.upperBound
+        }
+        return one.overlaps(other)
     }
 }

@@ -62,6 +62,13 @@ package protocol GitClient: Sendable {
     /// Returns a file's bytes at `revision`, `nil` when the file does not exist there.
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data?
 
+    /// Returns a file's bytes at `revision` as a checkout writes them to disk, through the path's eol
+    /// and smudge filters; `nil` when the file does not exist there.
+    ///
+    /// Compare these, not ``fileContents(_:at:in:)``, with the file on disk: with `core.autocrlf` or
+    /// `eol=crlf` the stored blob has `\n` where the disk has `\r\n`.
+    func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data?
+
     // MARK: - Changes
 
     /// Commits the working-tree state of `paths` and returns the new commit.
@@ -87,6 +94,12 @@ package protocol GitClient: Sendable {
 
     /// Starts tracking untracked `paths`: `git add`.
     func add(paths: [String], in repository: URL) async throws
+
+    /// Puts `contents` into the index as the staged version of `path`, a file the index has, keeping its
+    /// mode; the work tree is left alone.
+    ///
+    /// `contents` are as on disk: they are cleaned as `git add` would clean the file.
+    func stage(_ contents: Data, at path: String, in repository: URL) async throws
 
     // MARK: - Branches
 

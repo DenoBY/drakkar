@@ -29,6 +29,10 @@ struct ReviewRepository: Sendable {
     var trashed: [URL] = []
     /// What every file of a working copy reads as.
     var fileText = "one\ntwo\n"
+    /// Sizes of files by name; a file not in it has no known size.
+    var fileSizes: [String: Int] = [:]
+    /// Names of the files read, in order.
+    var fileReads: [String] = []
     /// Block rollbacks asked for, and how each ends.
     var blockRollbacks: [BlockRollbackRequest] = []
     var blockOutcome = BlockRollbackOutcome.rolledBack(staged: false)
@@ -100,7 +104,7 @@ final class ReviewGit: GitClient, Sendable {
         let state = self.state.withLock { $0 }
         let isMain = repository.lastPathComponent == root.lastPathComponent
         let name = repository.lastPathComponent
-        let branch = isMain ? "main" : state.branches[name] ?? "worktree-\(name)"
+        let branch = state.branches[name] ?? (isMain ? "main" : "worktree-\(name)")
         let untracked = state.untracked + (state.untrackedByCopy[name] ?? [])
         let changes = state.uncommitted + untracked.map { FileChange(path: $0, kind: .untracked) }
         return StatusSnapshot(
@@ -150,7 +154,12 @@ final class ReviewGit: GitClient, Sendable {
         state.withLock { $0.rollbacks.append(call) }
     }
 
+    func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
+        try await fileContents(path, at: revision, in: repository)
+    }
+
     func add(paths: [String], in repository: URL) async throws { state.withLock { $0.added += paths } }
+    func stage(_ contents: Data, at path: String, in repository: URL) async throws {}
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
@@ -431,7 +440,13 @@ struct ReviewHarness {
             services: ReviewServices(
                 github: ReviewGitHub(git: git),
                 trash: { url in git.state.withLock { $0.trashed.append(url) } },
-                readFile: { _ in Data(git.state.withLock { $0.fileText }.utf8) },
+                readFile: { url in
+                    git.state.withLock { state in
+                        state.fileReads.append(url.lastPathComponent)
+                        return Data(state.fileText.utf8)
+                    }
+                },
+                fileSize: { url in git.state.withLock { $0.fileSizes[url.lastPathComponent] } },
                 rollBackBlocks: { request in
                     git.state.withLock { state in
                         state.blockRollbacks.append(request)

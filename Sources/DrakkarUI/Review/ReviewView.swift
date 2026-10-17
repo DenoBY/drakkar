@@ -49,6 +49,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         var range: DiffPick?
     }
     private var reloadSignature: [Int] = []
+    /// True when the copy changed while Review was hidden.
+    private var isStale = false
 
     /// Creates the work area; `fileList` is CHANGED FILES in the sidebar, which it fills and leads.
     init(store: ReviewStore, project: ProjectStore, fileList: ReviewFileList, actions: ReviewActions) {
@@ -66,8 +68,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         emptyLine.isHidden = true
         [header, diffView, emptyLine, footer].forEach(addSubview)
         fileList.onSelect = { [weak self] path in
-            self?.closeEditor()
-            self?.store.select(path)
+            guard let self else { return }
+            // Picking the file shown again keeps the note being written.
+            if path != shownSelection?.file.path { closeEditor() }
+            store.select(path)
         }
         fileList.onEnterDiff = { [weak self] in
             guard let self, !diffView.isHidden else { return }
@@ -183,10 +187,18 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.show(store: store, project: project, target: target, notes: notes)
         footer.isHidden = !store.showsFooter
         if selection != shownSelection {
+            // The same file read again (an agent's write, a rollback, Add to git) keeps its notes and the
+            // note being written: the diff keeps the views below its lines.
+            let isSameFile = shownSelection != nil && selection?.file.path == shownSelection?.file.path
             shownSelection = selection
-            editing = nil
+            if !isSameFile {
+                editing = nil
+                noteViews = [:]
+                self.notes = [:]
+            }
             diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
-            noteViews = [:]
+            // More lines may widen the number column the kept notes line up with.
+            if isSameFile { updateNoteInsets() }
         }
         diffView.rollsBackBlocks = store.rollsBackBlocks
         showNotes(notes.filter { $0.note.path == selection?.file.path })
@@ -196,14 +208,30 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     /// Reads the changes again after git saw the copy change (the same refresh the sidebar counts come from).
+    ///
+    /// A hidden Review only notes it: the changes are read when it shows again.
     private func reloadWhenChanged(_ project: ProjectStore, _ target: WorkspaceModel) {
-        let signature = [target.additions, target.deletions, project.uncommittedCount, target.isMerged ? 1 : 0]
+        let signature = [
+            target.gitRevision, target.additions, target.deletions, target.changedFiles,
+            target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
+        ]
         if reloadSignature.isEmpty {
             reloadSignature = signature
         } else if signature != reloadSignature {
             reloadSignature = signature
-            store.reload()
+            if isShownInWindow { store.reload() } else { isStale = true }
         }
+    }
+
+    private var isShownInWindow: Bool {
+        window != nil && !isHiddenOrHasHiddenAncestor
+    }
+
+    /// Reads the changes that came while Review was hidden.
+    private func reloadIfStale() {
+        guard isStale, isShownInWindow else { return }
+        isStale = false
+        store.reload()
     }
 
     /// A failed read explains itself; no changes (untracked files aside, until one is picked) is one centred
@@ -254,6 +282,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     override func viewDidUnhide() {
         super.viewDidUnhide()
         liftNotices()
+        reloadIfStale()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        reloadIfStale()
     }
 
     override func layout() {

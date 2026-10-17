@@ -261,6 +261,11 @@ package final class WorkspaceModel: Identifiable {
     /// that branch: the same target then reaching that very commit means a merge, a reset of the branch
     /// does not.
     @ObservationIgnored private(set) var aheadTip: (commit: String, target: String)?
+    /// Counts the git reads of the copy that a change on disk or a git action asked for.
+    ///
+    /// Review reads its changes again when it moves: a new file, a commit or an edit that leaves the
+    /// line counts as they were changes nothing else it could watch.
+    package internal(set) var gitRevision = 0
     /// What ran in the workspace's last tab, to start it again on click.
     var lastAgent: AgentKind?
     var lastSessionID: String?

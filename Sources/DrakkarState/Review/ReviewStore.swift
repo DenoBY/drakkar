@@ -67,6 +67,8 @@ package final class ReviewStore {
     @ObservationIgnored private var fileLines: [String: [String]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var selectTask: Task<Void, Never>?
+    /// The look-up of the target branch's pull request; `gh` runs until it is cancelled.
+    @ObservationIgnored var pullRequestTask: Task<Void, Never>?
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
@@ -79,6 +81,27 @@ package final class ReviewStore {
     init(project: ProjectStore, center: ReviewCenter) {
         self.project = project
         self.center = center
+        project.review = self
+    }
+
+    /// Drops what the review keeps for the copy at `path`: its notes, pull request, comparison, bases,
+    /// last file and UNVERSIONED fold.
+    ///
+    /// Called when the copy leaves the project or a new one is made at its path: a `ws-N` path is used
+    /// again, and the new workspace must not inherit any of it.
+    func forget(copyAt path: URL) {
+        let key = PathKey.normalized(path)
+        if notesByCopy[key] != nil { notesByCopy[key] = nil }
+        if pullRequests[key] != nil { pullRequests[key] = nil }
+        // A detached copy's picked base is kept by its path.
+        if pickedBases[key] != nil { pickedBases[key] = nil }
+        var folds = unversionedFolds
+        folds.forget(key)
+        if folds != unversionedFolds { unversionedFolds = folds }
+        comparisons[key] = nil
+        foundBases[key] = nil
+        pullRequestBases[key] = nil
+        lastFiles[key] = nil
     }
 
     var services: ReviewServices? { center?.services }
@@ -242,6 +265,7 @@ package final class ReviewStore {
     package func reload() {
         guard let target else { return }
         loadTask?.cancel()
+        pullRequestTask?.cancel()
         isLoading = true
         loadTask = Task { [weak self] in
             await self?.load(target)
@@ -339,6 +363,8 @@ package final class ReviewStore {
             // Lines of new files are read once here; selecting one later does not read it again.
             var lines: [String: [String]] = [:]
             for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
+                // A newer read replaced this one: the rest of the new files are its to read.
+                guard !Task.isCancelled else { return }
                 let untracked = await untrackedDiff(change.path, in: workspace.path)
                 found.append(untracked.diff)
                 lines[change.path] = untracked.lines
@@ -386,9 +412,14 @@ package final class ReviewStore {
     /// The diff of a new file git does not track yet, every line added, and its lines.
     func untrackedDiff(_ path: String, in folder: URL) async -> (diff: FileDiff, lines: [String]?) {
         let change = FileChange(path: path, kind: .untracked)
+        let file = folder.appending(path: path)
         let data: Data?
         do {
-            data = try await services?.readFile(folder.appending(path: path))
+            // Sized first: a large file is listed without its lines and need not be read at all.
+            if let size = try await services?.fileSize(file), size > Self.largestUntrackedFile {
+                return (FileDiff(change: change, hunks: [], isBinary: true), nil)
+            }
+            data = try await services?.readFile(file)
         } catch {
             Self.log.error("Reading a new file failed: \(String(describing: error), privacy: .private)")
             data = nil

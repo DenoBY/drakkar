@@ -34,6 +34,8 @@ package enum DiffTarget: Sendable, Hashable {
     case sinceMergeBase(base: String)
     /// A commit against its first parent; a root commit against the empty tree.
     case commit(String)
+    /// The index against `base`: what is staged on top of it.
+    case staged(base: String)
 }
 
 /// Where a file's content is read from.

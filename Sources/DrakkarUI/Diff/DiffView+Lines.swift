@@ -577,7 +577,10 @@ extension DiffView {
     }
 
     private func mouseDragged(to point: NSPoint, event: NSEvent) {
-        guard var current = drag, let line = rows[current.row].line else { return }
+        // Rows rebuilt during the drag (a fold opened, a mode key) may no longer have the pressed row.
+        guard var current = drag, rows.indices.contains(current.row), let line = rows[current.row].line else {
+            return
+        }
         content.autoscroll(with: event)
         let row = content.layout.row(at: point.y) ?? (point.y < 0 ? 0 : rows.count - 1)
         if row != current.row || current.picksRows {

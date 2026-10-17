@@ -10,6 +10,8 @@ package nonisolated struct ReviewServices: Sendable {
     package var trash: @Sendable (URL) async throws -> Void
     /// Reads a file of a working copy, `nil` when there is none.
     package var readFile: @Sendable (URL) async throws -> Data?
+    /// The size in bytes of a file of a working copy, `nil` when it is not known.
+    package var fileSize: @Sendable (URL) async throws -> Int?
     /// Rolls blocks of changes of a file back: ``BlockRollbacker/rollBack(_:)``.
     package var rollBackBlocks: @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
 
@@ -17,11 +19,13 @@ package nonisolated struct ReviewServices: Sendable {
         github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
         readFile: @escaping @Sendable (URL) async throws -> Data?,
+        fileSize: @escaping @Sendable (URL) async throws -> Int? = { _ in nil },
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
     ) {
         self.github = github
         self.trash = trash
         self.readFile = readFile
+        self.fileSize = fileSize
         self.rollBackBlocks = rollBackBlocks
     }
 }

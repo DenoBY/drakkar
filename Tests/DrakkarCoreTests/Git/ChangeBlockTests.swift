@@ -156,6 +156,18 @@ struct ChangeBlockTests {
         #expect(!diff.matches(newFileLines: ["a", "B"]))
     }
 
+    @Test("Blocks fit an old file that still holds the old side of the diff, inside both files")
+    func fits() throws {
+        let diff = try fileDiff("@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n")
+        #expect(diff.oldSideLines == [0: "a", 1: "b", 2: "c"])
+        let blocks = diff.changeBlocks
+        let expected = diff.oldSideLines
+        #expect(BlockRollback.fits(blocks, old: ["a", "b", "c"], newCount: 3, expected: expected))
+        #expect(!BlockRollback.fits(blocks, old: ["a", "B", "c"], newCount: 3, expected: expected))
+        #expect(!BlockRollback.fits(blocks, old: ["a"], newCount: 3, expected: [:]))
+        #expect(!BlockRollback.fits(blocks, old: ["a", "b", "c"], newCount: 1, expected: expected))
+    }
+
     @Test("Lines are split as git counts them")
     func lines() {
         #expect(BlockRollback.lines(of: "a\r\nb\n") == ["a", "b"])

@@ -103,26 +103,35 @@ package final class DiffView: NSView {
 
     /// The diff shown.
     ///
-    /// Setting it closes the folds, drops search hits and views below lines, and scrolls to the top
-    /// unless it is the same file again; ``noteLines`` stay as the caller set them.
+    /// Another file closes the folds, drops views below lines and scrolls to the top. The same file
+    /// read again (a rollback, an agent's write) keeps its place, its open folds, its views below lines
+    /// and the colours until the new ones are ready. Search hits always go; ``noteLines`` stay as the
+    /// caller set them.
     package var document: DiffDocument? {
         didSet {
-            // The same file read again (a rollback, an agent's write) stays where it was on screen.
             let isSameFile = oldValue != nil && oldValue?.diff.change.path == document?.diff.change.path
             let top = isSameFile ? topLine() : nil
-            revealed = [:]
+            // Gaps are numbered by the hunks around them: with as many hunks they are the same gaps.
+            if !isSameFile || oldValue?.diff.hunks.count != document?.diff.hunks.count {
+                revealed = [:]
+            }
+            // A press in the old rows would go on in rows that are not there any more.
+            drag = nil
             findMatches = []
             currentFindMatch = nil
             content.findHighlights = [:]
-            accessories.values.forEach { $0.removeFromSuperview() }
-            accessories = [:]
+            if !isSameFile {
+                accessories.values.forEach { $0.removeFromSuperview() }
+                accessories = [:]
+            }
             scopes = Self.scopes(of: document)
             cutAnchors = document?.diff.cutAnchors ?? [:]
-            startColouring()
+            startColouring(keepingCurrent: isSameFile)
             switchCursor(from: oldValue?.diff.change.path, to: document?.diff.change.path)
             reloadRows()
             restoreTopLine(top)
-            placeCursorOnFocus()
+            // The cursor stays where it is in the same file: a write must not scroll the view to it.
+            if !isSameFile { placeCursorOnFocus() }
         }
     }
 
@@ -342,12 +351,14 @@ package final class DiffView: NSView {
         sticky.invalidate()
     }
 
-    /// Lexes the new document off the main actor; rows draw plain until the colours arrive.
-    private func startColouring() {
+    /// Lexes the new document off the main actor; rows draw plain until the colours arrive, or with the
+    /// colours of the same file read before when `keepingCurrent`.
+    private func startColouring(keepingCurrent: Bool) {
         documentGeneration += 1
         colouring?.cancel()
         colouring = nil
-        applySyntaxColors(.none, generation: documentGeneration)
+        // Tokens are clamped to each line when drawn, so stale ones on a changed line are harmless.
+        if !keepingCurrent { applySyntaxColors(.none, generation: documentGeneration) }
         guard let document else { return }
         let generation = documentGeneration
         colouring = Task { [weak self] in

@@ -46,15 +46,25 @@ struct ReviewBlockRollbackTests {
         #expect(setup.review.rollsBackBlocks)
         await setup.review.rollBack([try block(setup.review)])
         let request = try #require(setup.requests.first)
-        #expect(request.revision == "HEAD")
+        #expect(request.revision == "head-project")
         #expect(request.path == "daemon/conn.py")
         #expect(request.repository == setup.project.main.path)
         #expect(request.blocks == [ChangeBlock(old: 1..<2, new: 1..<2)])
         #expect(request.expectedLines == ["one", "new"])
+        #expect(request.expectedBaseLines == [0: "one", 1: "old"])
         #expect(
             setup.review.notice
                 == .rolledBack(title: "Change rolled back", detail: "daemon/conn.py · line 2 as in HEAD")
         )
+    }
+
+    // Regression: the block went back to HEAD as it was at the click, after a commit since the diff (B54).
+    @Test("A block goes back to the commit HEAD was at when the diff was read, not to a later one")
+    func headPinnedWithTheDiff() async throws {
+        let setup = try #require(await reviewed("main"))
+        setup.harness.git.state.withLock { $0.heads["project"] = "committed-since" }
+        await setup.review.rollBack([try block(setup.review)])
+        #expect(setup.requests.first?.revision == "head-project")
     }
 
     @Test("A workspace has no block rollback, in either comparison")
