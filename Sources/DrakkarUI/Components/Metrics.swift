@@ -55,6 +55,10 @@ package enum Metrics {
     package static let moveMenuWidth: CGFloat = 280
     /// Width of the branch menu in the title bar.
     package static let branchMenuWidth: CGFloat = 400
+    /// Width of the ▾ list of a scrolling strip of window or project tabs (`Details.dc.html`).
+    package static let allTabsMenuWidth: CGFloat = 280
+    /// Width of the ▾ list of the file tabs in Files.
+    package static let allFilesMenuWidth: CGFloat = 320
 
     // MARK: - Dialogs and notices
 

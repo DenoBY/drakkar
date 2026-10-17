@@ -24,8 +24,10 @@ import Foundation
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
 /// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
-/// shell marked as refused by libghostty once its terminal is up). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets
-/// the sidebar's width.
+/// shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs and nine
+/// projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the
+/// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open).
+/// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -229,6 +231,7 @@ final class WindowHarness {
         }
         let scripted: [String: @MainActor (ProjectStore) async -> Void] = [
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
+            "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -299,6 +302,36 @@ final class WindowHarness {
         for window in NSApp.windows {
             for area in views(of: WorkspacesArea.self, in: window.contentView) where !area.isHiddenOrHasHiddenAncestor {
                 area.tabStrip.previewTabDrag(of: claude, by: 110)
+            }
+        }
+    }
+
+    /// Strips that scroll (`Details.dc.html`, "Proposal: many tabs scroll"): shell tabs after the
+    /// workspaces and projects after familiar until neither fits, fix-reattach active.
+    private func showManyTabs(_ project: ProjectStore) async {
+        for name in ["tests", "build", "logs", "server", "preview", "lint"] {
+            project.rename(project.newTab(.shell), to: name)
+        }
+        guard let window = store.window(of: project) else { return }
+        for name in ["mobile-app", "infra", "docs-site", "payments", "analytics", "design-system"] {
+            try? FileManager.default.createDirectory(at: path(name), withIntermediateDirectories: true)
+            await store.open(path(name), in: window)
+        }
+        store.select(project)
+        if let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
+            let tab = project.tab(for: fix)
+        {
+            project.activate(tab)
+        }
+        await settle()
+        guard state != "tabs-many-closed" else { return }
+        for nsWindow in NSApp.windows {
+            if state == "tabs-many-projects" {
+                // The title bar may sit beside the content view, in the window's frame view.
+                views(of: TitleBarView.self, in: nsWindow.contentView?.superview).first?.showAllProjectsMenu()
+            } else {
+                views(of: WorkspacesArea.self, in: nsWindow.contentView).first { !$0.isHiddenOrHasHiddenAncestor }?
+                    .tabStrip.showAllTabsMenu()
             }
         }
     }

@@ -12,9 +12,9 @@ private enum StripMetrics {
     static let newHeight: CGFloat = 26
     static let newGap: CGFloat = 4
     static let icon: CGFloat = 13
-    /// Room kept for "+" and the narrowest a tab gets when squeezed.
-    static let newButtonRoom: CGFloat = 40
-    static let squeezedTabWidth: CGFloat = 80
+    /// After "+" of a strip that scrolls, before the split buttons (`Details.dc.html`, "Proposal:
+    /// many tabs scroll"); the ▾ before it is 26 tall, as "+".
+    static let overflowTrailing: CGFloat = 2
     /// A tab: `padding: 0 14px`, glyph column 14 points.
     static let tabPadding: CGFloat = 14
     static let glyphColumn: CGFloat = 14
@@ -56,6 +56,11 @@ package final class TabStripView: Surface {
     /// Tells × and Close tab what runs in the tabs' terminals.
     private let pool: TerminalPool
     private var tabButtons: [TabButton] = []
+    /// The tabs, scrolled sideways when they do not fit.
+    private let scroller = TabScroller()
+    private let overflowLine = Surface(background: Theme.Color.borderDivider)
+    private let overflowButton = TabOverflowButton()
+    private var reveal = RevealTrigger<UUID>()
     private let newButton = ChromeButton(icon: .plus, style: .toolbar)
     private let splitRightButton = ChromeButton(icon: .splitRight, style: .toolbar)
     private let splitDownButton = ChromeButton(icon: .splitDown, style: .toolbar)
@@ -80,7 +85,11 @@ package final class TabStripView: Surface {
         splitDownButton.toolTip = "Split down: a shell or claude in this tab's folder"
         splitRightButton.onPress = { [weak self] in self?.showSplitMenu(.sideBySide) }
         splitDownButton.onPress = { [weak self] in self?.showSplitMenu(.stacked) }
-        [newButton, splitRightButton, splitDownButton].forEach(addSubview)
+        overflowButton.onPress = { [weak self] in self?.showAllTabsMenu() }
+        scroller.onScroll = { [weak self] in self?.needsLayout = true }
+        // Over the strip, not inside the scroller, which would cut the marker at its edges.
+        [scroller, overflowLine, overflowButton, newButton, splitRightButton, splitDownButton, dropMarker]
+            .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -108,7 +117,7 @@ package final class TabStripView: Surface {
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
             button.onClose = { [weak self] in self?.close(tab) }
             button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
-            addSubview(button)
+            scroller.addSubview(button)
             return button
         }
         let hasPanes = project.activeTab?.content == .panes
@@ -117,7 +126,7 @@ package final class TabStripView: Surface {
         applyPaneDrag()
         if let tabDrag, let button = tabButtons.first(where: { $0.tab === tabDrag.tab }) {
             // Above the others it slides over; the buttons are made again on every change.
-            addSubview(button)
+            scroller.addSubview(button)
         }
         needsLayout = true
     }
@@ -127,29 +136,50 @@ package final class TabStripView: Surface {
     /// Follows a press on a tab: a move of more than a few points along the strip drags the tab to a
     /// new place in its group, Esc puts it back; a press that does not move is the click that
     /// already selected it.
+    ///
+    /// The press is kept in window coordinates: the strip may scroll the pressed tab into view under it.
     private func trackPress(on tab: TabModel, from mouseDown: NSEvent) {
         guard let window, tabDrag == nil else { return }
-        let press = convert(mouseDown.locationInWindow, from: nil).x
+        let press = mouseDown.locationInWindow.x
+        var mouse = press
+        var lastEdgeStep = Date.distantPast
+        let stepEdge = { [weak self] in
+            lastEdgeStep = Date()
+            self?.followEdge(mouse)
+        }
         // A loop of its own, as the pane drag: the strip is the whole drop target and Esc must cancel.
         while true {
+            // While a tab is dragged the loop wakes every frame, so a tab held at a cut edge keeps
+            // the strip moving.
+            let wake = tabDrag == nil ? Date.distantFuture : Date(timeIntervalSinceNow: TabOverflowMetrics.edgeFrame)
             guard
                 let event = window.nextEvent(
                     matching: [.leftMouseDragged, .leftMouseUp, .keyDown],
-                    until: .distantFuture,
+                    until: wake,
                     inMode: .eventTracking,
                     dequeue: true
                 )
-            else { continue }
+            else {
+                stepEdge()
+                continue
+            }
+            if event.type == .leftMouseDragged { mouse = event.locationInWindow.x }
             if handle(event, pressing: tab, at: press) { return }
+            // A mouse moving at the edge sends events faster than the loop wakes: one step a frame.
+            if event.type == .leftMouseDragged, -lastEdgeStep.timeIntervalSinceNow >= TabOverflowMetrics.edgeFrame {
+                stepEdge()
+            }
         }
     }
 
-    /// Handles one event of a press on `tab` that began at `press`; true when the press is over.
+    /// Handles one event of a press on `tab` that began at window x `press`; true when the press is over.
     private func handle(_ event: NSEvent, pressing tab: TabModel, at press: CGFloat) -> Bool {
-        let x = convert(event.locationInWindow, from: nil).x
+        let x = contentX(ofWindowX: event.locationInWindow.x)
         switch event.type {
         case .leftMouseDragged:
-            if tabDrag == nil, abs(x - press) > PaneDragMetrics.threshold { beginTabDrag(of: tab, pressedAt: press) }
+            if tabDrag == nil, abs(event.locationInWindow.x - press) > PaneDragMetrics.threshold {
+                beginTabDrag(of: tab, pressedAt: contentX(ofWindowX: press))
+            }
             if tabDrag != nil { followTabDrag(to: x) }
             return false
         case .leftMouseUp:
@@ -163,14 +193,39 @@ package final class TabStripView: Surface {
         }
     }
 
-    /// Starts dragging `tab`, unless it is alone in its group and has nowhere to go.
+    /// Where window x `x` falls along the tabs, the strip's scroll included.
+    private func contentX(ofWindowX x: CGFloat) -> CGFloat {
+        scroller.convert(NSPoint(x: x, y: 0), from: nil).x
+    }
+
+    /// Moves the strip while the dragged tab is held at a cut edge, the mouse at window x `mouse`,
+    /// and keeps the tab under the mouse.
+    private func followEdge(_ mouse: CGFloat) {
+        guard let drag = tabDrag, !drag.isSettling else { return }
+        let visible = contentX(ofWindowX: mouse) - scroller.bounds.minX
+        let zone = TabOverflowMetrics.edgeZone
+        let step: CGFloat =
+            if visible < zone {
+                -TabOverflowMetrics.edgeStep
+            } else if visible > scroller.bounds.width - zone {
+                TabOverflowMetrics.edgeStep
+            } else {
+                0
+            }
+        guard step != 0, scroller.scroll(by: step) else { return }
+        followTabDrag(to: contentX(ofWindowX: mouse))
+    }
+
+    /// Starts dragging `tab`, unless it is alone in its group and has nowhere to go; `x` is where
+    /// it was pressed along the tabs.
     private func beginTabDrag(of tab: TabModel, pressedAt x: CGFloat) {
         guard let span = project?.stripSpan(of: tab), span.count > 1,
             let index = tabButtons.firstIndex(where: { $0.tab === tab })
         else { return }
         let frame = tabButtons[index].frame
-        tabDrag = TabDrag(tab: tab, grip: x - frame.minX, origin: index, x: frame.minX, target: index)
-        addSubview(tabButtons[index])
+        let grip = min(max(0, x - frame.minX), frame.width)
+        tabDrag = TabDrag(tab: tab, grip: grip, origin: index, x: frame.minX, target: index)
+        scroller.addSubview(tabButtons[index])
     }
 
     /// Moves the dragged tab under the mouse at `x`, within its group, and slides the others aside
@@ -236,13 +291,13 @@ package final class TabStripView: Surface {
         }
     }
 
-    /// Frames of the tab buttons as the strip lays them out, one after another.
+    /// Frames of the tab buttons as the strip lays them out, one after another, each as wide as
+    /// its name needs: a strip they do not fit scrolls.
     private func naturalTabFrames() -> [NSRect] {
         let height = bounds.height - 1
-        let available = tabsRight - StripMetrics.newButtonRoom
         var x: CGFloat = 0
         return tabButtons.map { button in
-            let width = min(button.fittingWidth, max(StripMetrics.squeezedTabWidth, available - x))
+            let width = button.fittingWidth
             defer { x += width }
             return NSRect(x: x, y: 0, width: width, height: height)
         }
@@ -317,11 +372,14 @@ package final class TabStripView: Surface {
     func paneDrop(at windowPoint: NSPoint) -> PaneDrop {
         guard let project, let pane = draggedPane, let source = project.tab(of: pane) else { return .none }
         let point = convert(windowPoint, from: nil)
-        guard point.y >= 0, point.y <= bounds.height, point.x <= newButton.frame.maxX else { return .none }
-        if source.orderedPanes.count > 1, let gap = gap(at: point.x, source: source, project: project) {
+        // Over the tabs, or "+" right after them; the ▾ of a strip that scrolls takes nothing.
+        let reach = scroller.overflows ? scroller.frame.maxX : newButton.frame.maxX
+        guard point.y >= 0, point.y <= bounds.height, point.x <= reach else { return .none }
+        let x = contentX(ofWindowX: windowPoint.x)
+        if source.orderedPanes.count > 1, let gap = gap(at: x, source: source, project: project) {
             return gap
         }
-        guard let button = tabButtons.first(where: { $0.frame.minX <= point.x && point.x < $0.frame.maxX }),
+        guard let button = tabButtons.first(where: { $0.frame.minX <= x && x < $0.frame.maxX }),
             button.tab !== source
         else { return .none }
         return project.canMove(pane, to: .tab(button.tab.id)) ? .tab(button.tab.id) : .refused(button.tab.id)
@@ -331,15 +389,16 @@ package final class TabStripView: Surface {
     func windowPoint(of tab: TabModel, edgeAfter: Bool) -> NSPoint? {
         guard let button = tabButtons.first(where: { $0.tab === tab }) else { return nil }
         let x = edgeAfter ? button.frame.maxX : button.frame.midX
-        return convert(NSPoint(x: x, y: bounds.midY), to: nil)
+        return scroller.convert(NSPoint(x: x, y: button.frame.midY), to: nil)
     }
 
     private func gap(at x: CGFloat, source: TabModel, project: ProjectStore) -> PaneDrop? {
         let edges = [0] + tabButtons.map(\.frame.maxX)
         let reach = PaneDragMetrics.gapReach
         for (index, edge) in edges.enumerated() {
-            // After the last tab the gap reaches to the end of "+".
-            let after = index == edges.count - 1 ? max(reach, newButton.frame.maxX - edge) : reach
+            // After the last tab the gap reaches to the end of "+", while "+" is right after it.
+            let reachesNew = index == edges.count - 1 && !scroller.overflows
+            let after = reachesNew ? max(reach, newButton.frame.maxX - edge) : reach
             guard x >= edge - reach, x <= edge + after else { continue }
             let left = index > 0 ? PaneDestination.newTabAfter(tabButtons[index - 1].tab.id) : nil
             let right = index < tabButtons.count ? PaneDestination.newTabBefore(tabButtons[index].tab.id) : nil
@@ -370,13 +429,23 @@ package final class TabStripView: Surface {
             button.isDropTarget = paneDrop == .tab(tab.id)
             button.hoverFraction = hoverProgress?.tab == tab.id ? hoverProgress?.fraction : nil
         }
-        if case .newTab = paneDrop {
-            dropMarker.isHidden = false
-            // Above the tab buttons, which are made again on every change.
-            addSubview(dropMarker)
-        } else {
+        placeDropMarker()
+    }
+
+    /// Puts the marker of a new-tab drop at its edge between tabs; an edge scrolled out of sight
+    /// shows none.
+    private func placeDropMarker() {
+        guard case .newTab(_, let edge) = paneDrop else {
             dropMarker.isHidden = true
+            return
         }
+        // Half a point of slack, as for tabs out of sight.
+        let visible = edge >= scroller.offset - 0.5 && edge <= scroller.offset + scroller.bounds.width + 0.5
+        dropMarker.isHidden = !visible
+        dropMarker.frame = PaneDropMarker.frame(
+            at: scroller.frame.minX + edge - scroller.offset,
+            height: bounds.height - 1
+        )
     }
 
     /// The left edge of the split buttons, where the room for tabs and "+" ends.
@@ -397,17 +466,85 @@ package final class TabStripView: Surface {
         }
         let frames = tabFrames()
         for (button, frame) in zip(tabButtons, frames) { button.frame = frame }
-        // "+" stays after the tabs, wherever the dragged one is.
-        let x = naturalTabFrames().last?.maxX ?? 0
+        let natural = naturalTabFrames()
+        let content = natural.last?.maxX ?? 0
+        if content + Dims.newGap + Dims.button <= tabsRight {
+            // Everything fits: "+" stays after the tabs, wherever the dragged one is.
+            scroller.place(NSRect(x: 0, y: 0, width: content, height: height), content: content, offset: 0)
+            newButton.frame = NSRect(
+                x: content + Dims.newGap,
+                y: (height - Dims.newHeight) / 2,
+                width: Dims.button,
+                height: Dims.newHeight
+            )
+            overflowLine.isHidden = true
+            overflowButton.isHidden = true
+            if bounds.width > 0 {
+                let span = activeTabIndex.map { natural[$0].minX...natural[$0].maxX }
+                reveal.done(id: project?.activeTabID, span: span, room: tabsRight)
+            }
+        } else {
+            layoutOverflow(natural: natural, height: height)
+        }
+        placeDropMarker()
+    }
+
+    private var activeTabIndex: Int? {
+        let activeID = project?.activeTabID
+        return tabButtons.firstIndex { $0.tab.id == activeID }
+    }
+
+    /// Scrolls the active tab into view on the next layout, though it stays the active one.
+    private func revealActive() {
+        reveal.reset()
+        needsLayout = true
+    }
+
+    /// Lays out a strip whose tabs do not fit: they scroll up to a line, then come ▾ and "+".
+    private func layoutOverflow(natural: [NSRect], height: CGFloat) {
+        typealias Dims = StripMetrics
+        let activeID = project?.activeTabID
+        let active = activeTabIndex
+        let spans = natural.map { $0.minX...$0.maxX }
+        let activeSpan = active.map { spans[$0] }
+        let reveals = reveal.isDue(id: activeID, span: activeSpan, room: tabsRight) && tabDrag == nil
+        func viewport(withDot: Bool) -> CGFloat {
+            tabsRight
+                - (1 + TabOverflowMetrics.leadingPadding + TabOverflowButton.width(withDot: withDot)
+                    + TabOverflowMetrics.gap + Dims.button + Dims.overflowTrailing)
+        }
+        let content = spans.last?.upperBound ?? 0
+        let row = StripScroll.Row(spans: spans, content: content, statuses: tabButtons.map(\.tab.status))
+        let fit = row.fit(
+            offset: scroller.offset,
+            revealing: reveals ? active : nil,
+            viewports: (viewport(withDot: false), viewport(withDot: true))
+        )
+        scroller.place(
+            NSRect(x: 0, y: 0, width: fit.viewport, height: height),
+            content: content,
+            offset: fit.offset
+        )
+        if reveals, fit.viewport > 0 { reveal.done(id: activeID, span: activeSpan, room: tabsRight) }
+        overflowLine.isHidden = false
+        overflowButton.isHidden = false
+        overflowButton.show(status: fit.status)
+        overflowButton.toolTip = StripScroll.hint(noun: "tabs", hidden: fit.hidden.count, statuses: fit.hiddenStatuses)
+        let x = scroller.frame.maxX
+        overflowLine.frame = NSRect(x: x, y: 0, width: 1, height: height)
+        let buttonY = (height - Dims.newHeight) / 2
+        overflowButton.frame = NSRect(
+            x: x + 1 + TabOverflowMetrics.leadingPadding,
+            y: buttonY,
+            width: overflowButton.fittingWidth,
+            height: Dims.newHeight
+        )
         newButton.frame = NSRect(
-            x: x + Dims.newGap,
-            y: (height - Dims.newHeight) / 2,
+            x: overflowButton.frame.maxX + TabOverflowMetrics.gap,
+            y: buttonY,
             width: Dims.button,
             height: Dims.newHeight
         )
-        if case .newTab(_, let edge) = paneDrop {
-            dropMarker.frame = PaneDropMarker.frame(at: edge, height: height)
-        }
     }
 
     // MARK: - Menus
@@ -473,6 +610,45 @@ package final class TabStripView: Surface {
         button.isOn = true
         let anchor = button.convert(button.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak button] in button?.isOn = false }
+    }
+
+    /// The ▾ of a strip that scrolls: every tab in strip order, the active one highlighted; 1–9 pick
+    /// the first nine while it is open.
+    package func showAllTabsMenu() {
+        guard let project, let window else { return }
+        var entries: [MenuEntry] = [.header("TABS", trailing: project.project.name)]
+        for (index, tab) in project.openTabs.enumerated() {
+            let key = index < 9 ? String(index + 1) : nil
+            var item = MenuItem(project.title(of: tab), key: key) { [weak self, weak project, weak tab] in
+                guard let project, let tab else { return }
+                project.activate(tab)
+                // ↵ right away picks the active tab, which the wheel may have taken out of sight.
+                self?.revealActive()
+            }
+            switch tab.content {
+            case .custom(let content):
+                item.glyph = content.glyph
+                item.iconColor = Theme.Color.textMuted
+            case .panes where tab.primaryKind == .claude:
+                item.glyph = "✻"
+                item.iconColor = Theme.Color.accent
+            case .panes:
+                item.glyph = "❯"
+                item.iconColor = Theme.Color.textMuted
+            }
+            item.titleDot = tab.agentPane == nil ? nil : tab.status.dotStyle
+            let panes = tab.orderedPanes.count
+            item.detail = panes > 1 ? "\(panes) panes" : nil
+            item.accessKey = key?.first
+            item.isCurrent = tab.id == project.activeTabID
+            entries.append(.item(item))
+        }
+        overflowButton.isOn = true
+        let anchor = overflowButton.convert(overflowButton.bounds, to: nil)
+        PopupMenu(entries, width: Metrics.allTabsMenuWidth)
+            .show(in: window, anchor: anchor, placement: .belowTrailing) { [weak self] in
+                self?.overflowButton.isOn = false
+            }
     }
 
     /// × on a tab and Close tab: asks first when its agent is busy or programs run in it.

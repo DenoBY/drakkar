@@ -46,6 +46,8 @@ enum FilesMetrics {
     static let tabIcon: CGFloat = 13
     static let tabClose: CGFloat = 20
     static let tabCloseIcon: CGFloat = 12
+    /// The ▾ after file tabs that scroll: 28×26 (`Details.dc.html`, "Proposal: many tabs scroll").
+    static let overflowButtonHeight: CGFloat = 26
     /// The find strip's first row: `height: 38px` (`Editor.dc.html`, Find ⌘F).
     static let findRowHeight: CGFloat = 38
     /// Bars under the tabs: `padding: 0 16px; gap: 10px`.
