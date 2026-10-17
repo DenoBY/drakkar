@@ -9,6 +9,8 @@ enum SurfaceAction: Sendable {
     case hoverLink(String?)
     case cellSize(width: UInt32, height: UInt32)
     case rendererHealthy(Bool)
+    /// A password prompt came up (`true`) or went away (`false`).
+    case passwordPrompt(Bool)
 }
 
 /// One clipboard representation copied out of libghostty.
@@ -162,6 +164,10 @@ enum GhosttyCallbacks {
             return .cellSize(width: value.cell_size.width, height: value.cell_size.height)
         case GHOSTTY_ACTION_RENDERER_HEALTH:
             return .rendererHealthy(value.renderer_health == GHOSTTY_RENDERER_HEALTH_HEALTHY)
+        // A surface sends on and off as its prompt comes and goes (`passwordInput` in Surface.zig);
+        // toggle only comes from a keybinding, and Drakkar binds none.
+        case GHOSTTY_ACTION_SECURE_INPUT where value.secure_input != GHOSTTY_SECURE_INPUT_TOGGLE:
+            return .passwordPrompt(value.secure_input == GHOSTTY_SECURE_INPUT_ON)
         default:
             return nil
         }

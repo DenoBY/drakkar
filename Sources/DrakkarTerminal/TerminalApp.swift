@@ -18,6 +18,8 @@ package enum TerminalError: Error, Equatable {
 /// It must outlive its views: each view keeps a strong reference.
 package final class TerminalApp {
     let handle: ghostty_app_t
+    /// Secure Keyboard Entry for the terminals' password prompts.
+    let secureInput = SecureInput(appIsActive: NSApp.isActive)
     private let token = AppToken()
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
@@ -147,10 +149,12 @@ package final class TerminalApp {
 
     @objc private func appActivated() {
         ghostty_app_set_focus(handle, true)
+        secureInput.appActiveChanged(true)
     }
 
     @objc private func appDeactivated() {
         ghostty_app_set_focus(handle, false)
+        secureInput.appActiveChanged(false)
     }
 }
 
