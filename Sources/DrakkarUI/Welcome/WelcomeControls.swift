@@ -338,33 +338,3 @@ final class WelcomeEditHints: FlippedView {
         }
     }
 }
-
-/// A dot with a word: `● 1 needs you`, `○ idle`, as the chips of a project row.
-final class WelcomeDotChip: FlippedView {
-    private let dot: StatusDotView
-    private let label: TextLabel
-
-    init(_ style: DotStyle, text: String, color: RGBA) {
-        dot = StatusDotView(style, diameter: Metrics.dotMedium)
-        label = TextLabel(text, style: DesignTokens.Text.small, color: color)
-        super.init(frame: .zero)
-        [dot, label].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var width: CGFloat {
-        Metrics.dotMedium + DesignTokens.Space.s6 + label.fittingWidth
-    }
-
-    override package func layout() {
-        super.layout()
-        let side = Metrics.dotMedium
-        dot.frame = NSRect(x: 0, y: (bounds.height - side) / 2, width: side, height: side)
-        let x = side + DesignTokens.Space.s6
-        place(label, x: x, height: bounds.height, width: bounds.width - x)
-    }
-}

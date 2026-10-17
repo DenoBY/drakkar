@@ -50,8 +50,6 @@ package struct WelcomeProjectRow: Sendable, Hashable {
 package struct WelcomeGroupRow: Sendable, Hashable {
     package var name: String
     package var projects: Int
-    /// Agents that need you inside, shown while the group is folded.
-    package var needsYou: Int
     package var isCollapsed: Bool
     package var isRenaming: Bool
 }
@@ -235,7 +233,6 @@ package final class WelcomeStore {
                     WelcomeGroupRow(
                         name: name,
                         projects: inside.count,
-                        needsYou: inside.reduce(0) { $0 + $1.needsYou },
                         isCollapsed: collapsed,
                         isRenaming: renamingGroup == name
                     )
@@ -245,13 +242,6 @@ package final class WelcomeStore {
         }
         rows += visible.filter { $0.group == nil && PathKey.normalized($0.root) != moving }.map(WelcomeRow.project)
         return rows
-    }
-
-    /// Agents working and waiting in open projects, for the status bar.
-    package var agentCounts: (working: Int, needsYou: Int) {
-        let statuses = app.projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter { $0.kind == .claude }
-            .map(\.displayStatus)
-        return (statuses.count { $0 == .working }, statuses.count { $0 == .needsYou })
     }
 
     private var newGroupProject: String? {

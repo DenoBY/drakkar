@@ -135,8 +135,9 @@ enum SessionKey {
     }
 }
 
-/// Nothing left after the filters: what was searched, and Clear filters; or, with Favourites on
-/// and nothing starred, how to star a session and Show all sessions.
+/// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and
+/// nothing starred, how to star a session and Show all sessions; with no filter on, where sessions
+/// come from.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
@@ -190,9 +191,21 @@ private final class EmptyResult: NSView {
         }
         if filter.favouritesOnly { parts.append("favourites") }
         if filter.liveOnly { parts.append("live only") }
+        if parts.isEmpty {
+            icon.data = Icon.sessions.pathData
+            icon.lineWidth = Icon.sessions.strokeWidth
+            title.stringValue = "No sessions yet"
+            hint.attributedStringValue = Self.wrapped(
+                "Sessions of claude in this project show up here.",
+                lineHeight: SessionListMetrics.emptyHintHeight
+            )
+            clear.isHidden = true
+            needsLayout = true
+            return
+        }
         icon.data = SessionGlyph.search
         icon.lineWidth = SessionGlyph.lineWidth
-        title.stringValue = parts.isEmpty ? "No sessions yet" : "No sessions match " + parts.joined(separator: ", ")
+        title.stringValue = "No sessions match " + parts.joined(separator: ", ")
         let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
         hint.attributedStringValue = Self.wrapped(
             "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden"),
