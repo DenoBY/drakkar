@@ -95,9 +95,9 @@ extension DesignTokens {
         package static let transcriptOutput = RGBA(hex: 0xB4BBC3)
         /// Line numbers and rules in the session transcript. 4.9:1: text-faint (3:1) is too dim for a transcript.
         package static let transcriptFaint = RGBA(hex: 0x8A9096)
-        /// Copy of a pane header while it is dragged. Lighter than any surface token so it reads above the panes.
+        /// Copy of a pane header while it is dragged, and the Swap chip. Lighter than any surface token so it reads above the panes.
         package static let dragGhostFill = RGBA(hex: 0x3A3D40)
-        /// Border of that copy, the rule inside it and the insertion line.
+        /// Border of that copy and the rule inside it.
         package static let dragGhostBorder = RGBA(hex: 0x5C6166)
         /// Scroller knob at rest, in the app and in the Markdown preview. No track.
         package static let scrollerKnob = RGBA(hex: 0xFFFFFF, alpha: 0.27)

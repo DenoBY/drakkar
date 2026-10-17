@@ -158,8 +158,10 @@ package final class FileSearch {
         in lines: [GrepLine],
         query: TextQuery,
         ignored: IgnoredPaths,
-        until deadline: ContinuousClock.Instant = .now + TextQuery.timeLimit
+        until deadline: ContinuousClock.Instant? = nil
     ) async -> (hits: [SearchHit], isComplete: Bool)? {
+        // The clock starts here, not at the call site: the hop to this executor must not eat the budget.
+        let deadline = deadline ?? .now + TextQuery.timeLimit
         var hits: [SearchHit] = []
         var ignoredHits: [SearchHit] = []
         for line in lines {

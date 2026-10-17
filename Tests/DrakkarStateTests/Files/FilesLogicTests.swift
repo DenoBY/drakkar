@@ -239,10 +239,6 @@ struct TextFormatTests {
 
 @Suite("Find")
 struct TextQueryTests {
-    /// The default deadline starts before the hop to the search's executor, which a loaded test run
-    /// can delay past the app's time limit.
-    static var busyRunDeadline: ContinuousClock.Instant { .now + .seconds(120) }
-
     @Test("Case, whole words and regular expressions")
     func matching() {
         let text = "reconnect Reconnect reconnects"
@@ -336,12 +332,7 @@ struct TextQueryTests {
     @Test("Every match of a git grep line is its own hit")
     func hits() async {
         let lines = [GrepLine(path: "a.py", line: 3, text: "x = conn.reconnect() or reconnect()")]
-        let found = await FileSearch.hits(
-            in: lines,
-            query: TextQuery("reconnect"),
-            ignored: IgnoredPaths([]),
-            until: Self.busyRunDeadline
-        )
+        let found = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([]))
         let hits = found?.hits ?? []
         #expect(found?.isComplete == true)
         #expect(hits.map(\.range.location) == [9, 24])
@@ -369,12 +360,7 @@ struct TextQueryTests {
             GrepLine(path: ".venv/lib/connection.py", line: 112, text: "reconnect"),
             GrepLine(path: "daemon/conn.py", line: 88, text: "reconnect"),
         ]
-        let hits = await FileSearch.hits(
-            in: lines,
-            query: TextQuery("reconnect"),
-            ignored: IgnoredPaths([".venv/"]),
-            until: Self.busyRunDeadline
-        )
+        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([".venv/"]))
         #expect(hits?.hits.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
         #expect(hits?.hits.map(\.isIgnored) == [false, true])
     }
