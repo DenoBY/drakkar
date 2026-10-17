@@ -59,6 +59,16 @@ package struct FlowPluginContents: Sendable, Hashable {
         )
     }
 
+    /// What `runningFiles` says after the path of a link out of the copy.
+    package static let linkOutNote = "a link out of the plugin; Allow or Update copies what it leads to in"
+
+    /// The contents without the notes on links out of the copy: what a copy with them copied in holds.
+    package var withoutLinkNotes: FlowPluginContents {
+        var contents = self
+        contents.runningFiles.removeAll { $0.hasSuffix(": " + Self.linkOutNote) }
+        return contents
+    }
+
     /// Whether the plugin runs anything on this Mac, and so waits for the user's Allow.
     package var needsAllow: Bool {
         !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty || !runningFiles.isEmpty
@@ -440,6 +450,8 @@ package enum FlowPluginError: Error, Sendable, Hashable {
     /// A symlink in the plugin, by path, leads to nothing, around in a loop, or out of a plugin
     /// from git.
     case linksOut(String)
+    /// A copy with what its links lead to holds more files or megabytes than these.
+    case tooBig(files: Int, megabytes: Int)
     case exportExists(String)
     case writeFailed(String)
 
@@ -458,6 +470,8 @@ package enum FlowPluginError: Error, Sendable, Hashable {
         case .changedSince: "It changed since it was shown; look at it again."
         case .linksOut(let path):
             "Not imported: the link \(path) leads nowhere, around in a loop, or out of a plugin from git."
+        case .tooBig(let files, let megabytes):
+            "Not imported: with what its links lead to, it holds over \(files) files or \(megabytes) MB."
         case .exportExists(let path): "\(path) is there already; pick another name."
         case .writeFailed(let reason): "Couldn’t write it: \(reason)"
         }

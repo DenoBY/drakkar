@@ -317,7 +317,8 @@ package final class NoticeView: Surface {
             width - NoticeMetrics.paddingRight - NoticeMetrics.close - NoticeMetrics.paddingLeft
             - NoticeMetrics.titleRight
         let used = (title as NSString).size(withAttributes: [.font: DesignTokens.Text.bodyStrong.nsFont]).width
-        return ceil(used) <= room
+        // A label's cell draws its text 2 pt in from each side.
+        return ceil(used) + 2 * NoticeMetrics.labelInset <= room
     }
 
     /// Width of one line of the detail in a notice `width` wide.
