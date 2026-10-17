@@ -48,6 +48,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
         var line: DiffLineID { place.lineID }
     }
+    /// Settings › Open files as, last applied to the diff.
+    private var openMode: Settings.ReviewOpenMode
     private var reloadSignature: [Int] = []
     /// True when the copy changed while Review was hidden.
     private var isStale = false
@@ -58,12 +60,13 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         self.project = project
         self.fileList = fileList
         self.actions = actions
+        openMode = project.app?.settings.reviewOpenMode ?? .diff
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
         diffView.copyNoticeWidth = ReviewMetrics.copyNotice
-        diffView.mode = project.app?.settings.reviewOpenMode == .final ? .final : .changes
+        diffView.mode = Self.diffMode(openMode)
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         [header, diffView, emptyLine, footer].forEach(addSubview)
@@ -128,6 +131,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private static let modes: [DiffMode] = [.wholeFile, .changes, .final]
 
+    private static func diffMode(_ openMode: Settings.ReviewOpenMode) -> DiffMode {
+        openMode == .final ? .final : .changes
+    }
+
     // MARK: - Linked workspace
 
     /// The status link: the agent's tab, which for the member `claude` does not run in is the primary's.
@@ -172,6 +179,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let files = store.files
         let notes = store.notes
         let selection = store.selection
+        followOpenMode(project.app?.settings.reviewOpenMode ?? .diff)
         header.show(store: store, project: project, target: target)
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil
@@ -197,6 +205,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)
         needsLayout = true
+    }
+
+    /// Switches the shown file to a new Settings › Open files as at once, as Settings promises; the
+    /// w / c / f picked before gives way to the choice just made.
+    private func followOpenMode(_ mode: Settings.ReviewOpenMode) {
+        guard mode != openMode else { return }
+        openMode = mode
+        diffView.switchMode(to: Self.diffMode(mode))
     }
 
     /// Puts another file, or the same file read again, in the diff.
