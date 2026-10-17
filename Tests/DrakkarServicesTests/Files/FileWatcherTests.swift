@@ -3,7 +3,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("SystemFileWatcher")
+@Suite("SystemFileWatcher", .timeLimit(.minutes(1)))
 struct FileWatcherTests {
     let watcher = SystemFileWatcher()
 

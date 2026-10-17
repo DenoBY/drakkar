@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -34,6 +35,26 @@ struct ProcessRunnerTests {
         request.input = Data("hello\nworld".utf8)
         let result = try await runner.run(request)
         #expect(result.stdoutText == "hello\nworld")
+    }
+
+    @Test("Input reaches stdin while the global pool is busy above the default QoS")
+    func writesInputUnderLoad() async throws {
+        // Four times the cores of busy blocks hold every thread of the global pool until the run ends;
+        // the 15 s cap only bounds a regression, where the write waits for the pool.
+        let stop = Atomic(false)
+        let cap = ContinuousClock.now + .seconds(15)
+        for _ in 0..<(4 * ProcessInfo.processInfo.activeProcessorCount) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                while !stop.load(ordering: .relaxed), ContinuousClock.now < cap {}
+            }
+        }
+        defer { stop.store(true, ordering: .relaxed) }
+        let start = ContinuousClock.now
+        let result = try await runner.run(
+            ProcessRequest(executable: "/bin/cat", input: Data("hello".utf8), timeout: .seconds(20))
+        )
+        #expect(result.stdoutText == "hello")
+        #expect(ContinuousClock.now - start < .seconds(5))
     }
 
     @Test("Stdin is /dev/null when there is no input")

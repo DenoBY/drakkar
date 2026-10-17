@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("File settings store")
+@Suite("File settings store", .timeLimit(.minutes(1)))
 struct SettingsStoreTests {
     @Test("Without a file the defaults are used and nothing is written")
     func defaults() async throws {

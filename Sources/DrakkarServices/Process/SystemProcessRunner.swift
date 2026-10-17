@@ -87,10 +87,14 @@ package struct SystemProcessRunner: ProcessRunner {
 
     /// Writes stdin off the caller's thread: a pipe holds only 64 KB, and the
     /// process may not read until it has written its own output.
+    ///
+    /// On a serial queue of its own, which gets a thread even when the global pool is busy: on the
+    /// default global queue the write waited out 12 s of work at a higher QoS, and a process that
+    /// reads stdin to the end (`input=$(cat)` in the status line proxy) waited with it into its timeout.
     private static func write(_ data: Data, to handle: FileHandle) {
         // A process that exits without reading stdin must not kill the app with SIGPIPE.
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
-        DispatchQueue.global().async {
+        DispatchQueue(label: "dev.drakkar.process-input", qos: .userInitiated).async {
             // The process may close stdin early; that is its choice, not a failure of the run.
             try? handle.write(contentsOf: data)
             try? handle.close()

@@ -38,7 +38,7 @@ private struct Fixture {
     }
 }
 
-@Suite("Claude session store")
+@Suite("Claude session store", .timeLimit(.minutes(1)))
 struct SessionStoreTests {
     @Test("ClaudeHome honours CLAUDE_CONFIG_DIR and falls back to ~/.claude")
     func claudeHome() {

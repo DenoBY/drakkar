@@ -29,6 +29,7 @@ private final class FakeTransport: RPCTransport {
     }
 }
 
+@Suite(.timeLimit(.minutes(1)))
 struct RPCConnectionTests {
     private func connection(
         _ transport: FakeTransport,
@@ -64,7 +65,11 @@ struct RPCConnectionTests {
         let connection = await connection(transport)
         var written = transport.written.makeAsyncIterator()
         let result = Task { try await connection.request("workspace/symbol", params: nil, timeout: nil) }
-        guard case .request(let id, _, _) = try #require(await written.next()) else { return }
+        let sent = try #require(await written.next())
+        guard case .request(let id, _, _) = sent else {
+            Issue.record("expected a request, got \(sent)")
+            return
+        }
         let error = RPCResponseError(code: RPCResponseError.serverNotInitialized, message: "not yet")
         try transport.reply(.response(id: id, result: .failure(error)))
         await #expect(throws: LSPError.response(method: "workspace/symbol", error: error)) { try await result.value }
@@ -76,7 +81,11 @@ struct RPCConnectionTests {
         let connection = await connection(transport)
         var written = transport.written.makeAsyncIterator()
         let task = Task { try await connection.request("textDocument/completion", params: nil, timeout: nil) }
-        guard case .request(let id, _, _) = try #require(await written.next()) else { return }
+        let sent = try #require(await written.next())
+        guard case .request(let id, _, _) = sent else {
+            Issue.record("expected a request, got \(sent)")
+            return
+        }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(await written.next() == .notification(method: "$/cancelRequest", params: ["id": id.json]))
@@ -91,7 +100,11 @@ struct RPCConnectionTests {
             try await connection.request("slow", params: nil, timeout: .milliseconds(50))
         }
         _ = await written.next()
-        guard case .notification(let method, _) = try #require(await written.next()) else { return }
+        let sent = try #require(await written.next())
+        guard case .notification(let method, _) = sent else {
+            Issue.record("expected a notification, got \(sent)")
+            return
+        }
         #expect(method == "$/cancelRequest")
     }
 

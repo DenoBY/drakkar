@@ -132,13 +132,13 @@ struct ProjectStoreTests {
     }
 
     @Test("Stop closes the tab and marks the workspace stopped")
-    func stop() async {
+    func stop() async throws {
         let harness = Harness()
         let project = await harness.open()
         await project.newWorkspace(agent: .claude)
-        guard let workspace = project.workspaces.first, let tab = project.tab(for: workspace),
-            let pane = tab.agentPane
-        else { return }
+        let workspace = try #require(project.workspaces.first)
+        let tab = try #require(project.tab(for: workspace))
+        let pane = try #require(tab.agentPane)
         harness.store.handle(
             HookEvent(name: .permissionRequest, sessionID: "s", agentID: pane.agentID, toolName: "Bash")
         )
@@ -167,11 +167,11 @@ struct ProjectStoreTests {
     }
 
     @Test("Hook events set the status; a hidden agent that needs you is notified")
-    func notifications() async {
+    func notifications() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
-        guard let pane = tab.agentPane else { return }
+        let pane = try #require(tab.agentPane)
         harness.store.isActive = false
         harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         #expect(pane.statusWord == "idle")
@@ -192,11 +192,11 @@ struct ProjectStoreTests {
     }
 
     @Test("A finished agent is notified; a click focuses its pane")
-    func finishedAndClick() async {
+    func finishedAndClick() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
-        guard let pane = tab.agentPane else { return }
+        let pane = try #require(tab.agentPane)
         harness.store.isActive = false
         harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
@@ -227,11 +227,11 @@ struct ProjectStoreTests {
     }
 
     @Test("An exited agent keeps its pane; Restart resumes the session it had")
-    func exitAndRestart() async {
+    func exitAndRestart() async throws {
         let harness = Harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
-        guard let pane = tab.agentPane else { return }
+        let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s9", agentID: pane.agentID))
         project.paneExited(pane, code: 1)
@@ -245,10 +245,12 @@ struct ProjectStoreTests {
     }
 
     @Test("Splits add panes next to the focused one; the last pane closes the tab")
-    func splits() async {
+    func splits() async throws {
         let harness = Harness()
         let project = await harness.open()
-        guard let tab = project.activeTab, let first = tab.focusedPane else { return }
+        // A project opens without a tab.
+        let tab = project.newTab(.shell)
+        let first = try #require(tab.focusedPane)
         let right = project.split(.sideBySide, kind: .shell)
         let below = project.split(.stacked, kind: .shell)
         #expect(tab.orderedPanes.map(\.id) == [first.id, right?.id, below?.id].compactMap(\.self))
@@ -260,10 +262,10 @@ struct ProjectStoreTests {
     }
 
     @Test("Rename changes the row and tab names, not the folder")
-    func rename() async {
+    func rename() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        guard let workspace = project.workspaces.first else { return }
+        let workspace = try #require(project.workspaces.first)
         project.beginRename(.workspace(workspace.path))
         project.rename(workspace, to: "  reattach  ")
         #expect(workspace.name == "reattach")
@@ -378,7 +380,7 @@ struct ProjectStoreTests {
         let tab = project.newTab(.claude)
         project.split(.sideBySide, kind: .shell, in: tab)
         project.setSplitRatios([0.3], in: tab)
-        guard let pane = tab.agentPane else { return }
+        let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
         let state = harness.store.snapshot()

@@ -8,21 +8,18 @@ import Testing
 @Suite("Keeping the Mac awake")
 struct SleepKeeperTests {
     /// An open project with one claude tab whose agent has started and is idle.
-    private func idleAgent(_ harness: Harness) async -> PaneModel? {
+    private func idleAgent(_ harness: Harness) async throws -> PaneModel {
         let project = await harness.open()
         harness.store.sleepKeeper.releaseDelay = .milliseconds(100)
-        guard let pane = project.newTab(.claude).agentPane else { return nil }
+        let pane = try #require(project.newTab(.claude).agentPane)
         harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
         return pane
     }
 
     @Test("A working agent holds the guard; it is released a while after all agents stop")
-    func holdAndRelease() async {
+    func holdAndRelease() async throws {
         let harness = Harness()
-        guard let pane = await idleAgent(harness) else {
-            Issue.record("expected a claude pane")
-            return
-        }
+        let pane = try await idleAgent(harness)
         #expect(await eventually { !harness.sleepGuard.isHeld })
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
@@ -33,9 +30,9 @@ struct SleepKeeperTests {
     }
 
     @Test("Work that resumes within the delay keeps the same hold")
-    func shortGap() async {
+    func shortGap() async throws {
         let harness = Harness()
-        guard let pane = await idleAgent(harness) else { return }
+        let pane = try await idleAgent(harness)
         harness.store.sleepKeeper.releaseDelay = .seconds(60)
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
@@ -48,9 +45,9 @@ struct SleepKeeperTests {
     }
 
     @Test("Turning the setting off releases at once; quitting releases too")
-    func settingOffAndQuit() async {
+    func settingOffAndQuit() async throws {
         let harness = Harness()
-        guard let pane = await idleAgent(harness) else { return }
+        let pane = try await idleAgent(harness)
         harness.store.sleepKeeper.releaseDelay = .seconds(60)
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
         #expect(await eventually { harness.sleepGuard.isHeld })
