@@ -156,7 +156,7 @@ package final class PaneView: Surface {
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
-        if pane.startFailure != nil {
+        if pane.startFailure != nil, !isAgent {
             // Shells show no status otherwise; a pane where nothing runs says so either way.
             self.status.isHidden = false
             self.status.show(.idle, word: "not started", color: Theme.Color.textMuted)

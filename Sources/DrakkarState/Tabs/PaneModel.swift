@@ -125,21 +125,25 @@ package final class PaneModel: Identifiable {
     /// Identifier sent back by the agent's hooks.
     package var agentID: String { id.uuidString.lowercased() }
 
-    /// Status for dots and rollups: a starting agent counts as working.
+    /// Status for dots and rollups: an agent whose terminal was refused is an error, a starting one
+    /// counts as working.
     package var displayStatus: AgentStatus {
         if claudeMissing != nil { return .notFound }
+        if isRefusedAgent { return .error }
         return isStarting ? .working : status
     }
 
-    /// True unless the terminal refused to start in the pane: such a pane runs nothing, though its
-    /// agent still reads as starting until Retry.
-    ///
-    /// Auto-cleanup leaves this aside and keeps counting a refused agent as busy: its task waits for Retry.
+    /// True unless the terminal refused to start in the pane: such a pane runs nothing until Retry.
     package var isRunning: Bool { startFailure == nil }
+
+    /// True for an agent pane whose terminal was refused: nothing runs there, though its task waits for Retry.
+    private var isRefusedAgent: Bool { kind == .claude && startFailure != nil }
 
     /// The word next to the dot.
     package var statusWord: String {
-        isStarting && claudeMissing == nil ? "starting" : displayStatus.word
+        if claudeMissing != nil { return displayStatus.word }
+        if isRefusedAgent { return "not started" }
+        return isStarting ? "starting" : displayStatus.word
     }
 
     /// What to save to start the pane again on the next launch.
