@@ -386,9 +386,7 @@ package final class TerminalView: NSView {
     // A click on an unfocused pane only moves focus: it must not reach the program as a
     // click. Handled here rather than with `acceptsFirstMouse`, which would deliver it.
     private func localLeftMouseDown(_ event: NSEvent) -> NSEvent? {
-        guard let window, event.window === window,
-            let contentView = window.contentView,
-            contentView.hitTest(contentView.convert(event.locationInWindow, from: nil)) === self
+        guard let window, event.window === window, Self.view(at: event.locationInWindow, in: window) === self
         else { return event }
         suppressNextLeftMouseUp = false
         guard window.firstResponder !== self else { return event }
@@ -400,6 +398,16 @@ package final class TerminalView: NSView {
         // The window is being activated by this click: AppKit still needs the event.
         window.makeFirstResponder(self)
         return event
+    }
+
+    /// The deepest view of `window` under `windowPoint`, as a click there would reach it.
+    ///
+    /// `hitTest(_:)` takes a point in the superview's space; the content view's own space is flipped
+    /// in Drakkar, so converting to it would mirror the point vertically.
+    package static func view(at windowPoint: NSPoint, in window: NSWindow) -> NSView? {
+        guard let contentView = window.contentView else { return nil }
+        let point = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
+        return contentView.hitTest(point)
     }
 
     override package func updateTrackingAreas() {

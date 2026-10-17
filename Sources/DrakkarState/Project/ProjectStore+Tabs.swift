@@ -108,6 +108,7 @@ extension ProjectStore {
         pane.claudeMissing = nil
         pane.claudeStatus = nil
         pane.isInShell = false
+        pane.processID = nil
         switch pane.kind {
         case .shell:
             pane.isStarting = false
@@ -129,13 +130,42 @@ extension ProjectStore {
         case .claude:
             pane.isStarting = true
             pane.status = .idle
-            if case .resume = start { pane.hasTranscript = true }
+            if case .resume(let session) = start {
+                pane.hasTranscript = true
+                // Known before the await below, so a second resume of it started meanwhile sees this one.
+                pane.sessionID = session
+            }
             let start = start ?? .new(sessionID: UUID())
             Task { [weak self] in
-                await self?.app?.startClaude(in: pane, start: start)
+                guard let self else { return }
+                let start = await self.forkingRunningSession(start, of: pane)
+                await self.app?.startClaude(in: pane, start: start)
             }
         }
         app?.scheduleSave()
+    }
+
+    /// `start`, or a fork of its session when that session already runs in another pane or another
+    /// `claude`: two processes resuming one session would both write its transcript.
+    private func forkingRunningSession(_ start: ClaudeStart, of pane: PaneModel) async -> ClaudeStart {
+        guard case .resume(let session) = start else { return start }
+        let live = await services.sessions.liveSessions()
+        // Read the panes after the await: one may have started or exited meanwhile.
+        let panes = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
+        let inPane = panes.contains { other in
+            other !== pane && other.kind == .claude && other.sessionID == session && other.exit == nil
+                && (other.command != nil || other.isStarting)
+        }
+        // A claude of a pane Drakkar just closed may still be on its way out.
+        let stopped = app?.stoppedAgentPIDs ?? []
+        let elsewhere = live.contains { $0.sessionID == session && !stopped.contains($0.pid) }
+        guard inPane || elsewhere else { return start }
+        let fork = UUID()
+        // As for any fork: the new session has a transcript once claude reports it. The new id is
+        // the pane's at once, so a resume of the same session started meanwhile does not fork too.
+        pane.hasTranscript = false
+        pane.sessionID = fork.uuidString.lowercased()
+        return .fork(sessionID: session, newSessionID: fork)
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
@@ -246,8 +276,9 @@ extension ProjectStore {
         let workspace = workspace(of: tab)
         let busy = tab.isBusy
         if answer == .keepRunning, tab.content == .panes {
-            tab.setOpen(false)
+            // The neighbour is found in the strip, which the tab leaves next.
             if activeTabID == tab.id { activateNeighbor(of: tab) }
+            tab.setOpen(false)
             app?.scheduleSave()
             return
         }
@@ -263,6 +294,7 @@ extension ProjectStore {
 
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
+        app?.agentsStopped(tab.orderedPanes)
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
@@ -272,6 +304,7 @@ extension ProjectStore {
     }
 
     func removePane(_ pane: PaneModel, from tab: TabModel) {
+        app?.agentsStopped([pane])
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil

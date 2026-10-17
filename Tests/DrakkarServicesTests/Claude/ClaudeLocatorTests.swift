@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -55,6 +56,21 @@ struct ClaudeLocatorTests {
         await locator.forget()
         _ = await locator.locate(configuredPath: nil)
         #expect(runner.requests.count == 2)
+    }
+
+    @Test("A lookup that found nothing is not cached: claude installed later is found")
+    func notFoundIsNotCached() async {
+        let installed = Mutex(false)
+        let runner = FakeProcessRunner { _ in
+            let output = installed.withLock { $0 } ? "/opt/homebrew/bin/claude\n" : ""
+            return ProcessResult(status: 0, stdout: Data(output.utf8))
+        }
+        let locator = LoginShellClaudeLocator(runner: runner, home: home) { path in
+            installed.withLock { $0 } && path == "/opt/homebrew/bin/claude"
+        }
+        #expect(await locator.locate(configuredPath: nil) == .notFound(configuredPath: nil))
+        installed.withLock { $0 = true }
+        #expect(await locator.locate(configuredPath: nil) == .found(URL(filePath: "/opt/homebrew/bin/claude")))
     }
 
     @Test("When the shell does not know claude, the usual install folders are tried")

@@ -89,9 +89,18 @@ package final class TabStripView: Surface {
     private func render() {
         guard let project else { return }
         let open = project.openTabs
+        // The buttons are made again on every change, a status of any agent too: what the rename
+        // field holds goes over to the new one, read before the old field leaves the window.
+        let renamed = tabButtons.lazy.compactMap { button in button.renameDraft.map { (tab: button.tab, draft: $0) } }
+            .first
         tabButtons.forEach { $0.removeFromSuperview() }
         tabButtons = open.map { tab in
-            let button = TabButton(tab: tab, project: project, hooks: hooks)
+            let button = TabButton(
+                tab: tab,
+                project: project,
+                hooks: hooks,
+                renameDraft: renamed?.tab === tab ? renamed?.draft : nil
+            )
             button.onSelect = { [weak project] in project?.activate(tab) }
             button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
             button.onClose = { [weak project] in project?.requestClose(tab) }
@@ -505,6 +514,32 @@ package final class TabStripView: Surface {
     }
 }
 
+/// The text and selection of a rename field, for the field that takes its place.
+struct RenameDraft: Equatable {
+    let text: String
+    /// The selection, while the field had the keyboard.
+    let selection: NSRange?
+
+    /// A rename that begins: the whole name selected.
+    static func selectingAll(of text: String) -> RenameDraft {
+        RenameDraft(text: text, selection: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// Puts the text into `field`; focus and selection too when the old field had them, so a field
+    /// left for another view does not take the keyboard back.
+    func restore(into field: NSTextField) {
+        field.stringValue = text
+        guard let selection, field.window?.makeFirstResponder(field) == true else { return }
+        field.currentEditor()?.selectedRange = selection
+    }
+}
+
+extension RenameDraft {
+    init(of field: NSTextField) {
+        self.init(text: field.stringValue, selection: field.currentEditor()?.selectedRange)
+    }
+}
+
 /// One tab of the strip: glyph, name, status dot, pane count, and × on the active tab or under the
 /// mouse; an inline field while renamed.
 private final class TabButton: Surface {
@@ -545,7 +580,7 @@ private final class TabButton: Surface {
         didSet { updateClose() }
     }
 
-    init(tab: TabModel, project: ProjectStore, hooks: WindowHooks) {
+    init(tab: TabModel, project: ProjectStore, hooks: WindowHooks, renameDraft draft: RenameDraft?) {
         self.tab = tab
         self.project = project
         isSelected = project.activeTabID == tab.id
@@ -576,14 +611,14 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
-        dot.toolTip = tab.agentPane?.statusWord
+        dot.toolTip = tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
         close.toolTip = "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
         [icon, name, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
         hoverBar.isHidden = true
-        if project.renaming == .tab(tab.id) { startRename(project) }
+        if project.renaming == .tab(tab.id) { startRename(project, draft: draft) }
         updateClose()
     }
 
@@ -592,21 +627,28 @@ private final class TabButton: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private func startRename(_ project: ProjectStore) {
-        let field = FieldBox(
-            text: project.title(of: tab),
-            font: DesignTokens.Text.body.nsFont,
-            padding: DesignTokens.Space.s6
-        )
+    /// What the rename field holds, while the tab is renamed.
+    var renameDraft: RenameDraft? {
+        pendingDraft ?? renameField.map { RenameDraft(of: $0.field) }
+    }
+
+    /// The draft the field takes once in the window; a button made again before that passes it on.
+    private var pendingDraft: RenameDraft?
+
+    private func startRename(_ project: ProjectStore, draft: RenameDraft?) {
+        let draft = draft ?? .selectingAll(of: project.title(of: tab))
+        let field = FieldBox(text: draft.text, font: DesignTokens.Text.body.nsFont, padding: DesignTokens.Space.s6)
         field.showsFocus = true
         field.field.delegate = self
         addSubview(field)
         renameField = field
+        pendingDraft = draft
         updateClose()
-        DispatchQueue.main.async { [weak field] in
-            guard let field else { return }
-            field.window?.makeFirstResponder(field.field)
-            field.field.currentEditor()?.selectAll(nil)
+        // In the window only once the strip adds the button.
+        DispatchQueue.main.async { [weak self, weak field] in
+            guard let self, let field else { return }
+            self.pendingDraft = nil
+            draft.restore(into: field.field)
         }
     }
 

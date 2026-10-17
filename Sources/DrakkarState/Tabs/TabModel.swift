@@ -78,14 +78,15 @@ package final class TabModel: Identifiable {
         orderedPanes.first?.kind ?? .shell
     }
 
-    /// The agent pane with the most important status, which the tab row shows; the first on a tie.
+    /// The agent pane with the most important status, which the tab, its row and its close dialog show;
+    /// the first on a tie.
     package var statusPane: PaneModel? {
         let agents = orderedPanes.filter { $0.kind == .claude }
         let worst = AgentStatus.rollup(agents.map(\.displayStatus))
         return agents.first { $0.displayStatus.rollupRank == worst.rollupRank }
     }
 
-    /// The first agent pane, whose status and session the tab shows.
+    /// The first agent pane, whose session the tab shows.
     package var agentPane: PaneModel? {
         orderedPanes.first { $0.kind == .claude }
     }

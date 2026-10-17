@@ -189,7 +189,8 @@ package final class PaneView: Surface {
             terminal?.removeFromSuperview()
             content.addSubview(view)
             terminal = view
-            if isFocused, window != nil { window?.makeFirstResponder(view) }
+            // Terminals of background tabs come up too; only a shown pane may take the keyboard.
+            if isFocused, window != nil, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(view) }
         }
     }
 

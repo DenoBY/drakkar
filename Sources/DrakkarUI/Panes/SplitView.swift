@@ -55,14 +55,18 @@ package final class SplitView: NSView {
         return panes.first { responder.isDescendant(of: $0) }
     }
 
-    /// Splits `pane` in two, puts `newPane` in the new half and focuses it.
+    /// Splits `pane` in two and puts `newPane` in the new half.
     ///
     /// - Parameters:
     ///   - pane: A pane of this split view.
     ///   - direction: Where the new pane goes.
     ///   - newPane: The view to add.
-    package func split(_ pane: NSView, direction: SplitDirection, adding newPane: NSView) {
+    ///   - focusing: Whether `newPane` takes focus; false keeps it where it was, for an owner that
+    ///     decides which pane has it.
+    package func split(_ pane: NSView, direction: SplitDirection, adding newPane: NSView, focusing: Bool = true) {
         guard let parent = pane.superview, panes.contains(where: { $0 === pane }) else { return }
+        // Moving views between superviews drops first responder, so it is restored below.
+        let focused = focusedPane
         let split = PaneSplit(direction: direction)
         split.onDividerDragged = { [weak self] in
             guard let self else { return }
@@ -74,7 +78,11 @@ package final class SplitView: NSView {
         split.adjustSubviews()
         let length = direction == .right ? split.bounds.width : split.bounds.height
         split.setPosition((length - split.dividerThickness) / 2, ofDividerAt: 0)
-        focus(newPane)
+        if focusing {
+            focus(newPane)
+        } else if let focused {
+            focus(focused)
+        }
     }
 
     /// Removes `pane` and gives its space to the sibling.
@@ -113,9 +121,9 @@ package final class SplitView: NSView {
         moveFocus(by: -1)
     }
 
-    /// Gives keyboard focus to `pane`.
+    /// Gives keyboard focus to `pane`, unless this view is hidden.
     package func focus(_ pane: NSView) {
-        guard let target = Self.firstResponderCandidate(in: pane) else { return }
+        guard !isHiddenOrHasHiddenAncestor, let target = Self.firstResponderCandidate(in: pane) else { return }
         window?.makeFirstResponder(target)
     }
 

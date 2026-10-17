@@ -34,7 +34,7 @@ private struct Fixture {
     }
 
     func store(alive: Set<Int32> = []) -> ClaudeSessionStore {
-        ClaudeSessionStore(home: home, watcher: watcher) { alive.contains($0) }
+        ClaudeSessionStore(home: home, watcher: watcher) { alive.contains($0.pid) }
     }
 }
 

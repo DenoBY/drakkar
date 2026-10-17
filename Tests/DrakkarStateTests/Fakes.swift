@@ -446,14 +446,17 @@ struct FakeHookServer: HookServer {
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
-struct FakeSessions: SessionStore {
+final class FakeSessions: SessionStore, Sendable {
+    /// What the registry lists.
+    let live = Mutex<[LiveSession]>([])
+
     func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { _ in } }
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
-    func liveSessions() async -> [LiveSession] { [] }
+    func liveSessions() async -> [LiveSession] { live.withLock { $0 } }
     func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 }
@@ -537,6 +540,7 @@ struct Harness {
     let settings = FakeSettings()
     let files = FakeFiles()
     let sleepGuard = FakeSleepGuard()
+    let sessions = FakeSessions()
     let root: URL
 
     /// - Parameters:
@@ -566,7 +570,7 @@ struct Harness {
                 worktrees: worktrees,
                 claudeLocator: locator,
                 hookServer: FakeHookServer(),
-                sessions: FakeSessions(),
+                sessions: sessions,
                 settings: settings,
                 appState: appState,
                 notifier: notifier,

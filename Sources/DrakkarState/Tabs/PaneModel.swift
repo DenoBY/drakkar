@@ -86,6 +86,10 @@ package final class PaneModel: Identifiable {
     var isQuietAfterRestore = false
     /// The project's count of focus changes when the pane last got focus; 0 before the first.
     @ObservationIgnored var focusOrder = 0
+    /// When a hook last set ``status``; the registry of Claude Code only overrides what is older.
+    @ObservationIgnored var hookStatusDate: Date?
+    /// The pid of the pane's claude, once the registry of Claude Code lists its session.
+    @ObservationIgnored var processID: Int32?
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -157,6 +161,29 @@ package final class PaneModel: Identifiable {
     /// The share of the context window in use, from the status line; `nil` until claude reports one.
     package var contextPercent: Int? {
         kind == .claude ? claudeStatus?.context?.percent : nil
+    }
+
+    /// Takes the status Claude Code keeps in its registry where the hooks say nothing: Esc sends no
+    /// `Stop`, and an answered permission prompt no event until the tool is done.
+    ///
+    /// Only a working or waiting agent changes, and only to a status that changed after its last hook.
+    ///
+    /// - Parameter live: The registry entry of the pane's session.
+    func adopt(_ live: LiveSession) {
+        guard kind == .claude, exit == nil, !isStarting, status.isBusy, live.sessionID == sessionID,
+            let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
+        else { return }
+        let reported: AgentStatus? =
+            switch live.status {
+            case .busy: .working
+            case .waiting: .needsYou
+            case .idle: .idle
+            case .other: nil
+            }
+        guard let reported, reported != status else { return }
+        status = reported
+        // What it worked on or waited for is over.
+        if reported == .idle { statusDetail = nil }
     }
 }
 

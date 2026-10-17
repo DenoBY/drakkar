@@ -28,7 +28,7 @@ enum ProjectDialogs {
     /// "Close ✻ fix-reattach?": keep the agent running in the background, stop it, or cancel.
     static func close(_ request: CloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
         guard let tab = request.tabIDs.first.flatMap(project.tab(id:)) else { return nil }
-        let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.agentPane
+        let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
         let name = project.title(of: tab)
         let isWorkspace = !project.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working

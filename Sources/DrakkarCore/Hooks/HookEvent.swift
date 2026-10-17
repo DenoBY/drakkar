@@ -84,6 +84,9 @@ package struct HookEvent: Sendable, Hashable {
     /// `tool_response.status`: `completed` once an `Agent` call's subagent finished; a background
     /// one is still running when its call returns.
     package var toolStatus: String?
+    /// When the hook server read the request; the order of events against other sources of status
+    /// goes by it, not by when the app got to the event.
+    package var receivedAt: Date?
 
     package init(
         name: Name,
