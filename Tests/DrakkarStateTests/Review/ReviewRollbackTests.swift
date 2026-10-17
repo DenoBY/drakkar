@@ -44,6 +44,12 @@ struct ReviewFileActionsTests {
         #expect(ReviewFileActions.isAdded(renamed[0]))
     }
 
+    @Test("A copied file rolls back only itself, not the file it was copied from")
+    func copyPaths() {
+        let copied = ReviewFile(path: "b.py", oldPath: "a.py", kind: .copied, additions: 0, deletions: 0)
+        #expect(ReviewFileActions.gitPaths([copied]) == ["b.py"])
+    }
+
     @Test("The summary counts checked files by kind of change")
     func summary() {
         #expect(ReviewFileActions.summary([]) == "Nothing checked")
@@ -115,6 +121,23 @@ struct ReviewRollbackTests {
         #expect(rollbacks.first?.folder == setup.project.main.path)
         #expect(setup.review.dialog == nil)
         #expect(setup.review.deletesAddedCopies)
+    }
+
+    @Test("A checked file written again after the dialog opened is not rolled back, and the notice says so")
+    func changedSinceShown() async throws {
+        let setup = try #require(await reviewed("main"))
+        await setup.review.beginRollback(.all)
+        setup.harness.git.state.withLock { state in
+            state.diffs[0].hunks[0].lines.append(DiffLine(kind: .added, text: "more", oldNumber: nil, newNumber: 3))
+        }
+        await setup.review.runRollback(["daemon/conn.py", "README.md"], deletingAdded: false)
+        #expect(setup.harness.git.state.withLock { $0.rollbacks }.isEmpty)
+        guard case .failure(let title, let detail)? = setup.review.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(title == "Nothing rolled back")
+        #expect(detail.hasPrefix("conn.py changed"))
     }
 
     @Test("Against the base, Rollback lists and discards only uncommitted changes, back to HEAD")

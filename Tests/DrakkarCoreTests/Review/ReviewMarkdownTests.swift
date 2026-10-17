@@ -110,6 +110,12 @@ struct RangeNoteMarkdownTests {
         #expect(ReviewMarkdown.render([note])?.contains("- **L5**\n  ```diff") == true)
     }
 
+    @Test("A note on a removed line says its number is in the old file")
+    func removedLine() {
+        let note = ReviewNote(path: "a.py", line: 4, code: "old()", text: "Why gone?", isOnRemovedLine: true)
+        #expect(ReviewMarkdown.render([note])?.contains("- **L4 (removed, old file)** `old()`\n  Why gone?") == true)
+    }
+
     @Test("A note saved before range notes existed still decodes")
     func decodesOldNote() throws {
         let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","path":"a.py","line":3,"code":"x","text":"t"}"#
@@ -117,5 +123,6 @@ struct RangeNoteMarkdownTests {
         #expect(note.endLine == nil)
         #expect(note.block == nil)
         #expect(!note.isRange)
+        #expect(!note.isOnRemovedLine)
     }
 }

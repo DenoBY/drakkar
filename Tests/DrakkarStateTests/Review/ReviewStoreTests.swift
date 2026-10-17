@@ -65,6 +65,23 @@ struct ReviewStoreTests {
         #expect(review.selection?.file.path == "a.py")
     }
 
+    @Test("A reload that ends while a picked file is still being read keeps that file")
+    func reloadKeepsPick() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
+        let setup = try #require(await reviewed(repository))
+        let review = setup.review
+        let held = setup.harness.heldReads
+        #expect(review.selection?.file.path == "a.py")
+        held.hold("b.py")
+        review.select("b.py")
+        #expect(await eventually { held.waiting == 1 })
+        review.reload()
+        #expect(await eventually { !review.isLoading })
+        held.release()
+        #expect(await eventually { review.selection?.file.path == "b.py" })
+    }
+
     @Test("Notes are kept per copy, edited, removed and rendered as one markdown message")
     func notes() async throws {
         let setup = try #require(await reviewed())
@@ -77,7 +94,7 @@ struct ReviewStoreTests {
         #expect(review.notes.count == 2)
         #expect(review.notes(inFile: "a.py").first?.note.text == "Keep this")
         let markdown = try #require(review.notesMarkdown)
-        #expect(markdown.hasPrefix("# Review comments\n\n## a.py\n- **L2** `y`\n  Keep this"))
+        #expect(markdown.hasPrefix("# Review comments\n\n## a.py\n- **L2 (removed, old file)** `y`\n  Keep this"))
         if let removed { review.updateNote(removed.id, text: "Keep it") }
         #expect(review.notes(inFile: "a.py").first?.note.text == "Keep it")
         review.review(project.main)

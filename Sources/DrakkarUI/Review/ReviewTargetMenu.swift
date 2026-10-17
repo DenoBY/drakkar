@@ -17,6 +17,9 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
     private var contentHeight: CGFloat = 0
+    /// The rows; they scroll when the window is too short for all of them.
+    private let content = FlippedView()
+    private let scrollView = ChromeScrollView()
 
     /// Creates the menu of the copies of `project`, the target of `store` marked.
     ///
@@ -28,6 +31,10 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        scrollView.drawsBackground = false
+        scrollView.hasVerticalScroller = true
+        scrollView.documentView = content
+        addSubview(scrollView)
         build(project: project, store: store)
     }
 
@@ -45,7 +52,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         func header(_ title: String) {
             let label = MenuCaps(title)
             label.frame = NSRect(x: padding, y: y, width: width, height: Dims.targetHeaderHeight)
-            addSubview(label)
+            content.addSubview(label)
             y += Dims.targetHeaderHeight
         }
         func row(_ workspace: WorkspaceModel, depth: Int, copyState: AgentCopyState? = nil) {
@@ -68,7 +75,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 guard let row else { return }
                 self?.pick(row.workspace)
             }
-            addSubview(row)
+            content.addSubview(row)
             rows.append(row)
             y += height
         }
@@ -89,7 +96,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 width: width - left,
                 height: Dims.targetNoteLine
             )
-            addSubview(note)
+            content.addSubview(note)
             y += Dims.targetCopyNoteHeight
         }
         header("YOUR BRANCH")
@@ -104,7 +111,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 width: width - Dims.targetDividerInset * 2,
                 height: 1
             )
-            addSubview(divider)
+            content.addSubview(divider)
             y += 1 + Dims.targetDividerMargin
             header("WORKSPACES")
             for (workspace, depth) in project.workspaceTree {
@@ -114,7 +121,13 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         }
         y += padding
         contentHeight = y
+        content.frame = NSRect(x: 0, y: 0, width: Dims.targetMenuWidth, height: y)
         highlight(rows.firstIndex { $0.isCurrent } ?? 0)
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView.frame = bounds
     }
 
     /// Shows the menu under `anchor` (window coordinates); `onClose` runs when it closes for any reason.
@@ -129,6 +142,8 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         origin.x = max(DesignTokens.Space.s8, min(origin.x, host.bounds.width - width - DesignTokens.Space.s8))
         let height = min(contentHeight, host.bounds.height - origin.y - DesignTokens.Space.s8)
         frame = NSRect(origin: origin, size: NSSize(width: width, height: max(0, height)))
+        scrollView.frame = bounds
+        reveal(highlighted)
         host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: self)
     }
 
@@ -151,6 +166,12 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         highlighted = index
     }
 
+    /// Scrolls the row at `index` into view; the pointer's highlight does not scroll.
+    private func reveal(_ index: Int?) {
+        guard let index, rows.indices.contains(index) else { return }
+        content.scrollToVisible(rows[index].frame)
+    }
+
     // MARK: - Keyboard
 
     override var acceptsFirstResponder: Bool { true }
@@ -159,8 +180,10 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         switch event.specialKey {
         case .downArrow?:
             highlight(((highlighted ?? -1) + 1) % max(rows.count, 1))
+            reveal(highlighted)
         case .upArrow?:
             highlight(((highlighted ?? rows.count) - 1 + rows.count) % max(rows.count, 1))
+            reveal(highlighted)
         case .carriageReturn?, .enter?:
             if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted].workspace) }
         default:

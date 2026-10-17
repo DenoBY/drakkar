@@ -423,6 +423,8 @@ struct ReviewHarness {
     let appState: FakeAppState
     /// Text sent to agents, in order.
     let sent = SentText()
+    /// Reads of working-copy files held back until released.
+    let heldReads = HeldReads()
 
     /// Creates the fakes; the same `root` and `appState` let a second harness open what the first saved.
     init(_ repository: ReviewRepository = ReviewRepository(), root: URL? = nil, appState: FakeAppState? = nil) {
@@ -452,12 +454,14 @@ struct ReviewHarness {
             )
         )
         let git = self.git
+        let held = heldReads
         center = ReviewCenter(
             services: ReviewServices(
                 github: ReviewGitHub(git: git),
                 trash: { url in git.state.withLock { $0.trashed.append(url) } },
                 readFile: { url in
-                    git.state.withLock { state in
+                    await held.pass(url.lastPathComponent)
+                    return git.state.withLock { state in
                         state.fileReads.append(url.lastPathComponent)
                         return Data(state.fileText.utf8)
                     }
@@ -502,6 +506,46 @@ func modifiedDiff(_ path: String) -> FileDiff {
 
 func commit(_ hash: String, _ subject: String) -> Commit {
     Commit(hash: hash, parents: [], author: "a", email: "e", date: Date(timeIntervalSince1970: 0), subject: subject)
+}
+
+/// Reads of files, by name, that wait until ``release()``.
+final class HeldReads: Sendable {
+    private struct State {
+        var held: Set<String> = []
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    /// Reads of `name` from now on wait.
+    func hold(_ name: String) {
+        state.withLock { _ = $0.held.insert(name) }
+    }
+
+    /// Reads waiting for a held file.
+    var waiting: Int { state.withLock { $0.waiters.count } }
+
+    /// Lets every waiting read go on and holds nothing more.
+    func release() {
+        let waiters = state.withLock { state in
+            state.held = []
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Returns once a read of `name` may go on.
+    func pass(_ name: String) async {
+        await withCheckedContinuation { continuation in
+            let goes = state.withLock { state in
+                guard state.held.contains(name) else { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if goes { continuation.resume() }
+        }
+    }
 }
 
 /// Text typed into agents' prompts.

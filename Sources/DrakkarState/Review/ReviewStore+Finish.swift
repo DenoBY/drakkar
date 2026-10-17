@@ -151,8 +151,9 @@ extension ReviewStore {
             let into = project.mergeTarget(of: workspace)
             let base = into.branch
             let facts = try await copyFacts(of: workspace, base: base)
+            // Merge takes the branch's commits; what is uncommitted stays in the workspace.
             let stats = try await project.services.git.numstat(
-                .sinceMergeBase(base: base),
+                .committedSinceMergeBase(base: base),
                 paths: [],
                 in: workspace.path
             )
@@ -285,7 +286,8 @@ extension ReviewStore {
                         branch: facts.branch,
                         target: facts.target,
                         files: files,
-                        withUncommittedChanges: withUncommitted
+                        withUncommittedChanges: withUncommitted,
+                        folder: facts.into.folder
                     )
                 )
             )

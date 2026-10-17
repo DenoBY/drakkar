@@ -474,8 +474,10 @@ package struct ConflictFacts {
     package var branch: String
     package var target: String
     package var files: [ConflictFile]
-    /// True when only the main checkout's uncommitted changes are in the way.
+    /// True when only uncommitted changes of ``folder`` are in the way.
     package var withUncommittedChanges: Bool
+    /// The folder the merge ran in: the main checkout or the parent workspace.
+    package var folder: URL
 }
 
 /// What the Delete workspace dialog shows.
@@ -650,6 +652,9 @@ package struct RollbackFacts {
     package var head: String?
     /// Status of the workspace's agent while it works or waits: it may write the files again.
     package var busyAgent: AgentStatus?
+    /// Uncommitted changes of the listed files when the dialog opened, by path; a file changed since
+    /// is not rolled back.
+    package var shown: [String: FileDiff]
 }
 
 /// What the Delete… confirmation of CHANGED FILES shows.

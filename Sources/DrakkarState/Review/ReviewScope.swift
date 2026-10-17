@@ -55,9 +55,13 @@ package nonisolated enum ReviewFileActions {
     }
 
     /// The paths git rolls back for `files`: a renamed file also gets its old path back.
+    ///
+    /// A copy's source is left alone: the copy did not change it, and when it changed itself it is
+    /// listed, and checked, on its own.
     package static func gitPaths(_ files: [ReviewFile]) -> [String] {
         var paths: [String] = []
-        for path in files.flatMap({ [$0.path, $0.oldPath].compactMap(\.self) }) where !paths.contains(path) {
+        let named = files.flatMap { [$0.path, $0.kind == .renamed ? $0.oldPath : nil].compactMap(\.self) }
+        for path in named where !paths.contains(path) {
             paths.append(path)
         }
         return paths
