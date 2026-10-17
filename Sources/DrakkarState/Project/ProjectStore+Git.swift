@@ -298,9 +298,11 @@ extension ProjectStore {
     /// Local and remote branches and tags, for the branch menu and the New workspace form.
     package func branchRefs() async -> [BranchRef] {
         guard repository.isGit else { return [] }
+        async let defaultBranchRead: Void = refreshDefaultBranch()
         do {
             let refs = try await services.git.refs(in: project.root)
-            await noteBranches(refs)
+            pruneFavourites(keeping: refs)
+            await defaultBranchRead
             return refs
         } catch {
             Self.log.error("Reading refs failed: \(String(describing: error), privacy: .private)")

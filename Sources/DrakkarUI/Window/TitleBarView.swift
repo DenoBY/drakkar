@@ -658,6 +658,25 @@ private final class BranchButton: ChromeButton {
 
 /// Rows of the branch menu: git actions, then Recent, Local and Remote branches.
 enum BranchMenu {
+    /// A count after an action's title, such as `↓3` of Update project.
+    typealias TitleCount = (text: String, color: RGBA)
+
+    /// A row of the branch lists, before it becomes a menu entry.
+    enum Slot: Equatable {
+        /// Recent, Local or Remote, or a folder of the branches named with slashes.
+        case group(title: String, depth: Int, isFolder: Bool, isCollapsed: Bool)
+        case branch(BranchRef, depth: Int, title: String, inRecent: Bool)
+    }
+
+    /// The counts after Update project and Push…, only the non-zero ones, in the title bar's colours:
+    /// what comes in purple, what goes out green.
+    static func counts(ahead: Int, behind: Int) -> (behind: TitleCount?, ahead: TitleCount?) {
+        (
+            behind > 0 ? (text: "↓\(behind)", color: Theme.Color.statusRemote) : nil,
+            ahead > 0 ? (text: "↑\(ahead)", color: Theme.Color.statusDone) : nil
+        )
+    }
+
     static func entries(for project: ProjectStore, refs: [BranchRef], hooks: WindowHooks) -> [MenuEntry] {
         var entries: [MenuEntry] = []
         // The handler gets the hooks as an argument instead of capturing a hook closure: a
@@ -666,7 +685,7 @@ enum BranchMenu {
             _ title: String,
             _ icon: Icon,
             _ key: String?,
-            count: (text: String, color: RGBA)? = nil,
+            count: TitleCount? = nil,
             _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
         ) {
             var item = MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
@@ -676,26 +695,21 @@ enum BranchMenu {
             item.titleCount = count
             entries.append(.item(item))
         }
-        // The counts take the colours of the title bar's branch: what comes in purple, what goes out green.
-        let behind = project.behind > 0 ? (text: "↓\(project.behind)", color: Theme.Color.statusRemote) : nil
-        let ahead = project.ahead > 0 ? (text: "↑\(project.ahead)", color: Theme.Color.statusDone) : nil
-        action("Update project", .update, "⌥⌘T", count: behind) { $0.updateProject?($1) }
+        let counts = counts(ahead: project.ahead, behind: project.behind)
+        action("Update project", .update, "⌥⌘T", count: counts.behind) { $0.updateProject?($1) }
         action("Commit…", .commit, "⌘K") { hooks, project in
             hooks.commit?(
                 project,
                 CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
             )
         }
-        action("Push…", .push, "⇧⌘K", count: ahead) { $0.push?($1) }
+        action("Push…", .push, "⇧⌘K", count: counts.ahead) { $0.push?($1) }
         entries.append(.divider)
         action("New branch…", .plus, "⌥⌘N") { $0.newBranch?($1) }
         action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
         entries.append(.divider)
 
         let inWorkspace = project.branchHolders
-        let locals = refs.filter { $0.kind == .local }
-        let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-            .filter { inWorkspace[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
             var item = MenuItem(title, icon: .branch) { [weak project] in
                 guard let project else { return }
@@ -722,7 +736,7 @@ enum BranchMenu {
             return .item(item)
         }
         // Groups and folders fold on a click; a folder's chevron takes a column before its icon.
-        func group(_ title: String, depth: Int, folder: Bool = false, collapsed: Bool = false) {
+        func group(_ title: String, depth: Int, folder: Bool, collapsed: Bool) -> MenuEntry {
             var item = MenuItem(title, icon: folder ? .folder : nil)
             item.isGroup = !folder
             item.isCollapsible = true
@@ -730,8 +744,35 @@ enum BranchMenu {
             item.showsDisclosure = true
             item.iconColor = Theme.Color.textMuted
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
-            entries.append(.item(item))
+            return .item(item)
         }
+        for slot in slots(refs, holders: inWorkspace, favouritesFirst: project.favouritesFirst) {
+            switch slot {
+            case .group(let title, let depth, let isFolder, let isCollapsed):
+                entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))
+            case .branch(let ref, let depth, let title, let inRecent):
+                entries.append(branchRow(ref, depth: depth, title: title, inRecent: inRecent))
+            }
+        }
+        return entries
+    }
+
+    /// The Recent, Local and Remote lists of `refs`.
+    ///
+    /// - Parameters:
+    ///   - refs: Every branch and tag of the project; tags and `origin/HEAD` are left out.
+    ///   - holders: The copy that has each branch checked out, by branch name; Recent leaves those out.
+    ///   - favouritesFirst: Splits branches into the favourites, in the order they lead, and the rest.
+    /// - Returns: The rows in menu order.
+    static func slots(
+        _ refs: [BranchRef],
+        holders: [String: String],
+        favouritesFirst: ([BranchRef]) -> (favourites: [BranchRef], others: [BranchRef])
+    ) -> [Slot] {
+        var slots: [Slot] = []
+        let locals = refs.filter { $0.kind == .local }
+        let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+            .filter { holders[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
         // Branches named with slashes go into folders, as in the IDE: `feature/bots` is `bots` in
         // `feature`. Folders come first, each in the order its first branch comes.
         func tree(_ branches: [(ref: BranchRef, name: Substring)], depth: Int, inRecent: Bool = false) {
@@ -748,35 +789,35 @@ enum BranchMenu {
                 nested[folder, default: []].append((branch.ref, branch.name[branch.name.index(after: slash)...]))
             }
             for folder in folders {
-                group(String(folder), depth: depth, folder: true)
+                slots.append(.group(title: String(folder), depth: depth, isFolder: true, isCollapsed: false))
                 tree(nested[folder] ?? [], depth: depth + 2, inRecent: inRecent)
             }
             for leaf in leaves {
-                entries.append(branchRow(leaf.ref, depth: depth, title: String(leaf.name), inRecent: inRecent))
+                slots.append(.branch(leaf.ref, depth: depth, title: String(leaf.name), inRecent: inRecent))
             }
         }
         if !recent.isEmpty {
-            group("Recent", depth: 0)
+            slots.append(.group(title: "Recent", depth: 0, isFolder: false, isCollapsed: false))
             tree(recent.map { ($0, Substring($0.name)) }, depth: 1, inRecent: true)
         }
         // Favourites lead their group under their full name, out of their folder: one branch, one place.
         func branches(_ refs: [BranchRef]) {
-            let parts = project.favouritesFirst(refs)
+            let parts = favouritesFirst(refs)
             for ref in parts.favourites {
-                entries.append(branchRow(ref, depth: 1, title: ref.name, inRecent: false))
+                slots.append(.branch(ref, depth: 1, title: ref.name, inRecent: false))
             }
             tree(parts.others.map { ($0, Substring($0.name)) }, depth: 1)
         }
         if !locals.isEmpty {
-            group("Local", depth: 0, collapsed: true)
+            slots.append(.group(title: "Local", depth: 0, isFolder: false, isCollapsed: true))
             branches(locals)
         }
         let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
         if !remotes.isEmpty {
-            group("Remote", depth: 0, collapsed: true)
+            slots.append(.group(title: "Remote", depth: 0, isFolder: false, isCollapsed: true))
             // `origin/feature/bots` is `feature/bots` in the `origin` folder.
             branches(remotes)
         }
-        return entries
+        return slots
     }
 }

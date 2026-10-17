@@ -51,7 +51,7 @@ struct BranchFavouritesStoreTests {
         #expect(!project.isFavourite(Self.local("old")))
     }
 
-    @Test("Tooltip line of the branch: both counts, one, none, no upstream, a gone one")
+    @Test("Tooltip line of the branch: both counts, one, none, no upstream, a gone one, status not read yet")
     func upstreamHint() {
         let main = UpstreamState.tracking("origin/main")
         #expect(
@@ -65,10 +65,11 @@ struct BranchFavouritesStoreTests {
         )
         #expect(UpstreamText.branchHint(main, ahead: 0, behind: 0, branch: "main") == "Up to date with origin/main")
         #expect(
-            UpstreamText.branchHint(.none, ahead: 0, behind: 0, branch: "x")
+            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x")
                 == "Not on origin yet: Push… (⇧⌘K) puts it there"
         )
-        #expect(UpstreamText.branchHint(.none, ahead: 0, behind: 0, branch: nil) == nil)
+        #expect(UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: nil) == nil)
+        #expect(UpstreamText.branchHint(nil, ahead: 0, behind: 0, branch: "main") == nil)
         #expect(
             UpstreamText.branchHint(.gone("origin/ghostty-pin"), ahead: 0, behind: 0, branch: "ghostty-pin")
                 == "origin/ghostty-pin is gone from origin"

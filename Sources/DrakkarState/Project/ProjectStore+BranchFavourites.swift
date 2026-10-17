@@ -27,10 +27,10 @@ extension ProjectStore {
         saveBranchFavourites()
     }
 
-    /// Reads which branch `origin/HEAD` names and drops the stars of branches gone from `refs`.
+    /// Reads which branch `origin/HEAD` names, for the stars the default branch starts with.
     ///
-    /// - Parameter refs: Every branch and tag as just read.
-    func noteBranches(_ refs: [BranchRef]) async {
+    /// Callers start it alongside reading the refs, so the menu waits for one process, not two.
+    func refreshDefaultBranch() async {
         do {
             let head = try await services.git.defaultBranch(remote: Self.favouritesRemote, in: project.root)
             if head != defaultBranch { defaultBranch = head }
@@ -38,6 +38,15 @@ extension ProjectStore {
             // The stars keep the default branch last read; main and master stand in before the first read.
             Self.log.error("Reading origin's default branch failed: \(String(describing: error), privacy: .private)")
         }
+    }
+
+    /// Drops the stars of branches gone from `refs`.
+    ///
+    /// Synchronous on purpose: called right after the refs are read and checked as current, a star
+    /// put on a newer branch meanwhile cannot be dropped by an older list.
+    ///
+    /// - Parameter refs: Every branch and tag as just read.
+    func pruneFavourites(keeping refs: [BranchRef]) {
         var favourites = branchFavourites
         guard favourites.prune(keeping: refs) else { return }
         branchFavourites = favourites

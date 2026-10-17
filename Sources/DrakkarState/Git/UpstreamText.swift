@@ -5,10 +5,12 @@ import DrakkarCore
 package enum UpstreamText {
     /// The second line of the branch tooltip: the counts in words, or why there are none.
     ///
-    /// - Returns: The line, `nil` on a detached HEAD.
-    package static func branchHint(_ upstream: UpstreamState, ahead: Int, behind: Int, branch: String?) -> String? {
+    /// - Returns: The line, `nil` on a detached HEAD or while `upstream` is `nil`, before the status
+    ///   is first read.
+    package static func branchHint(_ upstream: UpstreamState?, ahead: Int, behind: Int, branch: String?) -> String? {
+        guard let upstream else { return nil }
         switch upstream {
-        case .none:
+        case .unset:
             return branch == nil ? nil : "Not on origin yet: Push… (⇧⌘K) puts it there"
         case .gone(let name):
             let remote = name.split(separator: "/", maxSplits: 1).first.map(String.init) ?? name

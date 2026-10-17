@@ -67,9 +67,9 @@ struct BranchFavouritesTests {
         #expect(favourites.starred == ["refs/remotes/origin/kept"])
     }
 
-    @Test("Upstream state: none, tracking, gone")
+    @Test("Upstream state: unset, tracking, gone")
     func upstreamState() {
-        #expect(StatusSnapshot(branch: "x", head: "a").upstreamState == .none)
+        #expect(StatusSnapshot(branch: "x", head: "a").upstreamState == .unset)
         #expect(StatusSnapshot(branch: "x", head: "a", upstream: "origin/x").upstreamState == .tracking("origin/x"))
         let gone = StatusSnapshot(branch: "x", head: "a", upstream: "origin/x", isUpstreamGone: true)
         #expect(gone.upstreamState == .gone("origin/x"))

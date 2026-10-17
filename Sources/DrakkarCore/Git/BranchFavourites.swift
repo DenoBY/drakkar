@@ -70,7 +70,7 @@ package struct BranchFavourites: Sendable, Hashable {
 /// Where a branch stands against its upstream.
 package enum UpstreamState: Sendable, Hashable {
     /// No upstream is set: the branch is not on a remote yet, or HEAD is detached.
-    case none
+    case unset
     /// The upstream is set, such as `origin/main`, but its remote branch was deleted.
     case gone(String)
     /// The upstream, such as `origin/main`, that the ahead and behind counts compare with.
@@ -80,7 +80,7 @@ package enum UpstreamState: Sendable, Hashable {
 extension StatusSnapshot {
     /// The upstream of ``branch`` and whether it still exists.
     package var upstreamState: UpstreamState {
-        guard let upstream else { return .none }
+        guard let upstream else { return .unset }
         return isUpstreamGone ? .gone(upstream) : .tracking(upstream)
     }
 }

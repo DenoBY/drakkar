@@ -1009,8 +1009,15 @@ private final class TreeRowView: ClickableSurface {
                     owner: self
                 )
             )
+            // A star click rebuilds the rows; the new one under the pointer gets no mouseEntered.
+            isHovered = isPointerInside
         }
         super.updateTrackingAreas()
+    }
+
+    private var isPointerInside: Bool {
+        guard let window, window.isKeyWindow else { return false }
+        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     override func mouseEntered(with event: NSEvent) {

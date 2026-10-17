@@ -145,14 +145,16 @@ package final class GitLogStore {
                 isLoading = false
                 return
             }
+            async let defaultBranchRead: Void = project.refreshDefaultBranch()
             let refs = try await git.refs(in: root)
-            await project.noteBranches(refs)
             let wanted = filters.gitSide
             let log = try await git.log(Self.query(for: wanted, now: Date()), in: root)
             let remotes = try await services.details.remotes(in: root)
             if userName == nil { userName = try await services.details.userName(in: root) }
+            await defaultBranchRead
             // Re-check after await: a newer reload may have started meanwhile.
             guard current == generation else { return }
+            project.pruneFavourites(keeping: refs)
             self.refs = refs
             self.remotes = remotes
             loaded = log
