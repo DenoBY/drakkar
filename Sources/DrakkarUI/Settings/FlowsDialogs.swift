@@ -64,9 +64,14 @@ final class FlowsDialogs {
             present(
                 dialog,
                 title: "Delete the flow “\(flows.flow(slug)?.name ?? slug)”?",
-                parts: [Self.text("Its projects go back to the default flow."), Self.note("Its files are kept in the history.")],
+                parts: [
+                    Self.text("Its projects go back to the default flow."),
+                    Self.note("Its files are kept in the history."),
+                ],
                 hint: "↵ delete · Esc cancel",
-                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in model.deleteFlow(slug) }
+                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in
+                    model.deleteFlow(slug)
+                }
             )
         case .deleteSet(let ref):
             let flow = flows.flow(ref.flow)
@@ -79,7 +84,9 @@ final class FlowsDialogs {
                     Self.note("Their texts stay in the history. Ungroup keeps the lines instead."),
                 ],
                 hint: "↵ delete · Esc cancel",
-                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in model.deleteSet(ref) }
+                action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] in
+                    model.deleteSet(ref)
+                }
             )
         case .rename(let slug):
             let field = DialogTextField(text: state.newName, placeholder: "Name")
@@ -100,7 +107,8 @@ final class FlowsDialogs {
                 dialog,
                 title: "Import a Claude plugin from git",
                 parts: [
-                    field, Self.note("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later."),
+                    field,
+                    Self.note("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later."),
                 ],
                 field: field,
                 hint: "↵ import · Esc cancel",
@@ -169,7 +177,7 @@ final class FlowsDialogs {
 
     // MARK: - Parts
 
-    /// `2 lines go with it.`
+    /// The body of Delete set: how many lines go with the set.
     private static func linesGoing(_ count: Int) -> String {
         switch count {
         case 0: "It has no lines."
