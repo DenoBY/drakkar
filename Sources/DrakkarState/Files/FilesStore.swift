@@ -75,8 +75,14 @@ package final class FilesStore {
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
     /// Folders per copy changed on disk since the last refresh.
     @ObservationIgnored var changedFolders: [URL: FolderChange] = [:]
-    /// Copies where a file came, went or was renamed since the last refresh, or git's ignore rules changed.
-    @ObservationIgnored var renamedIn: Set<URL> = []
+    /// Copies where a file came, went or was renamed, or git's ignore rules changed, since git last
+    /// listed their files, with the number of the latest such change.
+    ///
+    /// A copy leaves only once a listing started after that change is stored: a refresh cancelled by
+    /// a newer batch of rewrites keeps the copy listed again.
+    @ObservationIgnored var renamedIn: [URL: Int] = [:]
+    /// Numbers the changes in ``renamedIn``.
+    @ObservationIgnored var renameCount = 0
     /// Folders per copy being read from disk now.
     @ObservationIgnored var readingFolders: [URL: Set<String>] = [:]
     /// Folders per copy asked for while they were being read: read once more when that read ends.
@@ -301,15 +307,18 @@ package final class FilesStore {
         return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
 
-    private func scheduleRefresh(_ copy: URL, _ change: FolderChange, names: Bool) {
+    func scheduleRefresh(_ copy: URL, _ change: FolderChange, names: Bool) {
         changedFolders[copy] = change.merged(with: changedFolders[copy])
-        if names { renamedIn.insert(copy) }
+        if names {
+            renameCount += 1
+            renamedIn[copy] = renameCount
+        }
         refreshTasks[copy]?.cancel()
         refreshTasks[copy] = Task { [weak self] in
             try? await Task.sleep(for: Self.refreshDelay)
             guard !Task.isCancelled, let self else { return }
             let change = self.changedFolders.removeValue(forKey: copy) ?? .all
-            let names = self.renamedIn.remove(copy) != nil
+            let names = self.renamedIn[copy] != nil
             await self.refresh(copy, change: change, names: names)
         }
     }
@@ -332,6 +341,7 @@ package final class FilesStore {
         let reading = Task { await readFolders(folders, in: copy) }
         let isRepository = isRepository
         let lists = names || listings[copy]?.isLoaded != true
+        let renames = renamedIn[copy]
         async let listed = list(copy, isRepository: isRepository, again: lists)
         async let status = status(of: copy, isRepository: isRepository)
         do {
@@ -339,7 +349,10 @@ package final class FilesStore {
             let status = await status
             // Re-check after await: a newer refresh replaced this one and lists the copy itself.
             guard !Task.isCancelled else { return }
-            take(files, status: status, in: copy)
+            let mainMoved = take(files, status: status, in: copy)
+            // A change after this listing started stays to be listed by the next refresh.
+            if files != nil, renamedIn[copy] == renames { renamedIn[copy] = nil }
+            if mainMoved { await refreshWorkspaceChangeBases() }
         } catch {
             // A newer refresh cancelled this one; it is no failure.
             guard !Task.isCancelled else { return }
@@ -351,7 +364,11 @@ package final class FilesStore {
     }
 
     /// Puts git's lists and status of a copy into its listing; a `nil` keeps what the listing had.
-    private func take(_ files: FileListing?, status: (marks: [String: GitMark], head: String?)?, in copy: URL) {
+    ///
+    /// - Returns: Whether the main checkout's commit moved, which moves the fork point of every workspace.
+    private func take(_ files: FileListing?, status: (marks: [String: GitMark], head: String?)?, in copy: URL)
+        -> Bool
+    {
         var listing = listings[copy] ?? Listing()
         var ignoredChanged = false
         if let files {
@@ -359,6 +376,7 @@ package final class FilesStore {
             listing.files = files.files
             listing.ignored = files.ignored
         }
+        let headBefore = listing.head
         if let status {
             listing.marks = status.marks
             listing.head = status.head
@@ -366,6 +384,17 @@ package final class FilesStore {
         listing.isLoaded = true
         if listings[copy] != listing { listings[copy] = listing }
         if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
+        return copy == project?.main.path && listing.head != headBefore
+    }
+
+    /// Reads the change bases of the workspaces' tabs again after the main checkout's commit moved:
+    /// a workspace refresh that ran before the main one compared with the old commit.
+    private func refreshWorkspaceChangeBases() async {
+        guard let main = project?.main.path else { return }
+        let copies = Set(tabs.map(\.copy)).subtracting([main])
+        for copy in copies.sorted(by: { $0.path < $1.path }) {
+            await refreshChangeBases(in: copy)
+        }
     }
 
     /// Reads the change bases of a copy's tabs again, the ones whose commits moved.

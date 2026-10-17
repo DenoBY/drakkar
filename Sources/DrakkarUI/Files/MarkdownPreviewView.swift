@@ -164,6 +164,8 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         guard let page = pending ?? shown else { return }
         isLoaded = false
         pending = nil
+        isSplit = pendingSplit ?? isSplit
+        pendingSplit = nil
         load(page)
     }
 

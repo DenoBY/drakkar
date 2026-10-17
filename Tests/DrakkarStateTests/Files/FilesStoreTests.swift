@@ -22,8 +22,12 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     /// How many times git's file lists were read.
     let lists = Mutex(0)
 
+    /// While true, git's file lists wait: a slow git that answers when the test says so.
+    let listsHeld = Mutex(false)
+
     func list(in root: URL, isRepository: Bool) async throws -> FileListing {
         lists.withLock { $0 += 1 }
+        while listsHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         let prefix =
             root.path(percentEncoded: false).hasSuffix("/")
             ? root.path(percentEncoded: false) : root.path(percentEncoded: false) + "/"
@@ -663,6 +667,22 @@ struct FilesStoreTests {
         await slow.value
         #expect(search.hits.map(\.path) == ["b.py"])
         #expect(!search.isSearching)
+    }
+
+    @Test("New files stay to be listed when a refresh after rewrites cancels the one listing them")
+    func cancelledListingStaysPending() async throws {
+        let (store, project) = await makeStore()
+        let copy = project.main.path
+        await store.refresh(copy)
+        let lists = files.lists.withLock { $0 }
+        files.put(url(project, "new.ts"), "")
+        files.listsHeld.withLock { $0 = true }
+        store.scheduleRefresh(copy, .all, names: true)
+        try #require(await eventually { files.lists.withLock { $0 } == lists + 1 })
+        store.scheduleRefresh(copy, .all, names: false)
+        files.listsHeld.withLock { $0 = false }
+        #expect(await eventually { store.listings[copy]?.files.contains("new.ts") == true })
+        #expect(store.renamedIn[copy] == nil)
     }
 
     @Test("The preview of a hit reads the lines around it, but not from a file too large to open")

@@ -100,4 +100,17 @@ struct ClosedTabServerTests {
         #expect(servers.sessions.withLock { $0.count } == 2)
         #expect(started.opened.withLock { $0 }.isEmpty)
     }
+
+    @Test("A tab renamed while its server starts gets a server under its new name")
+    func renamedDuringStart() async throws {
+        let (store, document) = try await openReady()
+        servers.duringCapabilities.withLock { $0 = { await store.rename("a.py", to: "b.py") } }
+        await store.openLanguageServer(for: document)
+        #expect(document.path == "b.py")
+        #expect(document.languageStatus == .ready("pyright"))
+        let started = try #require(servers.sessions.withLock { $0.last })
+        #expect(servers.sessions.withLock { $0.count } == 3)
+        #expect(started.opened.withLock { $0 }.allSatisfy { $0.hasSuffix("/b.py") })
+        #expect(started.opened.withLock { $0 }.count == 1)
+    }
 }

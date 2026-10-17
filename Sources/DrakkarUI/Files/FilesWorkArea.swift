@@ -481,6 +481,13 @@ extension FilesWorkArea: EditorPaneOwner {
             findBar.showCount(current: next, total: total)
             return
         }
+        // Typing searches again only after a pause: until then the ranges on screen are for the text
+        // before the edit, so the text is searched now and the match nearest the caret shown.
+        guard matched == FindSearch(pane: ObjectIdentifier(pane), query: findBar.query, text: pane.codeView.string)
+        else {
+            updateMatches(moveToNearest: true)
+            return
+        }
         let matches = pane.codeView.matches
         guard !matches.isEmpty else { return }
         let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1

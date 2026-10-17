@@ -54,7 +54,8 @@ package nonisolated enum LineDiff {
                     stopped = true
                     return
                 case .tooFar:
-                    // No lines in common between the ends: the stretch is one big change.
+                    // Nothing in common, or further apart than maximumDistance: the stretch counts as
+                    // one big change.
                     break
                 case .at(let x, let y):
                     collect(aStart..<x, bStart..<y, shouldStop: shouldStop)
@@ -78,13 +79,14 @@ package nonisolated enum LineDiff {
             let m = bRange.count
             let a0 = aRange.lowerBound
             let b0 = bRange.lowerBound
-            let maximum = (n + m + 1) / 2
-            var forward = Frontier(maximum: maximum)
-            var backward = Frontier(maximum: maximum)
+            // The paths meet within (n + m + 1) / 2 steps; the rows hold only the steps searched.
+            let steps = min((n + m + 1) / 2, maximumDistance / 2 + 1)
+            var forward = Frontier(maximum: steps)
+            var backward = Frontier(maximum: steps)
             let delta = n - m
             // With an odd difference in length the paths meet on a forward step, else on a backward one.
             let meetsForward = delta % 2 != 0
-            for d in 0..<min(maximum, maximumDistance / 2 + 1) {
+            for d in 0..<steps {
                 if shouldStop() { return .stopped }
                 for k in forward.diagonals(at: d) {
                     guard let point = forward.advance(k, step: d, n: n, m: m, same: { a[a0 + $0] == b[b0 + $1] }),

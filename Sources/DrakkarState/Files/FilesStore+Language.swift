@@ -58,8 +58,8 @@ extension FilesStore {
         let firstLine = String(document.buffer.prefix { $0 != "\n" })
         let servers = servers
         let availability = await servers.availability(forFile: path, firstLine: firstLine)
-        // Re-check after await: a tab closed or renamed meanwhile must not start a server.
-        guard isOpen(document, at: path) else { return }
+        // Re-check after await: a tab closed meanwhile must not start a server.
+        guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
         switch availability {
         case .unsupported:
             document.languageStatus = .none
@@ -76,9 +76,9 @@ extension FilesStore {
             do {
                 let session = try await servers.session(forFile: path, firstLine: firstLine)
                 let capabilities = await session.capabilities()
-                // Re-check after await: the tab may have closed or been renamed while the server
-                // started; a tab without a server has nothing to close later.
-                guard isOpen(document, at: path) else { return }
+                // Re-check after await: the tab may have closed while the server started; a tab
+                // without a server has nothing to close later.
+                guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
                 let server = DocumentServer(session: session, key: session.key, name: name, capabilities: capabilities)
                 document.server = server
                 try await session.synchronize(path: path, text: document.buffer)
@@ -522,6 +522,15 @@ extension FilesStore {
     }
 
     // MARK: - Helpers
+
+    /// Starts the server of a tab renamed while its server started, for the new name; a closed tab
+    /// starts nothing.
+    ///
+    /// A rename reopens no server itself, and the status would stay Starting.
+    private func startAgainIfRenamed(_ document: EditorDocument) async {
+        guard tabs.contains(where: { $0 === document }) else { return }
+        await openLanguageServer(for: document)
+    }
 
     /// True while `document` is still a tab and still shows the file at `path`.
     private func isOpen(_ document: EditorDocument, at path: String) -> Bool {
