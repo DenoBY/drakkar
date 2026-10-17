@@ -15,12 +15,21 @@ private enum PaneMetrics {
     static let liftedAlpha: CGFloat = 0.45
 }
 
-/// What a pane's header shows: glyph, program name and folder.
+/// What a pane's header shows: ✻ or the terminal icon, program name and folder.
 struct PaneHeaderParts {
-    var glyph: String
-    var glyphColor: RGBA
+    var kind: AgentKind
     var name: String
     var path: String
+
+    /// The terminal icon of a shell's header: 12 points (`Main.dc.html`, the panes of fix-reattach).
+    static let shellIconSize: CGFloat = 12
+
+    /// The mark before the name: ✻ in the accent for claude, the muted terminal icon for a shell.
+    func mark() -> NSView {
+        kind == .claude
+            ? TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+            : IconView(.terminal, size: Self.shellIconSize, color: Theme.Color.textMuted)
+    }
 }
 
 /// What a pane's header does besides focusing the pane: its menu, and dragging the pane to a tab.
@@ -43,7 +52,8 @@ package final class PaneView: Surface {
     private let pool: TerminalPool
     private let hooks: WindowHooks
     private let header = PaneHeader()
-    private let glyph = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+    private let glyph = TextLabel("✻", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
+    private let shellIcon = IconView(.terminal, size: PaneHeaderParts.shellIconSize, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
@@ -62,6 +72,7 @@ package final class PaneView: Surface {
         self.hooks = hooks
         super.init(background: Theme.Color.surfaceTerminal)
         header.addSubview(glyph)
+        header.addSubview(shellIcon)
         header.addSubview(name)
         header.addSubview(path)
         header.addSubview(status)
@@ -117,14 +128,9 @@ package final class PaneView: Surface {
         }
     }
 
-    /// The header's glyph, name and path, for the copy that follows the mouse while dragging.
+    /// The header's mark, name and path, for the copy that follows the mouse while dragging.
     var headerParts: PaneHeaderParts {
-        PaneHeaderParts(
-            glyph: glyph.stringValue,
-            glyphColor: glyph.color,
-            name: name.stringValue,
-            path: path.stringValue
-        )
+        PaneHeaderParts(kind: pane.kind, name: name.stringValue, path: path.stringValue)
     }
 
     /// Gives keyboard focus to the pane's terminal.
@@ -141,9 +147,10 @@ package final class PaneView: Surface {
         // A pane that moved to another tab has a new view there, which owns the terminal now.
         guard let project, tab?.panes[pane.id] === pane else { return }
         let isAgent = pane.kind == .claude
-        glyph.stringValue = isAgent ? "✻" : "❯"
-        glyph.color = isAgent ? Theme.Color.accent : Theme.Color.textMuted
+        glyph.isHidden = !isAgent
+        shellIcon.isHidden = isAgent
         name.stringValue = isAgent ? "claude" : Self.shellName(project.app?.settings.shell)
+        name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
         if isAgent {
@@ -312,11 +319,18 @@ package final class PaneView: Surface {
     private func layoutHeader() {
         let height = Metrics.paneHeaderHeight
         var x = DesignTokens.Space.s12
-        for label in [glyph, name] {
-            let width = label.fittingWidth
-            header.place(label, x: x, height: height, width: width)
+        if shellIcon.isHidden {
+            let width = glyph.fittingWidth
+            header.place(glyph, x: x, height: height, width: width)
             x += width + DesignTokens.Space.s8 - PaneMetrics.headerSlack
+        } else {
+            let side = PaneHeaderParts.shellIconSize
+            shellIcon.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            x += side + DesignTokens.Space.s8
         }
+        let nameWidth = name.fittingWidth
+        header.place(name, x: x, height: height, width: nameWidth)
+        x += nameWidth + DesignTokens.Space.s8 - PaneMetrics.headerSlack
         var right = bounds.width - DesignTokens.Space.s12
         if !status.isHidden {
             let width = status.intrinsicContentSize.width

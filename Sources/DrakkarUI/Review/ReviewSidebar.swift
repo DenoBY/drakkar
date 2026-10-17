@@ -99,7 +99,7 @@ final class ReviewSidebarView: FlippedView {
         needsLayout = true
     }
 
-    /// Opens the list of targets under the chip: your branch, then the workspaces.
+    /// Opens the list of targets under the chip: your branch, the workspaces, then external worktrees.
     func showTargets() {
         guard let project, let window else { return }
         let menu = ReviewTargetMenu(project: project, store: store) { [weak store] workspace in

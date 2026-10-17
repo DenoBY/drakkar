@@ -480,6 +480,7 @@ private final class TabLineView: Surface {
     private let name: TextLabel
     private let panes: TextLabel
     private let activity: TextLabel
+    private let when: TextLabel
 
     init(_ tab: WelcomeTab) {
         dot = StatusDotView(tab.status.dotStyle, diameter: WelcomeMetrics.tabDot)
@@ -502,10 +503,15 @@ private final class TabLineView: Surface {
             default: Theme.Color.textMuted
             }
         activity = TextLabel(tab.activity, style: DesignTokens.Text.body, color: activityColor)
+        when = TextLabel(
+            tab.lastActivity.map { ShortAge.text(since: $0) } ?? "",
+            style: DesignTokens.Text.monoSmall,
+            color: Theme.Color.textMuted
+        )
         super.init()
         dividers = [.top]
         dividerColor = Theme.Color.surfaceTitlebar
-        [dot, glyph, name, panes, activity].forEach(addSubview)
+        [dot, glyph, name, panes, activity, when].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -538,6 +544,8 @@ private final class TabLineView: Surface {
         place(panes, x: x, height: height, width: Dims.tabPanesColumn)
         x += Dims.tabPanesColumn + gap
         place(activity, x: x, height: height, width: flexible - nameWidth)
+        x += flexible - nameWidth + gap
+        place(when, x: x, height: height, width: Dims.tabWhenColumn)
     }
 }
 

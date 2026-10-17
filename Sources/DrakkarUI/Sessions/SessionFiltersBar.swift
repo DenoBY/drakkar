@@ -126,16 +126,27 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     }
 
     /// All branches and In workspaces, the checkout's branch with a star, then the other branches
-    /// of the sessions, newest first, each with its number of sessions.
+    /// of the sessions, newest first, each with its number of sessions; a branch that ran in a
+    /// workspace has the workspaces icon (`AllSessions.dc.html`, the Branch list).
     private func branchEntries() -> [MenuEntry] {
         let selected = store.filter.branch
-        func choice(_ title: String, icon: Icon, count: Int, filter: SessionBranchFilter, hint: String) -> MenuEntry {
+        func choice(
+            _ title: String,
+            icon: Icon,
+            iconColor: RGBA = Theme.Color.textMuted,
+            count: Int,
+            filter: SessionBranchFilter,
+            hint: String
+        ) -> MenuEntry {
             var item = MenuItem(title, icon: icon, hint: hint) { [weak store] in store?.filter.branch = filter }
+            item.iconColor = iconColor
             item.note = "\(count)"
             item.isSelected = selected == filter
+            item.noteColor = item.isSelected ? Theme.Color.textBody : Theme.Color.textMuted
             return .item(item)
         }
         let branches = listing?.branches ?? []
+        let inWorkspace = Set(branches.filter(\.inWorkspace).map(\.name))
         var counts = Dictionary(branches.map { ($0.name, $0.sessions) }, uniquingKeysWith: { first, _ in first })
         var names = branches.map(\.name).filter { $0 != currentBranch }
         // A branch picked before its sessions were hidden, by the sdk toggle, stays to be picked off.
@@ -161,16 +172,18 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
             .divider,
         ]
         func branchEntry(_ name: String, isCurrent: Bool) -> MenuEntry {
-            var item = MenuItem(name, icon: isCurrent ? .star : .branch) { [weak store] in
-                store?.filter.branch = .branch(name)
-            }
-            item.monoTitle = true
-            item.iconColor = isCurrent ? Theme.Color.statusWaiting : Theme.Color.statusRemote
-            item.iconFill = isCurrent ? Theme.Color.statusWaiting : nil
-            item.note = "\(counts[name] ?? 0)"
-            item.hint = isCurrent ? "The branch of your checkout" : nil
-            item.isSelected = selected == .branch(name)
-            return .item(item)
+            let ranInWorkspace = inWorkspace.contains(name)
+            let icon: Icon = isCurrent ? .star : (ranInWorkspace ? .workspaces : .branch)
+            let hint =
+                isCurrent ? "Current branch" : (ranInWorkspace ? "Branch of a workspace" : "Sessions on \(name)")
+            return choice(
+                name,
+                icon: icon,
+                iconColor: isCurrent ? Theme.Color.statusWaiting : Theme.Color.textMuted,
+                count: counts[name] ?? 0,
+                filter: .branch(name),
+                hint: hint
+            )
         }
         entries.append(branchEntry(currentBranch, isCurrent: true))
         entries += names.map { branchEntry($0, isCurrent: false) }

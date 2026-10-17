@@ -19,7 +19,8 @@ package enum WordDiff {
     /// - Parameters:
     ///   - old: The removed line.
     ///   - new: The added line.
-    /// - Returns: Merged ranges for each side; a side is empty when its highlight is not worth showing.
+    /// - Returns: Merged ranges for each side; both are empty when the highlight of either side is not
+    ///   worth showing, so a pair is never marked on one side only.
     package static func changedRanges(old: String, new: String) -> (old: [Range<Int>], new: [Range<Int>]) {
         guard old.utf16.count <= maximumLineLength, new.utf16.count <= maximumLineLength else {
             return ([], [])
@@ -38,10 +39,10 @@ package enum WordDiff {
                 append(span(newTokens, opcode.bRange), to: &newRanges)
             }
         }
-        return (
-            worthShowing(oldRanges, in: old, similarity: similarity) ? oldRanges : [],
-            worthShowing(newRanges, in: new, similarity: similarity) ? newRanges : []
-        )
+        guard worthShowing(oldRanges, in: old, similarity: similarity),
+            worthShowing(newRanges, in: new, similarity: similarity)
+        else { return ([], []) }
+        return (oldRanges, newRanges)
     }
 
     /// Fills `changedRanges` for each removed line followed by an added line in the hunk.

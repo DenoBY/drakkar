@@ -528,12 +528,14 @@ extension ReviewStore {
         var details = result.steps.compactMap(\.setAside).map { "\($0.file) moved to \($0.folder)/." }
         var stopped: String?
         var teardownFailed = false
+        var output: TeardownOutput?
         for done in result.steps {
             switch (done.step, done.outcome) {
             case (.teardown, .teardown(let outcome)) where !outcome.succeeded:
                 title = title ?? "Deleted \(name) · teardown failed"
                 teardownFailed = true
                 details.append(Self.teardownMessage(outcome))
+                output = Self.teardownOutput(outcome, workspace: name)
             case (.deleteBranch(let branch, _), .failed(let reason)):
                 title = title ?? "Deleted \(name); a branch stays"
                 details.append("\(branch) not deleted: \(reason)")
@@ -559,6 +561,7 @@ extension ReviewStore {
                 title: title,
                 detail: details.joined(separator: " "),
                 teardownFailed: teardownFailed,
+                output: output,
                 undo: undo
             )
         } else if undo != nil || !details.isEmpty {
@@ -566,10 +569,18 @@ extension ReviewStore {
                 title: "\(name) deleted",
                 detail: details.joined(separator: " "),
                 teardownFailed: false,
+                output: nil,
                 undo: undo
             )
         }
         return true
+    }
+
+    /// What a teardown that ran printed, for Show full output; `nil` when it did not run or printed nothing.
+    private static func teardownOutput(_ outcome: SetupOutcome, workspace: String) -> TeardownOutput? {
+        guard case .finished(let result) = outcome else { return nil }
+        let printed = ProjectStore.tail(result.stdoutText + result.stderrText)
+        return printed.isEmpty ? nil : TeardownOutput(workspace: workspace, text: printed)
     }
 
     private static func teardownMessage(_ outcome: SetupOutcome) -> String {

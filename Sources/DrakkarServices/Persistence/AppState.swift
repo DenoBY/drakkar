@@ -416,11 +416,14 @@ package struct PaneState: Sendable, Hashable, Codable {
     package var directory: URL
     /// Claude Code session to resume, `nil` for a shell or a session that never started.
     package var sessionID: String?
+    /// When the pane last did something, for the age of its tab on Welcome; `nil` when unknown.
+    package var lastActivity: Date?
 
-    package init(kind: AgentKind, directory: URL, sessionID: String? = nil) {
+    package init(kind: AgentKind, directory: URL, sessionID: String? = nil, lastActivity: Date? = nil) {
         self.kind = kind
         self.directory = directory
         self.sessionID = sessionID
+        self.lastActivity = lastActivity
     }
 }
 

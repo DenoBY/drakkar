@@ -210,7 +210,13 @@ package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// Working, needs you and errors: one label each, so the bar's gap stands between them.
+    private let counts = (0..<3).map { _ in
+        TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    }
+    /// Where the copy is, `drakkar/.worktrees/ws-3` or `~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3`;
+    /// layout cuts it in the middle when the bar is short.
+    private var locationPath = ""
     private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -228,7 +234,7 @@ package final class StatusBarView: Surface {
         self.project = project
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, counts, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
+        ([location, branch] + counts + [panesLabel, gridLabel, shellLabel, fileLabel]).forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -244,15 +250,15 @@ package final class StatusBarView: Surface {
         let reviewed =
             project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
-        let root = project.project.root.standardizedFileURL.pathComponents
-        let path = workspace.path.standardizedFileURL.pathComponents
-        let relative = path.starts(with: root) ? path.dropFirst(root.count) : []
-        location.stringValue = "This Mac · " + ([project.project.name] + relative).joined(separator: "/")
+        locationPath = Self.locationPath(of: workspace.path, root: project.project.root, name: project.project.name)
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
             project.repository.isGit && workspace.isMain
             ? NSAttributedString() : branchText(project, workspace: workspace)
-        counts.attributedStringValue = countsText(project.counts)
+        let items = countItems(project.counts)
+        for (index, label) in counts.enumerated() {
+            label.attributedStringValue = index < items.count ? items[index] : NSAttributedString()
+        }
         let panes = tab?.orderedPanes.count ?? 0
         let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
         trackResize(of: tab?.focusedPane)
@@ -305,7 +311,8 @@ package final class StatusBarView: Surface {
             string: "⎇ ",
             attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
         )
-        let name = workspace.isMain ? project.mainName : "\(workspace.folderName) → \(project.mainName)"
+        let name =
+            workspace.isMain ? project.mainName : "\(workspace.name) → \(project.mergeTarget(of: workspace).name)"
         text.append(
             NSAttributedString(
                 string: name,
@@ -315,20 +322,32 @@ package final class StatusBarView: Surface {
         return text
     }
 
-    private func countsText(_ counts: AgentCounts) -> NSAttributedString {
+    /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's
+    /// folder, as the pane header says it, else the path from the home folder.
+    static func locationPath(of path: URL, root: URL, name: String) -> String {
+        let rootParts = root.standardizedFileURL.pathComponents
+        let parts = path.standardizedFileURL.pathComponents
+        guard parts.starts(with: rootParts) else {
+            return (path.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        }
+        return ([name] + parts.dropFirst(rootParts.count)).joined(separator: "/")
+    }
+
+    private func countItems(_ counts: AgentCounts) -> [NSAttributedString] {
         let font = DesignTokens.Text.monoSmall.nsFont
-        let text = NSMutableAttributedString()
+        var items: [NSAttributedString] = []
         func add(_ color: RGBA, _ words: String) {
-            if text.length > 0 {
-                text.append(NSAttributedString(string: "      ", attributes: [.font: font]))
-            }
-            text.append(NSAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: color.nsColor]))
+            let text = NSMutableAttributedString(
+                string: "● ",
+                attributes: [.font: font, .foregroundColor: color.nsColor]
+            )
             text.append(
                 NSAttributedString(
                     string: words,
                     attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
                 )
             )
+            items.append(text)
         }
         if counts.working > 0 { add(Theme.Color.statusWorking, "\(counts.working) working") }
         if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }
@@ -337,33 +356,40 @@ package final class StatusBarView: Surface {
         } else if counts.failures.count > 1 {
             add(Theme.Color.statusError, "\(counts.failures.count) errors")
         }
-        return text
+        return items
     }
 
     override package func layout() {
         super.layout()
         let height = bounds.height
         typealias Dims = SidebarMetrics
-        var x = Dims.statusPadding
-        for label in [location, branch, counts] where !label.attributedStringValue.string.isEmpty || label === location
-        {
-            let width = label.fittingWidth
-            place(label, x: x, height: height, width: width)
-            x += width + Dims.statusGap - Dims.labelSlack
-        }
         var right = bounds.width - Dims.statusPadding
         for label in [shellLabel, gridLabel, panesLabel] where !label.stringValue.isEmpty {
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
             right -= width + Dims.statusGap - Dims.labelSlack
         }
+        let font = DesignTokens.Text.monoSmall.nsFont
+        func measure(_ text: String) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
+        }
+        let after = ([branch] + counts).filter { !$0.attributedStringValue.string.isEmpty }
+        let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + Dims.statusGap - Dims.labelSlack }
+        let prefix = "This Mac · "
+        // The prefix and the path share one label, so one slack is counted twice.
+        let locationRoom = right - Dims.statusPadding - afterWidth - measure(prefix) + Dims.labelSlack
+        let shownLocation = prefix + StatusBarFit.shown(locationPath, width: locationRoom, measure: measure)
+        if location.stringValue != shownLocation { location.stringValue = shownLocation }
+        var x = Dims.statusPadding
+        for label in [location] + after {
+            let width = label.fittingWidth
+            place(label, x: x, height: height, width: width)
+            x += width + Dims.statusGap - Dims.labelSlack
+        }
         fileLabel.isHidden = filePath.isEmpty
         guard !filePath.isEmpty else { return }
-        let font = DesignTokens.Text.monoSmall.nsFont
         let room = max(0, right - x + Dims.statusGap - Dims.labelSlack)
-        let text = StatusBarFit.shown(filePath, width: room) {
-            ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
-        }
+        let text = StatusBarFit.shown(filePath, width: room, measure: measure)
         if fileLabel.stringValue != text { fileLabel.stringValue = text }
         place(fileLabel, x: x, height: height, width: min(fileLabel.fittingWidth, room))
     }

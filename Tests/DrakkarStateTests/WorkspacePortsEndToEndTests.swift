@@ -384,7 +384,7 @@ struct WorkspacePortsEndToEndTests {
         let review = disk.center.store(for: alpha)
         await review.beginDelete(deleted)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        guard case .deleted(_, _, _, let undo?) = review.notice else {
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }

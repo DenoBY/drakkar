@@ -987,6 +987,7 @@ extension PaneModel {
         if let status = event.agentStatus {
             self.status = status
             hookStatusDate = event.receivedAt ?? Date()
+            lastActivity = hookStatusDate
             if status == .working { isQuietAfterRestore = false }
         }
         switch event.name {

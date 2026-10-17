@@ -250,7 +250,7 @@ struct SetupApprovalEndToEndTests {
         await review.runDelete(choice: choice)
         #expect(!disk.exists(workspace.path))
         #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
-        guard case .deleted(_, let detail, false, let undo?) = review.notice else {
+        guard case .deleted(_, let detail, false, _, let undo?) = review.notice else {
             Issue.record("expected the deletion with Undo, got \(String(describing: review.notice))")
             return
         }

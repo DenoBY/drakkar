@@ -4,7 +4,8 @@ import DrakkarState
 
 /// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
 /// workspace indented under its parent and marked "by claude", each with its agent status and `+N −M`
-/// (`Git.dc.html`, "Proposal — agent workspaces", block 1).
+/// (`Git.dc.html`, "Proposal — agent workspaces", block 1), and EXTERNAL last (`Git.dc.html`,
+/// "Proposal: worktrees in Review", block 1).
 ///
 /// Agents' copies with work sit under their parent as in the sidebar; clean ones are one line, "N clean
 /// copies not listed" (`Git.dc.html`, "Proposal — agent worktrees in the Review target list").
@@ -92,10 +93,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             addSubview(note)
             y += Dims.targetCopyNoteHeight
         }
-        header("YOUR BRANCH")
-        row(project.main, depth: 0)
-        copies(under: project.main, depth: 1)
-        if !project.workspaces.isEmpty {
+        func divider() {
             let divider = Surface(background: Theme.Color.borderControl)
             y += Dims.targetDividerMargin
             divider.frame = NSRect(
@@ -106,11 +104,22 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             )
             addSubview(divider)
             y += 1 + Dims.targetDividerMargin
+        }
+        header("YOUR BRANCH")
+        row(project.main, depth: 0)
+        copies(under: project.main, depth: 1)
+        if !project.workspaces.isEmpty {
+            divider()
             header("WORKSPACES")
             for (workspace, depth) in project.workspaceTree {
                 row(workspace, depth: depth)
                 copies(under: workspace, depth: depth + 1)
             }
+        }
+        if !project.externalWorktrees.isEmpty {
+            divider()
+            header("EXTERNAL")
+            for external in project.externalWorktrees { row(external, depth: 0) }
         }
         y += padding
         contentHeight = y
@@ -173,7 +182,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
     }
 }
 
-/// A caps group label of the target menu: YOUR BRANCH, WORKSPACES.
+/// A caps group label of the target menu: YOUR BRANCH, WORKSPACES, EXTERNAL.
 private final class MenuCaps: FlippedView {
     private let label: TextLabel
 

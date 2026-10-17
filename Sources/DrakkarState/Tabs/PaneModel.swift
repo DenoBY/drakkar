@@ -60,7 +60,28 @@ package final class PaneModel: Identifiable {
     /// and after it ends.
     package internal(set) var claudeStatus: ClaudeStatusLine?
     /// Title the program set in the terminal.
-    package var terminalTitle = ""
+    package var terminalTitle = "" {
+        didSet {
+            guard terminalTitle != oldValue else { return }
+            let now = Date()
+            // Titles a process sets as it starts (the shell's first prompt) come with the start, not with
+            // work in it: a restored tab keeps the age it was saved with.
+            guard let first = firstTitle, first.generation == generation else {
+                firstTitle = (generation, now)
+                return
+            }
+            if now.timeIntervalSince(first.date) > Self.startTitleWindow { lastActivity = now }
+        }
+    }
+    /// The process the pane first saw a title from, and when.
+    @ObservationIgnored var firstTitle: (generation: Int, date: Date)?
+    /// How long after its first title a process is still starting.
+    private static let startTitleWindow: TimeInterval = 2
+    /// When the pane last did something; `nil` until then.
+    ///
+    /// An agent's status changed, the program set a new title, or the agent exited. Welcome shows it
+    /// as the tab's age. Not observed: it moves with the status and title, which redraw Welcome.
+    @ObservationIgnored package internal(set) var lastActivity: Date?
     /// Columns and rows of the pane's terminal, once it is on screen.
     package var terminalGrid: TerminalGrid?
     /// What to run; `nil` while it is being prepared or when it cannot start.
@@ -117,7 +138,7 @@ package final class PaneModel: Identifiable {
     var persistedState: PaneState {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved == .claude && hasTranscript ? sessionID : nil
-        return PaneState(kind: saved, directory: directory, sessionID: session)
+        return PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
     }
 
     /// Lets an event of a `claude` typed in the shell turn the pane into an agent pane until the

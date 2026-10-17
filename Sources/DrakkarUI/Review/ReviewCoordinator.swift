@@ -350,7 +350,7 @@ private final class Presenter {
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
-        case .deleted(let title, let detail, let teardownFailed, let undo):
+        case .deleted(let title, let detail, let teardownFailed, let output, let undo):
             let undoLink = undo.map { undo in
                 NoticeLink("Undo") { [weak store] in
                     Task { await store?.undoDelete(undo) }
@@ -360,7 +360,7 @@ private final class Presenter {
                 dot: teardownFailed ? .waiting : .done,
                 title: title,
                 detail: detail.isEmpty ? nil : detail,
-                links: undoLink.map { [$0] } ?? []
+                links: [output.map { Self.outputLink($0, in: window) }, undoLink].compactMap(\.self)
             )
             view.pausesOnHover = true
             width = ReviewMetrics.wideNotice
@@ -383,6 +383,15 @@ private final class Presenter {
             )
         }
         view.show(in: window, width: width, lifetime: lifetime)
+    }
+
+    /// Show full output on the Deleted notice: the detail keeps the teardown's last line, the rest of
+    /// what it printed is a click away.
+    private static func outputLink(_ output: TeardownOutput, in window: NSWindow) -> NoticeLink {
+        NoticeLink("Show full output") { [weak window] in
+            guard let window else { return }
+            RunSetupDialog.output(output.text, title: "Teardown output", workspace: output.workspace).show(in: window)
+        }
     }
 
     /// `2 commits, 3 files · workspace deleted` under "Merged … into main".

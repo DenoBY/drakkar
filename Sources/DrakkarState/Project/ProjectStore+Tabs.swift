@@ -383,6 +383,7 @@ extension ProjectStore {
         var started: [(PaneModel, PaneState)] = []
         tab.tree = PaneTree.restore(layout) { state in
             let pane = PaneModel(kind: state.kind, directory: state.directory)
+            pane.lastActivity = state.lastActivity
             tab.panes[pane.id] = pane
             started.append((pane, state))
             return pane.id
@@ -423,6 +424,7 @@ extension ProjectStore {
         pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
         pane.exit = PaneExit(code: code, date: Date())
+        pane.lastActivity = pane.exit?.date
         pane.isStarting = false
         // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)

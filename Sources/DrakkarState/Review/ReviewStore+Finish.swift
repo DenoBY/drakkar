@@ -324,16 +324,22 @@ extension ReviewStore {
     /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
     /// a branch that stays): its notice stays, with the stash the merge left the changes in.
     private func tellMerged(_ facts: MergeFacts, deleted: Bool, stash: String?) {
-        if deleted, case .deleted(let title, let detail, let teardownFailed, let undo)? = notice,
+        if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
             teardownFailed || !detail.isEmpty
         {
             let kept = stash.map(Self.stashSentence) ?? ""
-            notice = .deleted(title: title, detail: detail + kept, teardownFailed: teardownFailed, undo: undo)
+            notice = .deleted(
+                title: title,
+                detail: detail + kept,
+                teardownFailed: teardownFailed,
+                output: output,
+                undo: undo
+            )
             return
         }
         // The folders went to the trash as with Delete: its Undo moves over to the merged notice.
         var undo: DeleteUndo?
-        if deleted, case .deleted(_, _, _, let trashed)? = notice { undo = trashed }
+        if deleted, case .deleted(_, _, _, _, let trashed)? = notice { undo = trashed }
         notice = .merged(
             name: facts.workspace.name,
             target: facts.into.name,

@@ -101,14 +101,14 @@ final class PaneDropMarker: Surface {
 
 /// The copy of a pane header that follows the mouse while it is dragged, with what a drop would do.
 private final class PaneDragGhost: Surface {
-    private let glyph: TextLabel
+    private let glyph: NSView
     private let name: TextLabel
     private let path: TextLabel
     private let rule = Surface(background: PaneDragMetrics.ghostBorder)
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
 
     init(_ parts: PaneHeaderParts) {
-        glyph = TextLabel(parts.glyph, font: DesignTokens.Text.small.nsFont, color: parts.glyphColor)
+        glyph = parts.mark()
         name = TextLabel(parts.name, style: DesignTokens.Text.small, color: Theme.Color.textBody)
         path = TextLabel(parts.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         super.init(
@@ -135,7 +135,8 @@ private final class PaneDragGhost: Surface {
     private var parts: [NSView] { [glyph, name, path, rule, hint] }
 
     private func width(of view: NSView) -> CGFloat {
-        (view as? TextLabel)?.fittingWidth ?? 1
+        if view is IconView { return PaneHeaderParts.shellIconSize }
+        return (view as? TextLabel)?.fittingWidth ?? 1
     }
 
     var fittingWidth: CGFloat {
@@ -148,9 +149,9 @@ private final class PaneDragGhost: Surface {
         var x = PaneDragMetrics.ghostPadding
         for view in parts {
             let width = width(of: view)
-            if view === rule {
-                let height = PaneDragMetrics.ruleHeight
-                rule.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
+            if view === rule || view is IconView {
+                let height = view === rule ? PaneDragMetrics.ruleHeight : width
+                view.frame = NSRect(x: x, y: (bounds.height - height) / 2, width: width, height: height)
             } else {
                 place(view, x: x, height: bounds.height, width: width)
             }
@@ -300,13 +301,9 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 guard let project, let pane, let target else { return }
                 project.move(pane, to: .tabBottom(target.id))
             }
-            if target.primaryKind == .claude {
-                item.glyph = "✻"
-                item.iconColor = Theme.Color.accent
-            } else {
-                item.icon = .terminal
-                item.iconColor = Theme.Color.textMuted
-            }
+            // Menus mark a shell with ❯, as the Tab and New tab menus do (`Main.dc.html`).
+            item.glyph = target.primaryKind == .claude ? "✻" : "❯"
+            item.iconColor = target.primaryKind == .claude ? Theme.Color.accent : Theme.Color.textMuted
             item.accessKey = key?.first
             item.isSelected = index == 0
             entries.append(.item(item))
@@ -339,11 +336,16 @@ extension WorkspacesArea: PaneHeaderDelegate {
         let name = name(of: pane, in: project)
         return pane.kind == .claude
             ? .header(title, trailingGlyph: "✻", glyphColor: Theme.Color.accent, trailing: name)
-            : .header(title, trailingIcon: .terminal, trailing: name)
+            : .header(title, trailingGlyph: "❯", glyphColor: Theme.Color.textMuted, trailing: name)
     }
 
+    /// `claude`, or what a shell runs: the title it set (`swift build`), its shell's name before it set one.
+    ///
+    /// Two shells of a tab then read apart in the Move to list, not as `zsh, zsh`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
-        pane.kind == .claude ? "claude" : PaneView.shellName(project.app?.settings.shell)
+        guard pane.kind == .shell else { return "claude" }
+        let title = pane.terminalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? PaneView.shellName(project.app?.settings.shell) : title
     }
 
     // MARK: - Dragging
