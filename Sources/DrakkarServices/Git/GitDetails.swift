@@ -19,6 +19,13 @@ package protocol GitDetails: Sendable {
     /// Returns line counts per file from the fork point of `base` and `tip` to `tip` (`base...tip`).
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat]
 
+    /// Returns line counts per file of what the commits of `tip` that no remote-tracking branch has change
+    /// together, as a push of a branch without an upstream sends them.
+    ///
+    /// One diff from where those commits start, so a line added and removed again counts as nothing; when
+    /// they start from several commits, as after a merge of something pushed, each commit is added up.
+    func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat]
+
     /// Returns the remote and remote branch `branch` pushes to, `nil` when it has no upstream.
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef?
 
@@ -60,6 +67,49 @@ extension CLIGitClient: GitDetails {
     package func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] {
         let arguments = ["diff"] + GitOutput.numstatArguments + ["\(base)...\(tip)", "--"]
         return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
+    }
+
+    package func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat] {
+        let unpushed = [tip, "--not", "--remotes"]
+        let listed = try await git(["rev-list", "--boundary"] + unpushed + ["--"], in: repository).stdoutText
+        let lines = listed.split(whereSeparator: \.isNewline)
+        // `--boundary` marks with `-` the pushed parents the unpushed commits start from.
+        let starts = lines.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) }
+        guard lines.count > starts.count else { return [] }
+        // A branch that merged a pushed branch starts from both, and the merged tip holds the older start: one
+        // diff from it is what the push adds, without what the merge brought.
+        let tips =
+            starts.count > 1
+            ? try await git(["merge-base", "--independent"] + starts, in: repository).stdoutText
+                .split(whereSeparator: \.isNewline).map(String.init)
+            : starts
+        if tips.count <= 1 {
+            let start: String
+            if let first = tips.first { start = first } else { start = try await emptyTree(in: repository) }
+            let arguments = ["diff"] + GitOutput.numstatArguments + [start, tip, "--"]
+            return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
+        }
+        // Starts none of which holds the others leave no one commit to count from. `--format=` leaves only the
+        // counts, one commit after another; merges are left out, they bring what is pushed already.
+        let arguments = ["log", "--format=", "--no-merges"] + GitOutput.numstatArguments + unpushed + ["--"]
+        return Self.summedByPath(GitParser.numstat(try await git(arguments, in: repository).stdoutText))
+    }
+
+    /// One entry per path with the counts of all of `stats` for it; a binary file in any of them stays binary.
+    static func summedByPath(_ stats: [DiffStat]) -> [DiffStat] {
+        var order: [String] = []
+        var byPath: [String: DiffStat] = [:]
+        for stat in stats {
+            guard var sum = byPath[stat.path] else {
+                order.append(stat.path)
+                byPath[stat.path] = stat
+                continue
+            }
+            sum.additions = stat.additions.flatMap { added in sum.additions.map { $0 + added } }
+            sum.deletions = stat.deletions.flatMap { removed in sum.deletions.map { $0 + removed } }
+            byPath[stat.path] = sum
+        }
+        return order.compactMap { byPath[$0] }
     }
 
     package func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? {

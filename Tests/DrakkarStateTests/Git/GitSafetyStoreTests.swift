@@ -148,6 +148,41 @@ struct GitSafetyStoreTests {
         )
     }
 
+    @Test("A new branch's totals are one diff from where its unpushed commits start, and its files come per commit")
+    func newBranchTotals() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", in: pushed.repo)
+        try pushed.disk.write("kept.txt", "kept\n", in: pushed.repo)
+        try pushed.disk.write("gone.txt", "for a while\n", in: pushed.repo)
+        try await pushed.disk.commitAll("add both", in: pushed.repo)
+        try await pushed.disk.git("rm", "--quiet", "gone.txt", in: pushed.repo)
+        try await pushed.disk.commitAll("drop one", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.outgoing.map(\.subject) == ["drop one", "add both"])
+        #expect(store.totals == [DiffStat(path: "kept.txt", additions: 1, deletions: 0)])
+        let added = try #require(store.outgoing.last?.hash)
+        store.select(added)
+        #expect(await eventually { store.files[added] != nil })
+        #expect(store.files[added]?.map(\.path) == ["gone.txt", "kept.txt"])
+        #expect(store.files[added]?.map(\.kind) == [.added, .added])
+    }
+
+    @Test("With push.default=nothing, Push names nothing and says why")
+    func pushDefaultNothing() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("config", "push.default", "nothing", in: pushed.repo)
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        try await pushed.disk.commitAll("mine", in: pushed.repo)
+
+        let store = pushed.pushStore()
+        await store.load()
+        #expect(store.target == nil)
+        #expect(!store.canPush)
+        #expect(store.error?.hasPrefix("push.default is nothing") == true)
+    }
+
     @Test("A push remote apart from the upstream's takes the branch, and the upstream stays for pulls")
     func pushToPushRemote() async throws {
         let pushed = try await Pushed()
@@ -175,7 +210,7 @@ struct GitSafetyStoreTests {
         )
     }
 
-    @Test("Destination follows git: own name unless push.default=upstream; upstream set only when none or accidental")
+    @Test("Destination follows push.default, none for nothing; upstream set only when none or accidental")
     func destinations() {
         let main = UpstreamRef(remote: "origin", branch: "main")
         let release = UpstreamRef(remote: "origin", branch: "release/1.2")
@@ -185,14 +220,14 @@ struct GitSafetyStoreTests {
             _ upstream: UpstreamRef?,
             accidental: Bool = false,
             pushRemote: String? = nil,
-            toUpstream: Bool = false,
+            mode: String? = nil,
             remotes: [String] = remotes
         ) -> PushStore.Destination? {
             PushStore.destination(
                 of: branch,
                 upstream: upstream,
                 isAccidental: accidental,
-                config: PushStore.PushConfig(remote: pushRemote, toUpstream: toUpstream),
+                config: PushStore.PushConfig(remote: pushRemote, mode: PushStore.PushMode(config: mode)),
                 remotes: remotes
             )
         }
@@ -205,11 +240,11 @@ struct GitSafetyStoreTests {
                 == PushStore.Destination(remote: "origin", branch: "hotfix", isUpstream: false, setsUpstream: false)
         )
         #expect(
-            destination("hotfix", release, toUpstream: true)
+            destination("hotfix", release, mode: "upstream")
                 == PushStore.Destination(remote: "origin", branch: "release/1.2", isUpstream: true, setsUpstream: false)
         )
         #expect(
-            destination("feature", main, accidental: true, toUpstream: true)
+            destination("feature", main, accidental: true, mode: "upstream")
                 == PushStore.Destination(remote: "origin", branch: "feature", isUpstream: false, setsUpstream: true)
         )
         #expect(
@@ -225,6 +260,18 @@ struct GitSafetyStoreTests {
                 == PushStore.Destination(remote: "backup", branch: "x", isUpstream: false, setsUpstream: true)
         )
         #expect(destination("x", nil, remotes: []) == nil)
+        #expect(
+            destination("hotfix", release, mode: "tracking")
+                == PushStore.Destination(remote: "origin", branch: "release/1.2", isUpstream: true, setsUpstream: false)
+        )
+        for ownName in ["matching", "current", "simple", "Matching"] {
+            #expect(
+                destination("hotfix", release, mode: ownName)
+                    == PushStore.Destination(remote: "origin", branch: "hotfix", isUpstream: false, setsUpstream: false)
+            )
+        }
+        #expect(destination("main", main, mode: "nothing") == nil)
+        #expect(destination("x", nil, mode: "nothing") == nil)
     }
 
     @Test("A forced push after an amend stops at a commit a fetch brought, and Update then pushes")

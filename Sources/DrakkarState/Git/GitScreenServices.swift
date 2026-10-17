@@ -50,6 +50,17 @@ package struct GitFileEntry: Sendable, Hashable, Identifiable {
         )
     }
 
+    /// The counts git gave with a changed file; binary files have none.
+    package init(change: FileChange) {
+        self.init(
+            path: change.path,
+            oldPath: change.oldPath,
+            kind: change.kind,
+            additions: change.additions,
+            deletions: change.deletions
+        )
+    }
+
     /// The tooltip of the file's row: `Deleted · 12 lines` for a deleted file, `nil` for other changes.
     package var deletedHint: String? {
         kind == .deleted ? ReviewNaming.deletedHint(lines: deletions) : nil

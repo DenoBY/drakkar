@@ -798,5 +798,7 @@ struct HarnessGitHub: GitHubClient {
         )
     }
 
-    func pullRequest(forBranch branch: String, in repository: URL) async throws -> PullRequest? { nil }
+    func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws -> PullRequest? {
+        nil
+    }
 }

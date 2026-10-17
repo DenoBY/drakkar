@@ -24,4 +24,7 @@ enum GitOutput {
 
     /// Options after the diff command that `GitParser.numstat(_:)` reads.
     static let numstatArguments = ["--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames"]
+
+    /// Options after the diff command that `GitParser.changedFiles(_:)` reads.
+    static let changedFilesArguments = ["--raw"] + numstatArguments
 }

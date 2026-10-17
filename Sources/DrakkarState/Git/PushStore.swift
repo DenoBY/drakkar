@@ -159,8 +159,15 @@ package final class PushStore {
             let remotes = try await details.remotes(in: root)
             let config = PushConfig(
                 remote: try await details.pushRemote(of: branch, in: root).flatMap { remotes.contains($0) ? $0 : nil },
-                toUpstream: try await details.pushDefault(in: root) == "upstream"
+                mode: PushMode(config: try await details.pushDefault(in: root))
             )
+            guard config.mode != .nothing else {
+                error =
+                    "push.default is nothing: git pushes only what the command names. "
+                    + "Push in a terminal with git push <remote> \(branch)."
+                phase = .ready
+                return
+            }
             let accidental = try await isAccidental(upstream, of: branch, root: root)
             guard
                 let destination = Self.destination(
@@ -210,22 +217,42 @@ package final class PushStore {
         var setsUpstream: Bool
     }
 
+    /// Which remote branch `push.default` sends a branch to.
+    enum PushMode: Hashable {
+        /// The branch of its own name: `simple`, git's default, and `current`; `matching` too, which updates
+        /// every branch the remote has under the same name, this one among them. Push sends only this branch,
+        /// and makes it on the remote when it is not there, as `git push <remote> <branch>` does.
+        case ownName
+        /// The upstream under whatever name it has: `upstream`, and `tracking`, its old name.
+        case upstream
+        /// Nowhere unless the command names it: `nothing`.
+        case nothing
+
+        /// The mode of the `push.default` value; one git does not know counts as its default.
+        init(config value: String?) {
+            switch value?.lowercased() {
+            case "upstream", "tracking": self = .upstream
+            case "nothing": self = .nothing
+            default: self = .ownName
+            }
+        }
+    }
+
     /// What git's config says about pushing a branch.
     struct PushConfig: Hashable {
         /// `branch.<name>.pushRemote`, else `remote.pushDefault`, when it is one of the remotes.
         var remote: String?
-        /// `push.default` is `upstream`.
-        var toUpstream = false
+        var mode = PushMode.ownName
     }
 
     /// Picks where `branch` goes, the way `git push` itself would.
     ///
-    /// A branch goes to the branch of its own name, as `push.default` `simple` and `current` send it; to an
-    /// upstream under another name (`hotfix` → `origin/release/1.2`) only with `push.default=upstream`. A
-    /// push remote of its own (`branch.<name>.pushRemote`, `remote.pushDefault`) takes the branch; when it is
-    /// not the upstream's remote, as in a fork, the upstream stays for pulls and is never rewritten. The
-    /// upstream is recorded only where there is none or it is proven accidental, so a tracking config
-    /// someone chose stays as it is.
+    /// A branch goes to the branch of its own name, as `push.default` `simple`, `current` and `matching` send
+    /// it; to an upstream under another name (`hotfix` → `origin/release/1.2`) only with `push.default=upstream`;
+    /// nowhere with `push.default=nothing`. A push remote of its own (`branch.<name>.pushRemote`,
+    /// `remote.pushDefault`) takes the branch; when it is not the upstream's remote, as in a fork, the upstream
+    /// stays for pulls and is never rewritten. The upstream is recorded only where there is none or it is
+    /// proven accidental, so a tracking config someone chose stays as it is.
     /// - Parameters:
     ///   - branch: The local branch.
     ///   - upstream: Its upstream, `nil` when it has none or the remote branch is gone.
@@ -233,7 +260,7 @@ package final class PushStore {
     ///     branch started from.
     ///   - config: What git's config says about pushing the branch.
     ///   - remotes: The configured remotes.
-    /// - Returns: The destination, `nil` when there is no remote at all.
+    /// - Returns: The destination, `nil` when there is no remote at all or `push.default` is `nothing`.
     static func destination(
         of branch: String,
         upstream: UpstreamRef?,
@@ -241,11 +268,12 @@ package final class PushStore {
         config: PushConfig,
         remotes: [String]
     ) -> Destination? {
+        if config.mode == .nothing { return nil }
         if let pushRemote = config.remote, let upstream, pushRemote != upstream.remote {
             return Destination(remote: pushRemote, branch: branch, isUpstream: false, setsUpstream: false)
         }
         let upstreamRemote = upstream.flatMap { remotes.contains($0.remote) ? $0.remote : nil }
-        if let upstream, let upstreamRemote, !isAccidental, upstream.branch == branch || config.toUpstream {
+        if let upstream, let upstreamRemote, !isAccidental, upstream.branch == branch || config.mode == .upstream {
             return Destination(remote: upstreamRemote, branch: upstream.branch, isUpstream: true, setsUpstream: false)
         }
         guard let remote = config.remote ?? upstreamRemote ?? GitParser.defaultRemote(remotes) else { return nil }
@@ -278,21 +306,12 @@ package final class PushStore {
         return try await project.services.git.refs(in: copy.path).first { $0.fullName == ref }?.target
     }
 
-    /// Counts from the fork point when there is an upstream; a new branch adds up its commits.
+    /// Counts from the fork point when there is an upstream; a new branch from where its unpushed commits start.
     private func outgoingTotals(root: URL) async throws -> [DiffStat] {
         if hasUpstream, let target {
             return try await details.numstat(from: target, to: "HEAD", in: root)
         }
-        var byPath: [String: DiffStat] = [:]
-        for commit in outgoing {
-            for stat in try await project.services.git.numstat(.commit(commit.hash), paths: [], in: root) {
-                var sum = byPath[stat.path] ?? DiffStat(path: stat.path, additions: 0, deletions: 0)
-                sum.additions = stat.additions.map { ($0) + (sum.additions ?? 0) }
-                sum.deletions = stat.deletions.map { ($0) + (sum.deletions ?? 0) }
-                byPath[stat.path] = sum
-            }
-        }
-        return Array(byPath.values)
+        return try await details.unpushedNumstat(of: "HEAD", in: root)
     }
 
     /// Shows the files of an outgoing commit, reading them the first time.
@@ -301,13 +320,8 @@ package final class PushStore {
         guard files[hash] == nil else { return }
         Task {
             do {
-                let diffs = try await project.services.git.diff(
-                    .commit(hash),
-                    paths: [],
-                    contextLines: 0,
-                    in: copy.path
-                )
-                files[hash] = diffs.map(GitFileEntry.init(diff:))
+                let changes = try await project.services.git.changedFiles(.commit(hash), in: copy.path)
+                files[hash] = changes.map(GitFileEntry.init(change:))
             } catch {
                 gitLog.error("Files of an outgoing commit unreadable: \(String(describing: error), privacy: .private)")
                 files[hash] = []
@@ -427,7 +441,9 @@ package final class PushStore {
         let root = copy.path
         let git = project.services.git
         do {
-            try await project.services.fetcher.fetch(root)
+            // By the main checkout, as every other fetch: a workspace shares its refs, and the fetcher joins a
+            // fetch already running for it only under that key.
+            try await project.services.fetcher.fetch(project.project.root)
             incoming = try await git.log(
                 LogQuery(scope: .revisions(["HEAD..\(target ?? "")"]), limit: Self.outgoingLimit),
                 in: root
@@ -443,10 +459,6 @@ package final class PushStore {
         switch error {
         case GitError.pushRejected(.staleLease):
             "The remote branch has commits this branch never took in; nothing was pushed. Update first."
-        case GitError.pushRejected(.remote(let reason)):
-            "The remote refused the push: \(reason)"
-        case GitError.pushRejected(.needsUpdate):
-            "The remote has commits this branch doesn’t have; nothing was pushed."
         default:
             ProjectStore.message(of: error)
         }

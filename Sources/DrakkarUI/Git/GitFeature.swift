@@ -66,8 +66,21 @@ package final class GitFeature {
 
     /// The window that shows `project`, the key one first.
     private func window(for project: ProjectStore) -> NSWindow? {
-        let candidates = [NSApp.keyWindow].compactMap(\.self) + NSApp.windows
-        return candidates.first { ($0.windowController as? ProjectWindowController)?.project === project }
+        candidateWindows.first { ($0.windowController as? ProjectWindowController)?.project === project }
+    }
+
+    /// The window for the notice of `project`: the one that shows it, else one that has it among its projects,
+    /// as after a switch to another project while a push ran.
+    private func noticeWindow(for project: ProjectStore) -> NSWindow? {
+        window(for: project)
+            ?? candidateWindows.first { window in
+                let projects = (window.windowController as? ProjectWindowController)?.model.projects ?? []
+                return projects.contains { $0 === project }
+            }
+    }
+
+    private var candidateWindows: [NSWindow] {
+        [NSApp.keyWindow].compactMap(\.self) + NSApp.windows
     }
 
     /// Shows a dialog unless another Git dialog of the project is open; returns false when one is.
@@ -107,7 +120,7 @@ package final class GitFeature {
 
     /// Shows the outcome of a git action at the bottom right of the project's window.
     func report(_ report: GitActionReport, for project: ProjectStore) {
-        guard let window = window(for: project) else { return }
+        guard let window = noticeWindow(for: project) else { return }
         if let stash = report.keptStash {
             showKeptStash(stash, report: report, for: project, in: window)
             return

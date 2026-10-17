@@ -6,8 +6,42 @@ extension GitParser {
     /// - Parameter output: The text git printed.
     /// - Returns: Line counts per file in git's order; binary files have `nil` counts.
     package static func numstat(_ output: String) -> [DiffStat] {
-        var stats: [DiffStat] = []
+        numstat(fields: nulFields(output)[...])
+    }
+
+    /// Parses `git diff --raw --numstat -z`: the files a diff changes, without its patch.
+    ///
+    /// - Parameter output: The text git printed: one raw record per file, then the line counts.
+    /// - Returns: One change per file in git's order; binary files have `nil` counts.
+    package static func changedFiles(_ output: String) -> [FileChange] {
         var tokens = nulFields(output)[...]
+        var changes: [FileChange] = []
+        records: while let record = tokens.first, record.hasPrefix(":") {
+            tokens.removeFirst()
+            // `:100644 100644 <old> <new> R086`, then the path; a rename or a copy sends both paths.
+            guard let status = record.split(separator: " ").last?.first, let path = tokens.popFirst() else { break }
+            switch status {
+            case "R", "C":
+                guard let new = tokens.popFirst() else { break records }
+                changes.append(FileChange(path: new, oldPath: path, kind: status == "R" ? .renamed : .copied))
+            case "A": changes.append(FileChange(path: path, kind: .added))
+            case "D": changes.append(FileChange(path: path, kind: .deleted))
+            case "U": changes.append(FileChange(path: path, kind: .conflicted))
+            default: changes.append(FileChange(path: path, kind: .modified))
+            }
+        }
+        let counts = Dictionary(numstat(fields: tokens).map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        return changes.map { change in
+            var counted = change
+            counted.additions = counts[change.path]?.additions
+            counted.deletions = counts[change.path]?.deletions
+            return counted
+        }
+    }
+
+    private static func numstat(fields: ArraySlice<String>) -> [DiffStat] {
+        var stats: [DiffStat] = []
+        var tokens = fields
         while let token = tokens.popFirst() {
             let parts = token.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
             guard parts.count == 3 else { continue }

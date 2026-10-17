@@ -153,7 +153,8 @@ package final class CheckoutStore {
                 tags.append(
                     CheckoutTarget(
                         name: ref.name,
-                        revision: ref.name,
+                        // In full: a branch of the same name would win over the short one.
+                        revision: ref.fullName,
                         kind: .tag,
                         subject: subject,
                         date: ref.date,

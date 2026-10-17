@@ -83,7 +83,58 @@ extension CLIGitClient {
                 }
             )
         }
+        // `rebase --abort` goes back to where the rebase started: what a commit made at the stop changed, as
+        // `commit --amend` at an edit stop, is lost too.
+        if !operation.isMerge, let step = try await stepHead(in: repository) {
+            let since = try await changedOnDisk(since: step.commit, in: repository).subtracting(unmerged)
+            // After a step that committed, the work tree held that commit: every difference came later. At a
+            // conflict stop the stop's own files differ from it by the stop itself; their later edits are the
+            // snapshot's.
+            lost.formUnion(step.committed ? since : since.subtracting(own))
+        }
         return lost.sorted()
+    }
+
+    /// Where the rebase's last step left HEAD.
+    private struct StepHead {
+        var commit: String
+        /// True at a stop after the step made its commit, as `edit`: nothing was left to resolve.
+        var committed: Bool
+    }
+
+    /// How far back HEAD's reflog is read for the rebase's last step.
+    private static let stopReflogDepth = 100
+
+    /// Where the rebase's last step left HEAD, when that may differ from HEAD now; `nil` when it cannot, or the
+    /// reflog does not reach that step.
+    private func stepHead(in repository: URL) async throws -> StepHead? {
+        // git writes HEAD to `rebase-merge/amend` at a stop after a commit, and `commit --amend` leaves it as is.
+        let amend = try await statePaths(in: repository)[0] + "/amend"
+        if let commit = FileManager.default.contents(atPath: amend)
+            .flatMap({ String(bytes: $0, encoding: .utf8) })?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !commit.isEmpty
+        {
+            return StepHead(commit: commit, committed: true)
+        }
+        // Exit status 128: HEAD has no reflog.
+        let reflog = try await git(
+            GitParser.headReflogArguments(depth: Self.stopReflogDepth),
+            in: repository,
+            accepting: [0, 128]
+        )
+        guard reflog.succeeded, let commit = GitParser.headBeforeOwnCommits(reflog.stdoutText) else { return nil }
+        return StepHead(commit: commit, committed: false)
+    }
+
+    /// The files that differ on disk from `commit`.
+    ///
+    /// Against the work tree rather than HEAD: a `reset` that only takes a commit apart, its changes left on
+    /// disk, loses nothing that `rebase --abort` would not bring back. Unstaged edits come too; they count
+    /// from HEAD anyway.
+    private func changedOnDisk(since commit: String, in repository: URL) async throws -> Set<String> {
+        let printed = try await git(["diff", "--name-only", "-z", "--no-renames", commit, "--"], in: repository)
+        return Set(GitParser.pathList(printed.stdoutText))
     }
 
     /// Tracked files whose index (`staged`) or work-tree content differs from HEAD.

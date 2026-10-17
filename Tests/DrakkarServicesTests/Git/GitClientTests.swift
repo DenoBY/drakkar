@@ -81,6 +81,27 @@ struct GitClientTests {
         #expect(committed == [DiffStat(path: "a.txt", additions: 1, deletions: 1)])
     }
 
+    @Test("Changed files of a commit match its parsed diff: kinds, renames and counts")
+    func changedFiles() async throws {
+        let repo = try await TempRepository()
+        try repo.write("moved.txt", "one\ntwo\nthree\nfour\n")
+        try repo.write("gone.txt", "gone\n")
+        try repo.write("kept.txt", "kept\n")
+        try await repo.commitAll("init")
+        try await repo.git("mv", "moved.txt", "renamed.txt")
+        try repo.write("renamed.txt", "one\ntwo\nthree\nfour\nfive\n")
+        try await repo.git("rm", "--quiet", "gone.txt")
+        try repo.write("kept.txt", "changed\n")
+        try repo.write("new.txt", "new\n")
+        let commit = try await repo.commitAll("change")
+
+        let changed = try await git.changedFiles(.commit(commit), in: repo.url)
+        let parsed = try await git.diff(.commit(commit), paths: [], contextLines: 0, in: repo.url).map(\.change)
+        #expect(changed == parsed)
+        #expect(changed.map(\.kind) == [.deleted, .modified, .added, .renamed])
+        #expect(changed.last?.oldPath == "moved.txt")
+    }
+
     @Test("The branch since its base counts after criss-cross merges, where --merge-base refuses")
     func numstatAfterCrissCross() async throws {
         let repo = try await TempRepository()
@@ -339,6 +360,27 @@ struct GitClientTests {
         try await git.checkout("main", track: false, in: repo.url)
         try await git.deleteBranch("later", force: false, in: repo.url)
         #expect(try await git.refs(in: repo.url).map(\.name).sorted() == ["main", "topic"])
+    }
+
+    @Test("Checkout never restores a file of the name, and a tag in full beats a branch of its name")
+    func checkoutNames() async throws {
+        let repo = try await TempRepository()
+        try repo.write("notes", "committed\n")
+        try await repo.commitAll("init")
+        try await repo.git("tag", "v1")
+        try await repo.git("branch", "v1")
+        try repo.write("notes", "edited\n")
+        try await repo.commitAll("later")
+        try repo.write("notes", "not committed\n")
+
+        await #expect(throws: GitError.self) { try await git.checkout("notes", track: false, in: repo.url) }
+        #expect(repo.read("notes") == "not committed\n")
+
+        try repo.write("notes", "edited\n")
+        try await git.checkout("refs/tags/v1", track: false, in: repo.url)
+        #expect(try await git.status(in: repo.url).branch == nil)
+        try await git.checkout("v1", track: false, in: repo.url)
+        #expect(try await git.status(in: repo.url).branch == "v1")
     }
 
     @Test("Deleting an unmerged branch needs force")

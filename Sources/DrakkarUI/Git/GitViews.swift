@@ -125,6 +125,19 @@ enum GitFormat {
         return withYear ? day + String(format: ".%02d", (parts.year ?? 0) % 100) : day
     }
 
+    /// The start of the day `11.10.26` (or `11.10.2026`) names; `nil` for text that is no such day, `31.02` too,
+    /// which the calendar would read as early March.
+    static func parseDay(_ text: String, calendar: Calendar = .current) -> Date? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ".", omittingEmptySubsequences: false)
+        let numbers = parts.compactMap { Int($0) }
+        guard parts.count == 3, numbers.count == 3 else { return nil }
+        let (day, month) = (numbers[0], numbers[1])
+        let year = numbers[2] < 100 ? 2000 + numbers[2] : numbers[2]
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
+        let read = calendar.dateComponents([.day, .month, .year], from: date)
+        return read.day == day && read.month == month && read.year == year ? date : nil
+    }
+
     /// `+12 −4` in green and red; `muted` uses body text, as on a selected row.
     static func counts(additions: Int?, deletions: Int?, muted: Bool = false, font: NSFont) -> NSAttributedString {
         let text = NSMutableAttributedString()
