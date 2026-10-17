@@ -8,7 +8,7 @@ import Foundation
 import os
 
 /// Linked workspaces on two real throwaway repositories, `backend` (main) and `frontend` (develop), as
-/// the "Proposal — worktrees" blocks of Main, NewWorkspace, Git, ReviewRollback and Errors draw them.
+/// the worktree blocks of Main, NewWorkspace, Git, ReviewHunkRollback and Errors draw them.
 ///
 /// Run with `DRAKKAR_HARNESS=linked`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// nw (New workspace in backend, Also in frontend, name login-redirect), nwtaken (the branch exists in

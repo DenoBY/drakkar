@@ -688,7 +688,7 @@ private final class ReviewHeader: Surface {
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
         // An agent's copy names the copy it was made from; a child workspace its parent
-        // (`Git.dc.html`, "Proposal — agent workspaces": `by claude in login-redirect`).
+        // (`Git.dc.html`, "Агенты создают воркспейсы": `by claude in login-redirect`).
         let madeFrom =
             target.ownerName != nil
             ? target.parentPath.flatMap(project.workspace(at:)) : project.mergeParent(of: target)
@@ -743,7 +743,8 @@ private final class ReviewHeader: Surface {
     }
 
     /// The chip, `Also in frontend: N files →`, and for the member `claude` does not run in, the primary's
-    /// agent in the dot and the status (`Git.dc.html`, block 2 of "Proposal — worktrees").
+    /// agent in the dot and the status (`Git.dc.html`, block 2 of
+    /// "Review: копии агентов, External и связанные воркспейсы; одно имя ветки для push и PR").
     private func showLink(of target: WorkspaceModel, project: ProjectStore) {
         guard let app = project.app, let link = app.link(of: target), app.state(of: link) == .linked,
             let other = link.others(than: target.path).first

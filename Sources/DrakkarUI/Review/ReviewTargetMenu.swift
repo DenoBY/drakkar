@@ -4,13 +4,13 @@ import DrakkarState
 
 /// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
 /// workspace indented under its parent and marked "by claude", each with its agent status and `+N −M`
-/// (`Git.dc.html`, "Proposal — agent workspaces", block 1), and EXTERNAL last (`Git.dc.html`,
-/// "Proposal: worktrees in Review", block 1).
+/// (`Git.dc.html`, "Агенты создают воркспейсы", block 1), and EXTERNAL last (`Git.dc.html`,
+/// "Review: копии агентов, External и связанные воркспейсы", block 1).
 ///
 /// Agents' copies with work sit under their parent as in the sidebar; clean ones are one line, "N clean
-/// copies not listed" (`Git.dc.html`, "Proposal — agent worktrees in the Review target list").
+/// copies not listed" (`Git.dc.html`, "Копии агентов в списке целей Review").
 ///
-/// ↑↓ move, Return or a click picks, Esc or a click outside closes (`ReviewMode.dc.html`, state 3).
+/// ↑↓ move, Return or a click picks, Esc or a click outside closes.
 final class ReviewTargetMenu: Surface, OverlayMenu {
     private let onPick: (WorkspaceModel) -> Void
     private var rows: [TargetRow] = []
@@ -212,14 +212,6 @@ private final class MenuCaps: FlippedView {
 
     init(_ title: String) {
         label = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-        label.attributedStringValue = NSAttributedString(
-            string: title,
-            attributes: [
-                .font: DesignTokens.Text.labelCaps.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking,
-            ]
-        )
         super.init(frame: .zero)
         addSubview(label)
     }

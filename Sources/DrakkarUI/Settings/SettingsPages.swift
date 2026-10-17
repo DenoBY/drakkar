@@ -135,7 +135,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title)
                     .font(fonts.caps)
-                    .tracking(DesignTokens.Text.labelCaps.size * DesignTokens.Text.labelCaps.tracking)
+                    .tracking(DesignTokens.Text.labelCaps.kern)
                     .foregroundStyle(Theme.Color.textMuted.color)
             }
             content

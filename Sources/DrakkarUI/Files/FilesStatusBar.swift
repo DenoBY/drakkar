@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The status bar in Files mode: the Git log toggle, the copy, the file with its changes and save
-/// state, then the caret, language, format and the language server on the right.
+/// The status bar in Files mode: the copy, the file with its changes and save state, then the caret,
+/// language, format and the language server on the right.
 ///
 /// In a narrow window the items give way in the order of ``StatusBarFit``.
 package final class FilesStatusBar: Surface {

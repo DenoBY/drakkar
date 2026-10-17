@@ -224,6 +224,8 @@ package final class TextLabel: NSTextField {
         color: RGBA = Theme.Color.textBody
     ) {
         self.init(text, font: style.nsFont, color: color)
+        kern = style.kern
+        applyKern()
     }
 
     /// Creates a single-line label in a font that has no token style of its own.
@@ -250,12 +252,53 @@ package final class TextLabel: NSTextField {
 
     /// Text colour as a token.
     package var color: RGBA {
-        didSet { textColor = color.nsColor }
+        didSet {
+            textColor = color.nsColor
+            applyKern()
+        }
+    }
+
+    /// The letter spacing of the token style; a field's font and colour alone carry none.
+    private var kern: CGFloat = 0
+    /// False while the text is one a caller set as attributed: its attributes stay as given.
+    private var hasPlainText = true
+
+    override package var stringValue: String {
+        get { super.stringValue }
+        set {
+            super.stringValue = newValue
+            hasPlainText = true
+            applyKern()
+        }
+    }
+
+    override package var attributedStringValue: NSAttributedString {
+        get { super.attributedStringValue }
+        set {
+            super.attributedStringValue = newValue
+            hasPlainText = false
+        }
     }
 
     /// Switches to a token text style.
     package func use(_ style: TextStyle) {
+        let wasSpaced = kern != 0
         font = style.nsFont
+        kern = style.kern
+        if wasSpaced, kern == 0, hasPlainText {
+            // Plain text again: the spaced copy carries the old font and `.kern` until replaced.
+            super.stringValue = super.stringValue
+        }
+        applyKern()
+    }
+
+    /// Spells the plain text out again with the style's letter spacing.
+    private func applyKern() {
+        guard kern != 0, hasPlainText, let font else { return }
+        super.attributedStringValue = NSAttributedString(
+            string: super.stringValue,
+            attributes: [.font: font, .foregroundColor: color.nsColor, .kern: kern]
+        )
     }
 
     /// Wraps onto several lines within the label's width.

@@ -24,8 +24,6 @@ enum GitMetrics {
     static let dashInset: CGFloat = 0.27
     /// Small icons of chips and links.
     static let smallIcon: CGFloat = 12
-    /// Letter spacing of caps labels, in em.
-    static let capsTracking: CGFloat = 0.1
     /// "Updated main · your changes stay in stash …": `width: 400px` on `BranchActions.dc.html` (block D4).
     static let stashNoticeWidth: CGFloat = 400
     /// That notice stays until it is closed; a day stands in for that.
@@ -174,7 +172,7 @@ enum GitFormat {
         return NSAttributedString(
             string: text,
             attributes: [
-                .font: style.nsFont, .foregroundColor: color.nsColor, .kern: style.size * GitMetrics.capsTracking,
+                .font: style.nsFont, .foregroundColor: color.nsColor, .kern: style.kern,
             ]
         )
     }

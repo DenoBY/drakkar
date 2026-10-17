@@ -255,8 +255,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
             )
             return (holder, Dims.dividerMargin * 2 + 1)
         case .label(let text):
-            let label = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-            label.attributedStringValue = GitFormat.caps(text)
+            let label = TextLabel(text, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
             let holder = FlippedView()
             holder.addSubview(label)
             holder.place(label, x: DesignTokens.Space.s8, height: Dims.labelRow, width: width)

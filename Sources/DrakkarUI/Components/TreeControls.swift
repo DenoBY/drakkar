@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the tree header buttons, from `TreeControls.dc.html`: 16-point icons on 24-point squares, 2 apart.
+/// Sizes of the tree header buttons, from the trees of `Editor.dc.html` and `ReviewNavigation.dc.html`:
+/// 16-point icons on 24-point squares, 2 apart.
 enum TreeControlsMetrics {
     static let button: CGFloat = 24
     static let icon: CGFloat = 16

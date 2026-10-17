@@ -59,14 +59,6 @@ package final class ReviewFileList: Surface {
         controls.onExpandAll = { [weak tree] in tree?.expandAll() }
         controls.onCollapseAll = { [weak tree] in tree?.collapseAll() }
         tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
-        header.attributedStringValue = NSAttributedString(
-            string: "CHANGED FILES",
-            attributes: [
-                .font: DesignTokens.Text.labelCaps.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: DesignTokens.Text.labelCaps.tracking * DesignTokens.Text.labelCaps.size,
-            ]
-        )
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true

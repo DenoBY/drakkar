@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The right-click menus of CHANGED FILES, as on `ReviewRollback.dc.html`: a file, a folder (its changed
-/// files, counted), the UNVERSIONED group (`UnversionedGroup.dc.html`) and the header.
+/// files, counted), the UNVERSIONED group and the header.
 @MainActor
 enum ReviewTreeMenu {
     /// What the menu leads to outside the review store.

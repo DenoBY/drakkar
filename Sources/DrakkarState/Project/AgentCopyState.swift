@@ -42,7 +42,8 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     }
 }
 
-/// The state of an agent's copy in the sidebar row `⑂ N agent worktrees` (board Main, "Proposal — worktrees").
+/// The state of an agent's copy in the sidebar row `⑂ N agent worktrees` (board Main, block
+/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы").
 nonisolated package enum AgentCopyState: Sendable, Hashable {
     /// A process works inside, a Drakkar tab is open there, or Claude holds a live lock on it.
     case working

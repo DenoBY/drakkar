@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of Workspace settings, from the "Proposal — worktrees" block of `Settings.dc.html`: a
+/// Sizes of Workspace settings, from `Settings.dc.html`, block 2 of
+/// "Workspaces & Git: Location, типы веток; Workspace settings проекта": a
 /// 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with `gap: 14px`, source chip 20 tall,
 /// Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall.
 enum WorkspaceSettingsMetrics {

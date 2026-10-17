@@ -6,8 +6,8 @@ import DrakkarState
 
 /// Rollback Changes: the tracked changes of the reviewed copy as a tree with check boxes.
 ///
-/// Your branch goes back to its last commit; a workspace goes back to how the files are in main.
-/// Cannot be undone.
+/// The checked files go back to the copy's last commit, whatever the review compares with: only
+/// uncommitted changes are discarded. Cannot be undone.
 @MainActor
 final class RollbackDialog {
     let view: DialogView

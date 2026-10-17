@@ -6,7 +6,7 @@ import DrakkarState
 /// banner, the find bar while finding, and the editor; or "No file open".
 ///
 /// No bar stands over the code: the path, the changes and the save state live in the status bar
-/// (EditorChrome board).
+/// (`Editor.dc.html`, `EditorStates.dc.html`).
 final class FilesWorkArea: FlippedView {
     /// Pause in typing in the file before the open find bar searches it again: each search reads
     /// the whole text.

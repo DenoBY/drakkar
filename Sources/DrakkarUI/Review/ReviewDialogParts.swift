@@ -167,16 +167,7 @@ final class InlineRow: FlippedView {
 enum DialogParts {
     /// A caps label: `REMOVED`, `LOST WITH IT`.
     static func caps(_ text: String) -> TextLabel {
-        let style = DesignTokens.Text.labelCaps
-        let label = TextLabel(text, style: style, color: Theme.Color.textMuted)
-        label.attributedStringValue = NSAttributedString(
-            string: text,
-            attributes: [
-                .font: style.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: style.tracking * style.size,
-            ]
-        )
-        return label
+        TextLabel(text, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     }
 
     /// Wrapped 12-point text, muted unless coloured.

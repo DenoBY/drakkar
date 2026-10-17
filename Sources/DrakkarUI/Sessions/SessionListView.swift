@@ -412,7 +412,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             attributes: [
                 .font: DesignTokens.Text.labelCaps.nsFont,
                 .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: Dims.headingKern,
+                .kern: DesignTokens.Text.labelCaps.kern,
             ]
         )
         let size = text.size()

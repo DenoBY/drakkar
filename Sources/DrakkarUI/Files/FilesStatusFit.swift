@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The save state in the Files status bar (EditorChrome board, section 2).
+/// The save state in the Files status bar (`EditorStates.dc.html`).
 enum SaveIndicator: Equatable {
     case saved
     case notSaved
@@ -100,7 +100,7 @@ struct StatusBarWidths {
     var serverDot: CGFloat
 }
 
-/// What the Files status bar shows at its width (EditorChrome board, section 3).
+/// What the Files status bar shows at its width; no board draws the order, it is kept here.
 ///
 /// Items give way one step at a time until the row fits: the format hides; the path is cut in
 /// the middle down to the file name; the language server keeps its dot; Saved and Not saved

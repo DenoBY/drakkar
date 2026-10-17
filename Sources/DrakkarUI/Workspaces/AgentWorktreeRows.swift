@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the worktree rows, from the "Proposal — worktrees" block of `Main.dc.html`.
+/// Sizes of the worktree rows, from `Main.dc.html`, block
+/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы".
 enum WorktreeRowMetrics {
     /// `⑂ N agent worktrees`: `padding-left: 30px`, the chevron hangs 14 to the left of it.
     static let groupIndent: CGFloat = 30

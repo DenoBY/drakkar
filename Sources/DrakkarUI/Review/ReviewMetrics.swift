@@ -1,8 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`
-/// and `.claude/boards/ReviewMode.dc.html`.
+/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`,
+/// `ReviewNavigation.dc.html` and `ReviewRollback.dc.html`.
 enum ReviewMetrics {
     // MARK: - Header
 
@@ -28,7 +28,7 @@ enum ReviewMetrics {
     // MARK: - Files
 
     /// CHANGED FILES in the sidebar: `margin: 0 -4px; padding: 8px` inside the sidebar's 12 puts the
-    /// rows 4 inside the sidebar's content (`ReviewMode.dc.html`).
+    /// rows 4 inside the sidebar's content (`ReviewNavigation.dc.html`).
     static let filesPadding: CGFloat = 4
     static let filesTop: CGFloat = 8
     static let fileRowHeight: CGFloat = 26
@@ -41,7 +41,7 @@ enum ReviewMetrics {
     /// A line icon such as the Rollback dialog's file outline; tree rows use the 16-point `FileIcon.slot`.
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
-    /// The count right after CHANGED FILES, `margin-left: 8px` (`TreeControls.dc.html`).
+    /// The count right after CHANGED FILES, `margin-left: 8px` (`ReviewRollback.dc.html`).
     static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26
@@ -66,7 +66,7 @@ enum ReviewMetrics {
     static let targetRowGap: CGFloat = 10
     static let targetNoteLine: CGFloat = 16
     /// A child workspace sits one step in, `padding-left: 28px` against 8, with "by claude" 8 before the
-    /// counts (`Git.dc.html`, "Proposal — agent workspaces", block 1).
+    /// counts (`Git.dc.html`, "Агенты создают воркспейсы", block 1).
     static let targetChildIndent: CGFloat = 20
     /// An agent's copy: one line, ⑂ 12 then 8 to its name; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = 36
@@ -193,7 +193,12 @@ enum ReviewMetrics {
     /// The tree menus: `width: 240px`.
     static let treeMenuWidth: CGFloat = 240
 
-    // MARK: - Worktrees (blocks "Proposal — worktrees" of `ReviewRollback.dc.html` and `Git.dc.html`)
+    // MARK: - Worktrees
+
+    // Delete from `ReviewHunkRollback.dc.html`, block
+    // "Delete: копии внутри, занятое, работа, которая пропадёт, ветка, teardown, связанные";
+    // Create PR and Push branch from `Git.dc.html`, block 3 of
+    // "Review: копии агентов, External и связанные воркспейсы; одно имя ветки для push и PR".
 
     /// The busy banner of Delete: `padding: 10px 12px`, `#FFC66D14` fill, `#FFC66D55` border, radius 8.
     static let bannerInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)

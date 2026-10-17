@@ -111,8 +111,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         rows = []
         let needle = store.query.trimmingCharacters(in: .whitespaces)
         for group in store.groups {
-            let label = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-            label.attributedStringValue = GitFormat.caps(group.title)
+            let label = TextLabel(group.title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
             rows.append(label)
             for target in group.targets {
                 let row = TargetRow(
