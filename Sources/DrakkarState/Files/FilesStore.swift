@@ -65,7 +65,11 @@ package final class FilesStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let filesServices: FilesServices
-    @ObservationIgnored var watchTask: Task<Void, Never>?
+    /// Streams of changes on disk, by the folder they watch.
+    @ObservationIgnored var watchTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var isWatching = false
+    /// Bumped by each ``start()``: an observation of the copies from an earlier one stops.
+    @ObservationIgnored var watchGeneration = 0
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
     /// Folders per copy changed on disk since the last refresh.
     @ObservationIgnored var changedFolders: [URL: FolderChange] = [:]
@@ -95,7 +99,7 @@ package final class FilesStore {
     }
 
     isolated deinit {
-        watchTask?.cancel()
+        watchTasks.values.forEach { $0.cancel() }
         languageEventsTask?.cancel()
         refreshTasks.values.forEach { $0.cancel() }
         ignoredFilesTask?.cancel()
@@ -153,15 +157,47 @@ package final class FilesStore {
     package func start() {
         if let project, project.workspace(at: copyPath) == nil { copyPath = project.main.path }
         if listings[copyPath]?.isLoaded != true { Task { await refresh(copyPath) } }
-        guard watchTask == nil, let project else { return }
-        // Workspaces live inside the project folder, so one stream covers every copy.
-        let changes = services.fileWatcher.changes(under: project.project.root, latency: .milliseconds(200))
-        watchTask = Task { [weak self] in
-            for await events in changes {
-                guard let self else { return }
-                self.handle(events)
+        guard !isWatching else { return }
+        isWatching = true
+        watchGeneration += 1
+        followCopies(generation: watchGeneration)
+    }
+
+    /// Follows the disk under the project folder and under each copy outside it, again whenever the
+    /// copies change: workspaces live in `~/.drakkar/worktrees` by default, which the project folder's
+    /// stream does not see.
+    private func followCopies(generation: Int) {
+        guard isWatching, generation == watchGeneration, let project else { return }
+        let roots = withObservationTracking {
+            [project.project.root] + copies.filter { $0.availability == .present }.map(\.path)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followCopies(generation: generation) }
+        }
+        let rootKey = Self.watchKey(project.project.root)
+        var wanted: [String: URL] = [:]
+        // The project folder's stream already sees the copies inside it.
+        for root in roots where !Self.watchKey(root).hasPrefix(rootKey + "/") {
+            wanted[Self.watchKey(root)] = root
+        }
+        for (key, task) in watchTasks where wanted[key] == nil {
+            task.cancel()
+            watchTasks[key] = nil
+        }
+        for (key, root) in wanted where watchTasks[key] == nil {
+            let changes = services.fileWatcher.changes(under: root, latency: .milliseconds(200))
+            watchTasks[key] = Task { [weak self] in
+                for await events in changes {
+                    guard let self else { return }
+                    self.handle(events)
+                }
             }
         }
+    }
+
+    /// A folder's path for telling streams apart, without touching the disk.
+    private static func watchKey(_ folder: URL) -> String {
+        let path = folder.standardizedFileURL.path(percentEncoded: false)
+        return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
     }
 
     private func handle(_ events: [FileEvent]) {
@@ -359,6 +395,8 @@ package final class FilesStore {
     package func activate(_ document: EditorDocument) {
         if copyPath != document.copy { showCopy(document.copy) }
         activeID = document.id
+        // Showing the tab is use of its server, and brings back one the pool stopped or that failed.
+        Task { _ = await liveServer(of: document, restartingFailed: true) }
     }
 
     /// Closes a tab (⌘W) once its edits are on disk.
@@ -415,8 +453,9 @@ package final class FilesStore {
     /// Stops following the disk and the language servers, as the project closes or the app
     /// quits; saving is the caller's, so a "Don't save" answer is kept.
     package func shutdown() async {
-        watchTask?.cancel()
-        watchTask = nil
+        isWatching = false
+        watchTasks.values.forEach { $0.cancel() }
+        watchTasks = [:]
         refreshTasks.values.forEach { $0.cancel() }
         await stopLanguageServers()
     }

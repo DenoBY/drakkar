@@ -550,13 +550,15 @@ struct Harness {
     ///   - flowStore: The flows; none by default.
     ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
     ///   - flowCommands: Runs the commands of flow checks.
+    ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner()
+        flowCommands: any ProcessRunner = SystemProcessRunner(),
+        fileWatcher: any FileWatcher = FakeWatcher()
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -574,7 +576,7 @@ struct Harness {
                 settings: settings,
                 appState: appState,
                 notifier: notifier,
-                fileWatcher: FakeWatcher(),
+                fileWatcher: fileWatcher,
                 files: files,
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],

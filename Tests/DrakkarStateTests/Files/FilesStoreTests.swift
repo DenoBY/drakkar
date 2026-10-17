@@ -149,6 +149,7 @@ struct NoLanguageServers: LanguageServerProvider {
         throw LSPError.noServer("none")
     }
     func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
 }
 

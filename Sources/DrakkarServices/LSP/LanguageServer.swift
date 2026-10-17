@@ -266,6 +266,7 @@ package actor LanguageServer: LanguageServerSession {
     package func stop() async {
         guard !stopped else { return }
         stopped = true
+        report(.stopped(key))
         for task in tasks { task.cancel() }
         tasks.removeAll()
         if let connection {

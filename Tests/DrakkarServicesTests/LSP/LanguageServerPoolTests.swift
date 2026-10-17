@@ -253,6 +253,35 @@ struct LanguageServerLifecycleTests {
         await pool.stopAll()
     }
 
+    @Test("A fifth server stops the one used least recently and says so; a request counts as use")
+    func eviction() async throws {
+        let projects = (0...LanguageServerPool.maximumServers).map { "p\($0)" }
+        var extra: [String: String] = [:]
+        for project in projects {
+            extra["\(project)/fake.project"] = ""
+            extra["\(project)/main.fake"] = ""
+        }
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], extraFiles: extra)
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        var sessions: [any LanguageServerSession] = []
+        for project in projects.dropLast() {
+            sessions.append(try await pool.session(forFile: "\(sandbox.root)/\(project)/main.fake", firstLine: ""))
+        }
+        // The first server is the oldest, yet a request makes the second the least recently used.
+        await pool.markUsed(sessions[0].key)
+        let last = try #require(projects.last)
+        _ = try await pool.session(forFile: "\(sandbox.root)/\(last)/main.fake", firstLine: "")
+        let stopped = try await waitFor(events) { event in
+            if case .stopped(let key) = event { key } else { nil }
+        }
+        #expect(stopped == sessions[1].key)
+        #expect(await sessions[0].isAlive())
+        #expect(await !sessions[1].isAlive())
+        await pool.stopAll()
+    }
+
     @Test("Stopping a server that no longer reads its input returns promptly")
     func stopWedgedServer() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_STOP_READING": "1"])
