@@ -833,13 +833,9 @@ extension ReviewStore {
             let isPushed = facts.status.upstream != nil
             let proposal = isPushed ? nil : proposedBranchName(for: workspace)
             let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
-            let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
-            let owned = Set(project.agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
-            // Workspace branches no longer carry a prefix: the ones checked out in workspaces are left out too.
-            let workspaceBranches = Set(project.workspaces.compactMap(\.branch))
-            let refs = await project.branchRefs().filter { ref in
-                !Self.isAgentBranch(ref, owned: owned) && !(ref.kind == .local && workspaceBranches.contains(ref.name))
-            }
+            let refs = await project.branchRefs()
+            let busy = checkedOutBranches(in: project)
+            let free = Self.freeRefs(refs, workspaceBranches: busy.workspaces, agentBranches: busy.agentCopies)
             let repository = await originName()
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
@@ -856,7 +852,7 @@ extension ReviewStore {
                         isPushed: isPushed,
                         title: title,
                         body: ReviewNaming.pullRequestBody(commits: facts.commits),
-                        bases: Self.bases(refs, prefix: prefix, main: base, excluding: remote),
+                        bases: Self.bases(free, main: base, excluding: remote),
                         defaultBase: base,
                         repository: repository,
                         proposal: proposal
@@ -869,13 +865,13 @@ extension ReviewStore {
         }
     }
 
-    /// Branches a pull request can go into: local and origin branches, without workspace branches.
-    static func bases(_ refs: [BranchRef], prefix: String, main: String, excluding remote: String) -> [BaseBranch] {
-        let local = refs.filter { $0.kind == .local && !$0.name.hasPrefix(prefix) }
+    /// Branches a pull request can go into: `main` first, other local branches, then origin's without
+    /// `remote`; busy ones are already left out of `refs` by ``freeRefs(_:workspaceBranches:agentBranches:)``.
+    static func bases(_ refs: [BranchRef], main: String, excluding remote: String) -> [BaseBranch] {
+        let local = refs.filter { $0.kind == .local }
         let remotes = refs.filter { ref in
             guard ref.kind == .remote, !ref.name.hasSuffix("/HEAD") else { return false }
-            let name = ReviewNaming.remoteBranch(fromUpstream: ref.name)
-            return !name.hasPrefix(prefix) && name != remote
+            return ReviewNaming.remoteBranch(fromUpstream: ref.name) != remote
         }
         let mainFirst = local.filter { $0.name == main } + local.filter { $0.name != main }
         return mainFirst.map { BaseBranch(name: $0.name, isRemote: false, isDefault: $0.name == main) }

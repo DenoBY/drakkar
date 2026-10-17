@@ -69,32 +69,63 @@ extension ReviewStore {
     }
 
     /// The branches the base list offers below the found base: local ones, then origin's, without
-    /// workspace branches, the target's own branch and the found base.
+    /// busy branches (``freeRefs(_:workspaceBranches:agentBranches:)``), the target's own branch and
+    /// the found base.
     package func baseChoices() async -> [BaseBranch] {
         guard let project, let target else { return [] }
         let refs = await project.branchRefs()
-        let prefix = project.app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
-        let owned = Set(project.agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
+        let busy = checkedOutBranches(in: project)
         return Self.baseChoices(
             refs,
-            prefix: prefix,
             branch: target.branch,
             found: foundBase?.name,
-            agentBranches: owned
+            workspaceBranches: busy.workspaces,
+            agentBranches: busy.agentCopies
         )
     }
 
     static func baseChoices(
         _ refs: [BranchRef],
-        prefix: String,
         branch: String?,
         found: String?,
+        workspaceBranches: Set<String> = [],
         agentBranches: Set<String> = []
     ) -> [BaseBranch] {
-        let shown = refs.filter { !isAgentBranch($0, owned: agentBranches) }
-        return bases(shown, prefix: prefix, main: "", excluding: "").filter { $0.name != found && $0.name != branch }
+        let free = freeRefs(refs, workspaceBranches: workspaceBranches, agentBranches: agentBranches)
+        return bases(free, main: "", excluding: "").filter { $0.name != found && $0.name != branch }
+    }
+
+    /// Branches checked out in the project's workspaces and in agents' copies.
+    func checkedOutBranches(in project: ProjectStore) -> (workspaces: Set<String>, agentCopies: Set<String>) {
+        (
+            Set(project.workspaces.compactMap(\.branch)),
+            Set(project.agentWorktrees.values.flatMap(\.self).compactMap(\.branch))
+        )
+    }
+
+    /// The refs a base list may offer: all but the branches checked out in a workspace or an agent's
+    /// copy, the upstreams of the workspace ones, and agents' branches.
+    ///
+    /// Busy branches are told by fact, not by a name prefix: a user's own `worktree-ssh-keys`, or an
+    /// `origin/worktree-…` no workspace tracks, stays in the list.
+    static func freeRefs(
+        _ refs: [BranchRef],
+        workspaceBranches: Set<String>,
+        agentBranches: Set<String>
+    ) -> [BranchRef] {
+        let upstreams = Set(
+            refs.filter { $0.kind == .local && workspaceBranches.contains($0.name) }.compactMap(\.upstream)
+        )
+        return refs.filter { ref in
+            if isAgentBranch(ref, owned: agentBranches) { return false }
+            switch ref.kind {
+            case .local: return !workspaceBranches.contains(ref.name)
+            case .remote: return !upstreams.contains(ref.name)
+            case .head, .tag: return true
+            }
+        }
     }
 
     /// True for a branch an agent made: one with an agent's branch prefix, or one checked out in an

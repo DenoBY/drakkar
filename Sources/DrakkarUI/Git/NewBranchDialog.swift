@@ -114,7 +114,6 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         message.stringValue = store.check.message
         switch store.check.tone {
         case .fine: message.color = Theme.Color.textMuted
-        case .warning: message.color = Theme.Color.statusWaiting
         case .error: message.color = Theme.Color.statusError
         }
         field.isInvalid = store.check.tone == .error

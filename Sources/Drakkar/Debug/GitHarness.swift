@@ -12,7 +12,7 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
-/// firstcommit, firstcommit-run, push, push-run, push-update, update, update-run, branch, branch-warn,
+/// firstcommit, firstcommit-run, push, push-run, push-update, update, update-run, branch, branch-named,
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-dates, log-paths (each filter's
 /// popover open), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
@@ -110,7 +110,7 @@ final class GitHarness {
             await feature.showUpdate(project)
         case "branch":
             let branch = await feature.showNewBranch(project)
-            branch?.name = state == "branch-warn" ? "worktree-ssh-keys" : ""
+            branch?.name = state == "branch-named" ? "worktree-ssh-keys" : ""
         case "checkout":
             let checkout = await feature.showCheckout(project)
             await settle()

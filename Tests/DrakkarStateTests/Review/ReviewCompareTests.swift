@@ -137,14 +137,32 @@ struct ReviewCompareTests {
             local("codex/fix"), local("copilot/x"),
             BranchRef(name: "origin/codex/y", fullName: "refs/remotes/origin/codex/y", kind: .remote, target: "2"),
         ]
-        let choices = ReviewStore.baseChoices(
-            refs,
-            prefix: "drakkar/",
-            branch: nil,
-            found: nil,
-            agentBranches: ["worktree-named"]
-        )
+        let choices = ReviewStore.baseChoices(refs, branch: nil, found: nil, agentBranches: ["worktree-named"])
         #expect(choices.map(\.name) == ["develop", "worktree-mine"])
+    }
+
+    @Test("Base lists hide branches checked out in a workspace and their upstreams, not worktree- names")
+    func busyBranchesByFact() {
+        func local(_ name: String, upstream: String? = nil) -> BranchRef {
+            BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "1", upstream: upstream)
+        }
+        func remote(_ name: String) -> BranchRef {
+            BranchRef(name: name, fullName: "refs/remotes/\(name)", kind: .remote, target: "2")
+        }
+        let refs = [
+            local("main", upstream: "origin/main"), local("worktree-ssh-keys"),
+            local("feature/login", upstream: "origin/feature/login"), local("ws-3"),
+            remote("origin/HEAD"), remote("origin/main"), remote("origin/feature/login"),
+            remote("origin/worktree-old"), remote("origin/ws-3"),
+        ]
+        let workspaces: Set<String> = ["feature/login", "ws-3"]
+        let choices = ReviewStore.baseChoices(refs, branch: "main", found: "origin/main", workspaceBranches: workspaces)
+        // ws-3 has no upstream, so a same-named origin branch is nobody's and stays.
+        #expect(choices.map(\.name) == ["worktree-ssh-keys", "origin/worktree-old", "origin/ws-3"])
+        let free = ReviewStore.freeRefs(refs, workspaceBranches: workspaces, agentBranches: [])
+        let pullRequest = ReviewStore.bases(free, main: "main", excluding: "worktree-old")
+        #expect(pullRequest.map(\.name) == ["main", "worktree-ssh-keys", "origin/main", "origin/ws-3"])
+        #expect(pullRequest.map(\.isDefault) == [true, false, false, false])
     }
 
     // MARK: - The review

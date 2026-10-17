@@ -133,18 +133,18 @@ struct NewBranchTests {
         arguments: ["fix reattach", "a..b", "-x", "x/", "x.lock", "a/.b", "a~1", "x@{1}", "@", "a//b", "end."]
     )
     func invalid(name: String) {
-        #expect(BranchNameCheck.check(name, existing: [], workspacePrefix: "worktree-").tone == .error)
+        #expect(BranchNameCheck.check(name, existing: []).tone == .error)
     }
 
-    @Test("Existing names are refused, workspace names warned about, plain names fine")
+    @Test("Existing names are refused; any other valid name, worktree-* too, is a plain branch")
     func tones() {
         let existing: Set<String> = ["ghostty-pin"]
-        #expect(BranchNameCheck.check("ghostty-pin", existing: existing, workspacePrefix: "worktree-").tone == .error)
-        #expect(
-            BranchNameCheck.check("worktree-ssh", existing: existing, workspacePrefix: "worktree-").tone == .warning
-        )
-        #expect(BranchNameCheck.check("feature/daemon", existing: existing, workspacePrefix: "worktree-").tone == .fine)
-        #expect(BranchNameCheck.check("", existing: existing, workspacePrefix: "worktree-").tone == .fine)
+        #expect(BranchNameCheck.check("ghostty-pin", existing: existing).tone == .error)
+        for name in ["worktree-ssh-keys", "feature/daemon", ""] {
+            let check = BranchNameCheck.check(name, existing: existing)
+            #expect(check.tone == .fine, "\(name)")
+            #expect(check.message == BranchNameCheck.plainBranch, "\(name)")
+        }
     }
 
     @Test("Bases: current branch, its upstream, other locals, remotes, tags")

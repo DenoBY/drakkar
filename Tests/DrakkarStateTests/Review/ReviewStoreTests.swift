@@ -359,15 +359,27 @@ struct ReviewStoreTests {
         )
     }
 
-    @Test("Create PR offers local and origin branches without workspace branches, pushes, then opens it")
+    @Test("Create PR offers branches but workspace ones and their upstreams, pushes, then opens it")
     func pullRequest() async throws {
         var repository = ReviewRepository()
         repository.refs = [
             BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "1"),
             BranchRef(name: "dev", fullName: "refs/heads/dev", kind: .local, target: "2"),
-            BranchRef(name: "worktree-fix", fullName: "refs/heads/worktree-fix", kind: .local, target: "3"),
+            BranchRef(
+                name: "worktree-fix",
+                fullName: "refs/heads/worktree-fix",
+                kind: .local,
+                target: "3",
+                upstream: "origin/worktree-fix"
+            ),
             BranchRef(name: "origin/HEAD", fullName: "refs/remotes/origin/HEAD", kind: .remote, target: "1"),
             BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "1"),
+            BranchRef(
+                name: "origin/worktree-fix",
+                fullName: "refs/remotes/origin/worktree-fix",
+                kind: .remote,
+                target: "3"
+            ),
             BranchRef(
                 name: "origin/worktree-x",
                 fullName: "refs/remotes/origin/worktree-x",
@@ -384,7 +396,7 @@ struct ReviewStoreTests {
             Issue.record("expected the pull request dialog")
             return
         }
-        #expect(facts.bases.map(\.name) == ["main", "dev", "origin/main"])
+        #expect(facts.bases.map(\.name) == ["main", "dev", "origin/main", "origin/worktree-x"])
         #expect(facts.bases.first?.isDefault == true)
         #expect(facts.repository == "github.com/o/r")
         #expect(review.github == .ready)
