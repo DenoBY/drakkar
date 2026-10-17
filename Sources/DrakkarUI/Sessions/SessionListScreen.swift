@@ -174,8 +174,7 @@ private final class EmptyResult: NSView {
             icon.lineWidth = Icon.star.strokeWidth
             title.stringValue = "No favourite sessions yet"
             hint.attributedStringValue = Self.wrapped(
-                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu.",
-                lineHeight: SessionListMetrics.emptyHintLine
+                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu."
             )
             clear.title = "Show all sessions"
             clear.isHidden = false
@@ -196,8 +195,7 @@ private final class EmptyResult: NSView {
             icon.lineWidth = Icon.sessions.strokeWidth
             title.stringValue = "No sessions yet"
             hint.attributedStringValue = Self.wrapped(
-                "Sessions of claude in this project show up here.",
-                lineHeight: SessionListMetrics.emptyHintLine
+                "Sessions of claude in this project show up here."
             )
             clear.isHidden = true
             needsLayout = true
@@ -208,19 +206,18 @@ private final class EmptyResult: NSView {
         title.stringValue = "No sessions match " + parts.joined(separator: ", ")
         let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
         hint.attributedStringValue = Self.wrapped(
-            "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden"),
-            lineHeight: SessionListMetrics.emptyHintHeight
+            "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden")
         )
         clear.title = "Clear filters"
         clear.isHidden = !filter.narrows
         needsLayout = true
     }
 
-    private static func wrapped(_ text: String, lineHeight: CGFloat) -> NSAttributedString {
+    private static func wrapped(_ text: String) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
-        style.minimumLineHeight = lineHeight
-        style.maximumLineHeight = lineHeight
+        style.minimumLineHeight = SessionListMetrics.emptyHintLine
+        style.maximumLineHeight = SessionListMetrics.emptyHintLine
         return NSAttributedString(
             string: text,
             attributes: [
