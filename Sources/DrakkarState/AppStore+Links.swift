@@ -84,6 +84,21 @@ extension AppStore {
         }
     }
 
+    /// Links the members of `link` again after ``unlink(_:)``: its record comes back and their markers
+    /// take its id again.
+    func relink(_ link: WorkspaceLink) async {
+        if !links.contains(where: { $0.id == link.id }) { addLink(link) }
+        for member in link.members {
+            let key = PathKey.normalized(member.worktree)
+            project(at: member.projectRoot)?.copies.first { PathKey.normalized($0.path) == key }?.linkID = link.id
+            do {
+                try await services.worktrees.setLinkID(link.id, of: member.worktree)
+            } catch {
+                Self.linkLog.error("Restoring a link id failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
     /// Keeps a new linked workspace, for this and later launches.
     func addLink(_ link: WorkspaceLink) {
         links.append(link)

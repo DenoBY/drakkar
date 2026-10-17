@@ -216,6 +216,8 @@ extension ProjectStore {
 
     /// Claims the halves of a merged child that passed every check, closes their tabs and moves them
     /// to the trash under one batch.
+    ///
+    /// A linked child is unlinked first, as Delete both does, and linked again when none of it went.
     private func trash(
         _ child: WorkspaceModel,
         plans: [(MergedHalf, [RemovalStep])],
@@ -246,13 +248,15 @@ extension ProjectStore {
             await app.unlink(link.id)
             // Re-check after await: a tab may have opened in the child, or an agent started there.
             guard halves.allSatisfy(\.stayedClosed) else {
+                await app.relink(link)
                 notice = notRemoved
                 return
             }
         }
         // One batch for every half: one Undo brings the whole child back.
         let batch = UUID()
-        var removed = true
+        var gone = 0
+        var stayed: String?
         for (half, steps) in plans {
             let store = half.store
             let result = await store.services.worktrees.remove(
@@ -262,16 +266,59 @@ extension ProjectStore {
                 trash: TrashRequest(root: store.worktreeLayout?.root, batch: batch, mergedInto: half.target.branch)
             )
             app.trash.keep(result.trashed, batch: batch, link: link)
-            removed = removed && !result.stopped
             store.noteWorkspaceRemoved()
             await store.refreshGit()
+            // The other half stays too: a pair loses at most one half to a stop.
+            if result.stopped {
+                stayed = Self.stayedNote(of: half, result: result)
+                break
+            }
+            gone += 1
         }
-        notice =
-            removed
-            ? .removedMerged(
-                title: "\(child.name) merged into \(into) · removed",
-                undo: DeleteUndo(batch: batch, name: child.name)
-            ) : notRemoved
+        if gone == 0, let link { await app.relink(link) }
+        notice = Self.mergedRemovalNotice(
+            child: child.name,
+            into: into,
+            gone: gone,
+            stayed: stayed,
+            undo: DeleteUndo(batch: batch, name: child.name)
+        )
+    }
+
+    /// The notice of a merged child's removal: removed with Undo, not removed, or, for a linked child
+    /// whose second half stopped, removed in part with Undo of the half that went.
+    ///
+    /// - Parameters:
+    ///   - child: The child's name.
+    ///   - into: The name of the branch it merged into.
+    ///   - gone: How many halves went before one stopped, or all of them.
+    ///   - stayed: Why the half that stopped stays; `nil` when none stopped.
+    ///   - undo: Undo of the batch the halves that went are in.
+    /// - Returns: The notice; it offers Undo whenever a half went.
+    static func mergedRemovalNotice(
+        child: String,
+        into: String,
+        gone: Int,
+        stayed: String?,
+        undo: DeleteUndo
+    ) -> ProjectNotice {
+        guard let stayed else {
+            return .removedMerged(title: "\(child) merged into \(into) · removed", detail: nil, undo: undo)
+        }
+        guard gone > 0 else {
+            return .failure(title: "\(child) merged into \(into) · not removed", detail: "Delete it from Review.")
+        }
+        return .removedMerged(title: "\(child) merged into \(into) · removed in part", detail: stayed, undo: undo)
+    }
+
+    /// Why the linked half `half` stays after its removal stopped: its repository and git's reason.
+    private static func stayedNote(of half: MergedHalf, result: RemovalResult) -> String {
+        let reason = result.steps.last(where: \.failed).flatMap { step -> String? in
+            if case .failed(let reason) = step.outcome { return reason }
+            return nil
+        }
+        let stays = "Its copy in \(half.store.project.name) stays"
+        return reason.map { "\(stays): \($0). Delete it from Review." } ?? "\(stays). Delete it from Review."
     }
 
     /// Reads `half` again as Delete would and returns the steps that remove it, `nil` when it changed

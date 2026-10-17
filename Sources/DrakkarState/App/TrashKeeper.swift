@@ -136,14 +136,7 @@ extension AppStore {
         if let link = kept.link, failures.isEmpty,
             link.members.allSatisfy({ restored.contains(PathKey.normalized($0.worktree)) })
         {
-            addLink(link)
-            for member in link.members {
-                do {
-                    try await services.worktrees.setLinkID(link.id, of: member.worktree)
-                } catch {
-                    TrashKeeper.log.error("Restoring a link id failed: \(String(describing: error), privacy: .private)")
-                }
-            }
+            await relink(link)
         }
         for root in Set(kept.records.map(\.projectRoot)) {
             await project(at: URL(filePath: root, directoryHint: .isDirectory))?.refreshGit()

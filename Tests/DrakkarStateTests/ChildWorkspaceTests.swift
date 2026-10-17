@@ -445,7 +445,7 @@ struct ChildWorkspaceTests {
         disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
         // Either half's check may get there first; the other then finds the child claimed and leaves it.
         #expect(await eventuallyOnDisk { (backend.notice ?? frontend.notice) != nil })
-        guard case .removedMerged(let title, _) = backend.notice ?? frontend.notice else {
+        guard case .removedMerged(let title, _, _) = backend.notice ?? frontend.notice else {
             Issue.record("expected the removal notice, got \(String(describing: backend.notice ?? frontend.notice))")
             return
         }
@@ -454,5 +454,17 @@ struct ChildWorkspaceTests {
         #expect(!disk.exists(child.workspace.path))
         #expect(!disk.exists(otherHalf))
         #expect(disk.app.links.isEmpty || disk.app.link(of: child.workspace) == nil)
+    }
+
+    @Test("A merged child whose second half stopped reads removed in part with Undo; none gone reads not removed")
+    func mergedRemovalNotice() {
+        let undo = DeleteUndo(batch: UUID(), name: "form")
+        let stays = "Its copy in frontend stays: it changed. Delete it from Review."
+        let all = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 2, stayed: nil, undo: undo)
+        #expect(all == .removedMerged(title: "form merged into login · removed", detail: nil, undo: undo))
+        let part = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 1, stayed: stays, undo: undo)
+        #expect(part == .removedMerged(title: "form merged into login · removed in part", detail: stays, undo: undo))
+        let none = ProjectStore.mergedRemovalNotice(child: "form", into: "login", gone: 0, stayed: "x", undo: undo)
+        #expect(none == .failure(title: "form merged into login · not removed", detail: "Delete it from Review."))
     }
 }

@@ -18,6 +18,10 @@ extension GitWorktreeManager {
 
     /// The variables setup and teardown get in a worktree made earlier, from its marker: a linked
     /// member's folder is named after its repository, so the name and the block come from there.
+    ///
+    /// `DRAKKAR_LINKED_*` comes only while the marker still carries its link id. Delete both and the
+    /// removal of a merged linked child unlink first, so a linked member's teardown never gets them: a
+    /// teardown script cleans up after its own workspace only, by `DRAKKAR_WORKSPACE_KEY`.
     func scriptEnvironment(of worktree: URL) async -> [String: String] {
         let marker: DrakkarWorktreeMarker?
         do {

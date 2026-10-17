@@ -522,4 +522,27 @@ struct LinkedWorkspaceCreationTests {
         #expect(backend.workspaces.count == 1 && backend.workspaces.allSatisfy { $0.linkID == nil })
         #expect(frontend.workspaces.count == 1 && frontend.workspaces.allSatisfy { $0.linkID == nil })
     }
+
+    @Test("Relink after Unlink brings the record back and puts the link id in both markers again")
+    func relinkAfterUnlink() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let link = try #require(repos.app.links.first)
+        await repos.app.unlink(link.id)
+        #expect(repos.app.links.isEmpty)
+
+        await repos.app.relink(link)
+        await repos.app.relink(link)
+        #expect(repos.app.links.map(\.id) == [link.id])
+        let markers = WorktreeMarkerStore(git: repos.client)
+        #expect(try await markers.read(in: repos.linkFolder("ws-1", "frontend"))?.linkID == link.id)
+        #expect(try await markers.read(in: repos.linkFolder("ws-1", "backend"))?.linkID == link.id)
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        #expect(backend.workspaces.count == 1 && backend.workspaces.allSatisfy { $0.linkID == link.id })
+        #expect(frontend.workspaces.count == 1 && frontend.workspaces.allSatisfy { $0.linkID == link.id })
+    }
 }
