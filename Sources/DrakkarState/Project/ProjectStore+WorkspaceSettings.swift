@@ -118,10 +118,17 @@ extension ProjectStore {
     ///   - setup: Run in each new workspace; blank clears it.
     ///   - teardown: Run before a workspace is removed; blank clears it.
     ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
-    /// - Returns: False, and nothing is saved, when the repository's file supplies the commands.
+    /// - Returns: False, nothing saved and a notice shown, when the repository's file supplies the commands.
     @discardableResult
     package func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
-        guard workspaceSettings().source == .drakkar else { return false }
+        guard workspaceSettings().source == .drakkar else {
+            notice = .failure(
+                title: "Not saved",
+                detail: "\(WorkspaceConfig.relativePath) now sets the workspace settings; the edits made in Drakkar "
+                    + "were not kept."
+            )
+            return false
+        }
         let setup = Self.command(setup)
         updatePreferences { entry in
             entry.setupCommand = setup

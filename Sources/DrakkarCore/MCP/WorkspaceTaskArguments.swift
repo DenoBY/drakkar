@@ -105,11 +105,16 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
         return string
     }
 
+    /// The keyword for ``Base/parent``; `@` keeps it apart from a branch named `parent`.
+    package static let parentKeyword = "@parent"
+    /// The keyword for ``Base/main``; `@` keeps it apart from a branch named `main`.
+    package static let mainKeyword = "@main"
+
     private static func base(_ value: String?) -> Base {
         guard let value else { return .parent }
         switch value.lowercased() {
-        case "parent": return .parent
-        case "main": return .main
+        case parentKeyword: return .parent
+        case mainKeyword: return .main
         default: return .ref(value)
         }
     }

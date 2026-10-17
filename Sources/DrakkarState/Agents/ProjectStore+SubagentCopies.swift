@@ -272,7 +272,8 @@ extension ProjectStore {
                     commitsBeyondParent: beyond
                 )
             else { return }
-            let busy = await services.occupancy.busyReasons(of: [entry]).values.joined()
+            // No tab of the copy shows the processes its agent left there, so those of Drakkar's tabs count.
+            let busy = await services.occupancy.busyReasons(of: [entry], own: .tabProcesses).values.joined()
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `branch -d` new commits.

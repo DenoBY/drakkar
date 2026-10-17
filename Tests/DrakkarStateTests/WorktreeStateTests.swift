@@ -133,6 +133,22 @@ struct MissingWorkspaceTests {
         #expect(project.tabs(for: kept).count == 1)
     }
 
+    @Test("A workspace that leaves the list while being renamed closes its rename field; another's stays")
+    func renameEndsWithWorkspace() async {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
+        let project = await harness.open()
+        let kept = project.workspaces[0]
+        project.beginRename(.workspace(project.workspaces[1].path))
+        harness.git.repository.withLock { $0.workspaces = ["ws-1"] }
+        await project.refreshGit()
+        #expect(project.renaming == nil)
+
+        project.beginRename(.workspace(kept.path))
+        harness.git.repository.withLock { $0.workspaces = ["ws-1", "ws-3"] }
+        await project.refreshGit()
+        #expect(project.renaming == .workspace(kept.path))
+    }
+
     @Test("Forget closes the tabs, drops git's entry by its gitdir and removes the row")
     func forgetDropsEntry() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))

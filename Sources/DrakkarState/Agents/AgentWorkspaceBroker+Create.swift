@@ -60,11 +60,13 @@ extension AgentWorkspaceBroker {
         + "ends. waiting_for_setup_approval: the user is asked to approve the repository's setup first. "
         + "workspace_status tells how each one gets on."
 
-    /// Drops the calls that ended longer than ``retryWindow`` ago.
+    /// Drops the calls that ended longer than ``retryWindow`` ago, and those that ended with no
+    /// workspace made: a retry after a passing failure, such as git's `index.lock`, tries again.
     private func forgetOldCreationCalls() {
         let now = ContinuousClock.now
         creationCalls = creationCalls.filter { _, call in
-            call.endedAt.map { now - $0 < Self.retryWindow } ?? true
+            guard let ended = call.endedAt else { return true }
+            return now - ended < Self.retryWindow && call.states.contains(where: \.isMade)
         }
     }
 
@@ -117,12 +119,10 @@ extension AgentWorkspaceBroker {
                 "name": .string(child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),
+                // A repeated call may come after the user deleted it, or Drakkar removed it as merged.
                 "status": .string(
-                    Self.status(
-                        of: child.workspace,
-                        stage: store?.agentStage(of: child.workspace) ?? child.stage,
-                        in: store
-                    )
+                    store.map { Self.status(of: child.workspace, stage: $0.agentStage(of: child.workspace), in: $0) }
+                        ?? "removed"
                 ),
             ]
             // A task for only the other repository of a linked parent is made in that project.
@@ -139,13 +139,13 @@ extension AgentWorkspaceBroker {
     private static func status(
         of workspace: WorkspaceModel,
         stage: ChildWorkspaceStage,
-        in store: ProjectStore?
+        in store: ProjectStore
     ) -> String {
         switch stage {
         case .waitingForSetupApproval: return "waiting_for_setup_approval"
         case .setupFailed: return "setup_failed"
         case .agentStarted:
-            switch store?.setupStatus(at: workspace.path) {
+            switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"
             default: return "created"

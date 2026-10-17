@@ -22,6 +22,11 @@ package enum DrakkarFolder {
         return result
     }
 
+    /// Returns true for the folder or a path inside it, relative to the repository root as git prints it.
+    static func contains(_ path: String) -> Bool {
+        path == name || path.hasPrefix(name + "/")
+    }
+
     /// Why commands with these fingerprints must not run, `nil` when every file was read.
     package static func problem(in fingerprints: [String: String]) -> String? {
         let unread = fingerprints.filter { $0.value == unreadable }.keys.sorted()
@@ -74,7 +79,7 @@ package enum DrakkarFolder {
     }
 
     /// SHA-256 of every file under `.drakkar/`, `workspace.json` too.
-    private static func contents(in root: URL) -> [String: String] {
+    static func contents(in root: URL) -> [String: String] {
         let files = walk(root)
         var result = contents(of: files)
         if !files.complete { result[name] = unreadable }

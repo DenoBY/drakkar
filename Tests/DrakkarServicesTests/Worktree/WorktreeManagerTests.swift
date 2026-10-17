@@ -356,17 +356,89 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("changed.txt", in: changed.workspace.path))
     }
 
-    @Test("A new workspace gets the main checkout's .drakkar/ over what its branch has")
+    /// A project whose committed `.drakkar/setup.sh` writes `old` into `which.txt` while the main
+    /// checkout's writes `new`, with that setup approved.
+    private func projectWithChangedScript() async throws -> Project {
+        var project = try await project()
+        try project.repo.write(".drakkar/setup.sh", "echo old > which.txt\n")
+        try await project.repo.commitAll("scripts")
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "sh .drakkar/setup.sh"}"#)
+        try project.repo.write(".drakkar/setup.sh", "echo new > which.txt\n")
+        try project.repo.write(".drakkar/nested/extra.sh", "extra\n")
+        try approve(&project)
+        return project
+    }
+
+    private func approve(_ project: inout Project) throws {
+        let settings = ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences)
+        guard case .repository(let commands) = settings.commandSource else {
+            throw WorktreeError.notAWorkspace(project.url)
+        }
+        project.preferences.approvedCommands = [commands]
+    }
+
+    @Test("An approved setup runs the main checkout's .drakkar/ over what the workspace's branch has")
     func drakkarFolderIsCopied() async throws {
+        let project = try await projectWithChangedScript()
+        let created = try await create(in: project)
+        #expect(created.setup?.succeeded == true)
+        #expect(project.repo.read("which.txt", in: created.workspace.path) == "new\n")
+        #expect(project.repo.read(".drakkar/nested/extra.sh", in: created.workspace.path) == "extra\n")
+        #expect(created.failedCopies.isEmpty)
+    }
+
+    @Test("Without a setup the new workspace keeps its branch's .drakkar/ and starts with no change")
+    func drakkarFolderStaysWithoutSetup() async throws {
         let project = try await project()
         try project.repo.write(".drakkar/setup.sh", "old\n")
         try await project.repo.commitAll("scripts")
         try project.repo.write(".drakkar/setup.sh", "new\n")
-        try project.repo.write(".drakkar/nested/extra.sh", "extra\n")
         let created = try await create(in: project)
-        #expect(project.repo.read(".drakkar/setup.sh", in: created.workspace.path) == "new\n")
-        #expect(project.repo.read(".drakkar/nested/extra.sh", in: created.workspace.path) == "extra\n")
-        #expect(created.failedCopies.isEmpty)
+        #expect(project.repo.read(".drakkar/setup.sh", in: created.workspace.path) == "old\n")
+        #expect(try await TempRepository.client.status(in: created.workspace.path).changes.isEmpty)
+    }
+
+    @Test("Run setup now keeps an uncommitted edit to the workspace's .drakkar/ and does not run")
+    func drakkarFolderKeepsEdits() async throws {
+        let project = try await projectWithChangedScript()
+        let path = try await create(in: project).workspace.path
+        try project.repo.write(".drakkar/setup.sh", "echo agent > which.txt\n", in: path)
+
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        guard case .couldNotStart(let reason) = outcome else {
+            Issue.record("expected the setup to stay off, got \(String(describing: outcome))")
+            return
+        }
+        #expect(reason.contains(".drakkar/setup.sh"))
+        #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo agent > which.txt\n")
+    }
+
+    @Test("A copy Drakkar made is replaced when the main checkout's scripts change and are approved again")
+    func drakkarFolderCopyIsReplaced() async throws {
+        var project = try await projectWithChangedScript()
+        let path = try await create(in: project).workspace.path
+        try project.repo.write(".drakkar/setup.sh", "echo newer > which.txt\n")
+        try approve(&project)
+
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        #expect(outcome?.succeeded == true)
+        #expect(project.repo.read("which.txt", in: path) == "newer\n")
+    }
+
+    @Test("A .drakkar/ kept local comes along; an edit to the workspace's copy is kept, not run over")
+    func keptLocalFolderKeepsEdits() async throws {
+        var project = try await project()
+        try project.repo.write(".git/info/exclude", "/.drakkar/\n")
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "sh .drakkar/setup.sh"}"#)
+        try project.repo.write(".drakkar/setup.sh", "echo main > which.txt\n")
+        try approve(&project)
+        let path = try await create(in: project).workspace.path
+        #expect(project.repo.read("which.txt", in: path) == "main\n")
+
+        try project.repo.write(".drakkar/setup.sh", "echo agent > which.txt\n", in: path)
+        let outcome = await manager.setup(path, in: project.url, preferences: project.preferences)
+        #expect(outcome?.succeeded != true)
+        #expect(project.repo.read(".drakkar/setup.sh", in: path) == "echo agent > which.txt\n")
     }
 
     @Test("A setup shell that cannot start is reported with the created workspace")
@@ -465,6 +537,56 @@ struct WorktreeManagerTests {
         #expect(result.skipped == [.deleteBranch("ws-1", force: true)])
         #expect(FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
         #expect(try await TempRepository.client.branchExists("ws-1", in: project.url))
+    }
+
+    @Test("Moving to the trash refuses a change made after the plan, as git would; a forced removal does not")
+    func trashRefusesNewChanges() async throws {
+        let project = try await project()
+        let path = try await create(in: project).workspace.path
+        try project.repo.write("late.txt", "x", in: path)
+        let trash = TrashRequest(root: project.root, batch: UUID())
+
+        let refused = await manager.remove(
+            plan: [.remove(path, force: .none)],
+            in: project.url,
+            preferences: project.preferences,
+            trash: trash
+        )
+        #expect(refused.steps.first?.failed == true)
+        #expect(refused.trashed.isEmpty)
+        #expect(project.repo.exists("late.txt", in: path))
+
+        let forced = await manager.remove(
+            plan: [.remove(path, force: .dirty)],
+            in: project.url,
+            preferences: project.preferences,
+            trash: trash
+        )
+        #expect(forced.completed)
+        #expect(forced.trashed.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
+    }
+
+    @Test("The .drakkar/ copied for the teardown does not stop the removal of a clean workspace")
+    func teardownCopyIsNotWork() async throws {
+        var project = try await project()
+        let mark = project.root.appending(path: "teardown.txt")
+        try project.repo.write(".drakkar/teardown.sh", "echo old > '\(mark.path(percentEncoded: false))'\n")
+        try await project.repo.commitAll("scripts")
+        try project.repo.write(".drakkar/workspace.json", #"{"teardown": "sh .drakkar/teardown.sh"}"#)
+        try project.repo.write(".drakkar/teardown.sh", "echo new > '\(mark.path(percentEncoded: false))'\n")
+        try approve(&project)
+        let path = try await create(in: project).workspace.path
+
+        let result = await manager.remove(
+            plan: [.teardown(path), .remove(path, force: .none)],
+            in: project.url,
+            preferences: project.preferences,
+            trash: TrashRequest(root: project.root, batch: UUID())
+        )
+        #expect(result.completed)
+        #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
+        #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
     }
 
     @Test("Unlock, forced removal, stale entry drop and branch deletion all run")

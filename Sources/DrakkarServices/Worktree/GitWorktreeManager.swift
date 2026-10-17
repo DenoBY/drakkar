@@ -227,8 +227,13 @@ package struct GitWorktreeManager: WorktreeManager {
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
         let copy = await copier.copy(settings.copy, from: project, to: workspace.path, progress: progress)
         created.copied = copy.copied
-        // `.drakkar/` always comes along, as the approved scripts, over what the checkout has of it.
-        created.failedCopies = copy.failures + (await DrakkarFolder.mirror(from: project, to: workspace.path))
+        created.failedCopies = copy.failures
+        // A `.drakkar/` the checkout lacks, such as one kept out of git, comes along; the branch's own
+        // stays until an approved command needs the approved scripts, so the new workspace starts clean.
+        let folder = workspace.path.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        if !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
+            created.failedCopies += await mirrorDrakkarFolder(from: project, to: workspace.path)
+        }
         if let command = settings.setup {
             created.setup = await run(
                 command,
@@ -324,7 +329,8 @@ package struct GitWorktreeManager: WorktreeManager {
     ///
     /// A command from the repository runs only with the workspace's `.drakkar/` exactly as approved:
     /// it is made the main checkout's first, since the workspace's branch or its agent may have
-    /// changed the scripts the command calls.
+    /// changed the scripts the command calls. Uncommitted changes there are never erased for it: the
+    /// command does not run then.
     private func run(
         _ command: String,
         settings: ProjectWorkspaceSettings,
@@ -340,7 +346,7 @@ package struct GitWorktreeManager: WorktreeManager {
             if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
                 return approval
             }
-            let failures = await DrakkarFolder.mirror(from: place.project, to: workspace)
+            let failures = await mirrorDrakkarFolder(from: place.project, to: workspace)
             guard DrakkarFolder.fingerprints(in: workspace) == commands.files else {
                 let reason =
                     failures.first.map { "\($0.path): \($0.reason)" } ?? "the main checkout's changed meanwhile"
@@ -432,13 +438,7 @@ package struct GitWorktreeManager: WorktreeManager {
                 try await git.unlockWorktree(at: worktree, in: project)
                 outcome = .done
             case .remove(let worktree, let force):
-                // A rename that fails, such as across volumes, erases the folder as before: no Undo.
-                if var current = session, moveToTrash(worktree, session: &current) {
-                    session = current
-                } else {
-                    try await git.removeWorktree(at: worktree, force: force, in: project)
-                }
-                outcome = .done
+                outcome = try await remove(worktree, force: force, in: project, session: &session)
             case .dropStaleEntry(let worktree):
                 try await dropEntry(of: worktree, in: project)
                 outcome = .done
@@ -452,6 +452,34 @@ package struct GitWorktreeManager: WorktreeManager {
             outcome = .failed(reason: Self.reason(error))
         }
         return RemovalStepResult(step: step, outcome: outcome)
+    }
+
+    /// Moves a worktree into the trash, or removes it with git when it cannot go there.
+    private func remove(
+        _ worktree: URL,
+        force: WorktreeRemovalForce,
+        in project: URL,
+        session: inout TrashSession?
+    ) async throws -> RemovalStepResult.Outcome {
+        // Re-check after the plan and the teardown: the trash must refuse what git would, and an agent or
+        // the teardown may have changed files since the plan was made. The `.drakkar/` copied for the
+        // teardown is Drakkar's own change.
+        if force == .none {
+            var changed = try await git.status(in: worktree).changes.map(\.path)
+            if changed.contains(where: DrakkarFolder.contains), try await holdsCopiedDrakkarFolder(worktree) {
+                changed.removeAll(where: DrakkarFolder.contains)
+            }
+            if let first = changed.first {
+                return .failed(reason: "\(first) in \(worktree.lastPathComponent) is not committed")
+            }
+        }
+        // A rename that fails, such as across volumes, erases the folder as before: no Undo.
+        if var current = session, moveToTrash(worktree, session: &current) {
+            session = current
+        } else {
+            try await git.removeWorktree(at: worktree, force: force, in: project)
+        }
+        return .done
     }
 
     /// Drops the gitdir entry whose `gitdir` file names `worktree`.

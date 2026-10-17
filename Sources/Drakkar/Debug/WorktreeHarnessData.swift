@@ -64,7 +64,7 @@ nonisolated enum DemoWorktreeCopies {
 
 /// Who works in the demo copies: claude in agent-31c0, a dead claude lock on agent-e9b1.
 nonisolated struct DemoOccupancy: WorktreeOccupancy {
-    func busyReasons(of worktrees: [ClassifiedWorktree]) async -> [URL: [BusyReason]] {
+    func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
         Dictionary(
             worktrees.map { entry in
                 let reasons: [BusyReason] =

@@ -153,6 +153,12 @@ struct WorkspaceSettingsTests {
         #expect(!settings.isApproved)
         #expect(!project.saveWorkspaceSettings(setup: "other", teardown: nil, copy: []))
         #expect(project.workspaceSettings().setup == "make up")
+        // Edits typed before the file appeared are not dropped unseen.
+        guard case .failure(let title, _) = project.notice else {
+            Issue.record("expected a notice, got \(String(describing: project.notice))")
+            return
+        }
+        #expect(title == "Not saved")
     }
 
     @Test("Approving stores the exact commands, runs the waiting setup and starts the agent")

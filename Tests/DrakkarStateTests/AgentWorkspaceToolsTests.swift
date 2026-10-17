@@ -136,6 +136,38 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.children(of: fixture.parent).count == 4)
     }
 
+    @Test("A create_workspaces that made nothing is not kept: the same call again tries again")
+    func failedCallIsRetried() async throws {
+        let fixture = try await parentOnDisk()
+        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature", "base": "later-base"]
+        let tasks: [String: LSPAny] = ["tasks": [task]]
+        let failed = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        #expect(failed.isError)
+        await created(fixture)
+
+        try await fixture.disk.git("branch", "later-base", in: fixture.disk.repo())
+        let again = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        #expect(!again.isError, "\(again.text)")
+        await created(fixture)
+        #expect(fixture.project.children(of: fixture.parent).count == 1)
+    }
+
+    @Test("The same create_workspaces after its child was removed says removed, not created")
+    func repeatedCallAfterRemoval() async throws {
+        let fixture = try await parentOnDisk()
+        let tasks: [String: LSPAny] = ["tasks": [Self.task("form")]]
+        _ = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        await created(fixture)
+        let child = try #require(fixture.project.children(of: fixture.parent).first)
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { !fixture.project.workspaces.contains { $0 === child } })
+
+        let again = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
+        #expect(try json(again).arrayValue?.first?["status"] == "removed")
+        #expect(fixture.project.children(of: fixture.parent).isEmpty)
+    }
+
     @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
     func uncommittedParent() async throws {
         let fixture = try await parentOnDisk()
