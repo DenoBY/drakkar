@@ -41,10 +41,14 @@ struct InstanceTests {
     func staleLock() throws {
         let temp = try ShortFolder()
         try Data("99999\n".utf8).write(to: temp.folder.file(InstanceLock.fileName))
-        // Each claim is let go at the end of its statement.
-        guard case .owner = try InstanceLock.claim(temp.folder) else {
-            Issue.record("a lock file without a holder kept the folder")
-            return
+        // The scope ends the first claim: the end of a statement does not, so under load the
+        // second claim could still meet the first one's open descriptor.
+        do {
+            let first = try InstanceLock.claim(temp.folder)
+            guard case .owner = first else {
+                Issue.record("a lock file without a holder kept the folder")
+                return
+            }
         }
         guard case .owner = try InstanceLock.claim(temp.folder) else {
             Issue.record("a released lock kept the folder")
