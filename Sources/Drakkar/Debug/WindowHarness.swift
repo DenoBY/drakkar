@@ -779,7 +779,9 @@ private actor DemoGit: GitClient {
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {}
     func fetch(in repository: URL) async throws {}
     func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {}
-    func treeSize(in repository: URL) async throws -> GitTreeSize { GitTreeSize(files: 0, bytes: 0) }
+    func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
+        GitTreeSize(files: 0, bytes: 0)
+    }
     func checkoutHead(in repository: URL) async throws {}
     func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws -> UncommittedRestore {
         .nothingToRestore

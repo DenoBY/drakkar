@@ -11,6 +11,19 @@ package struct GitTreeSize: Sendable, Hashable {
         self.files = files
         self.bytes = bytes
     }
+
+    /// Counts one `ls-tree -l` record, without its NUL: an entry, and its size when it has one.
+    package mutating func add(record: Data) {
+        files += 1
+        let header = record.prefix { $0 != UInt8(ascii: "\t") }
+        let parts = (String(bytes: header, encoding: .utf8) ?? "").split(whereSeparator: \.isWhitespace)
+        if parts.count == 4, let size = Int(parts[3]) { bytes += size }
+    }
+
+    /// Whether it holds more than `limit` does, in entries or in bytes.
+    package func exceeds(_ limit: GitTreeSize) -> Bool {
+        files > limit.files || bytes > limit.bytes
+    }
 }
 
 extension GitParser {
@@ -24,10 +37,7 @@ extension GitParser {
     package static func treeSize(_ output: String) -> GitTreeSize {
         var size = GitTreeSize(files: 0, bytes: 0)
         for record in nulFields(output) where !record.isEmpty {
-            size.files += 1
-            let header = record.split(separator: "\t", maxSplits: 1).first ?? ""
-            let parts = header.split(whereSeparator: \.isWhitespace)
-            if parts.count == 4, let bytes = Int(parts[3]) { size.bytes += bytes }
+            size.add(record: Data(record.utf8))
         }
         return size
     }

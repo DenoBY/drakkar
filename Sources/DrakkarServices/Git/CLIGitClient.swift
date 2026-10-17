@@ -32,32 +32,12 @@ package struct CLIGitClient: GitClient {
         accepting: Set<Int32> = [0],
         environment: [String: String] = [:]
     ) async throws -> ProcessResult {
-        let base = [
-            // No credential prompt: there is no terminal to answer it, the command would hang.
-            "GIT_TERMINAL_PROMPT": "0",
-            // Merges and rebases must never wait for an editor.
-            "GIT_EDITOR": "true",
-            // Background status calls must not take index.lock from the user's own git.
-            "GIT_OPTIONAL_LOCKS": "0",
-        ]
-        let request = ProcessRequest(
-            executable: executable,
-            // Non-ASCII paths come out as they are instead of octal escapes.
-            arguments: ["-c", "core.quotepath=off"] + arguments,
-            currentDirectory: repository,
-            environment: base.merging(environment) { _, own in own },
-            input: input,
-            timeout: timeout
-        )
+        let request = gitRequest(arguments, in: repository, input: input, timeout: timeout, environment: environment)
         let result: ProcessResult
         do {
             result = try await runner.run(request)
-        } catch ProcessError.executableNotFound {
-            throw GitError.gitNotFound
-        } catch ProcessError.timedOut {
-            throw GitError.timedOut(command: Self.commandName(arguments))
-        } catch ProcessError.launchFailed(_, let reason) {
-            throw GitError.commandFailed(command: Self.commandName(arguments), status: -1, message: reason)
+        } catch {
+            throw Self.gitError(error, arguments)
         }
         guard accepting.contains(result.status) else {
             let error = GitError.commandFailed(
@@ -69,6 +49,44 @@ package struct CLIGitClient: GitClient {
             throw error
         }
         return result
+    }
+
+    /// The request that runs git with `arguments` in `repository`.
+    func gitRequest(
+        _ arguments: [String],
+        in repository: URL,
+        input: Data? = nil,
+        timeout: Duration? = nil,
+        environment: [String: String] = [:]
+    ) -> ProcessRequest {
+        let base = [
+            // No credential prompt: there is no terminal to answer it, the command would hang.
+            "GIT_TERMINAL_PROMPT": "0",
+            // Merges and rebases must never wait for an editor.
+            "GIT_EDITOR": "true",
+            // Background status calls must not take index.lock from the user's own git.
+            "GIT_OPTIONAL_LOCKS": "0",
+        ]
+        return ProcessRequest(
+            executable: executable,
+            // Non-ASCII paths come out as they are instead of octal escapes.
+            arguments: ["-c", "core.quotepath=off"] + arguments,
+            currentDirectory: repository,
+            environment: base.merging(environment) { _, own in own },
+            input: input,
+            timeout: timeout
+        )
+    }
+
+    /// `error` from running git with `arguments`, as a `GitError` when it is the runner's.
+    static func gitError(_ error: any Error, _ arguments: [String]) -> any Error {
+        switch error {
+        case ProcessError.executableNotFound: GitError.gitNotFound
+        case ProcessError.timedOut: GitError.timedOut(command: commandName(arguments))
+        case ProcessError.launchFailed(_, let reason):
+            GitError.commandFailed(command: commandName(arguments), status: -1, message: reason)
+        default: error
+        }
     }
 
     private static func commandName(_ arguments: [String]) -> String {
@@ -450,12 +468,49 @@ package struct CLIGitClient: GitClient {
         )
     }
 
-    package func treeSize(in repository: URL) async throws -> GitTreeSize {
-        GitParser.treeSize(try await git(GitParser.treeSizeArguments, in: repository).stdoutText)
+    /// The longest `ls-tree` record read before the listing counts as not one: a path git writes is far shorter.
+    static let treeRecordLimit = 1 << 20
+
+    package func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
+        let arguments = GitParser.treeSizeArguments
+        let request = gitRequest(arguments, in: repository, timeout: Self.networkTimeout)
+        var size = GitTreeSize(files: 0, bytes: 0)
+        var pending = Data()
+        var stderr = Data()
+        var status: Int32 = -1
+        do {
+            for try await event in runner.stream(request) {
+                switch event {
+                case .stdout(let data):
+                    pending.append(data)
+                    while let end = pending.firstIndex(of: 0) {
+                        size.add(record: pending[pending.startIndex..<end])
+                        pending.removeSubrange(pending.startIndex...end)
+                        // Ending the stream stops git: the rest of the listing is never read.
+                        if size.exceeds(limit) { return size }
+                    }
+                    guard pending.count <= Self.treeRecordLimit else {
+                        throw GitError.commandFailed(command: "ls-tree", status: -1, message: "unexpected output")
+                    }
+                case .stderr(let data):
+                    if stderr.count < Self.treeRecordLimit { stderr.append(data) }
+                case .exited(let code):
+                    status = code
+                }
+            }
+        } catch {
+            throw Self.gitError(error, arguments)
+        }
+        try Task.checkCancellation()
+        guard status == 0 else {
+            throw GitError.commandFailed(command: "ls-tree", status: status, message: Self.firstLine(stderr.lossyUTF8))
+        }
+        return size
     }
 
     package func checkoutHead(in repository: URL) async throws {
-        try await git(["checkout", "--quiet", "--force", "HEAD"], in: repository)
+        // LFS smudge filters fetch while checking out.
+        try await git(["checkout", "--quiet", "--force", "HEAD"], in: repository, timeout: Self.networkTimeout)
     }
 
     package func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws

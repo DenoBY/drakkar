@@ -148,8 +148,15 @@ package protocol GitClient: Sendable {
 
     /// How much the tree of `HEAD` in `repository` holds, read before its files are written.
     ///
+    /// Git's listing is read as it comes and stopped as soon as it passes `limit`, so a tree of
+    /// billions of entries costs no more than `limit` does.
+    ///
+    /// - Parameters:
+    ///   - repository: The clone.
+    ///   - limit: Where counting stops.
+    /// - Returns: The size, or the first size past `limit`.
     /// - Throws: `GitError`.
-    func treeSize(in repository: URL) async throws -> GitTreeSize
+    func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize
 
     /// Writes the files of `HEAD` into a clone made without them.
     ///
