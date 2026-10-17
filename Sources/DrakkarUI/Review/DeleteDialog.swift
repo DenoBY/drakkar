@@ -271,7 +271,7 @@ final class DeleteDialog {
     }
 
     /// THESE STAY: the child workspaces with their agents, each now merging into main
-    /// (`ReviewRollback.dc.html`, "Proposal — agent workspaces").
+    /// (`ReviewRollback.dc.html`, "Агенты создают воркспейсы").
     private func addKeptChildren(_ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
         let kept = keptChildren
         guard !kept.isEmpty, let project = store?.project else { return }
@@ -410,7 +410,7 @@ final class DeleteDialog {
     /// What happens to the branch with the current ticks.
     ///
     /// A branch that stays under children that stay is no lost work: its commits are in theirs
-    /// (`ReviewRollback.dc.html`, "Proposal — agent workspaces").
+    /// (`ReviewRollback.dc.html`, "Агенты создают воркспейсы").
     private func branchState() -> (String, RGBA) {
         let kept = keptChildren
         if !kept.isEmpty, !isBranchMerged, !losesBranch {

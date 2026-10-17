@@ -43,7 +43,7 @@ extension AppStore {
     /// The rows under `workspace` in the sidebar of `project`.
     ///
     /// For a workspace that is not linked they are its children. A linked parent shows the children of
-    /// all its halves (`Main.dc.html`, "Proposal — agent workspaces", block 3): a pair once, as the
+    /// all its halves (`Main.dc.html`, "Агенты создают воркспейсы", block 3): a pair once, as the
     /// half in this project; a child that exists only in another repository as a row of that project.
     /// The order is the primary half's children first, then those only the other halves have.
     ///

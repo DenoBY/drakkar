@@ -282,8 +282,13 @@ package final class TextLabel: NSTextField {
 
     /// Switches to a token text style.
     package func use(_ style: TextStyle) {
+        let wasSpaced = kern != 0
         font = style.nsFont
         kern = style.kern
+        if wasSpaced, kern == 0, hasPlainText {
+            // Plain text again: the spaced copy carries the old font and `.kern` until replaced.
+            super.stringValue = super.stringValue
+        }
         applyKern()
     }
 

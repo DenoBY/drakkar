@@ -69,6 +69,9 @@ func labelTracking() {
     #expect(kern(body) == nil)
     body.use(caps)
     #expect(abs((kern(body) ?? 0) - caps.size * caps.tracking) < 0.001)
+    body.use(DesignTokens.Text.body)
+    #expect(kern(body) == nil)
+    #expect(body.stringValue == "Body")
 }
 
 @Test("Every icon parses to a path inside the 24-point grid")

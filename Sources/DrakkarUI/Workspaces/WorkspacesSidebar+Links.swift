@@ -2,9 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Linked workspaces in the sidebar (`Main.dc.html` block 4 and `Errors.dc.html` block 2 of
-/// "Proposal — worktrees"): the `⇄ frontend` chip, the row of the member `claude` does not run in, and
-/// the unlinked note with Show where it was · Dismiss.
+/// Linked workspaces in the sidebar: the `⇄ frontend` chip, the row of the member `claude` does not run in,
+/// and the unlinked note with Show where it was · Dismiss (`Main.dc.html`, block 4 of
+/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы"; `Errors.dc.html`, block 2 of
+/// "Errors: связанный воркспейс откачен или разорван, setup пропущен или не сработал").
 extension WorkspacesSidebar {
     /// What the row of `workspace` shows once its link is taken into account.
     func linkedContent(_ content: WorkspaceRowContent, of workspace: WorkspaceModel, project: ProjectStore)
@@ -42,7 +43,7 @@ extension WorkspacesSidebar {
     }
 
     /// The `⇄` chip of a linked row: the other half's changes, and its project unless the row's parent
-    /// is linked too and names it already (`Main.dc.html`, "Proposal — agent workspaces", block 3).
+    /// is linked too and names it already (`Main.dc.html`, "Агенты создают воркспейсы", block 3).
     private static func chip(of workspace: WorkspaceModel, link: WorkspaceLink, project: ProjectStore, app: AppStore)
         -> LinkChipContent?
     {

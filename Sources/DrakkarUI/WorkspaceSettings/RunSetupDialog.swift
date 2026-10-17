@@ -15,7 +15,7 @@ private enum RunSetupMetrics {
     /// Show output keeps its text this tall at most and scrolls the rest.
     static let outputMaxHeight: CGFloat = 360
     /// The box naming a batch: `padding: 8px 10px`, its first line at 12.5 points, `gap: 4px`
-    /// (`Settings.dc.html`, "Proposal — agent workspaces", block 2).
+    /// (`Settings.dc.html`, "Агенты создают воркспейсы", block 2).
     static let batchInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
     static let batchFontSize: CGFloat = 12.5
     static let batchFirstRow: CGFloat = 22

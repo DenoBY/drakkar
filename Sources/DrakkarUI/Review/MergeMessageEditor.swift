@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Message field of the Merge dialog, from `Git.dc.html` ("Proposal — agent workspaces",
+/// Sizes of the Message field of the Merge dialog, from `Git.dc.html` ("Агенты создают воркспейсы",
 /// block 2): a title box `padding: 7px 10px` with 19-point lines, a body box at least 104 tall, `gap: 6px`.
 enum MergeMessageMetrics {
     /// The space above the block, so a Rebase, which has no field, leaves none.

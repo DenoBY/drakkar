@@ -213,7 +213,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         appendPending(project, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
-        // included (`Main.dc.html`, "Proposal — agent workspaces", blocks 2 and 3).
+        // included (`Main.dc.html`, "Агенты создают воркспейсы", blocks 2 and 3).
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
         workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         // A workspace whose ws-N is still being picked has no row yet.
@@ -262,7 +262,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring and
-    /// "by claude" (`Main.dc.html`, "Proposal — agent workspaces", block 2).
+    /// "by claude" (`Main.dc.html`, "Агенты создают воркспейсы", block 2).
     private func pendingRow(_ pending: PendingWorkspace, depth: Int) -> Slot {
         let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
         var content = WorkspaceRowContent(
@@ -456,7 +456,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
     ///
     /// Under a missing workspace even one tab is listed: its agent keeps running there (`Main.dc.html`,
-    /// "Proposal — worktrees").
+    /// block 2 of "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы").
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,

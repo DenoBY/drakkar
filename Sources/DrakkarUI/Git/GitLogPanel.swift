@@ -1005,7 +1005,7 @@ private final class CommitDetails: FlippedView, ClipWidthDocument {
         )
         text.append(GitFormat.text("  \(commit.author)  \(GitFormat.date(commit.date))", font, Theme.Color.textMuted))
         meta.attributedStringValue = text
-        filesLabel.attributedStringValue = GitFormat.caps(files.count == 1 ? "1 FILE" : "\(files.count) FILES")
+        filesLabel.stringValue = files.count == 1 ? "1 FILE" : "\(files.count) FILES"
         // Every folder opens again for another commit: the folds are not kept.
         tree.show(files.map(ReviewFile.init), selected: current, resetFolds: otherCommit)
         resize(width: width)

@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 import os
 
-/// Workspaces an agent created, on real throwaway repositories, as the "Proposal — agent workspaces"
+/// Workspaces an agent created, on real throwaway repositories, as the "Агенты создают воркспейсы"
 /// blocks of Main and Git draw them.
 ///
 /// Run with `DRAKKAR_HARNESS=agents`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:

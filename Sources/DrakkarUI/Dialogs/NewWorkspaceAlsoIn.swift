@@ -2,7 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Also in row, from `NewWorkspace.dc.html` ("Proposal — worktrees", blocks 1 and 2).
+/// Sizes of the Also in row, from `NewWorkspace.dc.html` (blocks 1 and 2 of
+/// "New workspace: тип и имя ветки, папка вне проекта, Also in").
 enum AlsoInMetrics {
     /// The project select: `width: 182px`.
     static let projectWidth: CGFloat = 182

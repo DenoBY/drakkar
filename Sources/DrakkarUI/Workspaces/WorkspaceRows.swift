@@ -19,7 +19,8 @@ private enum RowMetrics {
     static let renameBottom: CGFloat = 8
     static let renameDotTop: CGFloat = 8
     static let renameFieldPull: CGFloat = 7
-    /// A child workspace sits one step in: `padding-left: 30px` against 10 ("Proposal — agent workspaces").
+    /// A child workspace sits one step in: `padding-left: 30px` against 10
+    /// (`Main.dc.html`, "Агенты создают воркспейсы").
     static let childIndent: CGFloat = 20
     /// "by claude" sits 6 after the name or its chip (`gap: 6px`).
     static let byAgentGap: CGFloat = 6
